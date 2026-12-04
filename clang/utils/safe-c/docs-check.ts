@@ -72,6 +72,13 @@ const overview = readFileSync(join(root, "safe-c-docs/overview.md"), "utf8");
   const got = diag(r.stderr.toString()), want = diag(shown);
   report("overview: the editor bug", once && want.length > 0 && JSON.stringify(got) === JSON.stringify(want),
     once ? JSON.stringify(got) : "edit.c has no single Enter line to plant the bug at");
+  // The README shows the same bug and error first thing; it must stay a copy of what was just checked.
+  const readme = readFileSync(join(root, "README.md"), "utf8");
+  const rblocks = [...readme.matchAll(/```(\w*)\n([\s\S]*?)```/g)];
+  const rbug = rblocks.find((m) => m[1] === "c" && m[2].includes(enter))?.[2] ?? "";
+  const rshown = rblocks.find((m) => m[2].startsWith("$ safecc edit.c"))?.[2] ?? "";
+  report("README: the editor bug, as the overview shows it", rbug !== "" && rbug === bug && rshown === shown,
+    rbug === "" ? "README has no editor bug block" : "README's code or error differs from overview.md's");
 }
 
 // Overview: the program builds and runs, and each error it shows is what the compiler says.
