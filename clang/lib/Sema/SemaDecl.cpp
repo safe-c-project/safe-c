@@ -16260,6 +16260,11 @@ void Sema::ActOnUninitializedDecl(Decl *RealDecl) {
           !Var->isInvalidDecl())
         ExternalDeclarations.push_back(Var);
 
+      // An extern or in-class declaration names the same object its
+      // definition does, which may sit in a file Safe C++ never checks.
+      if (getLangOpts().SafeCXX && !Var->isTemplated() && !Var->isInvalidDecl())
+        SafeCXXCheckVar(*this, Var);
+
       return;
 
     case VarDecl::TentativeDefinition:
