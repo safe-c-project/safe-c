@@ -3952,11 +3952,21 @@ void Consumer::HandleTranslationUnit(ASTContext &Ctx) {
   // (glibc's 'struct _IO_FILE', which is FILE) holds the library's pointers;
   // one of the program's own may hold owners, defined in another file.
   SmallVector<const RecordDecl *, 8> Opaque;
+  // Block-scope extern declarations: globals like the file-scope ones, but
+  // not in a top-level declaration group.
+  SmallVector<const VarDecl *, 4> LocalExterns;
   struct Collect : RecursiveASTVisitor<Collect> {
     SmallVectorImpl<const RecordDecl *> &Defs, &Opaque;
+    SmallVectorImpl<const VarDecl *> &LocalExterns;
     Collect(SmallVectorImpl<const RecordDecl *> &D,
-            SmallVectorImpl<const RecordDecl *> &O)
-        : Defs(D), Opaque(O) {}
+            SmallVectorImpl<const RecordDecl *> &O,
+            SmallVectorImpl<const VarDecl *> &L)
+        : Defs(D), Opaque(O), LocalExterns(L) {}
+    bool VisitVarDecl(VarDecl *VD) {
+      if (VD->isLocalVarDecl() && VD->hasExternalStorage())
+        LocalExterns.push_back(VD);
+      return true;
+    }
     llvm::SmallPtrSet<const RecordDecl *, 32> Seen;
     void add(const RecordDecl *RD) {
       if (RD->isThisDeclarationADefinition() && Seen.insert(RD).second)
@@ -3977,7 +3987,7 @@ void Consumer::HandleTranslationUnit(ASTContext &Ctx) {
           add(RD);
       return true;
     }
-  } C(Defs, Opaque);
+  } C(Defs, Opaque, LocalExterns);
   C.TraverseDecl(Ctx.getTranslationUnitDecl());
 
   for (DeclGroupRef G : Groups)
@@ -3993,6 +4003,9 @@ void Consumer::HandleTranslationUnit(ASTContext &Ctx) {
         R.global(VD);
       }
     }
+  for (const VarDecl *VD : LocalExterns)
+    if (R.mine(VD))
+      R.global(VD);
   for (const RecordDecl *RD : Defs)
     if (R.mine(RD))
       for (const FieldDecl *F : RD->fields())

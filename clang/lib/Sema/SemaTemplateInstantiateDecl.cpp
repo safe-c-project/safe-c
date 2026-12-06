@@ -9,6 +9,7 @@
 //
 //===----------------------------------------------------------------------===/
 
+#include "SemaSafeCXX.h"
 #include "TreeTransform.h"
 #include "clang/AST/ASTConsumer.h"
 #include "clang/AST/ASTContext.h"
@@ -6717,8 +6718,13 @@ void Sema::InstantiateVariableInitializer(
     // `inline` variables are a definition and declaration all in one; we won't
     // pick up an initializer from anywhere else.
     if (Var->isStaticDataMember() && !Var->isInline()) {
-      if (!Var->isOutOfLine())
+      if (!Var->isOutOfLine()) {
+        // The in-class declaration of an instantiated static member; its
+        // definition may sit in a file Safe C++ never checks.
+        if (getLangOpts().SafeCXX && !Var->isInvalidDecl())
+          SafeCXXCheckVar(*this, Var);
         return;
+      }
 
       // If the declaration inside the class had an initializer, don't add
       // another one to the out-of-line definition.

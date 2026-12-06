@@ -94,6 +94,13 @@ extern int elsewhere; // expected-error {{'elsewhere' can be changed by any thre
 extern _Atomic int elsewhere_ok;                 // a declaration says what its definition is
 __unsafe static int set_before_threads;
 int f(void) { return per_thread + limit + (int)sizeof fixed + set_before_threads; }
+// A block-scope extern names a global too.
+int g(void) {
+  extern int local_extern; // expected-error {{'local_extern' can be changed by any thread}}
+  extern _Atomic int local_extern_ok;
+  extern const int local_extern_const;
+  return local_extern + local_extern_ok + local_extern_const;
+}
 
 //--- statics.c
 // The same for a static local; inside '__unsafe' it may be anything.
