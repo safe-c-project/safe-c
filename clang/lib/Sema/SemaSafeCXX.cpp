@@ -4151,10 +4151,15 @@ void clang::SafeCXXCheckRecord(Sema &S, const CXXRecordDecl *RD) {
       Plain(RD->getLocation(), "a base class of a view class");
     for (const FieldDecl *F : RD->fields()) {
       QualType T = F->getType();
+      // A view class field joins its borrows into the outer view's one
+      // borrow, as a string_view field does; one with lifetime parameters
+      // keeps them apart, which a single borrow cannot say.
+      const CXXRecordDecl *FR = T->getAsCXXRecordDecl();
       bool OK = T->isReferenceType() ||
                 (T->isPointerType() && !T->isFunctionPointerType()) ||
                 (lifetimes::isPointerLikeType(T) &&
-                 !lifetimes::isSafeCXXViewClass(T->getAsCXXRecordDecl())) ||
+                 (!lifetimes::isSafeCXXViewClass(FR) ||
+                  !lifetimes::getLifetimeParams(FR))) ||
                 T->isScalarType();
       // A span or iterator over views borrows twice (the storage and what the
       // elements borrow); a view class field carries one borrow only.
