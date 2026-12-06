@@ -1436,7 +1436,7 @@ void DepGroup::Finalize(Sema &SemaRef, ParentMap &PM) {
         isFlexBasePointer() && !HasHadCountForFamError) {
       const Expr *AssignedExpr = nullptr;
       if (auto AssignOp = dyn_cast<BinaryOperator>(ExprInfo.getExpr())) {
-        assert(AssignOp->getOpcode() == BO_Assign);
+        assert(AssignOp->isAssignmentOp());
         AssignedExpr = AssignOp->getLHS();
       } else if (auto UOp = dyn_cast<UnaryOperator>(ExprInfo.getExpr())) {
         AssignedExpr = UOp->getSubExpr();

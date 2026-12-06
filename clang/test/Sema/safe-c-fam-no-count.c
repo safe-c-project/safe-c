@@ -26,3 +26,9 @@ int index_counted(struct counted *p, int i) { return i >= 0 && i < p->n ? p->d[i
 
 // Naming the struct or taking its size uses no element.
 unsigned long size_only(void) { return sizeof(struct hdr); }
+
+// A compound assignment to a count crashed the front end (an assertion that
+// only '=' sets a count). Now it gets the same error as '='.
+void grow(struct counted *p) {
+  p->n *= 2; // expected-error {{assignment to 'p->n' requires an immediately preceding assignment to 'p' with a wide pointer}}
+}
