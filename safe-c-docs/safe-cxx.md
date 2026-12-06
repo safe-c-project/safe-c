@@ -170,6 +170,9 @@ Put `__unsafe` before a function to stop checking its body. Its signature is sti
 and a returned reference, pointer or view must name its source with `[[clang::lifetimebound]]`. Use it for what the
 rules cannot express, and keep these functions small. The two ports below needed 4 each.
 
+A view class's constructor cannot be `__unsafe`: its initializer list is what the view borrows, so it stays checked.
+Move the unchecked work into an `__unsafe` helper called from the initializer list (`n_(length(s))`).
+
 ## Evidence so far
 
 | | json11 | argparse |
