@@ -1273,6 +1273,8 @@ static bool isAllowedLibraryFunctionName(StringRef N) {
       "current_exception", "rethrow_exception", "uncaught_exceptions",
       // what assert expands to
       "__builtin_expect", "__assert_rtn", "__assert_fail", "__assert",
+      // read a compile-time flag only
+      "is_constant_evaluated", "__builtin_is_constant_evaluated",
       // streams
       "back_inserter", "front_inserter", "inserter", "endl", "flush",
       "setprecision", "setw", "setfill", "boolalpha", "fixed", "hex", "dec"};
