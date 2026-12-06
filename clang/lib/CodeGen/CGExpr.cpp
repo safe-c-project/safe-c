@@ -1754,8 +1754,13 @@ void CodeGenFunction::EmitFlexibleArrayCountCheck(
     // get the element count by dividing the byte count with the element type
     // size.
     if (llvm::Value *divisor = getPtrSubDivisor(*this, ElemTy)) {
+      // Under Safe C the room after a cast need not be a whole number of
+      // elements; an exact sdiv would make the count poison.
       PointerDerivedCount =
-          Builder.CreateExactSDiv(diffInChars, divisor, "flex.avail.count.div");
+          getLangOpts().SafeC || getLangOpts().SafeCXX
+              ? Builder.CreateSDiv(diffInChars, divisor, "flex.avail.count.div")
+              : Builder.CreateExactSDiv(diffInChars, divisor,
+                                        "flex.avail.count.div");
     }
     assert(PointerDerivedCount->getType() == IntPtrTy);
     // It's safe to zero extend the count because we previously ensured `Count
