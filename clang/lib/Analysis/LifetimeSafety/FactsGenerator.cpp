@@ -881,6 +881,13 @@ void FactsGenerator::VisitCXXMemberCallExpr(const CXXMemberCallExpr *MCE) {
     handleFunctionCall(MCE, /*IsGslConstruction=*/true);
     return;
   }
+  // Safe C++: v.operator=(t) is v = t and must rebind v's borrows. Through a
+  // pointer (p->operator=(t), or operator=(t) in the class) Sema refuses it
+  // for a view, as it does *p = t.
+  if (AC.getASTContext().getLangOpts().SafeCXX)
+    if (auto A = getAssignmentOperands(MCE);
+        A && !A->ThroughPointer && handleAssignmentCall(MCE, A->Obj, A->Src))
+      return;
   handleFunctionCall(MCE, /*IsGslConstruction=*/false);
 }
 
@@ -1264,39 +1271,45 @@ void FactsGenerator::VisitCXXOperatorCallExpr(const CXXOperatorCallExpr *OCE) {
   // Assignment operators have special "kill-then-propagate" semantics
   // and are handled separately.
   if (OCE->getOperator() == OO_Equal && OCE->getNumArgs() == 2 &&
-      hasOrigins(OCE->getArg(0)->getType())) {
-    // Pointer-like types: assignment inherently propagates origins.
-    QualType LHSTy = OCE->getArg(0)->getType();
-    // Safe C++: a container of views may be assigned from anything its
-    // elements can be built from (optional<string_view> = string), which
-    // the library call handles.
-    if (isSafeCXXViewContainer(LHSTy)) {
-      handleFunctionCall(OCE);
-      return;
-    }
-    if (LHSTy->isPointerOrReferenceType() || isGslPointerType(LHSTy) ||
-        isGslOwnerType(LHSTy)) {
-      handleAssignment(OCE, OCE->getArg(0), OCE->getArg(1));
-      return;
-    }
-    // Standard library callable wrappers (e.g., std::function) can propagate
-    // the stored lambda's origins.
-    if (const auto *RD = LHSTy->getAsCXXRecordDecl();
-        RD && isStdCallableWrapperType(RD)) {
-      handleAssignment(OCE, OCE->getArg(0), OCE->getArg(1));
-      return;
-    }
-    // Other tracked types: only defaulted operator= propagates origins.
-    // User-defined operator= has opaque semantics, so don't handle them now.
-    if (const auto *MD =
-            dyn_cast_or_null<CXXMethodDecl>(OCE->getDirectCallee());
-        MD && MD->isDefaulted()) {
-      handleAssignment(OCE, OCE->getArg(0), OCE->getArg(1));
-      return;
-    }
-  }
-
+      handleAssignmentCall(OCE, OCE->getArg(0), OCE->getArg(1)))
+    return;
   handleFunctionCall(OCE);
+}
+
+bool FactsGenerator::handleAssignmentCall(const CallExpr *Call,
+                                          const Expr *LHSExpr,
+                                          const Expr *RHSExpr) {
+  if (!hasOrigins(LHSExpr->getType()))
+    return false;
+  // Pointer-like types: assignment inherently propagates origins.
+  QualType LHSTy = LHSExpr->getType();
+  // Safe C++: a container of views may be assigned from anything its
+  // elements can be built from (optional<string_view> = string), which
+  // the library call handles.
+  if (isSafeCXXViewContainer(LHSTy)) {
+    handleFunctionCall(Call);
+    return true;
+  }
+  if (LHSTy->isPointerOrReferenceType() || isGslPointerType(LHSTy) ||
+      isGslOwnerType(LHSTy)) {
+    handleAssignment(Call, LHSExpr, RHSExpr);
+    return true;
+  }
+  // Standard library callable wrappers (e.g., std::function) can propagate
+  // the stored lambda's origins.
+  if (const auto *RD = LHSTy->getAsCXXRecordDecl();
+      RD && isStdCallableWrapperType(RD)) {
+    handleAssignment(Call, LHSExpr, RHSExpr);
+    return true;
+  }
+  // Other tracked types: only defaulted operator= propagates origins.
+  // User-defined operator= has opaque semantics, so don't handle them now.
+  if (const auto *MD = dyn_cast_or_null<CXXMethodDecl>(Call->getDirectCallee());
+      MD && MD->isDefaulted()) {
+    handleAssignment(Call, LHSExpr, RHSExpr);
+    return true;
+  }
+  return false;
 }
 
 void FactsGenerator::VisitCXXFunctionalCastExpr(

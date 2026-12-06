@@ -282,6 +282,21 @@ QualType getSafeCXXCarriedView(QualType T) {
   return {};
 }
 
+std::optional<AssignmentOperands> getAssignmentOperands(const Expr *E) {
+  if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(E);
+      OC && OC->getOperator() == OO_Equal && OC->getNumArgs() == 2)
+    return AssignmentOperands{OC->getArg(0), OC->getArg(1), false};
+  const auto *MC = dyn_cast<CXXMemberCallExpr>(E);
+  const CXXMethodDecl *MD = MC ? MC->getMethodDecl() : nullptr;
+  if (!MD || MD->getOverloadedOperator() != OO_Equal || MC->getNumArgs() != 1)
+    return std::nullopt;
+  const auto *ME = dyn_cast<MemberExpr>(MC->getCallee()->IgnoreParens());
+  if (!ME)
+    return std::nullopt;
+  return AssignmentOperands{MC->getImplicitObjectArgument(), MC->getArg(0),
+                            ME->isArrow()};
+}
+
 const Expr *getSafeCXXElementContainer(const Expr *E) {
   E = E->IgnoreParenImpCasts();
   const Expr *Obj = nullptr;

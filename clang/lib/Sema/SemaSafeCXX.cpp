@@ -3031,9 +3031,16 @@ public:
               dyn_cast<LambdaExpr>(OC->getArg(0)->IgnoreImplicit()))
         AllowedLambdas.insert(LE);
     checkBorrowTemporary(CE);
-    if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(CE);
-        OC && OC->getOperator() == OO_Equal && OC->getNumArgs() == 2)
-      checkViewFieldAssign(OC->getArg(0), OC->getOperatorLoc());
+    if (auto A = lifetimes::getAssignmentOperands(CE)) {
+      if (!A->ThroughPointer)
+        checkViewFieldAssign(A->Obj, CE->getExprLoc());
+      // p->operator=(t) and operator=(t) in the class assign *p and *this.
+      else if (lifetimes::isSafeCXXElementView(
+                   A->Obj->getType()->getPointeeType()))
+        ban(S, CE->getExprLoc(), "assigning a view through a reference",
+            "assign the variable that holds it, or the element through its "
+            "container's variable (o = t, *o = t, v[i] = t)");
+    }
     if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(CE))
       checkStringSubscript(OC);
     const FunctionDecl *FD = CE->getDirectCallee();
@@ -3189,6 +3196,15 @@ class NullChecker {
                     .c_str(),
                 "check it first (if (p)), or give it a value");
         }
+      // p.operator=(q) is p = q.
+      if (const auto *MC = dyn_cast<CXXMemberCallExpr>(St0))
+        if (auto A = lifetimes::getAssignmentOperands(MC);
+            A && !A->ThroughPointer)
+          if (auto I = var(A->Obj)) {
+            if (*I >= St.size())
+              St.resize(Vars.size());
+            set(St, *I, classify(A->Src, St));
+          }
       if (const auto *MC = dyn_cast<CXXMemberCallExpr>(St0))
         if (auto I = var(MC->getImplicitObjectArgument()))
           if (const CXXMethodDecl *MD = MC->getMethodDecl();
@@ -3352,11 +3368,11 @@ class MoveChecker {
           FD->getName() == "move" && CE->getNumArgs() == 1)
         if (auto I = tracked(CE->getArg(0)))
           Moves[St] = *I;
-      if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(St);
-          OC && OC->getOperator() == OO_Equal)
-        if (auto I = tracked(OC->getArg(0))) {
+      if (auto A = lifetimes::getAssignmentOperands(CE);
+          A && !A->ThroughPointer)
+        if (auto I = tracked(A->Obj)) {
           Revives[St] = *I;
-          AssignedRefs.insert(OC->getArg(0)->IgnoreParenImpCasts());
+          AssignedRefs.insert(A->Obj->IgnoreParenImpCasts());
         }
     } else if (const auto *BO = dyn_cast<BinaryOperator>(St);
                BO && BO->getOpcode() == BO_Assign) {
