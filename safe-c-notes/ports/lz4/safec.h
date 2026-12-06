@@ -253,6 +253,9 @@ __safec_size_t wcstombs(char *__sized_by_or_null(__n) __dst,
 #define _No_bounds_checks
 #endif
 
+#define __safec_take_fallback(lv) ({ __typeof__(lv) *__safec_p = &(lv); \
+    __typeof__(lv) __safec_t = *__safec_p; *__safec_p = 0; __safec_t; })
+
 /* Nullability qualifiers are Clang keywords; other compilers do not have them. */
 /* On a parameter: the function does not keep the pointer (lets a buffer be
    passed where a terminated string is expected). */
@@ -316,8 +319,8 @@ __safec_size_t wcstombs(char *__sized_by_or_null(__n) __dst,
    count): free(_Take(n->next)). Like Rust's Option::take. */
 #if (defined(__SAFE_C__) && !defined(__SAFEC_EDITOR))
 #define _Take(lv) __builtin_safec_take(lv)
-#else /* clang without Safe C has no builtin; lv is evaluated twice */
-#define _Take(lv) ({ __typeof__(lv) __safec_t = (lv); (lv) = 0; __safec_t; })
+#else
+#define _Take(lv) __safec_take_fallback(lv)
 #endif
 #else
 #define _Noescape
@@ -329,8 +332,7 @@ __safec_size_t wcstombs(char *__sized_by_or_null(__n) __dst,
 #define _Private
 #define _Until_next_call
 #define _Send
-/* Evaluates lv twice; fine for the plain lvalues take is used on. */
-#define _Take(lv) ({ __typeof__(lv) __safec_t = (lv); (lv) = 0; __safec_t; })
+#define _Take(lv) __safec_take_fallback(lv)
 #endif
 
 #if !(defined(__clang__) && !defined(__SAFEC_EDITOR))
