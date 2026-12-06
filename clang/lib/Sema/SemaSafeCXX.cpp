@@ -4064,6 +4064,10 @@ void clang::SafeCXXCheckDefaultArg(Sema &S, const Expr *Arg) {
 // default-initialization.
 static bool isIndeterminateByDefault(QualType T) {
   T = T.getCanonicalType();
+  // A reference field must be bound by every constructor, so it is never
+  // garbage; stdRecordName would also look through it to the array.
+  if (T->isReferenceType())
+    return false;
   if (const auto *AT = dyn_cast<ArrayType>(T.getTypePtr()))
     return isIndeterminateByDefault(AT->getElementType());
   if (T->isScalarType())
