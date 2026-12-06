@@ -507,11 +507,14 @@ static bool isSafeCXXOwnerReplace(const FunctionDecl *FD) {
 }
 
 // A lambda that captures by reference: like a view class, a call (its
-// operator() is const) can write through every capture.
+// operator() is const) can write through every capture. So can one that
+// captures this, or a copy of a view (*this in a view class's method).
 static bool isSafeCXXBorrowingClosure(const CXXRecordDecl *RD) {
   return RD && RD->isLambda() &&
          llvm::any_of(RD->fields(), [](const FieldDecl *F) {
-           return F->getType()->isReferenceType();
+           QualType T = F->getType();
+           return T->isReferenceType() || T->isPointerType() ||
+                  (isPointerLikeType(T) && !viewIsConst(T));
          });
 }
 
@@ -1859,6 +1862,16 @@ void FactsGenerator::handleInvalidatingCall(const Expr *Call,
             !algorithmWritesInputs(Alg);
         if (mayWriteThroughViews(FD) && !Reads)
           InvalidateTarget(Args[I]);
+      } else if (T->isPointerType() && isPointerLikeType(T->getPointeeType()) &&
+                 !viewIsConst(T->getPointeeType())) {
+        // f(this) in a view class's method, even to a const pointer: the
+        // view is one level in, as for o->grow().
+        if (OriginList *L = getOriginsList(*Args[I]))
+          if ((L = Args[I]->isGLValue() ? L->peelOuterOrigin() : L))
+            if ((L = L->peelOuterOrigin()))
+              CurrentBlockFacts.push_back(
+                  FactMgr.createFact<InvalidateOriginFact>(
+                      L->getOuterOriginID(), Call, /*InteriorOnly=*/true));
       } else if ((T->isReferenceType() || T->isPointerType()) &&
                  !T->getPointeeType().isConstQualified() &&
                  !isSafeCXXReadOnlyFormatArg(*FD, *PVD) &&
@@ -2627,6 +2640,22 @@ llvm::SmallVector<Fact *> FactsGenerator::issuePlaceholderLoans() {
         !isa<CXXConstructorDecl>(MD))
       issueFieldPlaceholderLoans(MD->getParent()->getDefinition(),
                                  PlaceholderLoanFacts);
+    // Safe C++: inside a view class's method, what *this borrows is reached
+    // through $this (its field v_ refers to $this.v_). The view object's own
+    // origin holds $this.**, so a call on *this (even a const one: a view's
+    // constness is shallow), a copy of *this or *this passed on counts as
+    // writing through every borrow the view holds, as it does from outside.
+    // Like a parameter's P.**, it stands for the targets, not the object, so
+    // returning a copy of *this returns only what the view borrows.
+    if (AC.getASTContext().getLangOpts().SafeCXX &&
+        isSafeCXXViewClass(MD->getParent()))
+      if (OriginList *Obj = List->peelOuterOrigin()) {
+        const Loan *TL = FactMgr.getLoanMgr().createLoan(AccessPath(
+            AccessPath(L->getAccessPath()), PathElement::getAnyDepth()));
+        FactMgr.getLoanMgr().markThisTargetsLoan(TL->getID());
+        PlaceholderLoanFacts.push_back(FactMgr.createFact<IssueFact>(
+            TL->getID(), Obj->getOuterOriginID()));
+      }
     // Safe C++: what *this borrows under each lifetime parameter, for a call
     // on *this or a copy of it. A placeholder for a field of that parameter
     // stands for all of them; the checker reads a field's loan as its

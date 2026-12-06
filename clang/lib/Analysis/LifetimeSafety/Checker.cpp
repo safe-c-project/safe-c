@@ -342,9 +342,11 @@ public:
       if (const auto *PVD = PB->getParmVarDecl())
         CheckParam(PVD, /*IsMoved=*/MovedAtEscape.lookup(LID),
                    /*Targets=*/FactMgr.getLoanMgr().isParamTargetsLoan(LID));
-      else if (const auto *MD = PB->getImplicitThisParent())
-        CheckImplicitThis(MD);
-      else if (const auto *Field = PB->getFieldDecl())
+      else if (const auto *MD = PB->getImplicitThisParent()) {
+        // $this.** in a view class's method is what the view borrows.
+        if (!FactMgr.getLoanMgr().isThisTargetsLoan(LID))
+          CheckImplicitThis(MD);
+      } else if (const auto *Field = PB->getFieldDecl())
         CheckField(Field);
     }
   }
@@ -646,6 +648,11 @@ public:
     LoanSet DirectlyInvalidatedLoans =
         LoanPropagation.getLoans(InvalidatedOrigin, IOF);
     auto IsInvalidated = [&](const Loan *L) {
+      // $this.** in a view class's method stands for what the view refers
+      // to, which outlives the call; it invalidates borrows into those
+      // targets but is not itself a borrow that can dangle.
+      if (FactMgr.getLoanMgr().isThisTargetsLoan(L->getID()))
+        return false;
       // Safe C++: the call goes through these very borrows, which stay valid
       // (writing through a borrow invalidates the others, as in Rust). A
       // different borrow, even at an equal path, is still judged below.
