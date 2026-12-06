@@ -1298,6 +1298,44 @@ static bool analyzeNegatedAnd(const Expr *E, bool Negated, ASTContext &Ctx,
   return false;
 }
 
+/// In a chained assignment a = b = x tested for null, every target holds the
+/// tested value once the expression is done. Pushes a fact for each inner
+/// target (the outermost one is the caller's). An inner member path counts
+/// only when no outer target writes its root or a field it is reached
+/// through: in e = e->left = x the store to e makes e->left name another
+/// field.
+static void pushInnerAssignTargets(const BinaryOperator *Outer, bool Negated,
+                                   SmallVectorImpl<ConditionResult> &Results) {
+  SmallVector<const Expr *, 4> OuterTargets{
+      Outer->getLHS()->IgnoreParenImpCasts()};
+  const Expr *Inner =
+      lookThroughPtrToPtrCasts(Outer->getRHS()->IgnoreParenImpCasts());
+  while (const auto *BO = dyn_cast<BinaryOperator>(Inner)) {
+    if (BO->getOpcode() != BO_Assign)
+      break;
+    const Expr *LHS = BO->getLHS()->IgnoreParenImpCasts();
+    auto R = PtrRef::fromExpr(LHS);
+    bool Stable = R && R->getType()->isPointerType();
+    if (Stable && R->Path) {
+      for (const Expr *T : OuterTargets) {
+        if (auto OR = PtrRef::fromExpr(T); OR && OR->VD) {
+          Stable &= OR->VD != R->Path->Root;
+        } else if (OR && OR->Path) {
+          ArrayRef<const FieldDecl *> Through(R->Path->Fields);
+          Stable &=
+              !llvm::is_contained(Through.drop_back(), OR->Path->leafField());
+        } else {
+          Stable = false;
+        }
+      }
+    }
+    if (Stable)
+      Results.push_back({std::move(*R), Negated});
+    OuterTargets.push_back(LHS);
+    Inner = lookThroughPtrToPtrCasts(BO->getRHS()->IgnoreParenImpCasts());
+  }
+}
+
 /// p != nullptr / p == nullptr on a raw pointer, and flag == true / flag != 0
 /// on a guard variable. Returns true when BO was such a comparison.
 static bool analyzeNullCompare(const BinaryOperator *BO, bool Negated,
@@ -1352,8 +1390,10 @@ static bool analyzeNullCompare(const BinaryOperator *BO, bool Negated,
 
       // An assignment in the condition, (p = f()) != nullptr, narrows p.
       if (const auto *AssignBO = dyn_cast<BinaryOperator>(PtrExpr)) {
-        if (AssignBO->getOpcode() == BO_Assign)
+        if (AssignBO->getOpcode() == BO_Assign) {
+          pushInnerAssignTargets(AssignBO, EqNegated, Results);
           PtrExpr = AssignBO->getLHS()->IgnoreParenImpCasts();
+        }
       }
 
       // As on the dereference side, (T*)p != nullptr narrows p.
@@ -1495,8 +1535,10 @@ static void analyzeCondition(const Expr *Cond, ASTContext &Ctx,
 
   // An assignment tested for truth, while ((p = f())), narrows p.
   if (const auto *AssignBO = dyn_cast<BinaryOperator>(E)) {
-    if (AssignBO->getOpcode() == BO_Assign)
+    if (AssignBO->getOpcode() == BO_Assign) {
+      pushInnerAssignTargets(AssignBO, Negated, Results);
       E = AssignBO->getLHS()->IgnoreParenImpCasts();
+    }
   }
 
   if (auto R = smartPtrGetRef(E)) {
@@ -2797,6 +2839,11 @@ private:
   void handleMemberAssign(const BinaryOperator *BO,
                           const MemberAccessPath &LhsPath) {
     const FieldDecl *FD = LhsPath.leafField();
+    // The value is read before the store, so classify it before the store
+    // drops facts it relied on (p->next = p->next->next).
+    std::optional<StoredValue> Value;
+    if (BO->getOpcode() == BO_Assign && FD->getType()->isPointerType())
+      Value = classifyStoredValue(BO->getRHS());
     invalidateMembersWithPrefix(LhsPath);
     if (BO->getOpcode() != BO_Assign)
       return;
@@ -2811,7 +2858,8 @@ private:
     }
     if (!FD->getType()->isPointerType())
       return;
-    bool Narrowed = storePointer(PtrRef{nullptr, LhsPath}, BO->getRHS(), BO);
+    bool Narrowed =
+        storePointer(PtrRef{nullptr, LhsPath}, BO->getRHS(), BO, Value);
     if (Reporting)
       Handler.handleMemberAssignEvidence(
           BO, FD, classifyEvidence(BO->getRHS(), Narrowed));
@@ -2858,6 +2906,11 @@ private:
         if (RHSDRE->getDecl() == VD)
           return;
     }
+    // The value is read before the store, so classify it before the store
+    // drops facts it relied on (e = e->left after a test of e->left).
+    std::optional<StoredValue> Value;
+    if (BO->getOpcode() == BO_Assign)
+      Value = classifyStoredValue(BO->getRHS());
     State.NarrowedVars.erase(VD);
     State.NullableVars.erase(VD);
     forgetFactsAbout(VD);
@@ -2866,35 +2919,37 @@ private:
       recordPointerSource(VD, BO->getRHS());
       recordTernaryPointerGuard(VD, BO->getRHS());
       recordPointerImplication(VD, BO->getRHS());
-      storeToVar(VD, BO->getRHS(), BO);
+      storeToVar(VD, BO->getRHS(), BO, Value);
     }
   }
 
   /// Store RHS into a pointer variable. &local additionally records the
   /// target so a later store through VD can invalidate it.
-  void storeToVar(const VarDecl *VD, const Expr *RHS, const Expr *DiagExpr) {
+  void storeToVar(const VarDecl *VD, const Expr *RHS, const Expr *DiagExpr,
+                  std::optional<StoredValue> Value = std::nullopt) {
     if (const auto *UO = dyn_cast<UnaryOperator>(RHS->IgnoreParenImpCasts()))
       if (UO->getOpcode() == UO_AddrOf) {
         narrowAsAddrOf(VD, UO);
         return;
       }
-    storePointer(PtrRef{VD, std::nullopt}, RHS, DiagExpr);
+    storePointer(PtrRef{VD, std::nullopt}, RHS, DiagExpr, Value);
   }
 
   /// Record Target's facts after it is assigned or initialized from RHS, and
-  /// report a nullable value stored into a declared _Nonnull target. The
+  /// report a nullable value stored into a declared _Nonnull target. Value,
+  /// when given, is RHS classified before the store. The
   /// caller has already dropped Target's old facts. Returns whether Target is
   /// now known non-null: from the value, or, when the value is unknown, from
   /// a _Nonnull declaration.
-  bool storePointer(const PtrRef &Target, const Expr *RHS,
-                    const Expr *DiagExpr) {
+  bool storePointer(const PtrRef &Target, const Expr *RHS, const Expr *DiagExpr,
+                    std::optional<StoredValue> Value = std::nullopt) {
     bool DeclaredNonnull =
         isNonnullType(Target.getType()) ||
         (!Target.VD && Target.Path &&
          unannotatedMeansNonnull(Target.getType(), Target.Path->leafField())) ||
         (Target.VD && !Target.Path && Target.VD->hasGlobalStorage() &&
          unannotatedMeansNonnull(Target.getType(), Target.VD));
-    switch (classifyStoredValue(RHS)) {
+    switch (Value ? *Value : classifyStoredValue(RHS)) {
     case StoredValue::Nullable:
       // A provably nullable value overrides the declared _Nonnull.
       State.markNullable(Target);
