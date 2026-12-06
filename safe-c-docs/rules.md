@@ -71,7 +71,7 @@ shows what they access.
 |---|---|
 | A field pointer is `_Owned`, `_Static`, `_Unchecked` or a function; a struct of borrows is a `_View` | Core (owners) |
 | A global holds no owner and no borrow | GlobalOwn |
-| An owner is moved by use; `_Take` moves one out of a field or variable, leaving null | Core |
+| An owner is moved by use; `_Take` moves one out of a field or variable, leaving null; a counted pointer taken keeps its bounds, and its count stays (null is valid with any count) | Core |
 | An owner is freed, returned or handed on before it ends: at a return, when it is given another value, and when a loop declares it again. A pointer tested null (`if (!p)`, `p == NULL`) holds nothing. `(void)_Take(p)` lets one go on purpose (it leaks, which is not unsafe) | Leak |
 | A struct is freed after what its owning fields hold (each `_Take`n out, set to null, or never set since `calloc`); an owning field is given a value only when it holds nothing (`if (!n->next)`, or after `_Take`); a struct on the stack ends with its owning fields empty. A parameter marked `_Empties` is left that way, which is checked, and its callers know it. On an owner out parameter of a library function (`T *_Owned _Nullable *_Empties p`), the call frees `*p` and leaves it null, as `free(x); x = NULL;` would. Structs the struct embeds count; arrays of owners do not | Leak |
 | A function that takes an owner always takes it | Core |
