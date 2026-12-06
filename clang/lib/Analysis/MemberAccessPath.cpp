@@ -43,8 +43,12 @@ const Expr *clang::ignoreBoundsSafetyWrappers(const Expr *E) {
 
 std::optional<MemberAccessPath> clang::decomposeMemberAccess(
     const Expr *E, llvm::function_ref<const Expr *(const Expr *)> StepThrough,
-    llvm::function_ref<const VarDecl *(const VarDecl *)> RootOf) {
+    llvm::function_ref<const VarDecl *(const VarDecl *)> RootOf,
+    bool AllowSubscripts) {
   llvm::SmallVector<const FieldDecl *, 2> Fields;
+  // Collected leaf first, with Pos counting fields from the leaf until the
+  // path is complete.
+  llvm::SmallVector<MemberAccessPath::Subscript, 0> Subscripts;
   E = ignoreBoundsSafetyWrappers(E);
   while (true) {
     if (const auto *ME = dyn_cast<MemberExpr>(E)) {
@@ -61,6 +65,30 @@ std::optional<MemberAccessPath> clang::decomposeMemberAccess(
       E = ignoreBoundsSafetyWrappers(UO->getSubExpr());
       continue;
     }
+    // An element followed by a field, d->a[i].f: the index must name the
+    // same element wherever the path is compared, so only a local the
+    // caller can see change or a literal is accepted.
+    if (const auto *ASE = dyn_cast<ArraySubscriptExpr>(E);
+        ASE && AllowSubscripts && !Fields.empty()) {
+      const Expr *Idx = ignoreBoundsSafetyWrappers(ASE->getIdx());
+      MemberAccessPath::Subscript S{unsigned(Fields.size()), nullptr, 0};
+      if (const auto *IL = dyn_cast<IntegerLiteral>(Idx)) {
+        if (IL->getValue().getActiveBits() > 62)
+          return std::nullopt;
+        S.Const = int64_t(IL->getValue().getZExtValue());
+      } else if (const auto *DRE = dyn_cast<DeclRefExpr>(Idx)) {
+        const auto *VD = dyn_cast<VarDecl>(DRE->getDecl());
+        if (!VD || !VD->hasLocalStorage() || !VD->getType()->isIntegerType() ||
+            VD->getType().isVolatileQualified())
+          return std::nullopt;
+        S.Var = VD;
+      } else {
+        return std::nullopt;
+      }
+      Subscripts.push_back(S);
+      E = ignoreBoundsSafetyWrappers(ASE->getBase());
+      continue;
+    }
     if (StepThrough && !Fields.empty())
       if (const Expr *Next = StepThrough(E)) {
         E = Next;
@@ -73,6 +101,10 @@ std::optional<MemberAccessPath> clang::decomposeMemberAccess(
   std::reverse(Fields.begin(), Fields.end());
   MemberAccessPath Path;
   Path.Fields = std::move(Fields);
+  for (auto &S : Subscripts)
+    S.Pos = Path.Fields.size() - S.Pos;
+  std::reverse(Subscripts.begin(), Subscripts.end());
+  Path.Subscripts = std::move(Subscripts);
   if (isa<CXXThisExpr>(E)) {
     Path.Root = nullptr;
   } else if (const auto *DRE = dyn_cast<DeclRefExpr>(E)) {

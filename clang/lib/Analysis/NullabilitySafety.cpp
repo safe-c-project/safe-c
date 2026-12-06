@@ -141,9 +141,16 @@ static std::optional<MemberAccessPath> decomposeAccess(const Expr *E) {
       },
       // A local smart pointer reference roots its paths at its referent, as
       // PtrRef::fromExpr does for the reference itself.
-      [](const VarDecl *VD) { return resolveSmartPtrReference(VD); });
+      [](const VarDecl *VD) { return resolveSmartPtrReference(VD); },
+      /*AllowSubscripts=*/true);
 }
 
+/// Whether Path starts at VD or indexes an element with it.
+static bool pathMentions(const MemberAccessPath &Path, const VarDecl *VD) {
+  return Path.Root == VD || llvm::any_of(Path.Subscripts, [VD](const auto &S) {
+           return S.Var == VD;
+         });
+}
 
 //===----------------------------------------------------------------------===//
 // Lattice
@@ -1824,6 +1831,21 @@ public:
     if (auto LhsPath = decomposeAccess(LHS))
       handleMemberAssign(BO, *LhsPath);
 
+    // A struct stored through a pointer (*pc = s) may be any element.
+    if (LHS->getType()->isRecordType() && !isa<DeclRefExpr>(LHS))
+      invalidateElementPaths(nullptr);
+    // A whole element stored, d->a[j] = s: any index may be j, so facts
+    // reached through d->a go, and d->a itself keeps its own.
+    if (const auto *ASE = dyn_cast<ArraySubscriptExpr>(LHS);
+        ASE && ASE->getType()->isRecordType()) {
+      const Expr *Base = ignoreBoundsSafetyWrappers(ASE->getBase());
+      if (auto BasePath = decomposeAccess(Base))
+        forgetSmartPtrFacts(PtrRef{nullptr, *BasePath});
+      else if (const auto *DRE = dyn_cast<DeclRefExpr>(Base))
+        if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl()))
+          invalidateMembersFor(VD);
+    }
+
     if (const auto *DRE = dyn_cast<DeclRefExpr>(LHS))
       if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl()))
         handleVarAssign(BO, VD);
@@ -1833,6 +1855,15 @@ public:
   void VisitUnaryOperator(const UnaryOperator *UO) {
     if (UO->getOpcode() == UO_Deref)
       checkPointerOperandDeref(UO, UO->getSubExpr());
+
+    // &i lets a store the flow does not see change an index: elements it
+    // picked are no longer known.
+    if (UO->getOpcode() == UO_AddrOf)
+      if (const auto *DRE =
+              dyn_cast<DeclRefExpr>(UO->getSubExpr()->IgnoreParenImpCasts()))
+        if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl());
+            VD && VD->getType()->isIntegerType())
+          invalidateMembersFor(VD);
 
     // p++ / --p: arithmetic on a nullable pointer warns, and the pointer now
     // points elsewhere so every fact about its old value is dropped.
@@ -1847,6 +1878,8 @@ public:
           } else if (VD->getType()->isIntegerType()) {
             // A guard flag that changes value no longer encodes the check.
             State.BoolGuards.erase(PtrRef::var(VD));
+            // An index that changes names another element.
+            invalidateMembersFor(VD);
           }
         }
       } else if (auto Path = decomposeAccess(SubExpr)) {
@@ -2845,6 +2878,7 @@ private:
     if (BO->getOpcode() == BO_Assign && FD->getType()->isPointerType())
       Value = classifyStoredValue(BO->getRHS());
     invalidateMembersWithPrefix(LhsPath);
+    invalidateElementPaths(FD);
     if (BO->getOpcode() != BO_Assign)
       return;
     // A guard field (d.ok = p != nullptr) records its facts like a guard
@@ -2873,6 +2907,7 @@ private:
     // new value encodes (ok = p != NULL), or nothing.
     if (VD->getType()->isIntegerType()) {
       State.BoolGuards.erase(PtrRef::var(VD));
+      invalidateMembersFor(VD);
       if (BO->getOpcode() == BO_Assign) {
         SmallVector<ConditionResult, 2> Facts;
         computeGuardFacts(BO->getRHS(), Ctx, State.BoolGuards, Facts);
@@ -3257,7 +3292,8 @@ private:
   void invalidateBoolGuardsFor(const VarDecl *VD) {
     State.BoolGuards.remove_if([VD](const auto &Entry) {
       return llvm::any_of(Entry.second, [VD](const ConditionResult &CR) {
-        return CR.Ref.VD == VD || (CR.Ref.Path && CR.Ref.Path->Root == VD);
+        return CR.Ref.VD == VD ||
+               (CR.Ref.Path && pathMentions(*CR.Ref.Path, VD));
       });
     });
   }
@@ -3347,10 +3383,11 @@ private:
     return It != State.Aliases.end() ? It->second : VD;
   }
 
-  /// Drop every narrowed/nullable member path and member alias rooted at VD.
+  /// Drop every narrowed/nullable member path and member alias rooted at VD
+  /// or indexed by it.
   void invalidateMembersFor(const VarDecl *VD) {
     auto RootedAtVD = [VD](const MemberAccessPath &Path) {
-      return Path.Root == VD;
+      return pathMentions(Path, VD);
     };
     State.NarrowedMembers.remove_if(RootedAtVD);
     State.NullableMembers.remove_if(RootedAtVD);
@@ -3410,6 +3447,26 @@ private:
 
   /// Drop every narrowed/nullable member path under Prefix: assigning
   /// var.inner invalidates var.inner.x, var.inner.y, and so on.
+  /// Drop facts about element paths (d->a[i].z) that go through FD, or all
+  /// of them when FD is null. Another pointer to the same element (pc =
+  /// &d->a[i]; pc->z = 0) shares no root with the path, so a store is matched
+  /// by field instead.
+  void invalidateElementPaths(const FieldDecl *FD) {
+    auto Reaches = [FD](const MemberAccessPath &P) {
+      return !P.Subscripts.empty() && (!FD || llvm::is_contained(P.Fields, FD));
+    };
+    State.NarrowedMembers.remove_if(Reaches);
+    State.NullableMembers.remove_if(Reaches);
+    State.MemberAliases.remove_if(
+        [&](const auto &Entry) { return Reaches(Entry.second); });
+    State.BoolGuards.remove_if([&](const auto &Entry) {
+      return (Entry.first.Path && Reaches(*Entry.first.Path)) ||
+             llvm::any_of(Entry.second, [&](const ConditionResult &CR) {
+               return CR.Ref.Path && Reaches(*CR.Ref.Path);
+             });
+    });
+  }
+
   void invalidateMembersWithPrefix(const MemberAccessPath &Prefix) {
     auto HasPrefix = [&Prefix](const MemberAccessPath &Path) {
       return pathHasPrefix(Path, Prefix);
