@@ -15,3 +15,5 @@ struct node { struct node *_Owned next; };
 __unsafe void take_nonnull(struct node *n) {
   free_b((struct bridge *_Owned)_Take(n->next)); // expected-error {{'_Take' leaves null behind, so 'next' must be declared '_Nullable'}}
 }
+// The file has ordinary errors, so the flow checks skip the bodies that hold them and say so.
+// expected-note@* {{2 function bodies with errors were not checked for nullable pointers, locks or lifetimes}}

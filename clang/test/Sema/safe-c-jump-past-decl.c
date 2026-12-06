@@ -64,3 +64,5 @@ void in_braces(int k) {
     break;
   }
 }
+// The file has ordinary errors, so the flow checks skip the bodies that hold them and say so.
+// expected-note@* {{4 function bodies with errors were not checked for nullable pointers, locks or lifetimes}}

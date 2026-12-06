@@ -18514,6 +18514,10 @@ Decl *Sema::ActOnStartOfFunctionDef(Scope *FnBodyScope, Decl *D,
     return D;
   }
 
+  if (getLangOpts().SafeC || getLangOpts().SafeCXX)
+    safeC().BodyErrorMarks[D] = {getDiagnostics().getNumErrors(),
+                                 NumSafeCSafetyErrors};
+
   FunctionDecl *FD = nullptr;
 
   if (FunctionTemplateDecl *FunTmpl = dyn_cast<FunctionTemplateDecl>(D))
@@ -19402,7 +19406,24 @@ Decl *Sema::ActOnFinishFunctionBody(Decl *dcl, Stmt *Body, bool IsInstantiation,
           getDiagnostics().getSuppressAllDiagnostics()) {
         DiscardCleanupsInEvaluationContext();
       }
-      if (!hasUncompilableErrorOccurred() && !isa<FunctionTemplateDecl>(dcl)) {
+      // Safe C: one error in a file must not hide the flow checks' errors in
+      // every other function (it hid 2,400 in one port), so a body with no
+      // error of its own is still checked.
+      bool FlowChecked = false;
+      if (getLangOpts().SafeC || getLangOpts().SafeCXX) {
+        SafeCState &St = safeC();
+        auto Mark = St.BodyErrorMarks.find(dcl);
+        if (Mark == St.BodyErrorMarks.end() ||
+            getDiagnostics().getNumErrors() - Mark->second.first !=
+                NumSafeCSafetyErrors - Mark->second.second)
+          St.BodiesNotFlowChecked.insert(FD ? FD : dcl);
+        if (Mark != St.BodyErrorMarks.end())
+          St.BodyErrorMarks.erase(Mark);
+        FlowChecked = hasUncompilableErrorOccurred() &&
+                      St.flowChecked(*this, FD ? FD : dcl);
+      }
+      if ((!hasUncompilableErrorOccurred() || FlowChecked) &&
+          !isa<FunctionTemplateDecl>(dcl)) {
         // Since the body is valid, issue any analysis-based warnings that are
         // enabled.
         ActivePolicy = &WP;
