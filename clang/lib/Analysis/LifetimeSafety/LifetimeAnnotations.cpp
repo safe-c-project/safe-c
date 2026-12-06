@@ -204,6 +204,13 @@ bool isSafeCXXViewClass(const CXXRecordDecl *RD) {
          RD->hasAttr<PointerAttr>() && !isInStlNamespace(RD);
 }
 
+bool isSafeCXXViewMethodAssign(const FunctionDecl *FD) {
+  const auto *MD = dyn_cast_or_null<CXXMethodDecl>(FD);
+  return MD && MD->getOverloadedOperator() == OO_Equal &&
+         isSafeCXXViewClass(MD->getParent()) && MD->isUserProvided() &&
+         !MD->isCopyAssignmentOperator() && !MD->isMoveAssignmentOperator();
+}
+
 // The std containers that may hold views, and std::span, which views them.
 // A map or set is not one: its lookups hash or compare elements through user
 // code the checker does not follow. A list is not one either: nothing needs

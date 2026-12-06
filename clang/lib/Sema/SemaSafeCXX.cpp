@@ -3030,7 +3030,8 @@ public:
         AllowedLambdas.insert(LE);
     checkBorrowTemporary(CE);
     if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(CE);
-        OC && OC->getOperator() == OO_Equal && OC->getNumArgs() == 2)
+        OC && OC->getOperator() == OO_Equal && OC->getNumArgs() == 2 &&
+        !lifetimes::isSafeCXXViewMethodAssign(OC->getDirectCallee()))
       checkViewFieldAssign(OC->getArg(0), OC->getOperatorLoc());
     if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(CE))
       checkStringSubscript(OC);
@@ -4141,8 +4142,16 @@ void clang::SafeCXXCheckRecord(Sema &S, const CXXRecordDecl *RD) {
       if (C->isCopyOrMoveConstructor() && C->isUserProvided())
         Plain(C->getLocation(), "a copy or move constructor in a view class");
     for (const CXXMethodDecl *M : RD->methods()) {
+      // operator=(c) from a value that holds no borrow (an output iterator
+      // appending c) is an ordinary method: it cannot change what the view
+      // borrows, since assigning a borrow field is refused outside the
+      // constructor.
       if (M->getOverloadedOperator() == OO_Equal && !M->isImplicit() &&
-          !M->isDefaulted())
+          !M->isDefaulted() &&
+          (M->isCopyAssignmentOperator() || M->isMoveAssignmentOperator() ||
+           M->getNumParams() != 1 ||
+           containsBorrow(
+               M->getParamDecl(0)->getType().getNonReferenceType())))
         Plain(M->getLocation(), "an assignment operator in a view class");
       if (M->isVirtual())
         Plain(M->getLocation(), "a virtual method in a view class");

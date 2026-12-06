@@ -1274,6 +1274,13 @@ void FactsGenerator::VisitCXXOperatorCallExpr(const CXXOperatorCallExpr *OCE) {
       handleFunctionCall(OCE);
       return;
     }
+    // Safe C++: a view class's operator= from a value that holds no borrow
+    // (an output iterator's `*it = c`) is a method writing through the view,
+    // not a rebinding; Sema refuses any other.
+    if (isSafeCXXViewMethodAssign(OCE->getDirectCallee())) {
+      handleFunctionCall(OCE);
+      return;
+    }
     if (LHSTy->isPointerOrReferenceType() || isGslPointerType(LHSTy) ||
         isGslOwnerType(LHSTy)) {
       handleAssignment(OCE, OCE->getArg(0), OCE->getArg(1));
