@@ -17,3 +17,5 @@ void g(struct handle *h0) {
   struct handle *h = h0;
   h++; // expected-error {{arithmetic on a pointer to an incomplete type 'struct handle'}}
 }
+// The file has ordinary errors, so the flow checks skip the bodies that hold them and say so.
+// expected-note@* {{1 function body with errors was not checked for nullable pointers, locks or lifetimes}}

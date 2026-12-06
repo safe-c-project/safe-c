@@ -247,6 +247,8 @@ int main(int argc, char **argv) {
   return 0;
 }
 
+// The file has ordinary errors: the flow checks skip the bodies that hold them and say so.
+// expected-note@* {{1 function body with errors was not checked for nullable pointers, locks or lifetimes}}
 //--- mainconst.c
 // main's argument strings are read only in every spelling (round 9: z14 wrote
 // them through a helper, z16 with memcpy).
@@ -269,6 +271,8 @@ int main(int argc, char **argv) {
 void f(char *__counted_by(n) d, size_t n) { strcpy(d, "a"); } // expected-error {{'strcpy' is unavailable}}
 // expected-note@*:* {{has been explicitly marked unavailable here}}
 
+// The file has ordinary errors: the flow checks skip the bodies that hold them and say so.
+// expected-note@* {{1 function body with errors was not checked for nullable pointers, locks or lifetimes}}
 //--- search.c
 // What a library search returns points into what it searched: const when that
 // is const, however the result is passed on (round 10: q11, q43).

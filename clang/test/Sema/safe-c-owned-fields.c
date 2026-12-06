@@ -89,3 +89,7 @@ void open_reader(struct reader * r) {
   r->f = fopen("x", "r");
   r->items = (struct list){0, 0};
 }
+// The file has ordinary errors: the flow checks skip the bodies that hold them and say so.
+// expected-note@* {{1 function body with errors was not checked for nullable pointers, locks or lifetimes}}
+// The file has ordinary errors: the flow checks skip the bodies that hold them and say so.
+// off-note@* {{1 function body with errors was not checked for nullable pointers, locks or lifetimes}}

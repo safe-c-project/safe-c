@@ -10,3 +10,5 @@ int h(void) {
   p += g(); // expected-error-re {{invalid operands to binary expression ('int *__bidi_indexable{{.*}}' and 'int *__single{{.*}}')}}
   return 0;
 }
+// The file has ordinary errors, so the flow checks skip the bodies that hold them and say so.
+// expected-note@* {{1 function body with errors was not checked for nullable pointers, locks or lifetimes}}

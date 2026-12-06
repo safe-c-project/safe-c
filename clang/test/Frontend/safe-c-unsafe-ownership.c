@@ -77,3 +77,5 @@ void twice(int *_Owned p) {
 //--- trusted.c
 // '_Trusted' was merged into a function's '__unsafe'; it is no longer defined.
 _Trusted void old(int *p) { (void)p; } // expected-error {{unknown type name '_Trusted'}}
+// The file has ordinary errors, so the flow checks skip the bodies that hold them and say so.
+// expected-note@* {{1 function body with errors was not checked for nullable pointers, locks or lifetimes}}

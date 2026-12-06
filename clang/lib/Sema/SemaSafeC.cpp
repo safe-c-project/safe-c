@@ -567,6 +567,18 @@ static Sema::SemaDiagnosticBuilder safeCHardError(Sema &S, SourceLocation Loc,
                          DiagnosticIDs::CLASS_ERROR)));
 }
 
+bool SafeCState::flowChecked(const Sema &S, const Decl *D) {
+  if (!S.getLangOpts().SafeC && !S.getLangOpts().SafeCXX)
+    return false;
+  // After a fatal error (the error limit) nothing more is reported, so which
+  // bodies are free of errors is not known.
+  if (S.getDiagnostics().hasFatalErrorOccurred())
+    return false;
+  if (D->isInvalidDecl())
+    BodiesNotFlowChecked.insert(D);
+  return !BodiesNotFlowChecked.contains(D);
+}
+
 Sema::SemaDiagnosticBuilder Sema::SafeCDiag(SourceLocation Loc,
                                             StringRef Key) {
   const SafeCDiagInfo &D = safeCDiagInfo(Key);

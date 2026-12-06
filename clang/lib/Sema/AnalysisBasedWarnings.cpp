@@ -14,6 +14,7 @@
 
 #include "clang/Sema/AnalysisBasedWarnings.h"
 // TO_UPSTREAM(BoundsSafety)
+#include "SafeCState.h"
 #include "SemaLifetimeSafety.h"
 #include "SemaSafeCXX.h"
 #include "TypeLocBuilder.h"
@@ -3825,7 +3826,8 @@ static bool shouldSkipAnalysisForDecl(Sema &S, const Decl *D) {
 
 static void
 LifetimeSafetyTUAnalysis(Sema &S, TranslationUnitDecl *TU,
-                         clang::lifetimes::LifetimeSafetyStats &LSStats) {
+                         clang::lifetimes::LifetimeSafetyStats &LSStats,
+                         bool OnlyCleanBodies) {
   llvm::TimeTraceScope TimeProfile("LifetimeSafetyTUAnalysis");
   CallGraph CG;
   CG.addToCallGraph(TU);
@@ -3837,6 +3839,8 @@ LifetimeSafetyTUAnalysis(Sema &S, TranslationUnitDecl *TU,
       continue;
     const FunctionDecl *FD = CanonicalFD->getDefinition();
     if (!FD)
+      continue;
+    if (OnlyCleanBodies && !S.safeC().flowChecked(S, FD))
       continue;
     AnalysisDeclContext AC(nullptr, FD);
     setLifetimeSafetyCFGBuildOptions(AC);
@@ -4068,19 +4072,20 @@ public:
 
 /// Run flow-sensitive nullability analysis over the entire TU, callees before
 /// callers (see runNullabilitySafetyOnTU).
-static void NullabilitySafetyTUAnalysis(Sema &S, TranslationUnitDecl *TU) {
+static void NullabilitySafetyTUAnalysis(Sema &S, TranslationUnitDecl *TU,
+                                        bool OnlyCleanBodies) {
   llvm::TimeTraceScope TimeProfile("NullabilitySafetyTUAnalysis");
   NullabilitySafetyReporter Reporter(S);
   bool SkipSystemHeaders = S.getDiagnostics().getSuppressSystemWarnings();
   NullabilitySafetyOptions Options =
       NullabilitySafetyOptions::fromLangOptions(S.getLangOpts());
   Options.AssumeNonnullDefs = &S.NullabilitySafetyAssumeNonnullDefs;
-  runNullabilitySafetyOnTU(
-      TU, Reporter, Options,
-      [&](const Decl *Def) {
-        return !SkipSystemHeaders ||
-               !S.SourceMgr.isInSystemHeader(Def->getLocation());
-      });
+  runNullabilitySafetyOnTU(TU, Reporter, Options, [&](const Decl *Def) {
+    if (OnlyCleanBodies && !S.safeC().flowChecked(S, Def))
+      return false;
+    return !SkipSystemHeaders ||
+           !S.SourceMgr.isInSystemHeader(Def->getLocation());
+  });
 }
 
 } // anonymous namespace
@@ -4092,9 +4097,27 @@ void clang::sema::AnalysisBasedWarnings::IssueWarnings(
 
   DiagnosticsEngine &Diags = S.getDiagnostics();
 
-  if (S.hasUncompilableErrorOccurred() ||
-      (Diags.getIgnoreAllWarnings() && !S.getLangOpts().SafeC &&
-       !S.getLangOpts().SafeCXX))
+  // Safe C and Safe C++ still flow-check the bodies that had no error of
+  // their own, and say how many were left out, so that an error count taken
+  // while another error is left is never silently too low.
+  const bool Safe = S.getLangOpts().SafeC || S.getLangOpts().SafeCXX;
+  const bool OnlyCleanBodies = Safe && S.hasUncompilableErrorOccurred();
+  if (OnlyCleanBodies && !Diags.hasFatalErrorOccurred()) {
+    unsigned Left = S.safeC().BodiesNotFlowChecked.size();
+    if (Left) {
+      // (A note is dropped with the diagnostic before it, if that was.)
+      Diags.setLastDiagnosticIgnored(false);
+      S.Diag(SourceLocation(),
+             Diags.getCustomDiagID(
+                 DiagnosticsEngine::Note,
+                 "%0 function %plural{1:body|:bodies}0 with errors "
+                 "%plural{1:was|:were}0 not checked for nullable pointers, "
+                 "locks or lifetimes, and may have more errors"))
+          << Left;
+    }
+  }
+  if ((S.hasUncompilableErrorOccurred() && !OnlyCleanBodies) ||
+      Diags.hasFatalErrorOccurred() || (Diags.getIgnoreAllWarnings() && !Safe))
     // exit if having uncompilable errors or ignoring all warnings:
     return;
 
@@ -4102,7 +4125,7 @@ void clang::sema::AnalysisBasedWarnings::IssueWarnings(
   // the '-Wunsafe-buffer-usage' analysis is performed at the end of the
   // translation unit. Otherwise, the analysis is more efficiently performed at
   // the end of each Decl during parsing.
-  if (shouldEmitUnsafeBufferUsageSuggestions(S)) {
+  if (shouldEmitUnsafeBufferUsageSuggestions(S) && !OnlyCleanBodies) {
     UnsafeBufferUsageReporter R(S, /*SuggestSuggestions=*/false);
 
     // The Callback function that performs analyses:
@@ -4128,14 +4151,14 @@ void clang::sema::AnalysisBasedWarnings::IssueWarnings(
   }
 
   if (lifetimes::IsLifetimeSafetyEnabled(S, TU))
-    LifetimeSafetyTUAnalysis(S, TU, LSStats);
+    LifetimeSafetyTUAnalysis(S, TU, LSStats, OnlyCleanBodies);
 
   // Run whenever -fnullability-safety is on, without first checking whether
   // the warnings are enabled: diagnostic state at an invalid SourceLocation
   // reflects only the command line and would miss warnings re-enabled by a
   // pragma. Each diagnostic is still filtered at its own location.
   if (S.getLangOpts().NullabilitySafety)
-    NullabilitySafetyTUAnalysis(S, TU);
+    NullabilitySafetyTUAnalysis(S, TU, OnlyCleanBodies);
 }
 
 void clang::sema::AnalysisBasedWarnings::IssueWarningsForImplicitFunction(
@@ -4150,7 +4173,8 @@ void clang::sema::AnalysisBasedWarnings::IssueWarningsForImplicitFunction(
   // such definitions are reached only via the call-graph walk, not here.
   if (!lifetimes::IsLifetimeSafetyEnabled(S, D))
     return;
-  if (shouldSkipAnalysisForDecl(S, D) || S.hasUncompilableErrorOccurred())
+  if (shouldSkipAnalysisForDecl(S, D) ||
+      (S.hasUncompilableErrorOccurred() && !S.safeC().flowChecked(S, D)))
     return;
 
   // A synthesized constructor can only dangle a field through an NSDMI, so skip
@@ -4192,7 +4216,7 @@ void clang::sema::AnalysisBasedWarnings::IssueWarnings(
   if (shouldSkipAnalysisForDecl(S, D))
     return;
 
-  if (S.hasUncompilableErrorOccurred()) {
+  if (S.hasUncompilableErrorOccurred() && !S.safeC().flowChecked(S, D)) {
     // Flush out any possibly unreachable diagnostics.
     flushDiagnostics(S, fscope);
     return;
