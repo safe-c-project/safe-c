@@ -903,28 +903,34 @@ void FactsGenerator::VisitMemberExpr(const MemberExpr *ME) {
   if (const auto *Field = dyn_cast<FieldDecl>(MD);
       Field && AC.getASTContext().getLangOpts().SafeCXX &&
       !isa<CXXThisExpr>(ME->getBase()->IgnoreParenImpCasts()) &&
-      isSafeCXXViewClass(dyn_cast<CXXRecordDecl>(Field->getParent())))
-    if (std::optional<unsigned> Param = getFieldLifetimeParam(Field)) {
-      OriginList *Dst = getOriginsList(*ME);
-      OriginList *Src = getOriginsList(*ME->getBase());
-      OriginList *Value = Src ? Src->peelOuterOrigin() : nullptr;
-      if (Dst && Value) {
-        OriginID P = paramOrigin(Value->getOuterOriginID(), *Param);
-        if (Field->getType()->isReferenceType()) {
-          CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
-              Dst->getOuterOriginID(), P, /*Kill=*/true));
-          return;
-        }
+      isSafeCXXViewClass(dyn_cast<CXXRecordDecl>(Field->getParent()))) {
+    std::optional<unsigned> Param = getFieldLifetimeParam(Field);
+    OriginList *Dst = getOriginsList(*ME);
+    OriginList *Src = getOriginsList(*ME->getBase());
+    OriginList *Value = Src ? Src->peelOuterOrigin() : nullptr;
+    if (Dst && Value) {
+      // A field without a lifetime parameter (read by the class's own code
+      // from another object of the class) holds what that object borrows,
+      // anywhere inside, as its methods' results do.
+      OriginID P = Param ? paramOrigin(Value->getOuterOriginID(), *Param)
+                         : Value->getOuterOriginID();
+      bool Inside = !Param;
+      if (Field->getType()->isReferenceType()) {
         CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
-            Dst->getOuterOriginID(), Src->getOuterOriginID(),
-            /*Kill=*/true, /*Interior=*/false, Field));
-        for (OriginList *L = Dst->peelOuterOrigin(); L;
-             L = L->peelOuterOrigin())
-          CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
-              L->getOuterOriginID(), P, /*Kill=*/true));
+            Dst->getOuterOriginID(), P, /*Kill=*/true, Inside, nullptr,
+            /*AnyDepth=*/Inside));
         return;
       }
+      CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+          Dst->getOuterOriginID(), Src->getOuterOriginID(),
+          /*Kill=*/true, /*Interior=*/false, Field));
+      for (OriginList *L = Dst->peelOuterOrigin(); L; L = L->peelOuterOrigin())
+        CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+            L->getOuterOriginID(), P, /*Kill=*/true, Inside, nullptr,
+            /*AnyDepth=*/Inside));
+      return;
     }
+  }
   if (isa<FieldDecl>(MD) && doesDeclHaveStorage(MD)) {
     assert(ME->isGLValue() && "Field member should be GL value");
     OriginList *Dst = getOriginsList(*ME);

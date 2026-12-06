@@ -119,6 +119,9 @@ A class marked `[[gsl::Pointer]]` may hold references, views and iterators. The 
 `string_view`: the view may not outlive what it refers to, and changing that object ends the view. A view class has no
 destructor and no assignment operator.
 
+The class's own methods may read the fields of another object of the class (`other.p_`); the value read borrows what
+that object borrows, as a method's result would.
+
 ### Containers of views
 
 `std::optional`, `std::vector`, `std::array` and `std::deque` may hold views: `std::string_view`, `std::span`, view

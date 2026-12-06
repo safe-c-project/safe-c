@@ -2063,8 +2063,10 @@ public:
         containsBorrow(F->getType()) &&
         !isa<CXXThisExpr>(ME->getBase()->IgnoreParenImpCasts()) &&
         // A [[clang::lifetime(p)]] field is read as what the object borrows
-        // under p.
-        !lifetimes::getFieldLifetimeParam(F))
+        // under p; inside the class, any field is read as everything the
+        // object borrows.
+        !lifetimes::getFieldLifetimeParam(F) &&
+        !isMemberOf(cast<CXXRecordDecl>(F->getParent())))
       ban(S, ME->getMemberLoc(), "reading a view class's borrow from outside",
           "add a method that returns it");
     if (const auto *F = dyn_cast<FieldDecl>(ME->getMemberDecl());
