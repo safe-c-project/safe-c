@@ -24,6 +24,7 @@
 #include "clang/AST/Attr.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/ExprCXX.h"
+#include "clang/AST/ParentMap.h"
 #include "clang/AST/RecursiveASTVisitor.h"
 #include "clang/AST/StmtCXX.h"
 #include "clang/Analysis/Analyses/LifetimeSafety/LifetimeAnnotations.h"
@@ -488,6 +489,113 @@ static bool viewPointsAtConst(QualType T) {
 // A non-const reference to something holding a borrow (string_view&,
 // iterator&): writing through it gives the caller's variable a new borrow
 // the caller's checker never sees.
+// A forwarding reference parameter (T&& of the function template's own T,
+// deduced as an lvalue iterator, as in format_to(OutputIt&& out)) that the
+// body never changes gives the callee nothing a by-value copy would not: the
+// caller's variable is read, not rebound to a shorter borrow.
+static bool isForwardingRefParam(const FunctionDecl *FD, unsigned I);
+
+// Whether \p Use, a use of a forwarding reference parameter, only reads it:
+// copied, read as a value, a const method or operator called on it, or passed
+// by value, by const reference, or on to another forwarding reference (which
+// is checked where that template is instantiated). Anything else may change it.
+static bool onlyReads(Sema &S, const ParentMap &PM, const Expr *Use) {
+  const Stmt *Cur = Use;
+  const Stmt *Up = PM.getParent(Cur);
+  while (Up && (isa<ParenExpr>(Up) ||
+                (isa<ImplicitCastExpr>(Up) &&
+                 cast<ImplicitCastExpr>(Up)->getCastKind() == CK_NoOp))) {
+    Cur = Up;
+    Up = PM.getParent(Cur);
+  }
+  if (!Up)
+    return false;
+  if (const auto *ICE = dyn_cast<ImplicitCastExpr>(Up))
+    return ICE->getCastKind() == CK_LValueToRValue;
+  auto ReadsParam = [&](const FunctionDecl *Callee, unsigned I) {
+    if (!Callee || I >= Callee->getNumParams())
+      return false;
+    QualType T = Callee->getParamDecl(I)->getType();
+    // A library or __unsafe callee is not checked, and std::move(it) = x
+    // writes through its forwarding reference.
+    return !T->isReferenceType() ||
+           T.getNonReferenceType().isConstQualified() ||
+           (isForwardingRefParam(Callee, I) && !isSuppressed(Callee) &&
+            !isTrusted(S, Callee->getLocation()));
+  };
+  auto ArgIndex = [&](ArrayRef<const Expr *> Args) -> std::optional<unsigned> {
+    for (unsigned I = 0; I < Args.size(); ++I)
+      if (Args[I] == Cur)
+        return I;
+    return std::nullopt;
+  };
+  if (const auto *CE = dyn_cast<CXXConstructExpr>(Up)) {
+    std::optional<unsigned> I =
+        ArgIndex(ArrayRef(CE->getArgs(), CE->getNumArgs()));
+    return I && ReadsParam(CE->getConstructor(), *I);
+  }
+  if (const auto *MC = dyn_cast<CXXMemberCallExpr>(Up)) {
+    if (MC->getImplicitObjectArgument() == Cur)
+      return MC->getMethodDecl() && MC->getMethodDecl()->isConst();
+    std::optional<unsigned> I =
+        ArgIndex(ArrayRef(MC->getArgs(), MC->getNumArgs()));
+    return I && ReadsParam(MC->getDirectCallee(), *I);
+  }
+  if (const auto *CE = dyn_cast<CallExpr>(Up)) {
+    std::optional<unsigned> I =
+        ArgIndex(ArrayRef(CE->getArgs(), CE->getNumArgs()));
+    if (!I)
+      return false;
+    const auto *MD = dyn_cast_or_null<CXXMethodDecl>(CE->getDirectCallee());
+    if (isa<CXXOperatorCallExpr>(CE) && MD && MD->isInstance())
+      return *I == 0 ? MD->isConst() : ReadsParam(MD, *I - 1);
+    return ReadsParam(CE->getDirectCallee(), *I);
+  }
+  return false;
+}
+
+static bool isUnchangedForwardingRef(Sema &S, const FunctionDecl *FD,
+                                     const ParmVarDecl *P) {
+  if (!FD->getBody() || isSuppressed(FD) ||
+      !isForwardingRefParam(FD, P->getFunctionScopeIndex()))
+    return false;
+  ParentMap PM(FD->getBody());
+  struct Uses : RecursiveASTVisitor<Uses> {
+    const ParmVarDecl *P;
+    llvm::SmallVector<const DeclRefExpr *, 4> Found;
+    bool VisitDeclRefExpr(DeclRefExpr *E) {
+      if (E->getDecl() == P)
+        Found.push_back(E);
+      return true;
+    }
+  } V;
+  V.P = P;
+  V.TraverseStmt(FD->getBody());
+  return llvm::all_of(
+      V.Found, [&](const DeclRefExpr *E) { return onlyReads(S, PM, E); });
+}
+
+// Parameter \p I of \p FD was written T&& for the function template's own T.
+static bool isForwardingRefParam(const FunctionDecl *FD, unsigned I) {
+  const FunctionDecl *Pattern = FD->getTemplateInstantiationPattern();
+  if (!Pattern)
+    Pattern = FD;
+  const FunctionTemplateDecl *FTD = Pattern->getDescribedFunctionTemplate();
+  if (!FTD)
+    return false;
+  // Parameters before the first pack match the pattern's one to one.
+  for (unsigned J = 0; J <= I; ++J)
+    if (J >= Pattern->getNumParams() ||
+        Pattern->getParamDecl(J)->isParameterPack())
+      return false;
+  QualType PT = Pattern->getParamDecl(I)->getType();
+  const auto *RR = dyn_cast<RValueReferenceType>(PT.getTypePtr());
+  if (!RR || PT.hasQualifiers() || RR->getPointeeType().hasQualifiers())
+    return false;
+  const auto *TTP = dyn_cast<TemplateTypeParmType>(RR->getPointeeType());
+  return TTP && TTP->getDepth() == FTD->getTemplateParameters()->getDepth();
+}
+
 static bool isMutableBorrowRef(QualType T) {
   if (!T->isReferenceType())
     return false;
@@ -3945,7 +4053,8 @@ void clang::SafeCXXCheckFunction(Sema &S, const Decl *D,
           "the borrow checker does not see implicit conversions; write a named "
           "method");
     for (const ParmVarDecl *P : FD->parameters())
-      if (isMutableBorrowRef(P->getType()))
+      if (isMutableBorrowRef(P->getType()) &&
+          !isUnchangedForwardingRef(S, FD, P))
         ban(S, P->getLocation(),
             "a parameter that is a non-const reference to a reference, "
             "pointer, view or iterator",
