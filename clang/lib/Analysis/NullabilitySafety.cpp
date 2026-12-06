@@ -520,6 +520,13 @@ static const Expr *ignoreExplicitBoolCast(const Expr *E) {
 /// yield a null result and dynamic_cast<T*>(p)->f must still warn.
 static const Expr *lookThroughPtrToPtrCasts(const Expr *E) {
   while (true) {
+    // (check(p), p): the CFG runs the left side first, so the value is p
+    // as the flow knows it after the check.
+    if (const auto *BO = dyn_cast<BinaryOperator>(E);
+        BO && BO->getOpcode() == BO_Comma) {
+      E = BO->getRHS()->IgnoreParenImpCasts();
+      continue;
+    }
     // Bounds-safety terminator conversions keep the pointer value (null in,
     // null out), so a narrowed operand stays narrowed through them.
     if (const auto *TI = dyn_cast<TerminatedByToIndexableExpr>(E)) {
@@ -3555,6 +3562,10 @@ private:
       return isExprNullable(TI->getPointer(), ExplicitOnly, MustOnly);
     if (const auto *TF = dyn_cast<TerminatedByFromIndexableExpr>(E))
       return isExprNullable(TF->getPointer(), ExplicitOnly, MustOnly);
+    // (check(p), p) has the value of p; see lookThroughPtrToPtrCasts.
+    if (const auto *BO = dyn_cast<BinaryOperator>(E);
+        BO && BO->getOpcode() == BO_Comma)
+      return isExprNullable(BO->getRHS(), ExplicitOnly, MustOnly);
     // Null pointer constants (nullptr, NULL, (T*)0) are always nullable.
     // The common type of a ternary like cond ? p : (T*)0 may strip the
     // qualifier, so the arm is judged directly rather than by the
