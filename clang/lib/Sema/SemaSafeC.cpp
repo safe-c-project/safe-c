@@ -143,6 +143,10 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "'_Take' moves a pointer out of a field or global and leaves "
      "null behind, so it needs a pointer that can be assigned, such as "
      "'_Take(n->next)'"},
+    {"take-count-expr", false,
+     "'_Take' of this field would lose its bounds: its count is an "
+     "expression the result cannot carry; count it with one field of the "
+     "same struct, as in '__counted_by(n)'"},
     {"take-nonnull", false,
      "'_Take' leaves null behind, so '%0' must be declared "
      "'_Nullable'"},
@@ -1472,6 +1476,11 @@ public:
     if (Fn && (Fn->hasAttr<AllocSizeAttr>() ||
                Fn->getReturnType()->isBoundsAttributedType()))
       return true;
+    // '_Take' of a counted field is wide only to carry its count; returning
+    // it moves the owner out, as returning the field itself would.
+    if (const auto *CE = dyn_cast<CallExpr>(In);
+        CE && CE->getBuiltinCallee() == Builtin::BI__builtin_safec_take)
+      return true;
     if (T->isSinglePointerType() && !T->isBoundsAttributedType() &&
         T->getPointeeType()->isAnyCharacterType() &&
         In->getType()->isPointerTypeWithBounds())
@@ -2763,6 +2772,23 @@ void clang::checkSafeCPointerKindsIn(Sema &S, Decl *GlobalVar) {
     PointerKindChecker(S).TraverseDecl(GlobalVar);
 }
 
+/// Whether codegen can read the count of the counted pointer \p Arg before
+/// '_Take' zeroes it: a constant, a sibling field of a field, or anything in
+/// scope for a variable.
+static bool safeCTakeCountKnown(const Expr *Arg,
+                                const CountAttributedType *CAT) {
+  const auto *ME = dyn_cast<MemberExpr>(Arg->IgnoreParens());
+  if (!ME)
+    return true;
+  const Expr *Count = CAT->getCountExpr()->IgnoreParenImpCasts();
+  if (isa<IntegerLiteral>(Count))
+    return true;
+  const auto *DRE = dyn_cast<DeclRefExpr>(Count);
+  const auto *F = DRE ? dyn_cast<FieldDecl>(DRE->getDecl()) : nullptr;
+  const auto *Taken = dyn_cast<FieldDecl>(ME->getMemberDecl());
+  return F && Taken && F->getParent() == Taken->getParent();
+}
+
 bool clang::checkSafeCTakeBuiltin(Sema &S, CallExpr *TheCall) {
   if (S.checkArgCount(TheCall, 1))
     return true;
@@ -2785,10 +2811,22 @@ bool clang::checkSafeCTakeBuiltin(Sema &S, CallExpr *TheCall) {
         << (D ? D->getName() : "");
     return true;
   }
-  // The result is a plain pointer: a count field belongs to the struct, so
-  // it cannot travel with the value.
-  if (const auto *CAT = T->getAs<CountAttributedType>())
+  // A count field belongs to the struct and is zeroed by the take, so the
+  // result carries the bounds instead: a wide pointer from the count read
+  // just before. A plain pointer here would be __single, and every access
+  // past element 0 would trap at run time with no diagnostic.
+  if (const auto *CAT = T->getAs<CountAttributedType>()) {
     T = CAT->desugar();
+    if (S.getLangOpts().BoundsSafety) {
+      if (!safeCTakeCountKnown(Arg, CAT)) {
+        safeCHardError(S, Arg->getExprLoc(), "take-count-expr")
+            << Arg->getSourceRange();
+        return true;
+      }
+      T = S.Context.getBoundsSafetyPointerType(
+          T, BoundsSafetyPointerAttributes::bidiIndexable());
+    }
+  }
   TheCall->setType(T.getUnqualifiedType());
   return false;
 }
