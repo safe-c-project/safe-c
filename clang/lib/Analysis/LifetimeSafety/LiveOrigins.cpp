@@ -8,7 +8,9 @@
 
 #include "clang/Analysis/Analyses/LifetimeSafety/LiveOrigins.h"
 #include "Dataflow.h"
+#include "clang/AST/DeclCXX.h"
 #include "clang/Analysis/Analyses/LifetimeSafety/Facts.h"
+#include "clang/Analysis/Analyses/LifetimeSafety/LifetimeAnnotations.h"
 #include "llvm/Support/ErrorHandling.h"
 
 namespace clang::lifetimes::internal {
@@ -71,6 +73,8 @@ static SourceLocation GetFactLoc(CausingFactType F) {
       return GlobalEsc->getGlobal()->getLocation();
     if (auto *ThisEsc = dyn_cast<ThisEscapeFact>(OEF))
       return ThisEsc->getLoc();
+    if (auto *ParamEsc = dyn_cast<ParamEscapeFact>(OEF))
+      return ParamEsc->getParam()->getLocation();
   }
   llvm_unreachable("unhandled causing fact in PointerUnion");
 }
@@ -165,9 +169,16 @@ public:
   // FIXME: Keeping escapes through a parameter live would diagnose stack memory
   // escaping through a reference parameter, e.g. `out = local_view;`. That
   // needs a separate warning.
+  // Safe C++: an __unsafe class object taken by non-const reference may be
+  // given new borrows (the caller assumes the worst), so what it holds at the
+  // end must outlive the function: a local may not escape into it.
   Lattice transfer(Lattice In, const OriginEscapesFact &OEF) {
-    if (isa<ParamEscapeFact>(OEF))
-      return In;
+    if (const auto *PE = dyn_cast<ParamEscapeFact>(&OEF)) {
+      QualType T = PE->getParam()->getType();
+      if (!T->isReferenceType() || T.getNonReferenceType().isConstQualified() ||
+          !isSafeCXXTrustedClass(T.getNonReferenceType()->getAsCXXRecordDecl()))
+        return In;
+    }
     return addLive(In, OEF.getEscapedOriginID(),
                    LivenessInfo(&OEF, LivenessKind::Must));
   }

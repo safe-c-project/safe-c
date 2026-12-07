@@ -145,6 +145,11 @@ private:
   /// \param IsGslConstruction True if this is a GSL construction where all
   ///   argument origins should flow to the returned origin.
   void handleFunctionCall(const Expr *Call, bool IsGslConstruction = false);
+  bool handleSafeCXXTrustedCall(const FunctionDecl *FD,
+                                ArrayRef<const Expr *> Args,
+                                OriginList *CallList);
+  OriginList *getSafeCXXTrustedTarget(const Expr *E);
+  OriginList *getSafeCXXLendingOrigins(const Expr *A);
 
   // Handles calls that allocate memory (e.g. functions annotated with
   // `ownership_returns`): the call result is a fresh allocation, so a new

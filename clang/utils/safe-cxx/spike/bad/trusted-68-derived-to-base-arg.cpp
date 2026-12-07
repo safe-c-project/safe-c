@@ -1,0 +1,28 @@
+// A derived variable passed for a Base& parameter is given the borrows.
+#include <string>
+class __unsafe Cursor {
+ public:
+  explicit Cursor(const std::string& s) { Init(s); }
+  virtual ~Cursor() = default;
+  void Reset(const std::string& s) { Init(s); }
+  char Get() const { return Peek(); }
+
+ private:
+  __unsafe void Init(const std::string& s) { p_ = s.data(); }
+  __unsafe char Peek() const { return p_[10]; }
+  const char* p_ = nullptr;
+};
+class __unsafe DCursor : public Cursor {
+ public:
+  using Cursor::Cursor;
+};
+void Fill(Cursor& c, const std::string& s) { c.Reset(s); }
+int main() {
+  std::string a(50, 'a');
+  DCursor d(a);
+  {
+    std::string s(50, 'x');
+    Fill(d, s);
+  }
+  return d.Get();
+}

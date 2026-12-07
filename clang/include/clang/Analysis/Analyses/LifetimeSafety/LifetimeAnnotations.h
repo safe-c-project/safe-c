@@ -169,6 +169,11 @@ bool isSafeCXXElementAccessor(const CXXMethodDecl &MD);
 // instantiations to their pattern.
 bool isSafeCXXUnsafeDecl(const Decl *D);
 
+// Safe C++: the first declaration of \p FD the user wrote, where __unsafe must
+// appear. For an explicit specialization that is its first written
+// declaration, not the one the compiler made from the template.
+const FunctionDecl *getSafeCXXFirstWrittenDecl(const FunctionDecl *FD);
+
 // Safe C++: true if the begin() or end() a range-for calls on its range
 // cannot change the container's structure, so the pair does not invalidate
 // each other's iterators: declared in a system header (trusted like the rest
@@ -222,6 +227,15 @@ bool isSafeCXXViewClass(const CXXRecordDecl *RD);
 /// Safe C++: a view class's own operator= that is not a copy or move (an
 /// output iterator's `*it = c`): a method call, not a rebinding of the view.
 bool isSafeCXXViewMethodAssign(const FunctionDecl *FD);
+
+// Safe C++: a class marked __unsafe (or inside one, or made from an __unsafe
+// template). Its code is not checked; checked code sees it as a view class
+// whose fields it cannot reach, and calls its members as unchecked calls.
+bool isSafeCXXTrustedClass(const CXXRecordDecl *RD);
+
+// Safe C++: the __unsafe class whose code \p FD is (a member, or a friend
+// defined inside it), or null.
+const CXXRecordDecl *getSafeCXXTrustedClassOf(const FunctionDecl *FD);
 
 // Safe C++: the view a std container of views (or a std::span of views)
 // carries (Token for std::optional<Token> or std::vector<Token>, string_view
