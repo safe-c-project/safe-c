@@ -38,8 +38,9 @@ Safe C and Safe C++ are an opinionated fork of Clang: advanced dataflow analysis
 enable compile-time checks as strong as Rust's.
 
 C is not memory safe: it compiles use after free, double free, out-of-bounds access, null dereference and data races
-without complaint. Safe C adds annotations such as `_Owned`, `_Take` and `_View` that say who frees each pointer and how
-long a borrow lasts, and checks them.
+without complaint. Safe C adds compiler-specific attributes (such as `_Owned`, `_Take` and `_View`) that let the code
+express ownership. This in turn lets the compiler enforce memory safety guarantees at compile time, without breaking
+compatibility with standard C and other compilers: `safec.h` defines the attributes away everywhere else.
 
 C++ is not memory safe either. It has better tools (`std::unique_ptr`, RAII, containers), but references, iterators
 and views still dangle and moved-from objects can still be used; avoiding that relies on best practices and review.
