@@ -261,6 +261,8 @@ void FactsGenerator::run() {
           } L;
           L.TraverseStmt(const_cast<CompoundStmt *>(Try->getTryBlock()));
           for (const VarDecl *VD : L.Vars)
+            invalidateAtTrustedDestructor(VD, Catch->getBeginLoc());
+          for (const VarDecl *VD : L.Vars)
             CurrentBlockFacts.push_back(FactMgr.createFact<ExpireFact>(
                 AccessPath(VD), Catch->getBeginLoc(), std::nullopt));
         }
@@ -400,8 +402,10 @@ static bool viewIsConst(QualType T) {
 // may: through a field, a base, an array element, or a std class's type
 // arguments (a vector, optional or unique_ptr of one). A raw pointer or
 // reference to one runs nothing.
-static bool mayRunTrustedSpecialMembers(
-    QualType T, llvm::SmallPtrSetImpl<const CXXRecordDecl *> &Seen) {
+static bool
+mayRunTrustedSpecialMembers(QualType T,
+                            llvm::SmallPtrSetImpl<const CXXRecordDecl *> &Seen,
+                            bool DtorOnly = false) {
   T = T.getNonReferenceType();
   while (const ArrayType *AT = T->getAsArrayTypeUnsafe())
     T = AT->getElementType();
@@ -413,24 +417,25 @@ static bool mayRunTrustedSpecialMembers(
         D && D->isUserProvided())
       return true;
     for (const CXXConstructorDecl *C : RD->ctors())
-      if (C->isCopyOrMoveConstructor() && C->isUserProvided())
+      if (!DtorOnly && C->isCopyOrMoveConstructor() && C->isUserProvided())
         return true;
     for (const CXXMethodDecl *M : RD->methods())
-      if ((M->isCopyAssignmentOperator() || M->isMoveAssignmentOperator()) &&
+      if (!DtorOnly &&
+          (M->isCopyAssignmentOperator() || M->isMoveAssignmentOperator()) &&
           M->isUserProvided())
         return true;
   }
   for (const FieldDecl *F : RD->fields())
-    if (mayRunTrustedSpecialMembers(F->getType(), Seen))
+    if (mayRunTrustedSpecialMembers(F->getType(), Seen, DtorOnly))
       return true;
   for (const CXXBaseSpecifier &B : RD->bases())
-    if (mayRunTrustedSpecialMembers(B.getType(), Seen))
+    if (mayRunTrustedSpecialMembers(B.getType(), Seen, DtorOnly))
       return true;
   if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD);
       CTSD && isInStlNamespace(CTSD))
     for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray())
       if (A.getKind() == TemplateArgument::Type &&
-          mayRunTrustedSpecialMembers(A.getAsType(), Seen))
+          mayRunTrustedSpecialMembers(A.getAsType(), Seen, DtorOnly))
         return true;
   return false;
 }
@@ -438,6 +443,42 @@ static bool mayRunTrustedSpecialMembers(
 static bool mayRunTrustedSpecialMembers(QualType T) {
   llvm::SmallPtrSet<const CXXRecordDecl *, 8> Seen;
   return mayRunTrustedSpecialMembers(T, Seen);
+}
+
+// Whether destroying a T runs an __unsafe class's own destructor, directly or
+// through a field, base, array element or library holder.
+static bool mayRunTrustedDestructor(QualType T) {
+  llvm::SmallPtrSet<const CXXRecordDecl *, 8> Seen;
+  return mayRunTrustedSpecialMembers(T, Seen, /*DtorOnly=*/true);
+}
+
+// Safe C++: an __unsafe class's destructor may change what the object borrows
+// (T14), so destroying one, at scope end, at the end of a full-expression or
+// on any jump or unwind out of its scope, is a non-const call on it and
+// everything it holds (T10), as an explicit reset() or clear() is. At is the
+// object (a DeclRefExpr made for a named variable, else the temporary), which
+// the error names as the destructor's site.
+void FactsGenerator::invalidateAtTrustedDestructor(QualType Ty, OriginList *L,
+                                                   const Expr *At) {
+  if (!AC.getASTContext().getLangOpts().SafeCXX || !At ||
+      !mayRunTrustedDestructor(Ty))
+    return;
+  for (; L; L = L->peelOuterOrigin())
+    CurrentBlockFacts.push_back(FactMgr.createFact<InvalidateOriginFact>(
+        L->getOuterOriginID(), At, /*InteriorOnly=*/true));
+}
+
+void FactsGenerator::invalidateAtTrustedDestructor(const VarDecl *VD,
+                                                   SourceLocation Loc) {
+  if (!AC.getASTContext().getLangOpts().SafeCXX ||
+      !mayRunTrustedDestructor(VD->getType()))
+    return;
+  ASTContext &Ctx = AC.getASTContext();
+  auto *DRE = DeclRefExpr::Create(
+      Ctx, NestedNameSpecifierLoc(), SourceLocation(),
+      const_cast<VarDecl *>(VD), /*RefersToEnclosingVariableOrCapture=*/false,
+      Loc, VD->getType().getNonReferenceType(), VK_LValue);
+  invalidateAtTrustedDestructor(VD->getType(), getOriginsList(*VD), DRE);
 }
 
 // Safe C++: whether a constructor of RD that is not a copy or move one may be
@@ -1120,8 +1161,34 @@ void FactsGenerator::VisitCXXDefaultInitExpr(const CXXDefaultInitExpr *DIE) {
 void FactsGenerator::handleCXXCtorInitializer(const CXXCtorInitializer *CII) {
   // Flows origins from the initializer expression to the field.
   // Example: `MyObj(std::string s) : view(s) {}`
-  if (const FieldDecl *FD = CII->getAnyMember())
+  if (const FieldDecl *FD = CII->getAnyMember()) {
     killAndFlowOrigin(*FD, *CII->getInit());
+    return;
+  }
+  // Safe C++: a base or delegated-to constructor may keep what it is given
+  // (T9), and that part of *this outlives this constructor as a field does,
+  // so a by-value parameter or a temporary may not escape through it either.
+  if (!AC.getASTContext().getLangOpts().SafeCXX ||
+      !(CII->isBaseInitializer() || CII->isDelegatingInitializer()))
+    return;
+  auto ThisOrigins = FactMgr.getOriginMgr().getThisOrigins();
+  OriginList *Src = getOriginsList(*CII->getInit());
+  if (!ThisOrigins || !Src)
+    return;
+  OriginList *Dst = (*ThisOrigins)->peelOuterOrigin();
+  if (!Dst)
+    return;
+  if (CII->getInit()->isGLValue())
+    Src = Src->peelOuterOrigin();
+  // The base's origins need not line up with the whole object's: level by
+  // level, and any deeper ones into the innermost level of *this.
+  for (; Src; Src = Src->peelOuterOrigin()) {
+    CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+        Dst->getOuterOriginID(), Src->getOuterOriginID(), /*Kill=*/false));
+    if (OriginList *In = Dst->peelOuterOrigin())
+      Dst = In;
+  }
+  BaseOrDelegatingEscape = true;
 }
 
 void FactsGenerator::VisitCXXMemberCallExpr(const CXXMemberCallExpr *MCE) {
@@ -1921,6 +1988,12 @@ void FactsGenerator::handleLifetimeEnds(const CFGLifetimeEnds &LifetimeEnds) {
                 UseSite::scopeExit(EndLoc, *LifetimeEndsVD,
                                    UseKind::Destructor),
                 Object));
+  invalidateAtTrustedDestructor(LifetimeEndsVD, EndLoc);
+  if (Extended != ExtendedTemporaries.end())
+    for (const MaterializeTemporaryExpr *MTE : Extended->second)
+      if (OriginList *List = getOriginsList(*MTE))
+        invalidateAtTrustedDestructor(MTE->getType(), List->peelOuterOrigin(),
+                                      MTE);
   // Expire the origin when its variable's lifetime ends to ensure liveness
   // doesn't persist through loop back-edges.
   std::optional<OriginID> ExpiredOID;
@@ -1955,6 +2028,7 @@ void FactsGenerator::handleTemporaryDtor(const CFGTemporaryDtor &Dtor) {
           CurrentBlockFacts.push_back(
               FactMgr.createFact<UseFact>(*It->second, Object));
   }
+  invalidateAtTrustedDestructor(BTE->getType(), getOriginsList(*BTE), BTE);
   if (auto It = ExpireAtDtor.find(BTE); It != ExpireAtDtor.end())
     CurrentBlockFacts.push_back(FactMgr.createFact<ExpireFact>(
         AccessPath(It->second.first), It->second.second));
@@ -2005,7 +2079,8 @@ void FactsGenerator::handleExitBlock() {
     // Safe C++: what an __unsafe class object was given here (std::swap(
     // *this, t), Init(s)) is still held when the caller next uses it.
     if (const auto *MD = dyn_cast<CXXMethodDecl>(AC.getDecl());
-        MD && isSafeCXXTrustedClass(MD->getParent()))
+        MD &&
+        (isSafeCXXTrustedClass(MD->getParent()) || BaseOrDelegatingEscape))
       for (OriginList *L = (*ThisOrigins)->peelOuterOrigin(); L;
            L = L->peelOuterOrigin())
         EscapesInCurrentBlock.push_back(FactMgr.createFact<ThisEscapeFact>(

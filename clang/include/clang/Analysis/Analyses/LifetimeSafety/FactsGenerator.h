@@ -115,9 +115,15 @@ private:
   bool handlePlacementNew(const CXXNewExpr *NE, OriginList *NewList);
 
   void handleCXXCtorInitializer(const CXXCtorInitializer *CII);
+  // A base or delegating initializer flowed into *this, whose borrows must
+  // then outlive the constructor (a view class's too).
+  bool BaseOrDelegatingEscape = false;
 
   void handleLifetimeEnds(const CFGLifetimeEnds &LifetimeEnds);
   bool destructorMayUseBorrows(QualType Ty) const;
+  void invalidateAtTrustedDestructor(QualType Ty, OriginList *L,
+                                     const Expr *At);
+  void invalidateAtTrustedDestructor(const VarDecl *VD, SourceLocation Loc);
   void handleTemporaryDtor(const CFGTemporaryDtor &Dtor);
 
   void handleFullExprCleanup(

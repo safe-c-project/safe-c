@@ -930,14 +930,42 @@ private:
         Borrow = "'" + D->getNameAsString() + "'";
       }
     }
-    S.Diag(IssueLoc, Custom(DiagnosticIDs::CLASS_ERROR,
-                            "%0 points into %1, which a later call may move "
-                            "or free before %0 is used"))
-        << Borrow << Container << IssueRange;
-    S.Diag(InvalidationExpr->getExprLoc(),
-           Custom(DiagnosticIDs::CLASS_NOTE,
-                  "this call may move or free what %0 holds"))
-        << Container << InvalidationExpr->getSourceRange();
+    // A parameter used after a call that changes it, where what it holds is
+    // only known as "somewhere under the parameter": its elements' borrows,
+    // say, once the function adds to a container of views it was given.
+    if (Borrow == Container) {
+      S.Diag(IssueLoc, Custom(DiagnosticIDs::CLASS_ERROR,
+                              "the borrows %0 holds are not followed across "
+                              "a call that changes %0; a function may not add "
+                              "a view to a container it takes by reference"))
+          << Borrow << IssueRange;
+      Fix = "return the new view and add it in the caller";
+    } else
+      S.Diag(IssueLoc, Custom(DiagnosticIDs::CLASS_ERROR,
+                              "%0 points into %1, which a later call may move "
+                              "or free before %0 is used"))
+          << Borrow << Container << IssueRange;
+    // An implicit destructor call has no expression of its own: the analysis
+    // hands over the destroyed variable (a DeclRefExpr at its scope's end)
+    // or the temporary, which no call ever is.
+    if (const auto *DRE = dyn_cast<DeclRefExpr>(InvalidationExpr))
+      S.Diag(DRE->getLocation(),
+             Custom(DiagnosticIDs::CLASS_NOTE,
+                    "%0 is destroyed here, and its destructor may change "
+                    "what %1 holds"))
+          << DRE->getDecl() << Container;
+    else if (isa<CXXBindTemporaryExpr, MaterializeTemporaryExpr>(
+                 InvalidationExpr))
+      S.Diag(InvalidationExpr->getExprLoc(),
+             Custom(DiagnosticIDs::CLASS_NOTE,
+                    "this temporary's destructor may change what %0 holds "
+                    "when it runs"))
+          << Container << InvalidationExpr->getSourceRange();
+    else
+      S.Diag(InvalidationExpr->getExprLoc(),
+             Custom(DiagnosticIDs::CLASS_NOTE,
+                    "this call may move or free what %0 holds"))
+          << Container << InvalidationExpr->getSourceRange();
     reportAliasingChain(ExprChain);
     S.Diag(Use.getLoc(),
            Custom(DiagnosticIDs::CLASS_NOTE,
