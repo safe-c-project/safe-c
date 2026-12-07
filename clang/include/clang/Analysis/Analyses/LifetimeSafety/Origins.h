@@ -158,6 +158,12 @@ public:
   /// can refer to a single level of an existing OriginList.
   OriginList *createSingleOriginList(OriginID OID);
 
+  /// A new origin of its own for \p E, in no OriginList of E: it holds a loan
+  /// on an object no expression names (a library call's parameter copy).
+  OriginID createDetachedOrigin(const Expr *E) {
+    return createNode(E, E->getType())->getOuterOriginID();
+  }
+
   /// Returns the OriginList for the implicit 'this' parameter if the current
   /// declaration is an instance method.
   std::optional<OriginList *> getThisOrigins() const { return ThisOrigins; }
