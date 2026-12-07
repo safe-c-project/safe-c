@@ -39,6 +39,7 @@ void SafeCXXCheckErasedStores(Sema &S);
 /// Safe C++'s bounds checks are libc++'s hardening: refuse a translation unit
 /// that uses another standard library, where they would silently be absent.
 void SafeCXXCheckStdLib(Sema &S);
+void SafeCXXCheckContractRedecls(Sema &S);
 /// Bans and the use-after-move check for one function body.
 void SafeCXXCheckFunction(Sema &S, const Decl *D, AnalysisDeclContext &AC);
 /// Unions, raw pointer, reference, view and mutable fields.
