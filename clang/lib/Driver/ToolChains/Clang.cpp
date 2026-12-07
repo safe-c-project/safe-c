@@ -1461,8 +1461,18 @@ static void CollectARMPACBTIOptions(const ToolChain &TC, const ArgList &Args,
                                            HardenPACRetArg->getValue()));
   };
 
+  // Safe C and Safe C++ (aarch64 Linux): signed return addresses and branch
+  // targets by default. Checked code cannot write a code pointer; this limits
+  // what a bug in unchecked code (legacy files, __unsafe members) can do with
+  // one. Linux loaders ignore the BTI note on objects that lack it.
+  bool SafeDefault = isAArch64 && Triple.isOSLinux() &&
+                     (Args.hasFlagNoClaim(options::OPT_fsafe_c,
+                                          options::OPT_fno_safe_c, false) ||
+                      Args.hasFlagNoClaim(options::OPT_fsafe_cxx,
+                                          options::OPT_fno_safe_cxx, false));
   if (!A) {
-    if ((Triple.isOSOpenBSD() || Triple.isAndroid()) && isAArch64) {
+    if (((Triple.isOSOpenBSD() || Triple.isAndroid()) && isAArch64) ||
+        SafeDefault) {
       CmdArgs.push_back("-msign-return-address=non-leaf");
       CmdArgs.push_back("-msign-return-address-key=a_key");
       CmdArgs.push_back("-mbranch-target-enforce");
@@ -7809,6 +7819,14 @@ void Clang::ConstructJob(Compilation &C, const JobAction &Job,
     if (Arg *SA = Args.getLastArg(options::OPT_mcf_branch_label_scheme_EQ))
       CmdArgs.push_back(Args.MakeArgString(Twine("-mcf-branch-label-scheme=") +
                                            SA->getValue()));
+  } else if (Triple.isOSLinux() && Triple.getArch() == llvm::Triple::x86_64 &&
+             (Args.hasFlagNoClaim(options::OPT_fsafe_c, options::OPT_fno_safe_c,
+                                  false) ||
+              Args.hasFlagNoClaim(options::OPT_fsafe_cxx,
+                                  options::OPT_fno_safe_cxx, false))) {
+    // Safe C and Safe C++: Intel CET (endbr64 branch targets, shadow stack
+    // compatible) by default, for the same reason as PAC/BTI on aarch64.
+    CmdArgs.push_back("-fcf-protection=full");
   } else if (Triple.isOSOpenBSD() && Triple.getArch() == llvm::Triple::x86_64) {
     // Emit IBT endbr64 instructions by default
     CmdArgs.push_back("-fcf-protection=branch");
