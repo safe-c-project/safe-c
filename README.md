@@ -44,7 +44,10 @@ compatibility with standard C and other compilers: `safec.h` defines the attribu
 
 C++ is not memory safe either. It has better tools (`std::unique_ptr`, RAII, containers), but references, iterators
 and views still dangle and moved-from objects can still be used; avoiding that relies on best practices and review.
-Safe C++ (`-fsafe-cxx`) accepts only the subset of C++ it can prove safe.
+Safe C++ (`-fsafe-cxx`) accepts only the subset of C++ it can prove safe. Where plain C++ cannot say how long a borrow
+lives, such as a struct that stores references or views, it adds Clang-specific lifetime attributes
+(`[[clang::lifetime_params]]`, `[[clang::lifetime]]`, `[[clang::lifetimes]]`) next to upstream Clang's
+`[[clang::lifetimebound]]` and `[[gsl::Pointer]]`.
 
 Both approaches are tailored to their language, but the result is the same: a sufficiently expressive language with a
 sufficiently strict compiler to rule out these bugs at compile time. What cannot be proven there, such as bounds, is
