@@ -302,6 +302,13 @@ bool isFreeingFunction(const FunctionDecl &FD);
 /// that can propagate the stored lambda's origins.
 bool isStdCallableWrapperType(const CXXRecordDecl *RD);
 
+/// Safe C++: whether a callable of type \p T (a lambda, a function object, a
+/// function or member pointer, std::function) may change an argument it is
+/// given: one of its call signatures takes a parameter by non-const
+/// reference, or calls a non-const member. A library algorithm that hands it
+/// elements may then change them, whatever the algorithm itself does.
+bool callableMayWriteArgs(QualType T);
+
 /// Returns true for std reference-cast builtins (e.g., std::move). Their result
 /// refers to the same object as the argument, so all origins propagate from
 /// argument to result.

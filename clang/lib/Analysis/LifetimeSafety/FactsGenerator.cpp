@@ -440,6 +440,23 @@ static bool algorithmWritesInputs(StringRef N) {
   return Names.contains(N);
 }
 
+// An algorithm also changes its input elements when it hands them to a
+// callable (predicate, function, projection) that takes them by non-const
+// reference: all_of with such a predicate writes as for_each does.
+static bool algorithmWritesInputs(const FunctionDecl *FD,
+                                  ArrayRef<const Expr *> Args) {
+  StringRef N = libraryAlgorithmName(FD);
+  if (N.empty())
+    return false;
+  if (algorithmWritesInputs(N))
+    return true;
+  // The object of std::ranges::all_of(...) is no callable it is given.
+  for (unsigned I = 0; I < Args.size(); ++I)
+    if (getParamForArg(*FD, I) && callableMayWriteArgs(Args[I]->getType()))
+      return true;
+  return false;
+}
+
 
 // The container or stream a sink argument (std::back_inserter(v),
 // std::inserter(v, p), std::ostream_iterator<T>(os)) appends to, or null.
@@ -685,7 +702,7 @@ void FactsGenerator::handleSafeCXXCallArgs(const Expr *Call,
     bool Output = Role.Role == LibraryParamRole::Output;
     bool Writes = (Kind == K::Other || Kind == K::Position) &&
                   !viewIsConst(Args[I]->getType()) &&
-                  (Alg.empty() || Output || algorithmWritesInputs(Alg));
+                  (Alg.empty() || Output || algorithmWritesInputs(FD, Args));
     Out.push_back(
         {L->getOuterOriginID(), Args[I], Kind, -1, SameVar, Writes, Output});
     Roles.push_back(Role);
@@ -1897,7 +1914,7 @@ void FactsGenerator::handleInvalidatingCall(const Expr *Call,
             !Alg.empty() &&
             getLibraryParamRoles(FD)[PVD->getFunctionScopeIndex()].Role !=
                 LibraryParamRole::Output &&
-            !algorithmWritesInputs(Alg);
+            !algorithmWritesInputs(FD, Args);
         if (mayWriteThroughViews(FD) && !Reads)
           InvalidateTarget(Args[I]);
       } else if (T->isPointerType() && isPointerLikeType(T->getPointeeType()) &&
