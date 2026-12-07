@@ -51,7 +51,8 @@ for f in "$here"/bad/*.cpp "$here"/good/*.cpp "$here"/trap/*.cpp; do
             fi ;;
   esac
   if [ $ok = 1 ]; then pass=$((pass+1)); else fail=$((fail+1)); failed+=("$n")
-    [ -n "$VERBOSE" ] && { echo "== $n"; grep -E "error|warning|exit" "$out/log" | head -5; }; fi
+    # Print why, always: a CI failure is otherwise a bare name with no log to read.
+    echo "== $n"; grep -E "error|warning|exit" "$out/log" | head -5; fi
 done
 # Real ports must keep compiling: a rule change that breaks one is a false
 # positive the corpus did not catch.
