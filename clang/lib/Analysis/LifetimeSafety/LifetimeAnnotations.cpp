@@ -565,6 +565,20 @@ getTrackedArgInfo(const FunctionDecl *FD, llvm::ArrayRef<const Expr *> Args,
       PVD && paramIsLifetimeBound(*PVD))
     return LifetimeBoundParamInfo(PVD);
 
+  // Safe C++: a view class's constructor borrows the object an lvalue
+  // reference parameter names (std::lock_guard(mutex_type&) holds its mutex),
+  // whether or not that object is an owner.
+  if (const auto *Ctor = dyn_cast<CXXConstructorDecl>(FD);
+      Ctor && FD->getASTContext().getLangOpts().SafeCXX &&
+      !Ctor->isCopyOrMoveConstructor() &&
+      isGslPointerType(
+          FD->getASTContext().getCanonicalTagType(Ctor->getParent())))
+    if (const ParmVarDecl *PVD = getParamForArg(*FD, I);
+        PVD && PVD->getType()->isLValueReferenceType() &&
+        !PVD->getType()->getPointeeType()->isPointerType() &&
+        !isGslPointerType(PVD->getType()->getPointeeType()))
+      return LifetimeBoundParamInfo(PVD);
+
   return std::nullopt;
 }
 
