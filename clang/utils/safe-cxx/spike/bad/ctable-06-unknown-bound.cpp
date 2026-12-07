@@ -1,3 +1,4 @@
+// expect: indexing a C array or raw pointer
 // Where it is read, the table's bound is not known yet, so there is nothing
 // to check the index against.
 extern const char kTable[];

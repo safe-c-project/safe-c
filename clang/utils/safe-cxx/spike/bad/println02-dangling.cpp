@@ -1,3 +1,4 @@
+// expect: temporary object does not live long enough
 // A view of a temporary string, printed after the temporary is gone.
 #include <print>
 #include <string>

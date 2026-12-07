@@ -1,3 +1,4 @@
+// expect: returning a borrow the function's [[clang::lifetimes]] does not bind to the result there
 #include <cstdio>
 #include <optional>
 #include <string>

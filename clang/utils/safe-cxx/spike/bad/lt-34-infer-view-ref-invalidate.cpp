@@ -1,3 +1,4 @@
+// expect: handing out the view object a reference parameter refers to, rather than what that view borrows
 // Narrowed contract drops b; the string b borrows is then reallocated.
 #include <string>
 #include <string_view>

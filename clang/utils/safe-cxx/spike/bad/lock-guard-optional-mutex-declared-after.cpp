@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // A guard holds its mutex: destroying it after the mutex unlocks freed memory.
 #include <mutex>
 #include <optional>

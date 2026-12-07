@@ -1,3 +1,4 @@
+// expect: an __unsafe class with a raw pointer field and its own destructor that does not declare its copy constructor, copy assignment, move constructor, move assignment
 // The library runs an __unsafe element's destructor, copy or assignment, which may change what the element borrows (R1).
 #include <cstdlib>
 #include <string>

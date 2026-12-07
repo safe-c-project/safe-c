@@ -1,3 +1,4 @@
+// expect: a container of __unsafe objects whose destructors run code
 // deque<SPc>: the borrow sits in a non-owning shared_ptr
 #ifndef __SAFE_CXX__
 #define __unsafe

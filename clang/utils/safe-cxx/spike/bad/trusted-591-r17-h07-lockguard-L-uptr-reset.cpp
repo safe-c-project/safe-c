@@ -1,3 +1,4 @@
+// expect: local variable 'p' is later invalidated
 // checked code: lock_guard on *unique_ptr<L>, then reset frees L
 #ifndef __SAFE_CXX__
 #define __unsafe

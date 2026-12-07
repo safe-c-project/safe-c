@@ -1,3 +1,4 @@
+// expect: using a map, set, list or deque iterator directly
 #include <set>
 #include <string>
 int main() {

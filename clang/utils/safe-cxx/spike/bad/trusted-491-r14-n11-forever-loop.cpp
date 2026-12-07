@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // server-style loop never exits normally; the reset is skipped only by the
 // exception
 #ifndef __SAFE_CXX__

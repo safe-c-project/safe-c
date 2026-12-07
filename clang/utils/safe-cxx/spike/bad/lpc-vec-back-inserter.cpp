@@ -1,3 +1,4 @@
+// expect: an inserter into a container of views
 #include <cstdio>
 #include <string>
 #include <string_view>

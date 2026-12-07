@@ -1,3 +1,4 @@
+// expect: local variable 't' does not live long enough
 // A span of non-const views.
 #include <array>
 #include <optional>

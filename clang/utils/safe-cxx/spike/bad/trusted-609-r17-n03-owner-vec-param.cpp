@@ -1,3 +1,4 @@
+// expect: a container of __unsafe objects whose destructors run code
 // by-value MyVec<WSV> parameter borrowing a caller temporary
 #ifndef __SAFE_CXX__
 #define __unsafe

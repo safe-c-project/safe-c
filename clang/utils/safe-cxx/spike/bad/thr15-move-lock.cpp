@@ -1,3 +1,4 @@
+// expect: moving, swapping or passing a lock
 #include <atomic>
 #include <condition_variable>
 #include <memory>

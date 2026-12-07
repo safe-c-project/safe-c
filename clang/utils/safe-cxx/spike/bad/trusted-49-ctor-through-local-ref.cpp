@@ -1,3 +1,4 @@
+// expect: giving an __unsafe class object borrows through a reference
 // A constructor taking Cursor& may give it what its other arguments lend, as
 // a function does: it must be given the variable, not a local reference.
 #include <string>

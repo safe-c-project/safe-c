@@ -1,3 +1,4 @@
+// expect: a by-value parameter holding an __unsafe object whose destructor runs code
 // by-value optional<NW>; borrow enters through a static member of a nested
 // trusted class
 #ifndef __SAFE_CXX__

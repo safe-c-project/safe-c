@@ -1,3 +1,4 @@
+// expect: variable 'r' is uninitialized when used within its own initialization
 #include <string>
 #include <string_view>
 int dirty() {

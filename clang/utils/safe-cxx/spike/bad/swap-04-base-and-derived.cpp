@@ -1,3 +1,4 @@
+// expect: a swap, iter_swap or iter_move of our own
 // A swap of a base and a derived object: one derived object binds both.
 #include <vector>
 struct Base {

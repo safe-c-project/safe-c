@@ -1,3 +1,4 @@
+// expect: this points into 't', which a later call may move or free before this is used
 #include <cstdio>
 #include <string>
 #include <string_view>

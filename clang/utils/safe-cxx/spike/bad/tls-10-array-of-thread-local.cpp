@@ -1,3 +1,4 @@
+// expect: a mutable global or static variable
 // A thread_local array is not a number: stays refused, and the span it decays to can be sent.
 #include <span>
 #include <thread>

@@ -1,3 +1,4 @@
+// expect: local variable 't' does not live long enough
 #include <string>
 #include <string_view>
 #include <utility>

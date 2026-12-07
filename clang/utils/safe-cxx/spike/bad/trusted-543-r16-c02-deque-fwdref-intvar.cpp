@@ -1,3 +1,4 @@
+// expect: a container of __unsafe objects whose destructors run code
 // deque<DualF>: forwarding-reference template constructor; the int is a
 // variable declared first
 #ifndef __SAFE_CXX__

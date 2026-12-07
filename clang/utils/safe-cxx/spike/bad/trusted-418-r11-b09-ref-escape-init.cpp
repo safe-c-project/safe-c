@@ -1,3 +1,4 @@
+// expect: 'r' points into 'o', which a later call may move or free before 'r' is used
 // T9: Ref initialized from a lambda, string destroyed via optional reset.
 #ifndef __SAFE_CXX__
 #define __unsafe

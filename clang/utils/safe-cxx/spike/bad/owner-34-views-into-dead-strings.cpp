@@ -1,3 +1,4 @@
+// expect: a variable whose type holds a borrow inside a class
 // Checked code misusing a trusted [[gsl::Owner]] container (include/ownvec.h): views into dead strings.
 #include <ownvec.h>
 #include <string>

@@ -1,3 +1,4 @@
+// expect: a function taking writable references handed to a library function
 #include <algorithm>
 #include <cstdio>
 #include <deque>

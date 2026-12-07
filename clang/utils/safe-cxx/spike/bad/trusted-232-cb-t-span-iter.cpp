@@ -1,3 +1,4 @@
+// expect: a callable that may give borrows to the __unsafe class elements of a span, a reference or an iterator range other than X.begin(), X.end() on a container variable
 // trusted: span iterators
 #include <algorithm>
 #include <array>

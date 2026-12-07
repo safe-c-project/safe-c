@@ -1,3 +1,4 @@
+// expect: local variable 's' does not live long enough
 // Round 8: borrows added through an object expression that is not the container's variable go to every container it may denote.
 #include <string>
 #include <string_view>

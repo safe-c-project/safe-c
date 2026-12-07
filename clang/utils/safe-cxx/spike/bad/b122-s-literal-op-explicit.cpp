@@ -1,3 +1,4 @@
+// expect: 'operator""s'
 #include <string>
 using namespace std::literals;
 int main() {

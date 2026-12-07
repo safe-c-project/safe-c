@@ -1,3 +1,4 @@
+// expect: an iterator range that is not X.begin(), X.end()
 #include <algorithm>
 #include <vector>
 std::vector<int>::const_iterator begin(const std::vector<int> &v) { return v.end(); }

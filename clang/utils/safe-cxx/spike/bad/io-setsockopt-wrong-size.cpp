@@ -1,3 +1,4 @@
+// expect: raw pointer passed to unchecked library function 'setsockopt'; only a string lit
 // The option length is larger than the option object.
 #include <sys/socket.h>
 int main() {

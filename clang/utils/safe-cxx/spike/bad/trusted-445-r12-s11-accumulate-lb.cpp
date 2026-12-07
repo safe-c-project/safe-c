@@ -1,3 +1,4 @@
+// expect: a result of accumulate that holds a reference, view or iterator
 // accumulate whose lambda returns a view of an element (lifetimebound lambda param)
 #ifndef __SAFE_CXX__
 #define __unsafe

@@ -1,3 +1,4 @@
+// expect: temporary object does not live long enough
 #include <initializer_list>
 #include <vector>
 std::vector<int> g(std::initializer_list<int> il) { return il; }

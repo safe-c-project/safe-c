@@ -1,3 +1,4 @@
+// expect: an argument that overlaps a mutable reference argument
 // T13: operator+= on the handle with the borrowed vector.
 #ifndef __SAFE_CXX__
 #define __unsafe

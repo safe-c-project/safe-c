@@ -1,3 +1,4 @@
+// expect: raw pointer passed to unchecked library function 'inet_pton'; only a string lite
 // inet_pton writes 16 raw bytes over a std::string field, breaking its pointer.
 #include <arpa/inet.h>
 #include <string>

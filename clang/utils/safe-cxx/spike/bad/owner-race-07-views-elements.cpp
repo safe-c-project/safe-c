@@ -1,3 +1,4 @@
+// expect: a thread given something it does not own
 // Checked code misusing a trusted [[gsl::Owner]] container (include/ownvec.h): views elements.
 #include <ownvec.h>
 #include <string>

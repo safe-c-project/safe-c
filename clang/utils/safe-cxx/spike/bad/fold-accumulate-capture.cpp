@@ -1,3 +1,4 @@
+// expect: a result of accumulate that holds a reference, view or iterator
 // The operation returns a view of what it captures; the result outlives it.
 #include <numeric>
 #include <string>

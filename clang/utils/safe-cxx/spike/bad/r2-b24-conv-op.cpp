@@ -1,3 +1,4 @@
+// expect: a conversion operator to a reference, pointer or view
 #include <span>
 #include <vector>
 struct W {

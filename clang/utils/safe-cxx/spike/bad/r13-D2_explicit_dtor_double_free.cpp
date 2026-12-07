@@ -1,3 +1,4 @@
+// expect: calling a destructor by hand
 #include <cstdio>
 #include <string>
 struct D {

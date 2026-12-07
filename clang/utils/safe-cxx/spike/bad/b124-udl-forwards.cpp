@@ -1,3 +1,4 @@
+// expect: 'operator""s'
 #include <cstddef>
 #include <string>
 std::string operator""_big(const char *p, std::size_t n) {

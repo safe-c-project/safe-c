@@ -1,3 +1,4 @@
+// expect: returning a class that holds a reference, pointer, view or iterator
 #include <utility>
 #include <vector>
 std::pair<std::vector<int>::iterator, int> mk(std::vector<int> &v) {

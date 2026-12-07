@@ -1,3 +1,4 @@
+// expect: 'r' points into 'vv', which a later call may move or free before 'r' is used
 #include <vector>
 using It = std::vector<std::vector<int>>::iterator;
 void f(const It &it) {

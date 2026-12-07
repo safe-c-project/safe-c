@@ -1,3 +1,4 @@
+// expect: the range-for loop's iterator points into 'v', which a later call may move or fr
 // control: range-for over a [&] lambda's returned vector ref while pushing into it.
 #ifndef __SAFE_CXX__
 #define __unsafe

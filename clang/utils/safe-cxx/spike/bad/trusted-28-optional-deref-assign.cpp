@@ -1,3 +1,4 @@
+// expect: local variable 's' does not live long enough
 // Assigning *o adds the new borrows to the optional.
 #include <string>
 #include <optional>

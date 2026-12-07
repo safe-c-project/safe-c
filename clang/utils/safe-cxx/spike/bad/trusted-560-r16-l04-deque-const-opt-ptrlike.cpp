@@ -1,3 +1,4 @@
+// expect: a container of __unsafe objects whose destructors run code
 // deque<DualCV>: clearer takes const std::vector<std::span<std::string>>&
 #ifndef __SAFE_CXX__
 #define __unsafe

@@ -1,3 +1,4 @@
+// expect: 'sv' points into 's', which a later call may move or free before 'sv' is used
 // T7/T10/T14: unique_ptr<FB> holding FD; neither writes a destructor, FD's SMut field frees the string.
 #ifndef __SAFE_CXX__
 #define __unsafe

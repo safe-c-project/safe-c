@@ -1,3 +1,4 @@
+// expect: an argument that overlaps a mutable reference argument
 // T13: optional<VH> holding a mutable borrow of v; o->extend(v).
 #ifndef __SAFE_CXX__
 #define __unsafe

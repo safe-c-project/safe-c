@@ -1,3 +1,4 @@
+// expect: a base of an __unsafe class that is not __unsafe
 // An __unsafe class may not derive from a std type: its members would give
 // the object borrows the checker never sees (push_back of a view).
 #include <string>

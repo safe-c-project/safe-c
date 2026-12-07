@@ -1,3 +1,4 @@
+// expect: an iterator range whose ends may come from different containers
 // Range ends not adjacent: a value parameter sits between them.
 #include <vector>
 #include <iterator>

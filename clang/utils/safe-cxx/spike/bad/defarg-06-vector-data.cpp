@@ -1,3 +1,4 @@
+// expect: indexing a C array or raw pointer
 // Default argument indexes the raw pointer of a vector: heap overflow.
 #include <vector>
 int idx() { return 5; }

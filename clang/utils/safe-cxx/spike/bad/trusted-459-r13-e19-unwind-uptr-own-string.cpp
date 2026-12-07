@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // optional<Watch> outer, unique_ptr string inner, reset of string later on normal path after w.reset
 #ifndef __SAFE_CXX__
 #define __unsafe

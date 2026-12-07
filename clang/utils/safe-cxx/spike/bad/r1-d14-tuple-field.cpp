@@ -1,3 +1,4 @@
+// expect: a field holding a raw pointer, reference or view
 #include <tuple>
 #include <vector>
 struct S {

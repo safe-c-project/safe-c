@@ -1,3 +1,4 @@
+// expect: a variable whose type holds a borrow inside a class
 // checked code: optional<tuple<unique_lock<L>>> outlives L
 #ifndef __SAFE_CXX__
 #define __unsafe

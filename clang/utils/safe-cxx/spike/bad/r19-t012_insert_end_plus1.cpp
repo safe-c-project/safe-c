@@ -1,3 +1,4 @@
+// expect: an insert or emplace position that is not begin(), end() or a clamped std::ranges::next
 #include <cstdio>
 #include <vector>
 int main() {

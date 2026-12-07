@@ -1,3 +1,4 @@
+// expect: local variable 's' does not live long enough
 // u->operator=(Cursor(s)) gives u what the new object borrows.
 #include <memory>
 #include <string>

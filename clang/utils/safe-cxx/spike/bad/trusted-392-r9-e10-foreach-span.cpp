@@ -1,3 +1,4 @@
+// expect: a result of for_each that holds an __unsafe class object
 // T9: std::for_each_n is the same shape but returns an iterator; std::for_each over a span of a vector.
 #ifndef __SAFE_CXX__
 #define __unsafe

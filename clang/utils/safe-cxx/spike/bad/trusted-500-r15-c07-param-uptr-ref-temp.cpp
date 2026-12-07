@@ -1,3 +1,4 @@
+// expect: a by-value parameter holding an __unsafe object whose destructor runs code
 // by-value unique_ptr<Watch> parameter made from a reference parameter bound to
 // a later temporary
 #ifndef __SAFE_CXX__

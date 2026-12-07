@@ -1,3 +1,4 @@
+// expect: 'apply'
 #include <tuple>
 #include <vector>
 int main() {

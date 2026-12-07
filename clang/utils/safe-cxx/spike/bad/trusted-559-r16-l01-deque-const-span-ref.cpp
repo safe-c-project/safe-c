@@ -1,3 +1,4 @@
+// expect: a container of __unsafe objects whose destructors run code
 // deque<DualCS>: clearer takes const std::span<std::string>& (a const reference
 // to a writable view)
 #ifndef __SAFE_CXX__

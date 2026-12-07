@@ -1,3 +1,4 @@
+// expect: an argument that overlaps a mutable reference argument
 #include <vector>
 int main() {
   std::vector<int> v(10, 1);

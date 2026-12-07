@@ -1,3 +1,4 @@
+// expect: __unsafe on a later declaration only
 // __unsafe must appear on the first declaration: callers of an unmarked
 // declaration are checked against it.
 int f(double);

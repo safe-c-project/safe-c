@@ -1,3 +1,4 @@
+// expect: writing a std::string through []
 #include <cstring>
 #include <string>
 int main() {

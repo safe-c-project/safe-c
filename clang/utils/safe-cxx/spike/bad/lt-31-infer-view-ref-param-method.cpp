@@ -1,3 +1,4 @@
+// expect: handing out the view object a reference parameter refers to, rather than what that view borrows
 // Narrowing: the body returns either a or what view-class parameter b borrows (b taken by reference).
 #include <string>
 #include <string_view>

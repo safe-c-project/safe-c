@@ -1,3 +1,4 @@
+// expect: a result of for_each that holds an __unsafe class object
 // T9: std::ranges::for_each refused (in_fun_result); try std::for_each over a std::string's chars kept by a char functor.
 #ifndef __SAFE_CXX__
 #define __unsafe

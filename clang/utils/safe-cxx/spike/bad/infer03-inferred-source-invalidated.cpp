@@ -1,3 +1,4 @@
+// expect: 'r' points into 'm', which a later call may move or free before 'r' is used
 // Same, simpler: the map dies at the end of its block.
 #include <map>
 static const int &f4(std::map<int, int> &map, const int &key) { return map[key]; }

@@ -1,3 +1,4 @@
+// expect: stack memory associated with local variable 'v' is returned
 // Ask 03/07 hostile: a span over a local returned, with -Wreturn-local-addr
 // lowered.
 #include <span>

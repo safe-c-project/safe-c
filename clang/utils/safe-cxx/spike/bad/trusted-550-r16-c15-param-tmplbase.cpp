@@ -1,3 +1,4 @@
+// expect: a by-value parameter holding an __unsafe object whose destructor runs code
 // by-value optional<DT> parameter; DT derives from a class template whose
 // member takes the borrow
 #ifndef __SAFE_CXX__

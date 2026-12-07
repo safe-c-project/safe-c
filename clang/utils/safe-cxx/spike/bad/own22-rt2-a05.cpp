@@ -1,3 +1,4 @@
+// expect: an explicit specialization of a [[gsl::Owner]] class's member
 // Red team 2 a05: A user explicit specialization of a plain member of a class template owner.
 // explicit specialization of a checked non-template member of a class template
 #include <cstddef>

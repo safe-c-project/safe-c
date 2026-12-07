@@ -1,3 +1,4 @@
+// expect: std::__value_func
 // libc++ internals behind std::function, named directly: not one of function's members.
 #include <functional>
 #include <memory>

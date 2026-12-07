@@ -1,3 +1,4 @@
+// expect: parameter in intra-TU function should be marked [[clang::lifetimebound]]
 // A recursive call is checked with the elided contract, so the body cannot
 // widen its own contract.
 #include <map>

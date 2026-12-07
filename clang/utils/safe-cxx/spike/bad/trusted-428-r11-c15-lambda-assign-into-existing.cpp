@@ -1,3 +1,4 @@
+// expect: 'r' points into 'u', which a later call may move or free before 'r' is used
 // T11: assignment from lambda result into an existing Ref.
 #ifndef __SAFE_CXX__
 #define __unsafe

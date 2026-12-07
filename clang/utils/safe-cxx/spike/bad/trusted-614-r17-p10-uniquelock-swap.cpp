@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // checked code: two optional<unique_lock<L>>, swapped so the outer one holds the inner L
 #ifndef __SAFE_CXX__
 #define __unsafe

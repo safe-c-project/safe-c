@@ -1,3 +1,4 @@
+// expect: a static that holds a pointer or reference to something other than a static const table, a string literal or null
 // A table holding a reference to a temporary.
 #include <cstdio>
 struct R { unsigned short lo = 0, hi = 0; };

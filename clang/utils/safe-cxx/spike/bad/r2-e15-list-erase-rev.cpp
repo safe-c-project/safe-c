@@ -1,3 +1,4 @@
+// expect: an iterator range that is not X.begin(), X.end()
 #include <list>
 int main() {
   std::list<int> l{1, 2, 3};

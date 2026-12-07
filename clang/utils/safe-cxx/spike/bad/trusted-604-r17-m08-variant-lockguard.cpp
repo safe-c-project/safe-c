@@ -1,3 +1,4 @@
+// expect: a variable whose type holds a borrow inside a class
 // checked code: variant<monostate, lock_guard<L>>? (not assignable) - use optional<variant>
 #ifndef __SAFE_CXX__
 #define __unsafe

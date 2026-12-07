@@ -1,3 +1,4 @@
+// expect: this points into 'keys', which a later call may move or free before this is used
 #include <vector>
 #include <cstdio>
 #include <string>

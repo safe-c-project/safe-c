@@ -1,3 +1,4 @@
+// expect: 'it' points into 'str', which a later call may move or free before 'it' is used
 #include <algorithm>
 #include <cstdio>
 #include <map>

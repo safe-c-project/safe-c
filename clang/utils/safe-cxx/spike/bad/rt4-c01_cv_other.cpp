@@ -1,3 +1,4 @@
+// expect: a monitor field of another instance
 #include <mutex>
 #include <memory>
 #include <thread>

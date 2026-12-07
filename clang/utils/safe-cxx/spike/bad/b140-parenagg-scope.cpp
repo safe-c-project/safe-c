@@ -1,3 +1,4 @@
+// expect: building a view class without its constructor
 // paren aggregate init of a view class from a local that dies
 #include <array>
 #include <cstdio>

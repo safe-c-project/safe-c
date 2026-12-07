@@ -1,3 +1,4 @@
+// expect: stack memory associated with local variable 's' is returned
 // Ask 03/07 hostile: lowering -Wreturn-stack-address leaves the borrow
 // checker's error.
 #include <span>

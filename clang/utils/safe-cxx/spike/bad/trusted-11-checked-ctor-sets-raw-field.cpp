@@ -1,3 +1,4 @@
+// expect: a raw pointer, view, mutable or union field of an __unsafe class in a checked member
 // A checked constructor may not set a raw field.
 #include <memory>
 class __unsafe Ref {

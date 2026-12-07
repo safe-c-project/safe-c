@@ -1,3 +1,4 @@
+// expect: std::thread
 #include <atomic>
 #include <condition_variable>
 #include <memory>

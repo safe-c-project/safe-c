@@ -1,3 +1,4 @@
+// expect: 'r' points into 'v', which a later call may move or free before 'r' is used
 // control: const std::string& from a [&] lambda into a vector element; vector cleared.
 #ifndef __SAFE_CXX__
 #define __unsafe

@@ -1,3 +1,4 @@
+// expect: a by-value parameter holding an __unsafe object whose destructor runs code
 // the reference binds to a string returned by value from a function
 #ifndef __SAFE_CXX__
 #define __unsafe

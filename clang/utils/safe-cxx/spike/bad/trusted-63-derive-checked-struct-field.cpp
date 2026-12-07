@@ -1,3 +1,4 @@
+// expect: a base of an __unsafe class that is not __unsafe
 // An __unsafe class may not derive from a checked struct: its public fields
 // would be reached from outside, under the class's __unsafe code.
 #include <vector>

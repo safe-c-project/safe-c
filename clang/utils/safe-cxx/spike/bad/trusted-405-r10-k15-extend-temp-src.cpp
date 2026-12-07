@@ -1,3 +1,4 @@
+// expect: an argument that overlaps a mutable reference argument
 // T9: extend from a temporary is fine; extend_n with a temporary int stored? no store. Instead: element ref of src while extend(src) on the same object via two handles
 #ifndef __SAFE_CXX__
 #define __unsafe

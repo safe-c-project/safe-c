@@ -1,3 +1,4 @@
+// expect: local variable 'w' does not live long enough
 // A span of spans: the inner span read out borrows the vector it views.
 #include <array>
 #include <optional>

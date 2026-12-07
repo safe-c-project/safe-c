@@ -1,3 +1,4 @@
+// expect: an __unsafe class with a raw pointer field and its own destructor that does not declare its move constructor, move assignment
 // b.Test(b): the object of a const member overlaps a non-const reference
 // argument.
 #include <cstring>

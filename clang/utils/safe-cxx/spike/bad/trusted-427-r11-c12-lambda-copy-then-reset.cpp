@@ -1,3 +1,4 @@
+// expect: 'r2' points into 'u', which a later call may move or free before 'r2' is used
 // T9: copy of the lambda's result.
 #ifndef __SAFE_CXX__
 #define __unsafe

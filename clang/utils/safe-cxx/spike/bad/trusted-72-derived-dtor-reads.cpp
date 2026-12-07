@@ -1,3 +1,4 @@
+// expect: an __unsafe class with a raw pointer field and its own destructor that does not declare its copy constructor, copy assignment, move constructor, move assignment
 // A derived object given a borrow through a Base& is read by its destructor.
 #include <string>
 class __unsafe Tee {

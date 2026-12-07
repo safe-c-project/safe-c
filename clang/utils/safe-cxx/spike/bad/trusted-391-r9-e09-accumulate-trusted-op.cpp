@@ -1,3 +1,4 @@
+// expect: a result of accumulate that holds an __unsafe class object
 // T9: std::accumulate with a trusted binary op; the result borrows an element of v.
 #ifndef __SAFE_CXX__
 #define __unsafe

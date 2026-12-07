@@ -1,3 +1,4 @@
+// expect: changing an object shared through std::shared_ptr
 #include <memory>
 #include <vector>
 int main() {

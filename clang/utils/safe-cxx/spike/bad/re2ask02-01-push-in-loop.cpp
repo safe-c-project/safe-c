@@ -1,3 +1,4 @@
+// expect: 'it' points into 'a', which a later call may move or free before 'it' is used
 // Ask 02 relaxation: begin()/end() without const twins no longer end borrows;
 // push_back still does.
 #include <ownspanvec.h>

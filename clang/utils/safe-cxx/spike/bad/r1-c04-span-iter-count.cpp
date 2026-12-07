@@ -1,3 +1,4 @@
+// expect: building a view from iterators or an initializer_list
 #include <span>
 #include <vector>
 int main() {

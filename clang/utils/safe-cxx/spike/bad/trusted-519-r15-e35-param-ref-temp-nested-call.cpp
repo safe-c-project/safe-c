@@ -1,3 +1,4 @@
+// expect: a by-value parameter holding an __unsafe object whose destructor runs code
 // by-value Watch param; the reference argument is a temporary built inside a
 // nested call expression
 #ifndef __SAFE_CXX__

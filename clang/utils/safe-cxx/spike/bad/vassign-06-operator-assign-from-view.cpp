@@ -1,3 +1,4 @@
+// expect: an assignment operator in a view class
 #include <algorithm>
 #include <cstddef>
 #include <iterator>

@@ -1,3 +1,4 @@
+// expect: 'r' points into 's', which a later call may move or free before 'r' is used
 #include <vector>
 struct S {
   std::vector<int> a{1}, b{1, 2, 3};

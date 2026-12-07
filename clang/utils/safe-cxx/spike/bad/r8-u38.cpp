@@ -1,3 +1,4 @@
+// expect: declarations that disagree about [[clang::lifetimebound]]
 #include <algorithm>
 #include <cstdio>
 #include <map>

@@ -1,3 +1,4 @@
+// expect: a non-const reference to an element of main's argv
 // A non-const reference loop variable writes argv's elements.
 #include <span>
 #include <string>

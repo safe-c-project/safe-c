@@ -1,3 +1,4 @@
+// expect: local variable 'v' is later invalidated
 // checked code: lock_guard on an element of a vector<L> that reallocates while locked
 #ifndef __SAFE_CXX__
 #define __unsafe

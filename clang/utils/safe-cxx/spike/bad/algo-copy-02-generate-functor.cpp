@@ -1,3 +1,4 @@
+// expect: the call's copy of the callable does not live long enough
 // A named functor outlives the call, but generate lends the copy it made.
 #include <algorithm>
 #include <functional>

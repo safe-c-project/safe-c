@@ -1,3 +1,4 @@
+// expect: an argument that overlaps a mutable reference argument
 // Ask 04 hostile: the comparator grows the field during the sort.
 #include <algorithm>
 #include <cstddef>

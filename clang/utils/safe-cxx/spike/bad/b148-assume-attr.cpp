@@ -1,3 +1,4 @@
+// expect: 'assume' can switch off Safe C's checks; remove it, or keep it only in code mark
 // [[assume]] would let the optimizer delete the hardened bounds check on v[i].
 #include <vector>
 #include <cstdio>

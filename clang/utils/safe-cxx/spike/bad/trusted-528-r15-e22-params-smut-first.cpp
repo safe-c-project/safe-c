@@ -1,3 +1,4 @@
+// expect: a by-value parameter holding an __unsafe object whose destructor runs code
 // by-value params a (reader) then b (clearer); b gets its borrow first; caller
 // destroys b first
 #ifndef __SAFE_CXX__

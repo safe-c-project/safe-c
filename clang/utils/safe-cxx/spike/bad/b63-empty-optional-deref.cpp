@@ -1,3 +1,4 @@
+// expect: dereferencing 'o', which may be null here
 #include <cstdio>
 #include <optional>
 #include <string_view>

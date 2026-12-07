@@ -1,3 +1,4 @@
+// expect: a std::shared_ptr deleter or allocator that holds a reference, view or iterator
 // The deleter views a vector element; the vector is cleared before the deleter runs (no scope end).
 #include <cstdio>
 #include <functional>

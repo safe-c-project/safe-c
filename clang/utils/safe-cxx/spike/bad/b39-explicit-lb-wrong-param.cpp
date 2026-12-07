@@ -1,3 +1,4 @@
+// expect: parameter in intra-TU function should be marked [[clang::lifetimebound]]
 #include <vector>
 int &pick(int &a [[clang::lifetimebound]], int &b) { return b; }
 int &g(int &a) {

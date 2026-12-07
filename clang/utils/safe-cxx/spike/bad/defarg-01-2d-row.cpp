@@ -1,3 +1,4 @@
+// expect: indexing a C array or raw pointer
 // Default argument reads a row of a 2-D table past the whole table.
 static constexpr char kG[2][3] = {{1, 2, 3}, {4, 5, 6}};
 int idx() { return 5; }

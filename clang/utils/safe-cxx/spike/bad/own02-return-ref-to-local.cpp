@@ -1,3 +1,4 @@
+// expect: stack memory associated with local variable 'v' is returned
 // A reference into a local [[gsl::Owner]] container returned.
 #include <cstddef>
 #include <cstdlib>

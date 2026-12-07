@@ -1,3 +1,4 @@
+// expect: raw pointer passed to unchecked library function 'read'; only a string literal o
 // data() of one buffer with size() of another.
 #include <unistd.h>
 #include <string>

@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // A derived variable passed for a Base& parameter is given the borrows.
 #include <string>
 class __unsafe Cursor {

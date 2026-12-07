@@ -1,3 +1,4 @@
+// expect: the range-for loop's iterator points into 'vec', which a later call may move or 
 #include <algorithm>
 #include <cstdio>
 #include <map>

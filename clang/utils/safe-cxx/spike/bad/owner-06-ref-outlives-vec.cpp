@@ -1,3 +1,4 @@
+// expect: std::reference_wrapper
 // Checked code misusing a trusted [[gsl::Owner]] container (include/ownvec.h): ref outlives vec.
 #include <ownvec.h>
 #include <optional>

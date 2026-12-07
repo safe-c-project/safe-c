@@ -1,3 +1,4 @@
+// expect: a mutable global or static variable
 // A function-local static (not thread_local) is shared by every thread.
 #include <thread>
 int next() {

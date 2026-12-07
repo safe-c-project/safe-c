@@ -1,3 +1,4 @@
+// expect: a class nested in a monitor
 #include <atomic>
 #include <condition_variable>
 #include <memory>

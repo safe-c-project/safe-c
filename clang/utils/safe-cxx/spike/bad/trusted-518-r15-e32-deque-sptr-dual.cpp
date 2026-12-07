@@ -1,3 +1,4 @@
+// expect: a container of __unsafe objects whose destructors run code
 // shared_ptr<Dual> elements? container of smart pointers expected refused
 #ifndef __SAFE_CXX__
 #define __unsafe

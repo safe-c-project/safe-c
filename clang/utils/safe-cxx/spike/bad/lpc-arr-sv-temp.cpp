@@ -1,3 +1,4 @@
+// expect: temporary object does not live long enough
 // A std::array of views of temporary strings kept in a variable: the strings
 // die at the end of the declaration, before the loop reads them.
 #include <array>

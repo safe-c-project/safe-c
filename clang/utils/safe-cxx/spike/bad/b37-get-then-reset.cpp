@@ -1,3 +1,4 @@
+// expect: this points into 'p', which a later call may move or free before this is used
 #include <cstdio>
 #include <cstring>
 #include <memory>

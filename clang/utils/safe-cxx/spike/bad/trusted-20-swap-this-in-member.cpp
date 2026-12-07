@@ -1,3 +1,4 @@
+// expect: local variable 'd' does not live long enough
 // A checked member that swaps *this with an argument gives the object that
 // argument's borrows: the caller's object borrows what it passed.
 #include <string>

@@ -1,3 +1,4 @@
+// expect: catching by non-const reference
 #include <string>
 #include <string_view>
 int main() {

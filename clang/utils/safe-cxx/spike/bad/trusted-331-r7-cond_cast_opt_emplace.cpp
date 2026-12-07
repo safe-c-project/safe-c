@@ -1,3 +1,4 @@
+// expect: local variable 's' does not live long enough
 // Round 7: a container gains borrows through an object expression that is not its variable (?:, comma, cast, std::forward); they go to every object it may denote.
 #include <string>
 #include <string_view>

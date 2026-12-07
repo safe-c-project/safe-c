@@ -1,3 +1,4 @@
+// expect: 'destroy'
 #include <memory>
 #include <string>
 #include <vector>

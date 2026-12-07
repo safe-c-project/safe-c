@@ -1,3 +1,4 @@
+// expect: a field holding a raw pointer, reference or view
 #include <functional>
 #include <map>
 #include <memory>

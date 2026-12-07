@@ -1,3 +1,4 @@
+// expect: a printf format that is not a literal
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>

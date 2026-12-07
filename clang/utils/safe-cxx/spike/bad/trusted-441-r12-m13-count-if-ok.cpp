@@ -1,3 +1,4 @@
+// expect: a result of accumulate that holds a reference, view or iterator
 // accumulate over an array of strings into a view, array goes out of scope
 #ifndef __SAFE_CXX__
 #define __unsafe

@@ -1,3 +1,4 @@
+// expect: assigning an __unsafe class object through a reference
 // A local reference to an element cannot carry new borrows back to the
 // container.
 #include <string>

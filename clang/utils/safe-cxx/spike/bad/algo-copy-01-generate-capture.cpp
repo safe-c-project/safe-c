@@ -1,3 +1,4 @@
+// expect: the call's copy of the callable does not live long enough
 // ranges::generate copies the generator into its parameter; each element views the copy's string, which dies when the call returns.
 #include <algorithm>
 #include <functional>

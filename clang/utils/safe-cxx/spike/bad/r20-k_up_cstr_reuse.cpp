@@ -1,3 +1,4 @@
+// expect: a raw pointer handed to std::unique_ptr
 #include <algorithm>
 #include <array>
 #include <bitset>

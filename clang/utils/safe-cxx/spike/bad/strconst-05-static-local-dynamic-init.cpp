@@ -1,3 +1,4 @@
+// expect: a static that holds a pointer or reference to something other than a static const table, a string literal or null
 // A static const pointer initialized at run time, not from a literal: it keeps
 // the buffer of the first call's string, which is gone by the second call.
 #include <string>

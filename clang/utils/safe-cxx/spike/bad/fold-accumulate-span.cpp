@@ -1,3 +1,4 @@
+// expect: a result of accumulate that holds a reference, view or iterator
 // A fold over a span of strings that returns one of them by view.
 #include <numeric>
 #include <span>

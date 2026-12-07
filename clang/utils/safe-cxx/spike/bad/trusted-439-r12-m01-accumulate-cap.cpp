@@ -1,3 +1,4 @@
+// expect: a result of accumulate that holds a reference, view or iterator
 // accumulate op returns a view of a const-ref capture
 #ifndef __SAFE_CXX__
 #define __unsafe

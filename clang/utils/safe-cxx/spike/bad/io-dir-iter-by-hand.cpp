@@ -1,3 +1,4 @@
+// expect: using a directory iterator other than as a range-for range
 // Stepping a directory iterator by hand: *it at the end is not checked.
 #include <filesystem>
 #include <string>

@@ -1,3 +1,4 @@
+// expect: a callable of two or more writable reference parameters handed to a library function
 #include <algorithm>
 #include <cstdio>
 #include <deque>

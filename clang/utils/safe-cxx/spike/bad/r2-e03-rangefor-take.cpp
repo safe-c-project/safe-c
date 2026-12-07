@@ -1,3 +1,4 @@
+// expect: a temporary of a class that holds a borrow
 #include <ranges>
 #include <vector>
 int main() {

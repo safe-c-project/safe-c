@@ -1,3 +1,4 @@
+// expect: local variable 's' does not live long enough
 // An __unsafe class object borrows what its constructor was given.
 #include <memory>
 #include <string>

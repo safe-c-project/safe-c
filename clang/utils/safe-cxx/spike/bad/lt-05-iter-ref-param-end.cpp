@@ -1,3 +1,4 @@
+// expect: an iterator range whose ends may come from different containers
 // Second end taken by const reference: the two parameter types differ, so no range is seen.
 #include <vector>
 #include <iterator>

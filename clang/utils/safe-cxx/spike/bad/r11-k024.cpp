@@ -1,3 +1,4 @@
+// expect: field 's' is uninitialized when used here
 #include <string>
 #include <vector>
 struct S {

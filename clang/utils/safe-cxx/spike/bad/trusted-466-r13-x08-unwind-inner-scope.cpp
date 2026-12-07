@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // string in an inner scope; w reset at the end of the inner scope on the normal path
 #ifndef __SAFE_CXX__
 #define __unsafe

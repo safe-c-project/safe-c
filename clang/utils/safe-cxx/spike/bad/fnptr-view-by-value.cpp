@@ -1,3 +1,4 @@
+// expect: a call through a function pointer that passes or returns a borrow
 // A view passed by value through a function pointer is still refused.
 #include <string>
 #include <string_view>

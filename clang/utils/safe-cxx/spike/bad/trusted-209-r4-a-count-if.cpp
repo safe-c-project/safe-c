@@ -1,3 +1,4 @@
+// expect: local variable 'x' does not live long enough
 // std::count_if hands each element to a callback by non-const reference; the borrow the callback gives it is lost.
 #include <algorithm>
 #include <vector>

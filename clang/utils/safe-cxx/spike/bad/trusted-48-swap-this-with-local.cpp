@@ -1,3 +1,4 @@
+// expect: local variable 's' does not live long enough
 // std::swap(*this, t) with a local built from a local: the object would
 // borrow the local after the member returns.
 #include <string>

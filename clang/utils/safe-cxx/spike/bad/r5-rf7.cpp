@@ -1,3 +1,4 @@
+// expect: the range-for loop's iterator points into 'v', which a later call may move or fr
 #include <span>
 #include <vector>
 int main() {

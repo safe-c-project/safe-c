@@ -1,3 +1,4 @@
+// expect: temporary object does not live long enough
 // std::max over an initializer_list of a view of a vector element; the vector is cleared
 #include <algorithm>
 #include <array>

@@ -1,3 +1,4 @@
+// expect: local variable 't' does not live long enough
 // The same through a const_iterator parameter.
 #include <array>
 #include <optional>

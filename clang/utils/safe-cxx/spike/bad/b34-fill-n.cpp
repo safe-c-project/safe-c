@@ -1,3 +1,4 @@
+// expect: 'fill_n'
 #include <algorithm>
 #include <cstring>
 #include <string>

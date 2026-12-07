@@ -1,3 +1,4 @@
+// expect: an argument that overlaps a mutable reference argument
 // T13: a string handle appends src char by char; src is the borrowed string.
 #ifndef __SAFE_CXX__
 #define __unsafe

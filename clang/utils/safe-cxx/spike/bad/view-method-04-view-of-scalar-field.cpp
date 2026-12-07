@@ -1,3 +1,4 @@
+// expect: a view class method returning by value a view of the object itself
 #include <cstddef>
 #include <string>
 #include <string_view>

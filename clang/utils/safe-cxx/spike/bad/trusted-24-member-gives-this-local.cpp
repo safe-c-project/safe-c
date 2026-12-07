@@ -1,3 +1,4 @@
+// expect: local variable 's' does not live long enough
 // What a member gives *this must outlive the member: a local may not escape
 // into the object (here through an __unsafe member that keeps a borrow).
 #include <string>

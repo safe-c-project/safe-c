@@ -1,3 +1,4 @@
+// expect: a by-value parameter holding an __unsafe object whose destructor runs code
 // by-value LS3 parameter: the borrow of a caller temporary lives in a function-local static table
 #ifndef __SAFE_CXX__
 #define __unsafe

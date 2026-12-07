@@ -1,3 +1,4 @@
+// expect: temporary object does not live long enough
 // An __unsafe class object built from a temporary outlives it.
 #include <string>
 class __unsafe Cursor {

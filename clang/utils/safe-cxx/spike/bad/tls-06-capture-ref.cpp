@@ -1,3 +1,4 @@
+// expect: a thread given something it does not own
 // A lambda capturing a reference to a thread_local runs on another thread.
 #include <thread>
 thread_local int x = 0;

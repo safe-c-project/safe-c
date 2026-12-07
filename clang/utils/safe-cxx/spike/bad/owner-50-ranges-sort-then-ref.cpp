@@ -1,3 +1,4 @@
+// expect: 'r' points into 'v', which a later call may move or free before 'r' is used
 // Checked code misusing a trusted [[gsl::Owner]] container (include/ownvec.h): ranges sort then ref.
 #include <ownvec.h>
 #include <algorithm>

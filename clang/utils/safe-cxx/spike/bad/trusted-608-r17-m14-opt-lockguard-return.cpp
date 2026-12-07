@@ -1,3 +1,4 @@
+// expect: the borrows 'g' holds are not followed across a call that changes 'g'; a functio
 // checked code: function returns optional<lock_guard<L>>... via parameter by reference to a local of caller scope
 #ifndef __SAFE_CXX__
 #define __unsafe

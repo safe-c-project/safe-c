@@ -1,3 +1,4 @@
+// expect: assigning an __unsafe class object through a reference
 // A range-for reference to an element is a local reference: assigning
 // through it is refused.
 #include <string>

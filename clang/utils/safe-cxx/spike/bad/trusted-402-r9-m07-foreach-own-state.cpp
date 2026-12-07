@@ -1,3 +1,4 @@
+// expect: a result of for_each that holds an __unsafe class object
 // T9: std::for_each returns the functor; a Ref the functor handed to the caller earlier is not the issue: the functor's own Ref borrows an element.
 #ifndef __SAFE_CXX__
 #define __unsafe

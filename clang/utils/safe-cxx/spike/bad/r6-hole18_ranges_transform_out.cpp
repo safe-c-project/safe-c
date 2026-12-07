@@ -1,3 +1,4 @@
+// expect: 'r' points into 'dst', which a later call may move or free before 'r' is used
 #include <algorithm>
 #include <vector>
 using VV = std::vector<std::vector<int>>;

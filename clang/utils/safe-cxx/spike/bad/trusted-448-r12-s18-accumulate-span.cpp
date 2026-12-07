@@ -1,3 +1,4 @@
+// expect: a result of accumulate that holds a reference, view or iterator
 // accumulate into a span of an inner vector
 #ifndef __SAFE_CXX__
 #define __unsafe

@@ -1,3 +1,4 @@
+// expect: a conversion operator to a reference, pointer or view
 // Through a conversion operator one object can bind a parameter of another
 // type: here a Log& that is part of the Holder.
 #include <vector>

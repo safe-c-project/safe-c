@@ -1,3 +1,4 @@
+// expect: 'sv' points into 'v', which a later call may move or free before 'sv' is used
 // Checked code misusing a trusted [[gsl::Owner]] container (include/ownvec.h): string view across element append.
 #include <ownvec.h>
 #include <string>

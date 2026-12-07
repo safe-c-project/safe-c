@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // conditional temporary extended through const&
 #ifndef __SAFE_CXX__
 #define __unsafe

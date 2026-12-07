@@ -1,3 +1,4 @@
+// expect: a by-value parameter holding an __unsafe object whose destructor runs code
 // by-value optional<Mix> parameter; Mix's only borrowing member is a non-copy
 // constructor taking const Mix& (skipped as "copy")
 #ifndef __SAFE_CXX__

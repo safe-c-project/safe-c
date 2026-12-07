@@ -1,3 +1,4 @@
+// expect: an __unsafe class with a raw pointer field and its own destructor that does not declare its move constructor, move assignment
 // A non-const call on an __unsafe class object ends borrows into it.
 #include <cstring>
 #include <string_view>

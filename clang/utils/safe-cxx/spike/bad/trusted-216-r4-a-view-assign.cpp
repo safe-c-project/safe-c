@@ -1,3 +1,4 @@
+// expect: local variable 'x' does not live long enough
 // Same cause with plain assignment of a trusted view, no setter.
 #include <algorithm>
 #include <vector>

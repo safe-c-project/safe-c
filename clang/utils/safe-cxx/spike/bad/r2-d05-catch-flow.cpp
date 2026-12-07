@@ -1,3 +1,4 @@
+// expect: 's' points into 'v', which a later call may move or free before 's' is used
 #include <span>
 #include <stdexcept>
 #include <vector>

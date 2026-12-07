@@ -1,3 +1,4 @@
+// expect: a base class of a view class
 #include <cstdio>
 #include <string>
 #include <string_view>

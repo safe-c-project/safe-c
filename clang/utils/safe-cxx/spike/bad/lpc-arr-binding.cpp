@@ -1,3 +1,4 @@
+// expect: a structured binding of a container of views
 #include <array>
 #include <cstdio>
 #include <optional>

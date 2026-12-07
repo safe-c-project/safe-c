@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // d.Base::operator=(...) copies the argument's borrows into d.
 #include <string>
 class __unsafe Cursor {

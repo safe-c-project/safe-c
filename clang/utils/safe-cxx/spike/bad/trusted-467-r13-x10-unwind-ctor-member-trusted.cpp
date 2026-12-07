@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // exception from a checked member of a trusted class, Watch local in that member
 #ifndef __SAFE_CXX__
 #define __unsafe

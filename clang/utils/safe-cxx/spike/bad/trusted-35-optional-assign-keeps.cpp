@@ -1,3 +1,4 @@
+// expect: an __unsafe class with a raw pointer field and its own destructor that does not declare its move constructor, move assignment
 // An optional's assignment calls the element's own assignment, which may
 // keep the old borrows: the optional keeps them too.
 #include <string>

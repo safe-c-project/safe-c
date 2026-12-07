@@ -1,3 +1,4 @@
+// expect: a thread given something it does not own
 // An init-capture by reference of a thread_local, run on another thread.
 #include <thread>
 thread_local int x = 0;

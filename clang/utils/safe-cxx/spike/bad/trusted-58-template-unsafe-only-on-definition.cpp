@@ -1,3 +1,4 @@
+// expect: __unsafe on a later declaration only
 // __unsafe must appear on the first declaration of a function template too.
 #include <vector>
 template <class T> int f(T x);

@@ -1,3 +1,4 @@
+// expect: std::exception_ptr
 #include <exception>
 #include <vector>
 int main() {

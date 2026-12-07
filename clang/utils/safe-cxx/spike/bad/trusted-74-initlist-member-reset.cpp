@@ -1,3 +1,4 @@
+// expect: temporary object does not live long enough
 // A braced list given to an __unsafe member lends its backing array.
 #include <initializer_list>
 class __unsafe L {

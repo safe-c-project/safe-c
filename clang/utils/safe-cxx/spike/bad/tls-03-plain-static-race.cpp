@@ -1,3 +1,4 @@
+// expect: a mutable global or static variable
 // A plain mutable static written by two threads races.
 #include <thread>
 static int counter = 0;

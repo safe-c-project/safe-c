@@ -1,3 +1,4 @@
+// expect: local variable 'x' does not live long enough
 // trusted: transform op gives borrow
 #include <algorithm>
 #include <array>

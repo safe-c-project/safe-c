@@ -1,3 +1,4 @@
+// expect: 'invoke'
 #include <functional>
 #include <vector>
 int f(std::vector<int> &v, const int &x) {

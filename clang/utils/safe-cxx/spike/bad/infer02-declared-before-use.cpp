@@ -1,3 +1,4 @@
+// expect: temporary object does not live long enough
 // Declared before use, defined after: callers used the elided contract, so no widening.
 #include <map>
 static const int &f4(std::map<int, int> &map, const int &key);

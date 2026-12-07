@@ -1,3 +1,4 @@
+// expect: macro '_LIBCPP_HARDENING_MODE' has been marked as final and should not be undefi
 #undef _LIBCPP_HARDENING_MODE
 #define _LIBCPP_HARDENING_MODE _LIBCPP_HARDENING_MODE_NONE
 #include <vector>

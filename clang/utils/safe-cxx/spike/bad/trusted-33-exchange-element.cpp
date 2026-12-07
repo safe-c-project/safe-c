@@ -1,3 +1,4 @@
+// expect: local variable 's' does not live long enough
 // std::exchange into an element adds the new borrows to the container.
 #include <string>
 #include <string_view>

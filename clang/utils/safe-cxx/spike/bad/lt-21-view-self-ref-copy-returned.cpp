@@ -1,3 +1,4 @@
+// expect: a view class field that points into the object itself
 // A view class whose reference field points at its own scalar field, returned by copy from a factory.
 #include <cstddef>
 #include <string>

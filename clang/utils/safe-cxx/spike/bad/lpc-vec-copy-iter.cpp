@@ -1,3 +1,4 @@
+// expect: handing an iterator or span that can write views to the library
 #include <cstdio>
 #include <string>
 #include <string_view>

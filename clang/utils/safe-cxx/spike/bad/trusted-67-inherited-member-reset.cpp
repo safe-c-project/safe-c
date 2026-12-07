@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // An inherited member given a borrow through the derived variable gives it
 // to that variable.
 #include <string>

@@ -1,3 +1,4 @@
+// expect: a call that may change memory a borrow still in use points into
 #include <vector>
 struct S;
 void helper(S &s);

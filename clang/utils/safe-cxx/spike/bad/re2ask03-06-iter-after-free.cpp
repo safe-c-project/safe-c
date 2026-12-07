@@ -1,3 +1,4 @@
+// expect: local variable 'v' does not live long enough
 // Ask 03/07 hostile: an iterator into a destroyed vector, with dangling
 // warnings set to warning.
 #include <span>

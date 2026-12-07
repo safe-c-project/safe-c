@@ -1,3 +1,4 @@
+// expect: a by-value parameter holding an __unsafe object whose destructor runs code
 // function-try-block with a by-value optional<Watch> parameter; handler
 // rethrows
 #ifndef __SAFE_CXX__

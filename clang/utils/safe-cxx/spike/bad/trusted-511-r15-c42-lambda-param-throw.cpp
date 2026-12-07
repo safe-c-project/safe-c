@@ -1,3 +1,4 @@
+// expect: a by-value parameter holding an __unsafe object whose destructor runs code
 // lambda by-value optional<Watch> parameter; exception skips reset
 #ifndef __SAFE_CXX__
 #define __unsafe

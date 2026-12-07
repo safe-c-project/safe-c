@@ -1,3 +1,4 @@
+// expect: a by-value parameter holding an __unsafe object whose destructor runs code
 // by-value optional<SF>; SF's only borrowing entry is a static member template
 // factory taking P by value
 #ifndef __SAFE_CXX__

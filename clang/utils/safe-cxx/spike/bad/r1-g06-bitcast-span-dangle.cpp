@@ -1,3 +1,4 @@
+// expect: a field without a default value ('a')
 #include <bit>
 #include <span>
 #include <vector>

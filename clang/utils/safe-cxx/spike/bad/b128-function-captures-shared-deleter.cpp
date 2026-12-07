@@ -1,3 +1,4 @@
+// expect: a std::shared_ptr deleter or allocator that holds a reference, view or iterator
 // std::function capturing a shared_ptr whose deleter views a dead string.
 #include <cstdio>
 #include <functional>

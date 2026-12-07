@@ -1,3 +1,4 @@
+// expect: local variable 'v' is later invalidated
 // checked code: lock_guard on v[0], then v.clear() destroys it
 #ifndef __SAFE_CXX__
 #define __unsafe

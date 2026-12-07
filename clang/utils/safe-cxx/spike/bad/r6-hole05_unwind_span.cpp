@@ -1,3 +1,4 @@
+// expect: local variable 'w' does not live long enough
 #include <span>
 #include <vector>
 int main() {

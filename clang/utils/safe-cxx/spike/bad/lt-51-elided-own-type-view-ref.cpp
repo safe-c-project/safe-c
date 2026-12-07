@@ -1,3 +1,4 @@
+// expect: handing out the view object a reference parameter refers to, rather than what that view borrows
 // Elision picks the parameter of the result's own type (a); the body returns what view-class reference b borrows.
 #include <string>
 #include <string_view>

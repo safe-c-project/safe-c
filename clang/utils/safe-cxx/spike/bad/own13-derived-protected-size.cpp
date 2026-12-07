@@ -1,3 +1,4 @@
+// expect: a field of a [[gsl::Owner]] class reached from outside the class
 // Red team a08: A derived class writes an owner's protected count.
 #include <cstddef>
 #include <new>

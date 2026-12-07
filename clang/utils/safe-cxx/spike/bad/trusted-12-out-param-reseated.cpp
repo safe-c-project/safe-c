@@ -1,3 +1,4 @@
+// expect: local variable 't' does not live long enough
 // An __unsafe class object passed by non-const reference may come back
 // borrowing anything the call could lend.
 #include <string>

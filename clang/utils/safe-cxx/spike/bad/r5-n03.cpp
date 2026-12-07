@@ -1,3 +1,4 @@
+// expect: 'w' points into 'v', which a later call may move or free before 'w' is used
 #include <string>
 #include <string_view>
 #include <vector>

@@ -1,3 +1,4 @@
+// expect: 'w' points into 'v', which a later call may move or free before 'w' is used
 // Checked code misusing a trusted [[gsl::Owner]] container (include/ownvec.h): reference wrapper to element.
 #include <ownvec.h>
 #include <functional>

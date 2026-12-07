@@ -1,3 +1,4 @@
+// expect: std::getenv other than as an if condition variable used only in the first branch
 // The condition variable is reassigned in the branch.
 #include <cstdlib>
 #include <string>

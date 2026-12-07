@@ -1,3 +1,4 @@
+// expect: stack memory associated with local variable 'm' is returned
 // checked code: function returns optional<unique_lock<L>> built on its parameter's... local
 #ifndef __SAFE_CXX__
 #define __unsafe

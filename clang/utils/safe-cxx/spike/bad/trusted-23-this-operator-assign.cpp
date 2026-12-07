@@ -1,3 +1,4 @@
+// expect: assigning a view through a reference
 // this->operator=(o) in a member copies o's borrows into the caller's object.
 #include <string>
 class __unsafe C2 {

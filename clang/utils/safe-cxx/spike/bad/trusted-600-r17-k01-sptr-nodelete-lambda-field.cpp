@@ -1,3 +1,4 @@
+// expect: a container of __unsafe objects whose destructors run code
 // deque<SN2>: shared_ptr<string> with a no-op deleter
 #ifndef __SAFE_CXX__
 #define __unsafe

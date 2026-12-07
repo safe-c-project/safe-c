@@ -1,3 +1,4 @@
+// expect: the borrows 'it' holds are not followed across a call that changes 'it'; a funct
 #include <iterator>
 #include <string>
 #include <string_view>

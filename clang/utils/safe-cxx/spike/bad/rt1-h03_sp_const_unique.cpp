@@ -1,3 +1,4 @@
+// expect: a thread given something it does not own
 #include <thread>
 #include <memory>
 struct S { std::unique_ptr<int> u; };

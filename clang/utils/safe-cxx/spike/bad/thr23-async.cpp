@@ -1,3 +1,4 @@
+// expect: std::future
 #include <atomic>
 #include <condition_variable>
 #include <memory>

@@ -1,3 +1,4 @@
+// expect: 'sv' points into 's', which a later call may move or free before 'sv' is used
 // T7/T10/T14: unique_ptr<B> holds a D; B's destructor is defaulted, D's frees the borrowed string, a view made earlier dangles.
 #ifndef __SAFE_CXX__
 #define __unsafe

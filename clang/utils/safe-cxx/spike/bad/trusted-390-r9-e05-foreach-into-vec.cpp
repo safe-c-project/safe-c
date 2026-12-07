@@ -1,3 +1,4 @@
+// expect: a result of for_each that holds an __unsafe class object
 // T9: std::for_each result pushed into a vector of functors that outlives the elements.
 #ifndef __SAFE_CXX__
 #define __unsafe

@@ -1,3 +1,4 @@
+// expect: local variable 'v' does not live long enough
 // Built in place from an __unsafe object, the element may keep the argument's address (R3).
 #include <cstdlib>
 #include <string>

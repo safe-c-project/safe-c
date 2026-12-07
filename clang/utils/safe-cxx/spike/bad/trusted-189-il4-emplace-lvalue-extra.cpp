@@ -1,3 +1,4 @@
+// expect: temporary object does not live long enough
 // An initializer_list object (explicit, a by-value parameter, or built by the library) lends its backing array (round 3).
 #include <cstddef>
 #include <cstdio>

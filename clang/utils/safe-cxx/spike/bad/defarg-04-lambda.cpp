@@ -1,3 +1,4 @@
+// expect: pointer arithmetic
 // Default argument of a lambda's parameter.
 static constexpr char kT[] = "abcd";
 int idx() { return 9; }

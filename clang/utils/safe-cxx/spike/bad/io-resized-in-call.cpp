@@ -1,3 +1,4 @@
+// expect: this points into 'v', which a later call may move or free before this is used
 // Another argument changes the buffer between data() and size().
 #include <sys/socket.h>
 #include <vector>

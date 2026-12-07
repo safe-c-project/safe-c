@@ -1,3 +1,4 @@
+// expect: a result of accumulate that holds a reference, view or iterator
 // fold over directory entries into a view of a path
 #ifndef __SAFE_CXX__
 #define __unsafe

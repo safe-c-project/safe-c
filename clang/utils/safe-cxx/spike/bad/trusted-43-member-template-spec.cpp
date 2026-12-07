@@ -1,3 +1,4 @@
+// expect: 'r' points into 'v', which a later call may move or free before 'r' is used
 // An explicit specialization of an __unsafe member template is checked.
 #include <vector>
 class __unsafe C {

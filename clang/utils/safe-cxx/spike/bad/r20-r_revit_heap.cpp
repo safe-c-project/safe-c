@@ -1,3 +1,4 @@
+// expect: a raw pointer handed to std::reverse_iterator
 #include <algorithm>
 #include <array>
 #include <bitset>

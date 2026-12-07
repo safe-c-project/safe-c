@@ -1,3 +1,4 @@
+// expect: a range over main's argv in a main that changes argc or argv, or takes a reference to either
 // A reference to argc lets it change after it is checked.
 #include <string>
 #include <vector>

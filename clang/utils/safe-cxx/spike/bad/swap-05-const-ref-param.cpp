@@ -1,3 +1,4 @@
+// expect: a swap, iter_swap or iter_move of our own
 // A const reference parameter can bind a temporary converted from the other
 // argument, here a view of it.
 #include <string>

@@ -1,3 +1,4 @@
+// expect: a field holding a raw pointer, reference or view
 // A reference to a std::array as a field: refused like any stored borrow (the
 // compiler used to crash here, checking whether the field needs a default).
 #include <array>

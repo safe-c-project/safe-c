@@ -1,3 +1,4 @@
+// expect: 'i' points into 'v', which a later call may move or free before 'i' is used
 #include <algorithm>
 #include <array>
 #include <cstdio>

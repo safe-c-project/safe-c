@@ -1,3 +1,4 @@
+// expect: building a view class without its constructor
 // A view class built by parenthesized aggregate init from a temporary string.
 #include <cstdio>
 #include <string>

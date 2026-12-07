@@ -1,3 +1,4 @@
+// expect: 'r' points into 'v', which a later call may move or free before 'r' is used
 // Same cause with no trusted class: std::vector<std::vector<int>>.
 #include <algorithm>
 #include <vector>

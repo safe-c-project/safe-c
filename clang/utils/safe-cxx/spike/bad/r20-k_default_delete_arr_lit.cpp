@@ -1,3 +1,4 @@
+// expect: a raw pointer handed to std::default_delete
 #include <algorithm>
 #include <array>
 #include <bitset>

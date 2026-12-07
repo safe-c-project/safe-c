@@ -1,3 +1,4 @@
+// expect: 's' points into 'v', which a later call may move or free before 's' is used
 // Checked code misusing a trusted [[gsl::Owner]] container (include/ownvec.h): range for clear.
 #include <ownvec.h>
 #include <string>

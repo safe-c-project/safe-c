@@ -1,3 +1,4 @@
+// expect: raw pointer passed to unchecked library function 'read'; only a string literal o
 // istream::read past the end of the buffer.
 #include <fstream>
 #include <string>

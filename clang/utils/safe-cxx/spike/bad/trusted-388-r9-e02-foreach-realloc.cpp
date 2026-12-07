@@ -1,3 +1,4 @@
+// expect: a result of for_each that holds an __unsafe class object
 // T9/T10: the functor std::for_each returns borrows an element; push_back then reallocates the vector.
 #ifndef __SAFE_CXX__
 #define __unsafe

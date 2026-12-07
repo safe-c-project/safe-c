@@ -1,3 +1,4 @@
+// expect: a result of accumulate that holds a reference, view or iterator
 // fold over lines read with getline
 #ifndef __SAFE_CXX__
 #define __unsafe

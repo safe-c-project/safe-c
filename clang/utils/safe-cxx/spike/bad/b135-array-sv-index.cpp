@@ -1,3 +1,4 @@
+// expect: temporary object does not live long enough
 // An element of a temporary std::array of views of temporaries.
 #include <array>
 #include <cstdio>

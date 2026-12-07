@@ -1,3 +1,4 @@
+// expect: indexing a C array or raw pointer
 // Indexing the raw pointer from file_name() stays refused.
 #include <source_location>
 int main() {

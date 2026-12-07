@@ -1,3 +1,4 @@
+// expect: a container of __unsafe objects whose destructors run code
 // deque<DualT>: template constructor taking P by value (P = span<string>, a
 // variable)
 #ifndef __SAFE_CXX__

@@ -1,3 +1,4 @@
+// expect: an __unsafe class with a raw pointer field and its own destructor that does not declare its move constructor, move assignment
 // No raw pointer to an __unsafe class in checked code, and no delete.
 #include <memory>
 class __unsafe Node {

@@ -1,3 +1,4 @@
+// expect: a mutable global or static variable
 // A const table pointing at a mutable static: the data can change under a reader.
 #include <cstdio>
 struct R { unsigned short lo = 0, hi = 0; };

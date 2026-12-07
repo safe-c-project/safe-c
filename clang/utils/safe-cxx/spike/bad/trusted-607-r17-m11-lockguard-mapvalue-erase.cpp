@@ -1,3 +1,4 @@
+// expect: local variable 'm' is later invalidated
 // checked code: lock_guard on m[0], then erase
 #ifndef __SAFE_CXX__
 #define __unsafe

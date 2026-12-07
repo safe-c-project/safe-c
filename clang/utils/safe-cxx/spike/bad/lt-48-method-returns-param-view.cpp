@@ -1,3 +1,4 @@
+// expect: handing out the view object a reference parameter refers to, rather than what that view borrows
 // Plain class method returns what a view-class reference parameter borrows (elided from this only).
 #include <string>
 #include <string_view>

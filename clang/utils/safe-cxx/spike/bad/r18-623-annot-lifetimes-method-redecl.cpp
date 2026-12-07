@@ -1,3 +1,4 @@
+// expect: declarations that disagree about [[clang::lifetimes]]
 #include <string>
 #include <string_view>
 struct [[clang::lifetime_params(key, val)]] Entry {

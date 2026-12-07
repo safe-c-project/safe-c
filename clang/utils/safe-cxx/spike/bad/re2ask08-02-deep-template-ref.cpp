@@ -1,3 +1,4 @@
+// expect: a field holding a raw pointer, reference or view
 // Ask 08 hostile: a reference deep inside template instances.
 #include <memory>
 #include <set>

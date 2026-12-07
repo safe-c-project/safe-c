@@ -1,3 +1,4 @@
+// expect: 'r' points into 'vs', which a later call may move or free before 'r' is used
 #include <cstdio>
 #include <string>
 #include <string_view>

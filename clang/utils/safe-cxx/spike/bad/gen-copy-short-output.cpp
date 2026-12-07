@@ -1,3 +1,4 @@
+// expect: an algorithm writing through a plain output iterator
 // mix type=vvi op=copy containers=XXY
 #include <algorithm>
 #include <cstdio>

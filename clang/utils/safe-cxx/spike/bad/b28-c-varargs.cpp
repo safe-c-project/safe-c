@@ -1,3 +1,4 @@
+// expect: a C variadic function
 #include <cstdarg>
 #include <functional>
 #include <map>

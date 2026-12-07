@@ -1,3 +1,4 @@
+// expect: a static or global that holds a reference, pointer, view or iterator
 // A table that is not const can be reassigned to point anywhere.
 #include <cstdio>
 struct R { unsigned short lo = 0, hi = 0; };

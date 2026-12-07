@@ -1,3 +1,4 @@
+// expect: temporary object does not live long enough
 #include <cstddef>
 #include <string>
 #include <string_view>

@@ -1,3 +1,4 @@
+// expect: an iterator range whose ends may come from different containers
 // A view class whose constructor takes the ends by different types.
 #include <vector>
 #include <iterator>

@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // T14 drop check: o's destructor reads what it borrows, and s is declared after
 // o. The normal path ends the borrow (o = std::nullopt), but an exception
 // before that destroys s first.

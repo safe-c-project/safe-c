@@ -1,3 +1,4 @@
+// expect: giving an __unsafe class object borrows through a reference
 // The same through the constructor of an __unsafe class, and a temporary
 // string that dies at the end of the statement.
 #include <string>

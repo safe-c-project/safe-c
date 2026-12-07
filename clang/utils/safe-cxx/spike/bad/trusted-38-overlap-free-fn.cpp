@@ -1,3 +1,4 @@
+// expect: an __unsafe class with a raw pointer field and its own destructor that does not declare its move constructor, move assignment
 // An __unsafe class object passed as both a const and a non-const reference
 // overlaps itself.
 #include <cstring>

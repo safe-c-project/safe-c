@@ -1,3 +1,4 @@
+// expect: a global standard stream
 #include <thread>
 #include <memory>
 #include <mutex>

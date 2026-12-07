@@ -1,3 +1,4 @@
+// expect: a result of accumulate that holds a reference, view or iterator
 // fold over argv strings copies into views of a temporary vector
 #ifndef __SAFE_CXX__
 #define __unsafe

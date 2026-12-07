@@ -1,3 +1,4 @@
+// expect: raw pointer passed to unchecked library function 'inet_pton'; only a string lite
 // inet_pton AF_INET writes 4 bytes over a unique_ptr field
 #ifndef __SAFE_CXX__
 #define __unsafe

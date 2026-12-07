@@ -1,3 +1,4 @@
+// expect: variable 's' is uninitialized when used within its own initialization
 #include <string>
 int dirty() {
   std::string q(100, 'x');

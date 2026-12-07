@@ -1,3 +1,4 @@
+// expect: a mutable global or static variable
 // A const pointer field aimed at a mutable static.
 #include <cstdio>
 struct Box { int x = 0; };

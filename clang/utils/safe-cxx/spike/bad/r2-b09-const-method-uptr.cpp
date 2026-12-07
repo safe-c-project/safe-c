@@ -1,3 +1,4 @@
+// expect: reaching a non-const object through a const std::unique_ptr
 #include <memory>
 #include <vector>
 struct S {

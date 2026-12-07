@@ -1,3 +1,4 @@
+// expect: reading a member that is not built yet
 #include <string>
 #include <vector>
 struct D {

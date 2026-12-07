@@ -1,3 +1,4 @@
+// expect: a raw pointer, view, mutable or union field of an __unsafe class in a checked member
 // A field marked __unsafe is the class's own business, as a raw pointer
 // field is: here only the __unsafe members keep len_ within buf_, so a
 // checked member may not change it.

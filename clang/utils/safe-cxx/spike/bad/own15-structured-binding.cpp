@@ -1,3 +1,4 @@
+// expect: a structured binding of a [[gsl::Owner]] class
 // Red team a16: A structured binding reaches an owner's storage.
 #include <cstdlib>
 template <class T> struct [[gsl::Owner(T)]] pbox {

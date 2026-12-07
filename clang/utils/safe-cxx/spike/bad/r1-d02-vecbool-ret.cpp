@@ -1,3 +1,4 @@
+// expect: returning a class that holds a reference, pointer, view or iterator
 #include <vector>
 std::vector<bool>::reference get() {
   std::vector<bool> b(8);

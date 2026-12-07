@@ -1,3 +1,4 @@
+// expect: local variable 's2' does not live long enough
 // Assigning one __unsafe class object to another gives it the other's
 // borrows.
 #include <string>

@@ -1,3 +1,4 @@
+// expect: [[clang::safe_cxx_thread]] in checked code
 // A class may not claim to be Sync in checked code: the claim would be
 // unchecked.
 #include <thread>

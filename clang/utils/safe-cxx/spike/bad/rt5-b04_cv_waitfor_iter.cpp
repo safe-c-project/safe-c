@@ -1,3 +1,4 @@
+// expect: a condition variable wait past the start of a method
 #include <mutex>
 #include <memory>
 #include <thread>

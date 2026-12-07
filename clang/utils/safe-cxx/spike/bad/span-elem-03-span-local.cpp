@@ -1,3 +1,4 @@
+// expect: local variable 't' does not live long enough
 // The same with a span variable passed in.
 #include <array>
 #include <optional>

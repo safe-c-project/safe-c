@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // The same through a std::shared_ptr that was never copied.
 #include <memory>
 #include <string>

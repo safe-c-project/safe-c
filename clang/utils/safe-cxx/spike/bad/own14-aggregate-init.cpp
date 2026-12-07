@@ -1,3 +1,4 @@
+// expect: an aggregate [[gsl::Owner]] class
 // Red team a10: Brace initialization sets an aggregate owner's count from outside.
 #include <cstddef>
 template <class T, std::size_t N> struct [[gsl::Owner(T)]] agg_vec {

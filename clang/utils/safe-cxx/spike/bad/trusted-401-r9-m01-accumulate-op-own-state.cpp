@@ -1,3 +1,4 @@
+// expect: a result of accumulate that holds an __unsafe class object
 // T9: std::accumulate's result is a Ref to the op's own string; the library's copy of the op dies when it returns.
 #ifndef __SAFE_CXX__
 #define __unsafe

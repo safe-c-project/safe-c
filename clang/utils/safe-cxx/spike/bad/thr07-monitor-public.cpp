@@ -1,3 +1,4 @@
+// expect: a monitor field that is not private
 #include <atomic>
 #include <condition_variable>
 #include <memory>

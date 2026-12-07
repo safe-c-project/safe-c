@@ -1,3 +1,4 @@
+// expect: __unsafe on a later declaration only
 // The first declaration gives callers the view-method contract (the result
 // borrows only the source); an __unsafe definition must not be trusted under it.
 #include <cstddef>

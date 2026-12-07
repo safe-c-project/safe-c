@@ -1,3 +1,4 @@
+// expect: an algorithm writing through a plain output iterator
 // The output is another, shorter container's begin().
 #include <algorithm>
 #include <vector>

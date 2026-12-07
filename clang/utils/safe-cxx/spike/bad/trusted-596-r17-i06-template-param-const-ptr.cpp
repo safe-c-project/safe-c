@@ -1,3 +1,4 @@
+// expect: a container of __unsafe objects whose destructors run code
 // deque<TP<span<string>>>: template field const T*
 #ifndef __SAFE_CXX__
 #define __unsafe

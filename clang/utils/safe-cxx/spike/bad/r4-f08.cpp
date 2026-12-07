@@ -1,3 +1,4 @@
+// expect: a function-try-block on a constructor or destructor
 #include <cstdio>
 #include <stdexcept>
 #include <string>

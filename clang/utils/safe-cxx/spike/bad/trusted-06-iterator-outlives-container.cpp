@@ -1,3 +1,4 @@
+// expect: temporary object does not live long enough
 // An iterator-like object a method returns borrows the object it came from.
 #include <vector>
 class __unsafe Iter {

@@ -1,3 +1,4 @@
+// expect: the range-for loop's iterator points into 'X', which a later call may move or fr
 // type=vvi borrow=front change=h_push alias=direct use=2
 #include <algorithm>
 #include <cstdio>

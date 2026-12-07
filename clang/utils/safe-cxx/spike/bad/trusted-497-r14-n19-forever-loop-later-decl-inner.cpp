@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // forever loop: optional<Watch> declared before an inner-scope string each
 // iteration (normal path reaches lifetime end of w?)
 #ifndef __SAFE_CXX__

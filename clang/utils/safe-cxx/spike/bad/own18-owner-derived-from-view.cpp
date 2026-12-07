@@ -1,3 +1,4 @@
+// expect: returning a class that holds a reference, pointer, view or iterator
 // Red team a38: An owner derived from a view class holds the view's borrow.
 #include <string>
 #include <string_view>

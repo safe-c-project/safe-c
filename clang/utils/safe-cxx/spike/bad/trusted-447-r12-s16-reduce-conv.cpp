@@ -1,3 +1,4 @@
+// expect: a result of reduce that holds a reference, view or iterator
 // reduce over strings into a view
 #ifndef __SAFE_CXX__
 #define __unsafe

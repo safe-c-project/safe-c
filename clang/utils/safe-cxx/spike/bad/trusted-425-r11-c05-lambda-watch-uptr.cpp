@@ -1,3 +1,4 @@
+// expect: local variable 'u' is later invalidated
 // T14: Watch from a [&] lambda; the unique_ptr'd string is freed before the Watch reads it.
 #ifndef __SAFE_CXX__
 #define __unsafe

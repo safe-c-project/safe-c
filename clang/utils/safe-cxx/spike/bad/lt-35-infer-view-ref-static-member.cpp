@@ -1,3 +1,4 @@
+// expect: handing out the view object a reference parameter refers to, rather than what that view borrows
 // Static member: narrowed contract drops view-class parameter b.
 #include <string>
 #include <string_view>

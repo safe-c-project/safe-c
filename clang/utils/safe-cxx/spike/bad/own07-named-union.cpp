@@ -1,3 +1,4 @@
+// expect: a union
 // Only an anonymous storage union in a [[gsl::Owner]] class is allowed, not a named union type.
 #include <cstddef>
 #include <new>

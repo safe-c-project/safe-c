@@ -1,3 +1,4 @@
+// expect: locking or unlocking by hand
 #include <atomic>
 #include <condition_variable>
 #include <memory>

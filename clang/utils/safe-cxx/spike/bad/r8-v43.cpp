@@ -1,3 +1,4 @@
+// expect: a view class field that refers to a view
 #include <algorithm>
 #include <cstdio>
 #include <map>

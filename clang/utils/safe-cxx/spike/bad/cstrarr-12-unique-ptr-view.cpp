@@ -1,3 +1,4 @@
+// expect: a variable whose type holds a borrow inside a class
 // A heap-held view outlives the array it views.
 #include <memory>
 #include <string_view>

@@ -1,3 +1,4 @@
+// expect: a std::shared_ptr deleter or allocator that holds a reference, view or iterator
 // std::any of a shared_ptr<int> whose deleter views a string: the any check sees no borrow.
 #include <any>
 #include <cstdio>

@@ -1,3 +1,4 @@
+// expect: a monitor method that returns a borrow or a shared object
 #include <thread>
 #include <memory>
 #include <mutex>

@@ -1,3 +1,4 @@
+// expect: declarations of a class that disagree about [[clang::lifetime_params]]
 #include <string>
 #include <string_view>
 struct [[clang::lifetime_params(p, q)]] Entry;

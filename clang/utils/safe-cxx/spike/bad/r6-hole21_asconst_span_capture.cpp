@@ -1,3 +1,4 @@
+// expect: capturing a view or iterator that can write
 #include <algorithm>
 #include <span>
 #include <utility>

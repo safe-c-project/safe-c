@@ -1,3 +1,4 @@
+// expect: 'out' points into 'v', which a later call may move or free before 'out' is used
 // Checked code misusing a trusted [[gsl::Owner]] container (include/ownvec.h): vector of views across push.
 #include <ownvec.h>
 #include <string>

@@ -1,3 +1,4 @@
+// expect: a field holding a raw pointer, reference or view
 // Ask 08 hostile: a string_view twelve classes deep still holds a borrow.
 #include <memory>
 #include <set>

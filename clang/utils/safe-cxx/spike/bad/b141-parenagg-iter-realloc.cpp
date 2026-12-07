@@ -1,3 +1,4 @@
+// expect: building a view class without its constructor
 // paren aggregate init of a view class holding an iterator, then the vector grows
 #include <array>
 #include <cstdio>
