@@ -548,6 +548,8 @@ Sema::Sema(Preprocessor &pp, ASTContext &ctxt, ASTConsumer &consumer,
 
   if (getLangOpts().SafeC)
     safeCMarkSafetyDiagsUnsilenceable(Diags);
+  else if (getLangOpts().SafeCXX)
+    safeCXXMarkPromotedWarningsUnsilenceable(Diags);
 
   // Tell diagnostics how to render things from the AST library.
   Diags.SetArgToStringFn(&FormatASTNodeDiagnosticArgument, &Context);

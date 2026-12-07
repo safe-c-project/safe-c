@@ -66,6 +66,7 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
+#include "llvm/Support/SaveAndRestore.h"
 #include "llvm/Support/TimeProfiler.h"
 #include <algorithm>
 #include <deque>
@@ -4204,6 +4205,9 @@ void clang::sema::AnalysisBasedWarnings::IssueWarningsForImplicitFunction(
 void clang::sema::AnalysisBasedWarnings::IssueWarnings(
     sema::AnalysisBasedWarnings::Policy P, sema::FunctionScopeInfo *fscope,
     const Decl *D, QualType BlockType) {
+  std::optional<llvm::SaveAndRestore<const Decl *>> AnalyzedBody;
+  if (S.getLangOpts().SafeCXX)
+    AnalyzedBody.emplace(S.safeC().AnalyzedBody, D);
 
   // We avoid doing analysis-based warnings when there are errors for
   // two reasons:

@@ -42,6 +42,9 @@ The borrow checker follows every borrow to its owner:
 
 Bounds are checked at run time by hardened libc++, and a failed check stops the program at once. Signed integer
 overflow, division by zero and a shift by too much stop the program too; unsigned arithmetic wraps, as in standard C++.
+Reading a local before it is written, falling off the end of a non-void function, and an operation the compiler can see
+is undefined (dividing by a constant zero, shifting by a constant too large, dereferencing a null constant) are errors;
+in an `__unsafe` function they stay warnings.
 
 ## What is refused, and what to write instead
 
