@@ -340,6 +340,22 @@ static const CXXRecordDecl *ownerOfField(const FieldDecl *F) {
   return lifetimes::isSafeCXXOwnerClass(RD) ? RD : nullptr;
 }
 
+// A base of a system-header owner class that checked code cannot reach: a
+// private one, or a protected one of a final class (no checked subclass can
+// see it). Like the owner's own fields, it is the class's representation, so
+// it does not make the owner hold a borrow. Checked code still cannot touch
+// it: C++ access rules stop outsiders, and BanVisitor refuses a friend that
+// reaches its fields or converts to it.
+static bool isOwnerPrivateBase(const CXXRecordDecl *RD,
+                               const CXXBaseSpecifier &B) {
+  if (!lifetimes::isSafeCXXOwnerClass(RD) ||
+      !RD->getASTContext().getSourceManager().isInSystemHeader(
+          RD->getLocation()))
+    return false;
+  return B.getAccessSpecifier() == AS_private ||
+         (B.getAccessSpecifier() == AS_protected && RD->hasAttr<FinalAttr>());
+}
+
 // A raw pointer field of an owner class, or a field of its storage union.
 static bool isOwnerStorageField(const FieldDecl *F) {
   const auto *RD = dyn_cast<CXXRecordDecl>(F->getParent());
@@ -431,7 +447,8 @@ containsBorrow(QualType T, unsigned Depth = 0,
         containsBorrow(OA->getDerefType(), Depth + 1, Seen))
       return true;
     for (const CXXBaseSpecifier &B : RD->bases())
-      if (containsBorrow(B.getType(), Depth + 1, Seen))
+      if (!isOwnerPrivateBase(RD, B) &&
+          containsBorrow(B.getType(), Depth + 1, Seen))
         return true;
   }
   if (N.empty() && !lifetimes::isSafeCXXOwnerClass(RD) && RD->hasDefinition()) {
@@ -2094,9 +2111,33 @@ public:
   // s[i] read as a value is fine; any other use of a non-const s[i] can write
   // s[s.size()], the terminator c_str() relies on.
   llvm::SmallPtrSet<const Expr *, 8> ReadSubscripts;
+  // The owner class whose object a member expression reaches into.
+  static const CXXRecordDecl *ownerOfObject(const MemberExpr *ME) {
+    QualType T = ME->getBase()->getType();
+    if (ME->isArrow())
+      T = T->getPointeeType();
+    const auto *RD = T.isNull() ? nullptr : T->getAsCXXRecordDecl();
+    return lifetimes::isSafeCXXOwnerClass(RD) ? RD : nullptr;
+  }
+
   bool VisitImplicitCastExpr(ImplicitCastExpr *E) {
     if (E->getCastKind() == CK_LValueToRValue)
       ReadSubscripts.insert(E->getSubExpr()->IgnoreParens());
+    // A friend outside the class may convert to a private base, and then
+    // rebind the view it is; only the owner's own code may.
+    if (E->getCastKind() == CK_DerivedToBase ||
+        E->getCastKind() == CK_UncheckedDerivedToBase) {
+      QualType T = E->getSubExpr()->getType();
+      if (T->isPointerType())
+        T = T->getPointeeType();
+      const auto *RD = T->getAsCXXRecordDecl();
+      // The path's first step is a base specifier of RD itself.
+      if (RD && E->path_size() && !isMemberOf(RD) &&
+          isOwnerPrivateBase(RD, **E->path_begin()))
+        ban(S, E->getExprLoc(),
+            "converting a [[gsl::Owner]] class to its private base",
+            "add a method to the class");
+    }
     return true;
   }
   void checkStringSubscript(const CXXOperatorCallExpr *OC) {
@@ -2160,6 +2201,15 @@ public:
       // Its other fields (the count, say) are what its '__unsafe' methods
       // trust, so only the class itself may set them, as in a Rust module.
       else if (const CXXRecordDecl *O = ownerOfField(F); O && !isMemberOf(O))
+        ban(S, ME->getMemberLoc(),
+            "a field of a [[gsl::Owner]] class reached from outside the class",
+            "add a method to the class");
+      // A field an owner inherits is its storage too: writing a base's
+      // pointer from outside would leave the owner holding a dangling one.
+      else if (const CXXRecordDecl *O = ownerOfObject(ME);
+               O &&
+               O->getCanonicalDecl() != F->getParent()->getCanonicalDecl() &&
+               !isMemberOf(O))
         ban(S, ME->getMemberLoc(),
             "a field of a [[gsl::Owner]] class reached from outside the class",
             "add a method to the class");
