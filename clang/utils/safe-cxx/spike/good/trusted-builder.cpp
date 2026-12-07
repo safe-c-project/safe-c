@@ -3,8 +3,8 @@
 #include <memory>
 #include <string>
 
-class __unsafe Builder {
- public:
+class __unsafe [[gsl::Owner]] Builder {
+public:
   Builder() { Alloc(16); }
   Builder(const Builder&) = delete;
   Builder& operator=(const Builder&) = delete;

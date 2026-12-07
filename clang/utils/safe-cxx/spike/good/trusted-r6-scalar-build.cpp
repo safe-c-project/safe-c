@@ -51,7 +51,9 @@ public:
   size_t size() const { return d_.size(); }
 };
 // Own: owns one heap int through a raw pointer. Assignment relies on T13 (no self-assignment).
-class __unsafe Own { int* p_;
+class __unsafe [[gsl::Owner]] Own {
+  int *p_;
+
 public:
   __unsafe explicit Own(int v = 0) : p_(new int(v)) {}
   __unsafe ~Own() { delete p_; }
@@ -60,5 +62,6 @@ public:
   __unsafe Own& operator=(const Own& o) { delete p_; p_ = new int(*o.p_); return *this; }
   __unsafe Own& operator=(Own&& o) noexcept { delete p_; p_ = std::exchange(o.p_, nullptr); return *this; }
   __unsafe int get() const { return p_ ? *p_ : -1; }
-  bool operator==(const Own& o) const { return get() == o.get(); } };
+  bool operator==(const Own& o) const { return get() == o.get(); }
+};
 int main() { std::optional<Own> o; o.emplace(3); std::vector<Own> v; int i = 3; v.emplace_back(i); v.emplace_back(4); auto u = std::make_unique<Own>(3); return o->get() + v[0].get() + u->get() - 9; }

@@ -397,8 +397,10 @@ uses it as an opaque view of everything it was built from. The rules below are n
   A local that holds one (directly or in such a container) may only borrow variables declared before it, even if
   the normal path ends the borrow first (`w.reset()`): an exception leaving the scope destroys the locals in reverse
   order and skips that cleanup. This is Rust's drop check.
-  Two shapes the drop check cannot order are refused when the class can store a borrow (a member other than copy
-  and move takes a reference, pointer or view): a by-value parameter holding one, which the caller destroys after
+  Two shapes the drop check cannot order are refused when the class can store a borrow (a field, a base's field or
+  a field's field is a pointer, reference, view or iterator, however a borrow gets into it; a class marked
+  `[[gsl::Owner]]` promises, as part of its audited contract, that its pointers are storage it owns): a by-value
+  parameter holding one, which the caller destroys after
   the callee's locals (take it by reference), and a container of several that can store a writable borrow, where
   destroying, `clear()` or `pop_*` runs one element's destructor while another still borrows what it frees (use
   one `std::optional` or `std::unique_ptr` per object).

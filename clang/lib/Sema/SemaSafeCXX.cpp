@@ -957,31 +957,54 @@ static bool holdsTrustedObject(QualType T, unsigned Depth = 0) {
   return false;
 }
 
-// Whether an __unsafe class can store a borrow: one of its members (other
-// than copy and move) takes a reference, pointer or view, a writable one with
-// Mutable. A class whose members take only values (an owner of heap memory)
-// holds no borrow for its destructor to read.
-static bool trustedClassStoresBorrow(const CXXRecordDecl *RD, bool Mutable) {
-  QualType Self = RD->getASTContext().getCanonicalTagType(RD);
-  for (const Decl *D : RD->decls()) {
-    const auto *FD = D->getAsFunction();
-    if (!FD || isa<CXXDestructorDecl>(FD))
-      continue;
-    for (const ParmVarDecl *P : FD->parameters()) {
-      QualType T = P->getType();
-      QualType Pointee = T->isReferenceType() || T->isPointerType()
-                             ? T->getPointeeType()
-                             : QualType();
-      if (!Pointee.isNull() &&
-          RD->getASTContext().hasSameUnqualifiedType(Pointee, Self))
-        continue;
-      if (Mutable ? (!Pointee.isNull() && !Pointee.isConstQualified() &&
-                     !T->isRValueReferenceType())
-                  : (!Pointee.isNull() || containsBorrow(T)))
-        return true;
-    }
+// Whether a field of type T can hold a borrow (a writable one, with Mutable):
+// a pointer or reference, a view or iterator, or a class with such a field.
+static bool fieldTypeMayBorrow(QualType T, bool Mutable, unsigned Depth) {
+  T = T.getCanonicalType();
+  while (const ArrayType *AT = T->getAsArrayTypeUnsafe())
+    T = AT->getElementType().getCanonicalType();
+  if (Depth > 8)
+    return true;
+  if (T->isPointerType() || T->isReferenceType() || T->isMemberPointerType())
+    return !Mutable || !T->getPointeeType().isConstQualified();
+  const auto *RD = T->getAsCXXRecordDecl();
+  if (!RD)
+    return false;
+  if (inStd(RD)) {
+    if (!containsBorrow(T))
+      return false;
+    if (!Mutable)
+      return true;
+    StringRef N = stdRecordName(T);
+    if (N == "basic_string_view")
+      return false;
+    if (N == "span")
+      if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD))
+        return !CTSD->getTemplateArgs()[0].getAsType().isConstQualified();
+    return true;
   }
+  if (!RD->hasDefinition())
+    return true;
+  RD = RD->getDefinition();
+  for (const CXXBaseSpecifier &B : RD->bases())
+    if (fieldTypeMayBorrow(B.getType(), Mutable, Depth + 1))
+      return true;
+  for (const FieldDecl *FD : RD->fields())
+    if (fieldTypeMayBorrow(FD->getType(), Mutable, Depth + 1))
+      return true;
   return false;
+}
+
+// Whether an __unsafe class can store a borrow (a writable one, with
+// Mutable), judged by what its fields and bases can hold, however a borrow
+// gets in (a base's member, a friend, a member template, an inherited
+// constructor). A [[gsl::Owner]] class promises its pointers are storage it
+// owns, as part of its audited contract.
+static bool trustedClassStoresBorrow(const CXXRecordDecl *RD, bool Mutable) {
+  if (RD->hasAttr<OwnerAttr>())
+    return false;
+  return fieldTypeMayBorrow(RD->getASTContext().getCanonicalTagType(RD),
+                            Mutable, 0);
 }
 
 // Whether T holds an __unsafe class object that can store a borrow (a mutable
