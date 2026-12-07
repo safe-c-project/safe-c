@@ -51,12 +51,13 @@ int main() {
   std::string s(50, 'x');
   std::string t(50, 't');
   std::string u(50, 'u');
+  std::string v(50, 'v');
   DCursor d(a);
   d.Reset(s);
   Fill(d, t);
   int r = Read(d) + d.Get();
   Wrap<Cursor> w(u);
-  w.Reset(t); // not u: w may hold a mutable borrow of u (T13)
+  w.Reset(v); // not u: w may hold a mutable borrow of u (T13)
   r += w.Get();
   Node n;
   r += n.Count();
