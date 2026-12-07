@@ -1,5 +1,10 @@
 # Safe C++ and Circle's Safe C++ proposal
 
+> **Prior work.** Sean Baxter and Christian Mazakas's [Safe C++ proposal (P3390)](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2024/p3390r0.html),
+> built in the [Circle](https://www.circle-lang.org/) compiler, showed that a borrow checker for C++ can work and set the
+> bar this project measures its C++ side against. `-fsafe-cxx` takes a different route: plain C++, stock libc++, no new
+> syntax. This page compares the two; Safe C, the C side, has no counterpart there.
+
 Sean Baxter's [Safe C++ proposal](https://safecpp.org/draft.html) ([P3390](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2024/p3390r0.html),
 implemented in [Circle](https://www.circle-lang.org/)) makes C++ memory safe by adding to the language. `-fsafe-cxx`
 aims at the same guarantee with no new syntax: plain C++, with attributes other compilers ignore, and every construct
