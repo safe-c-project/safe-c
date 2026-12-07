@@ -3589,14 +3589,18 @@ public:
   }
 };
 
-// Null smart pointers and empty optionals, on local variables. A local
+// Null smart pointers, empty optionals and std::expected holding an error, on
+// local variables. A local
 // becomes possibly null only through something visible (default
 // construction, nullptr or nullopt, reset(), release()); a check (if (p),
 // if (!p) return;, p != nullptr, o.has_value()) makes it non-null again on
 // that path. Dereferencing one that may be null is an error. Everything else
 // (parameters, fields, what a function returns) is taken as non-null here:
 // the run-time null trap still stops those, so this check only moves the
-// obvious mistakes to compile time, at no run-time cost.
+// obvious mistakes to compile time, at no run-time cost. std::expected is the
+// exception: it exists to come back from calls that may fail, so one from a
+// call, std::unexpected or anything but a plain value may hold an error until
+// checked (if (e), e.has_value()); e.value() stays allowed (it throws).
 class NullChecker {
   Sema &S;
   AnalysisDeclContext &AC;
@@ -3606,7 +3610,42 @@ class NullChecker {
 
   static bool isNullableType(QualType T) {
     StringRef N = stdRecordName(T);
-    return N == "unique_ptr" || N == "shared_ptr" || N == "optional";
+    return N == "unique_ptr" || N == "shared_ptr" || N == "optional" ||
+           N == "expected";
+  }
+  static bool isExpected(const VarDecl *VD) {
+    return stdRecordName(VD->getType()) == "expected";
+  }
+  // Whether an expression of std::expected type may hold an error.
+  std::variant<bool, unsigned> classifyExpected(const Expr *E,
+                                                const llvm::BitVector &St) {
+    for (;;) {
+      E = E->IgnoreParenImpCasts();
+      if (const auto *M = dyn_cast<MaterializeTemporaryExpr>(E))
+        E = M->getSubExpr();
+      else if (const auto *B = dyn_cast<CXXBindTemporaryExpr>(E))
+        E = B->getSubExpr();
+      else if (const auto *F = dyn_cast<CXXFunctionalCastExpr>(E))
+        E = F->getSubExpr();
+      else
+        break;
+    }
+    if (const auto *CE = dyn_cast<CXXConstructExpr>(E)) {
+      if (CE->getNumArgs() == 0)
+        return false; // holds a value-initialized T
+      const Expr *A = CE->getArg(0);
+      StringRef N = stdRecordName(A->getType());
+      if (N == "unexpected" || N == "unexpect_t")
+        return true;
+      if (N == "expected")
+        return classifyExpected(A, St);
+      return false; // built from a value, or std::in_place
+    }
+    if (const auto *DRE = dyn_cast<DeclRefExpr>(E))
+      if (auto I = var(DRE))
+        return *I < St.size() ? std::variant<bool, unsigned>(*I)
+                              : std::variant<bool, unsigned>(true);
+    return true; // a call's result, or anything else: may hold an error
   }
   std::optional<unsigned> var(const Expr *E) {
     const auto *DRE =
@@ -3625,6 +3664,10 @@ class NullChecker {
   std::variant<bool, unsigned> classify(const Expr *E,
                                         const llvm::BitVector &St) {
     if (!E)
+      return true;
+    if (stdRecordName(E->getType()) == "expected")
+      return classifyExpected(E, St);
+    if (stdRecordName(E->getType()) == "unexpected")
       return true;
     E = E->IgnoreImplicit();
     // reset() is reset(pointer = nullptr).
@@ -3687,9 +3730,13 @@ class NullChecker {
                    St[*I] && Report && Reported.insert(Vars[*I]).second)
             ban(S, OC->getBeginLoc(),
                 ("dereferencing '" + Vars[*I]->getName().str() +
-                 "', which may be null here")
+                 (isExpected(Vars[*I]) ? "', which may hold an error here"
+                                       : "', which may be null here"))
                     .c_str(),
-                "check it first (if (p)), or give it a value");
+                isExpected(Vars[*I])
+                    ? "check it first (if (e)), or use e.value(), which "
+                      "throws on an error"
+                    : "check it first (if (p)), or give it a value");
         }
       // p.operator=(q) is p = q.
       if (const auto *MC = dyn_cast<CXXMemberCallExpr>(St0))
@@ -3715,7 +3762,7 @@ class NullChecker {
             else if (N == "reset" || N == "emplace")
               St[*I] = false;
             else if (N == "swap")
-              St[*I] = false;
+              St[*I] = isExpected(Vars[*I]);
           }
     }
   }
