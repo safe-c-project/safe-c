@@ -325,6 +325,9 @@ template is a function of its own, checked unless it is marked `__unsafe` itself
 
 ### Trusted classes
 
+**Experimental.** Blind red-team rounds against trusted classes still find holes (round 17: 46 programs, all but
+one now refused); each is fixed forward and added as a test. Code that uses no `class __unsafe` is not affected.
+
 `class __unsafe Foo { ... };` marks a **trusted class**. It may hold what a checked class may not, and checked code
 uses it as an opaque view of everything it was built from. The rules below are numbered so a review can cite them.
 

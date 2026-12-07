@@ -1004,8 +1004,17 @@ static bool holdsSeveralDestructingTrusted(QualType T, unsigned Depth = 0) {
   StringRef N = CTSD->getName();
   bool Single = N == "optional" || N == "unique_ptr" || N == "shared_ptr" ||
                 N == "weak_ptr" || N == "variant" || N == "reference_wrapper";
+  // A deleter, allocator, comparator or hash names the element type but holds
+  // no element (unique_ptr<T, default_delete<T>>, vector<T, allocator<T>>).
+  auto Policy = [](QualType T) {
+    const auto *RD = T->getAsCXXRecordDecl();
+    return RD && inStd(RD) && RD->getIdentifier() &&
+           llvm::is_contained({"default_delete", "allocator", "less",
+                               "greater", "hash", "equal_to", "char_traits"},
+                              RD->getName());
+  };
   for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray())
-    if (A.getKind() == TemplateArgument::Type &&
+    if (A.getKind() == TemplateArgument::Type && !Policy(A.getAsType()) &&
         (Single ? holdsSeveralDestructingTrusted(A.getAsType(), Depth + 1)
                 : holdsDestructingTrusted(A.getAsType())))
       return true;
