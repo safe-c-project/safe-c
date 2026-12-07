@@ -369,6 +369,81 @@ static StringRef stdRecordName(QualType T) {
   return stdRecordName(T.getNonReferenceType()->getAsCXXRecordDecl());
 }
 
+// A class whose range protocol is one standard container field's, as in
+// 'auto begin() { return v_.begin(); }': every member begin, end, size, data
+// (and their c/r/s forms) it has is checked code returning the same-named
+// call on one field, with no parameters and no virtual dispatch, and no
+// free function of those names could be found for it instead. A library
+// algorithm then sees exactly the field's range. Bases are refused: their
+// members are not looked at.
+static const char *const RangeMemberNames[] = {
+    "begin", "end",  "cbegin", "cend", "rbegin", "rend", "crbegin",
+    "crend", "size", "ssize",  "data", "cdata",  "empty"};
+
+// Whether RD is a range of our own: it, or a base that is not the library's,
+// declares begin(). An inherited begin() counts, since a derived class may
+// pair it with an end() of its own.
+static bool declaresOwnBegin(const CXXRecordDecl *RD) {
+  auto Declares = [](const CXXRecordDecl *C) {
+    return !inStd(C) && llvm::any_of(C->methods(), [](const CXXMethodDecl *M) {
+      return M->getIdentifier() && M->getName() == "begin";
+    });
+  };
+  return Declares(RD) ||
+         !RD->forallBases([&](const CXXRecordDecl *B) { return !Declares(B); });
+}
+
+static bool forwardsOneMemberRange(const CXXRecordDecl *RD) {
+  if (!RD->hasDefinition() || RD->getNumBases() || RD->getNumVBases() ||
+      RD->hasFriends())
+    return false;
+  const FieldDecl *Field = nullptr;
+  for (const char *N : RangeMemberNames) {
+    DeclarationName DN = &RD->getASTContext().Idents.get(N);
+    auto Found = RD->lookup(DN);
+    if (Found.empty()) {
+      // Without the member, std::ranges looks for a free function by ADL.
+      const DeclContext *NS = RD->getEnclosingNamespaceContext();
+      if (!NS->lookup(DN).empty())
+        return false;
+      continue;
+    }
+    for (const NamedDecl *ND : Found) {
+      const auto *MD = dyn_cast<CXXMethodDecl>(ND);
+      if (!MD || MD->isVirtual() || MD->getNumParams() || isSuppressed(MD))
+        return false;
+      const FunctionDecl *Def = MD->getDefinition();
+      if (!Def)
+        if (const FunctionDecl *P = MD->getTemplateInstantiationPattern())
+          Def = P->getDefinition();
+      const auto *Body =
+          Def ? dyn_cast_or_null<CompoundStmt>(Def->getBody()) : nullptr;
+      const auto *Ret = Body && Body->size() == 1
+                            ? dyn_cast<ReturnStmt>(Body->body_front())
+                            : nullptr;
+      const auto *Call =
+          Ret && Ret->getRetValue()
+              ? dyn_cast<CXXMemberCallExpr>(
+                    Ret->getRetValue()->IgnoreImplicit()->IgnoreParenImpCasts())
+              : nullptr;
+      const auto *Callee = Call ? Call->getMethodDecl() : nullptr;
+      const auto *Base =
+          Call ? dyn_cast<MemberExpr>(
+                     Call->getImplicitObjectArgument()->IgnoreParenImpCasts())
+               : nullptr;
+      const auto *F =
+          Base ? dyn_cast<FieldDecl>(Base->getMemberDecl()) : nullptr;
+      if (!Callee || !Callee->getIdentifier() || Callee->getName() != N ||
+          Call->getNumArgs() || !F || F->getParent() != RD ||
+          !isa<CXXThisExpr>(Base->getBase()->IgnoreParenImpCasts()) ||
+          stdRecordName(F->getType()).empty() || (Field && Field != F))
+        return false;
+      Field = F;
+    }
+  }
+  return Field;
+}
+
 // std::string_view(arr, len) where arr is an array of known bound and len a
 // constant no larger than that bound: the view stays inside the array. Only
 // in an instantiation, where a template's N - 1 is a number.
@@ -468,7 +543,10 @@ containsBorrow(QualType T, unsigned Depth = 0,
                llvm::SmallPtrSetImpl<const CXXRecordDecl *> *Seen = nullptr);
 static bool containsBorrow(QualType T, unsigned Depth,
                            llvm::SmallPtrSetImpl<const CXXRecordDecl *> *Seen) {
-  if (Depth > 8)
+  // Seen visits each class once, so this only bounds the recursion. A limit
+  // as low as a real nesting (a class template instance holding a vector of
+  // shared_ptr to a class owning a set) refused classes that hold no borrow.
+  if (Depth > 64)
     return true;
   T = T.getCanonicalType();
   if (T->isReferenceType() || T->isMemberPointerType())
@@ -1491,7 +1569,7 @@ static bool isAllowedStdType(StringRef N) {
 // template arguments) that is not on the list.
 static StringRef disallowedStdType(QualType T, unsigned Depth = 0) {
   if (Depth > 8)
-    return {};
+    return "a type nested too deeply to check";
   T = T.getCanonicalType().getNonReferenceType();
   while (T->isPointerType() || T->isArrayType())
     T = T->isPointerType() ? T->getPointeeType()
@@ -2355,6 +2433,42 @@ public:
         HarmlessTemps.insert(tempCore(E));
     return true;
   }
+  // A statement that is not a block, as a loop or if body
+  // (for (...) s.insert(x);), discards its result the same way.
+  void noteDiscarded(const Stmt *St) {
+    if (const auto *E = dyn_cast_or_null<Expr>(St))
+      HarmlessTemps.insert(tempCore(E));
+  }
+  bool VisitIfStmt(IfStmt *St) {
+    noteDiscarded(St->getThen());
+    noteDiscarded(St->getElse());
+    return true;
+  }
+  bool VisitForStmt(ForStmt *St) {
+    noteDiscarded(St->getBody());
+    noteDiscarded(St->getInc());
+    return true;
+  }
+  bool VisitCXXForRangeStmt(CXXForRangeStmt *St) {
+    noteDiscarded(St->getBody());
+    return true;
+  }
+  bool VisitWhileStmt(WhileStmt *St) {
+    noteDiscarded(St->getBody());
+    return true;
+  }
+  bool VisitDoStmt(DoStmt *St) {
+    noteDiscarded(St->getBody());
+    return true;
+  }
+  bool VisitSwitchCase(SwitchCase *St) {
+    noteDiscarded(St->getSubStmt());
+    return true;
+  }
+  bool VisitLabelStmt(LabelStmt *St) {
+    noteDiscarded(St->getSubStmt());
+    return true;
+  }
 
   // Whether the function being checked is RD's own code: a member, a lambda
   // inside one, or a friend defined in the class.
@@ -3067,10 +3181,8 @@ public:
         if (const auto *RD =
                 Args[I]->getType().getNonReferenceType()->getAsCXXRecordDecl();
             RD && !RD->isLambda() && stdRecordName(RD).empty() &&
-            RD->hasDefinition() &&
-            llvm::any_of(RD->methods(), [](const CXXMethodDecl *M) {
-              return M->getIdentifier() && M->getName() == "begin";
-            })) {
+            RD->hasDefinition() && !forwardsOneMemberRange(RD) &&
+            declaresOwnBegin(RD)) {
           ban(S, Args[I]->getBeginLoc(),
               "passing a range of our own class to a library function",
               "pass the container member it ranges over");

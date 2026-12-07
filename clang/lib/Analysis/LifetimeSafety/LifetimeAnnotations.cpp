@@ -852,7 +852,11 @@ static bool isOwnerElementAccessor(const CXXMethodDecl &MD) {
   return isSafeCXXOwnerClass(MD.getParent()) && !MD.isConst() &&
          (isSafeCXXUnsafeDecl(&MD) ||
           isSafeCXXSystemOwnerClass(MD.getParent())) &&
-         implicitObjectParamIsLifetimeBound(&MD) && hasConstTwin(MD);
+         implicitObjectParamIsLifetimeBound(&MD) &&
+         // A range-for loop already trusts begin() and end() not to move the
+         // elements: it calls end() while begin()'s iterator is live. A
+         // loop written out by hand relies on nothing more.
+         (hasConstTwin(MD) || isSafeCXXRangeForAccessor(MD));
 }
 
 bool isSafeCXXElementAccessor(const CXXMethodDecl &MD) {

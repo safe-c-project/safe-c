@@ -59,6 +59,7 @@ in an `__unsafe` function they stay warnings.
 | Changing an object through `std::shared_ptr<T>` | `std::shared_ptr<const T>`, or a single owner |
 | Stepping a map, set, list or deque iterator by hand | `at()`, `contains()`, range-for, a standard algorithm |
 | An iterator range other than `X.begin(), X.end()` | the `std::ranges` form with the whole container, or `std::span(v).subspan(i, n)` |
+| A class of our own given to a library function (`std::ranges::sort(s)`), unless each of its `begin`, `end`, `size`, `data` (and `c`, `r`, `s` forms, `empty`) is `return v_.begin();` on one standard container field, with no base, friend or free function of those names | pass the container member it ranges over |
 | Mutable globals and statics, except a `thread_local` number or enum defined in the file; C varargs, coroutines, `std::exit` | a parameter, a variadic template, returning from `main` or `std::_Exit` |
 | A `std::function` or `std::any` holding a borrow | capture or store by value |
 | `iter_swap` or `iter_move` of our own; a `swap` whose parameters (and object, for a member) could name one object: two of one type, base and derived, a template, or any taken by value or const reference | the standard `std::swap`, or a swap of another type by non-const reference (`void Binary::swap(std::vector<char>& r)`) |
@@ -173,7 +174,8 @@ Mark each container `[[gsl::Owner]]`; nothing else changes in the library. Its o
 - A method that returns a reference or view borrows the object (`int &r = v[0];`), shared if the method is const. A free
   function of the library that takes the container borrows from it.
 - A non-const call ends borrows into the container, except a method with a const twin of the same name and parameters
-  (`operator[]`, `front`, `begin`), which only hands out what is inside. Two references from `v[0]` and `v[1]` are fine.
+  (`operator[]`, `front`, `begin`), which only hands out what is inside. `begin()` and `end()` count as such
+  methods without a twin: a range-for loop already relies on them not moving the elements. Two references from `v[0]` and `v[1]` are fine.
 - A raw pointer from any of its methods is refused (`*v.end()`, `v.find(x)`, `v.data()`): it may point one past the last
   element. A range-for loop over the container is allowed even when `begin()` returns `T*`, since the loop stops at
   `end()` and the container cannot change during it. Use range-for, an index, or a method that returns a reference.
@@ -210,6 +212,10 @@ types without iterator members are unaffected.
 Put `__unsafe` before a function to stop checking its body. Its signature is still checked: callers see the same rules,
 and a returned reference, pointer or view must name its source with `[[clang::lifetimebound]]`. Use it for what the
 rules cannot express, and keep these functions small. The two ports below needed 4 each.
+
+`#pragma clang diagnostic` cannot lower a diagnostic in a Safe C++ file, except clang's stock dangling warnings
+(`-Wdangling` and its parts, `-Wreturn-stack-address`): they misread views (an iterator of a temporary `std::span`
+points into the viewed storage) and decide nothing. The borrow checker's own errors stay.
 
 A view class's constructor cannot be `__unsafe`: its initializer list is what the view borrows, so it stays checked.
 Move the unchecked work into an `__unsafe` helper called from the initializer list (`n_(length(s))`).
