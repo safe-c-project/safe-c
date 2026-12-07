@@ -413,8 +413,10 @@ mayRunTrustedSpecialMembers(QualType T,
   if (!RD || !(RD = RD->getDefinition()) || !Seen.insert(RD).second)
     return false;
   if (isSafeCXXTrustedClass(RD)) {
+    // A virtual destructor, even a defaulted one, may be a derived class's
+    // written destructor: unique_ptr<Base> runs whatever the object is.
     if (const CXXDestructorDecl *D = RD->getDestructor();
-        D && D->isUserProvided())
+        D && (D->isUserProvided() || D->isVirtual()))
       return true;
     for (const CXXConstructorDecl *C : RD->ctors())
       if (!DtorOnly && C->isCopyOrMoveConstructor() && C->isUserProvided())

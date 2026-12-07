@@ -893,6 +893,27 @@ static bool isTrustedClass(const CXXRecordDecl *RD) {
   return lifetimes::isSafeCXXTrustedClass(RD);
 }
 
+// Whether a value of T holds an __unsafe class object: itself, an array of
+// one, or a std class with one among its type arguments (in_fun_result,
+// pair, optional, vector).
+static bool holdsTrustedObject(QualType T, unsigned Depth = 0) {
+  T = T.getNonReferenceType();
+  while (const ArrayType *AT = T->getAsArrayTypeUnsafe())
+    T = AT->getElementType();
+  const auto *RD = T->getAsCXXRecordDecl();
+  if (!RD || Depth > 8)
+    return false;
+  if (isTrustedClass(RD))
+    return true;
+  if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD);
+      CTSD && inStd(CTSD))
+    for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray())
+      if (A.getKind() == TemplateArgument::Type &&
+          holdsTrustedObject(A.getAsType(), Depth + 1))
+        return true;
+  return false;
+}
+
 // A field of an __unsafe class that only its __unsafe members may name: one
 // a checked class could not have (a raw pointer, reference, view or iterator,
 // a mutable field, a union member, a library type not on the Safe C++ list),
@@ -3838,6 +3859,25 @@ public:
             "call the function by name, or pass a lambda to a template");
       return true;
     }
+    // for_each hands back its callable, and a fold hands back what the
+    // operation last returned: an __unsafe functor or operation may have
+    // kept a borrow of an element there (T6 a lets it), which the borrow
+    // checker does not carry to the result.
+    if (StringRef AlgName = lifetimes::getLibraryCallName(FD);
+        inStd(FD) &&
+        (!isa<CXXMethodDecl>(FD) ||
+         cast<CXXMethodDecl>(FD)->getOverloadedOperator() == OO_Call) &&
+        llvm::is_contained(
+            {"for_each", "for_each_n", "accumulate", "reduce",
+             "transform_reduce", "inner_product", "fold_left", "fold_right",
+             "fold_left_first", "fold_right_last", "fold_left_with_iter",
+             "fold_left_first_with_iter"},
+            AlgName) &&
+        holdsTrustedObject(CE->getType()))
+      ban(S, CE->getBeginLoc(),
+          "a result of " + AlgName.str() +
+              " that holds an __unsafe class object",
+          "keep the state in a variable the callable captures by reference");
     unsigned Shift = 0;
     if (isa<CXXOperatorCallExpr>(CE))
       if (const auto *MD = dyn_cast<CXXMethodDecl>(FD);

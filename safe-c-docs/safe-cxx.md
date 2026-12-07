@@ -291,6 +291,9 @@ uses it as an opaque view of everything it was built from. The rules below are n
   that gives a borrow to a non-const reference or pointer argument or returns one), the object and the result
   borrow that copy, so neither may be used after the call: `b.each([t](SRef& e) { e = SRef(t); })` then `b.first()`
   is refused, as it is for the standard algorithms.
+  A result of `std::for_each` (the callable it hands back) or of a fold (`accumulate`, `reduce`, `transform_reduce`,
+  `inner_product`, `ranges::fold_left` and the like) that holds an object of the class is refused: the callable or
+  operation may have kept a borrow of an element there. Keep the state in a variable a lambda captures by reference.
 - T10. A non-const call ends borrows into the object and into what it borrows. A const call ends nothing.
   A destructor, copy, move or assignment the class writes (or a field's) is a non-const call on every object it
   touches, the source of a copy included, even a const one: `Foo b = a`, `push_back(a)` and `std::optional<Foo>(a)` end
@@ -311,7 +314,8 @@ uses it as an opaque view of everything it was built from. The rules below are n
 - T13. Two arguments of one call, the object included, may overlap only if both are const references
   (`f(b, b)`, `b.g(b)`).
 - T14. Its destructor may use and change what it borrows (T10): the object, and any container or `std::unique_ptr`
-  holding it, may not outlive those borrows.
+  holding it, may not outlive those borrows. A virtual destructor counts as written even when it is `= default`:
+  through `std::unique_ptr<Base>` it may be a derived class's destructor that runs.
 - T15. No raw pointer to it in checked code (`p.get()`, a member returning one, `delete`). Hold it by value, by
   reference, in `std::unique_ptr` or `std::shared_ptr`, or in a container; `p->f()` on a smart pointer is allowed.
   The container is one of the containers of views (`vector`, `deque`, `array`, `optional`): a `std::map` of it, or a
