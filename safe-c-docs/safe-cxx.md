@@ -273,6 +273,20 @@ Which library classes threads may share is not written into the compiler: it com
 trusted input, reviewed like an `__unsafe` member. Another library can state the same for its classes in its own API
 notes; writing `[[clang::safe_cxx_thread]]` in checked code is refused.
 
+The same file can say what a library class is, with the `SafeCXXKind` key: `owner` (it owns what it holds, like
+`std::vector`) or `view` (it borrows, like `std::string_view`), as if `[[gsl::Owner]]` or `[[gsl::Pointer]]` were
+written in the library's header. Checked code may then hold the class and call its methods, and the borrow checker
+tracks references into it as it does for std containers. An `owner` entry is a promise that the class checks its
+bounds (as hardened libc++ does), so an entry is reviewed like an `__unsafe` member.
+
+```yaml
+Namespaces:
+  - Name: mylib
+    Tags:
+      - Name: Vec
+        SafeCXXKind: owner
+```
+
 ## ABI
 
 Safe C++ builds with libc++'s bounded iterators, which carry the range they belong to, so `*(v.begin() + 100)` stops
