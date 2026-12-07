@@ -307,33 +307,20 @@ maintain: the mistakes are reported where you write them, with no collector or r
 
 ## Adopting
 
-You can try it on one file and walk away at any point: nothing about the code locks you in.
+Try it on one file and walk away at any point: nothing locks you in.
 
-**Safe C.** `-fsafe-c` is a per-file flag, and safe files link with plain C files unchanged (same ABI).
+| | Safe C | Safe C++ |
+|---|---|---|
+| Opt a file in | build it with `safecc` (`clang -fsafe-c`) | build it with `safec++` (`clang++ -fsafe-cxx`) |
+| Check only, keep your compiler | `safecc -fsyntax-only file.c` in CI | `safec++ -fsyntax-only file.cpp` in CI |
+| Opt out a block or function | `__unsafe { }`, or `__unsafe` on the function | same |
+| Opt out a header not ported yet | `#pragma clang safe_c legacy` at its top | mark its functions `__unsafe`, or call it only from files built without `-fsafe-cxx` |
+| Link with other files | same C ABI as plain C | same ABI, when both sides use the same libc++ settings ([details](safe-c-docs/safe-cxx.md#abi)) |
+| Walk away | drop the flag; `safec.h` turns Safe C's annotations into nothing for GCC, stock Clang and MSVC (`_Take` needs GNU C) | drop the flag; the file is standard C++, and other compilers ignore the attributes |
 
-- **Most of what it turns on is advice C teams already follow**: no `gets` or `strcpy`, literal format strings,
-  `-Wthread-safety`, nullability checks, bounds-checked buffers, trapping instead of undefined behavior on integer
-  errors. Safe C makes them errors that no flag or pragma can turn off.
-- **Clang's annotations: no risk.** `_Nullable`, `__counted_by` and the other bounds annotations,
-  `_Guarded_by` and the other thread-safety attributes, and `_Noescape` are Clang's own. Apple and Google build
-  them and use them (Apple's `-fbounds-safety`, `counted_by` in the Linux kernel, Clang's thread-safety analysis),
-  and they keep working in any Clang without Safe C. Every C codebase should adopt them: the code is strictly safer.
-- **Safe C's annotations: the one real risk.** `_Owned`, `_Take`, `_Static`, `_Unchecked`, `struct _View`,
-  `_Tagged_by`, `_Send`, `_Until_next_call`, `__unsafe` and the rest are read only by Safe C, and they may change,
-  or the project may stop. They are macros from one header, [`safec.h`](clang/lib/Headers/safec.h): with GCC, a
-  stock Clang or MSVC they compile to nothing, so the file still builds everywhere (except `_Take`, which needs
-  GNU C). [Which annotations are which](safe-c-docs/status.md#which-annotations-mean-something-without-safe-c).
-- **Check without building: no risk.** Run `safecc -fsyntax-only file.c` in CI and keep building with the compiler you use
-  today. That enforces ownership, borrows, nulls and races; the run-time bounds checks need a `safecc` build.
-- **Code that is not ready** goes in `__unsafe { }`, or its header gets `#pragma clang safe_c legacy`: one searchable
-  line per trusted header.
-
-**Safe C++.** There is no risk: Safe C++ is a subset of C++, with no new keywords or types. A file that passes is
-standard C++ that every C++ compiler builds. The only additions are attributes (`[[gsl::Pointer]]` and
-`[[clang::lifetimebound]]`, which stock Clang reads, and the optional `[[clang::lifetime_params]]`,
-`[[clang::lifetime]]` and `[[clang::lifetimes]]`, which other compilers ignore) and `__unsafe`, which other compilers
-see as an empty macro (one `#define`). Run `safec++ -fsyntax-only` anywhere; a build gets its bounds checks from libc++ (the macOS default, or
-`-stdlib=libc++`).
+Run-time bounds checks need a Safe C build (`safecc`), or libc++ for Safe C++. Clang's own annotations (`_Nullable`,
+`__counted_by`, `_Guarded_by`, `_Noescape`) keep working in any Clang; only Safe C's (`_Owned`, `_Take`, `_View`, ...)
+depend on this project. [Which annotations are which](safe-c-docs/status.md#which-annotations-mean-something-without-safe-c).
 
 **Lifetimes.** Safe C++ checks lifetimes with Clang's lifetime analysis, and most are never written, as in Rust when
 every lifetime is elided: a method's result borrows from the object, a free function's from its parameters, and a
