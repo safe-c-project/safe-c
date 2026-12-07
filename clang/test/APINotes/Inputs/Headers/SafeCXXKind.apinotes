@@ -1,0 +1,8 @@
+Name: SafeCXXKind
+Namespaces:
+  - Name: lib
+    Tags:
+      - Name: Vec
+        SafeCXXKind: owner
+      - Name: View
+        SafeCXXKind: view

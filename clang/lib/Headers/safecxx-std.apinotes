@@ -25,3 +25,12 @@ Namespaces:
       # Every access is one indivisible step; values go in and out by copy.
       - Name: atomic
         SafeCXXThread: sync
+      # A lock holds its mutex and unlocks it when destroyed: a view of it.
+      - Name: lock_guard
+        SafeCXXKind: view
+      - Name: unique_lock
+        SafeCXXKind: view
+      - Name: scoped_lock
+        SafeCXXKind: view
+      - Name: shared_lock
+        SafeCXXKind: view
