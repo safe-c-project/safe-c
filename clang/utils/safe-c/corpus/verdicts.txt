@@ -9014,7 +9014,7 @@ REJECT spatial/p/w15/o062_a.c
 REJECT spatial/p/w15/o062_b.c
 REJECT spatial/p/w15/o063_a.c
 REJECT spatial/p/w15/o063_b.c
-ACCEPT spatial/p/w15/o064_a.c
+REJECT spatial/p/w15/o064_a.c
 REJECT spatial/p/w15/o064_b.c
 ACCEPT spatial/p/w15/o065_a.c
 ACCEPT spatial/p/w15/o065_b.c
