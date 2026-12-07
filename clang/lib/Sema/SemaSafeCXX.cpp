@@ -3544,8 +3544,18 @@ public:
       if (!FPT && isa<CXXMemberCallExpr>(CE))
         ban(S, CE->getBeginLoc(), "a call through a member function pointer",
             "call the method by name");
+      // A reference to a number or enum is the one borrow such a call may
+      // pass: the callee can neither keep it (no borrow comes back, no
+      // mutable globals) nor change what holds it, since every other argument
+      // is a borrow-free value or another such reference, and two of those
+      // overlapping changes nothing a borrow depends on.
       else if (FPT && (containsBorrow(FPT->getReturnType()) ||
                        llvm::any_of(FPT->param_types(), [](QualType P) {
+                         if (const auto *R = P->getAs<ReferenceType>()) {
+                           QualType T = R->getPointeeType();
+                           if (T->isArithmeticType() || T->isEnumeralType())
+                             return false;
+                         }
                          return containsBorrow(P);
                        })))
         ban(S, CE->getBeginLoc(),
