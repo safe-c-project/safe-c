@@ -120,6 +120,9 @@ A class marked `[[gsl::Pointer]]` may hold references, views and iterators. The 
 destructor and no assignment operator. It may hold another view class as a field (one without lifetime parameters); the
 outer view then borrows everything the inner one borrows, as one borrow.
 
+The class's own methods may read the fields of another object of the class (`other.p_`); the value read borrows what
+that object borrows, as a method's result would.
+
 ### Containers of views
 
 `std::optional`, `std::vector`, `std::array` and `std::deque` may hold views: `std::string_view`, `std::span`, view
@@ -167,6 +170,9 @@ types without iterator members are unaffected.
 Put `__unsafe` before a function to stop checking its body. Its signature is still checked: callers see the same rules,
 and a returned reference, pointer or view must name its source with `[[clang::lifetimebound]]`. Use it for what the
 rules cannot express, and keep these functions small. The two ports below needed 4 each.
+
+A view class's constructor cannot be `__unsafe`: its initializer list is what the view borrows, so it stays checked.
+Move the unchecked work into an `__unsafe` helper called from the initializer list (`n_(length(s))`).
 
 ## Evidence so far
 
