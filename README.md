@@ -280,7 +280,11 @@ maintain: the mistakes are reported where you write them, with no collector or r
   Safe C++ makes the rest of the library's misuse a compile error.
 - **Clang's thread-safety analysis** (Google) is what `_Guarded_by` builds on. Safe C makes it a requirement instead of
   a warning.
-- **Checked C**, **Fil-C** and **Rust**: see [Comparison](#comparison).
+- **Checked C** (Microsoft Research, [checkedc.org](https://www.checkedc.org/)): C with checked pointer types and bounds
+  declarations, and the 3C tool to convert existing code. It showed bounds checking can be added to real C code
+  incrementally. Safe C gets bounds from `-fbounds-safety` attributes instead of new pointer types, and adds checks for
+  use after free and data races, which Checked C leaves out.
+- **Fil-C** and **Rust**: see [Comparison](#comparison).
 
 ## Adopting
 
