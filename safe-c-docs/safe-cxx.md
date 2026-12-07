@@ -90,6 +90,18 @@ one outside the array stops the program. Refused: a local array, an array that i
 of rows (`grid[i][j]`), a pointer the array decayed to, and an array whose bound is not known where it is read
 (`extern const char k[];`).
 
+A const table may also point at other const tables, as generated Unicode tables do:
+`static const URange16 Greek[] = {...}; const UGroup groups[] = {{"Greek", Greek, 2}};`, with `UGroup` a view class.
+This is Rust's `static` holding `&'static` borrows. Each pointer or reference in it, after the compiler has built the
+value, must be null or point inside a string literal or inside another such table: const all the way down (no
+`mutable` field), not volatile, not `thread_local`, built at compile time, with its definition visible. A declaration alone (`extern const UGroup groups[];`) stays refused, since its definition may be in a file that is not checked. The initializer
+gets the checks a function body gets, except that braced lists may build view classes. A table of structs is then read
+by row like a table of numbers (`groups[i].n`), and a pointer field is read through a method of the view class. Indexing
+the pointer field (`g.r16[j]`) stays refused: the compiler does not know that the count beside it is the pointee's
+length, so a `std::span` over the pair is built in an `__unsafe` method marked `[[clang::lifetimebound]]`. Refused: a pointer to a mutable, volatile,
+local, heap or temporary object, one past the end of an array, a non-const pointer field (`const_cast`), and a table
+that is not const or is built at run time.
+
 ### Locales
 
 `std::locale::classic()`, a `std::locale` built from another locale or from a `std::string` name, copying, comparing

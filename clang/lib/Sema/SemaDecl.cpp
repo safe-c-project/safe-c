@@ -16773,6 +16773,9 @@ void Sema::CheckCompleteVariableDeclaration(VarDecl *var) {
       HasConstInit = var->checkForConstantInitialization(Notes, SProxy);
     }
 
+    if (getLangOpts().SafeCXX && !var->isTemplated() && !var->isInvalidDecl())
+      SafeCXXCheckStaticTable(*this, var);
+
     if (HasConstInit) {
       // FIXME: Consider replacing the initializer with a ConstantExpr.
     } else if (var->isConstexpr()) {

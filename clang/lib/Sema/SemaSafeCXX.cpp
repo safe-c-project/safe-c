@@ -229,6 +229,10 @@ static bool isStringConstant(const Expr *E) {
   return DRE && isStringConstantVar(dyn_cast<VarDecl>(DRE->getDecl()));
 }
 
+static bool isStaticConstTableVar(const VarDecl *VD);
+static bool containsBorrow(QualType T, unsigned Depth,
+                           llvm::SmallPtrSetImpl<const CXXRecordDecl *> *Seen);
+
 // A read of a const table: an array of numbers with static storage and a
 // known bound, named directly ('hexDigits[i]'). It is never freed and never
 // written. A constant index must be inside the bound; a run-time one is checked
@@ -250,8 +254,17 @@ static const ConstantArrayType *constTable(const ArraySubscriptExpr *E,
   if (!AT)
     return nullptr;
   QualType Elt = AT->getElementType();
-  if (!Elt.isConstQualified() || Elt.isVolatileQualified() ||
-      !(Elt->isArithmeticType() || Elt->isEnumeralType()))
+  if (!Elt.isConstQualified() || Elt.isVolatileQualified())
+    return nullptr;
+  if (Elt->isArithmeticType() || Elt->isEnumeralType())
+    return AT;
+  // A row of a table of structs is as fixed as a number when nothing in it
+  // can change and whatever it points at was checked to be a static const
+  // table too.
+  const auto *RD = Elt->getAsCXXRecordDecl();
+  if (!RD || RD->isUnion() || !RD->hasDefinition() || RD->hasMutableFields())
+    return nullptr;
+  if (containsBorrow(Elt, 0, nullptr) && !isStaticConstTableVar(VD))
     return nullptr;
   return AT;
 }
@@ -419,7 +432,9 @@ static bool isTrackedBorrow(QualType T) {
 // counts only through its template arguments or by being a known borrower.
 static bool
 containsBorrow(QualType T, unsigned Depth = 0,
-               llvm::SmallPtrSetImpl<const CXXRecordDecl *> *Seen = nullptr) {
+               llvm::SmallPtrSetImpl<const CXXRecordDecl *> *Seen = nullptr);
+static bool containsBorrow(QualType T, unsigned Depth,
+                           llvm::SmallPtrSetImpl<const CXXRecordDecl *> *Seen) {
   if (Depth > 8)
     return true;
   T = T.getCanonicalType();
@@ -486,6 +501,117 @@ containsBorrow(QualType T, unsigned Depth = 0,
         return true;
   }
   return false;
+}
+
+// An object that never changes after it is built: static storage (a
+// thread_local goes away with its thread), const all the way down (no mutable
+// field), and not volatile. A reference variable is a binding that cannot be
+// reseated, so only what it refers to matters.
+static bool isImmutableStatic(const VarDecl *VD, bool AllowReference) {
+  if (!VD || VD->getStorageDuration() != SD_Static)
+    return false;
+  QualType T = VD->getType();
+  if (T->isReferenceType())
+    return AllowReference;
+  QualType B = VD->getASTContext().getBaseElementType(T);
+  if (!B.isConstQualified() || B.isVolatileQualified())
+    return false;
+  if (const auto *RD = B->getAsCXXRecordDecl())
+    return RD->hasDefinition() && !RD->hasMutableFields();
+  return true;
+}
+
+static bool constBorrowsAreStatic(const APValue &V, QualType T, ASTContext &Ctx,
+                                  llvm::SmallPtrSetImpl<const VarDecl *> &Seen);
+
+// A static const table: an immutable static built at compile time whose
+// pointers and references each are null or point into a string literal or
+// another such table (Rust's 'static' items holding '&'static' borrows).
+// Nothing it reaches can be freed or written, so a read through it can never
+// see a dangling or changing object. The definition must be visible: one in
+// another file may not have been checked. Tables that point at each other are
+// judged together (Seen), which is sound since each is checked in full.
+static bool
+isStaticConstTableVar(const VarDecl *VD,
+                      llvm::SmallPtrSetImpl<const VarDecl *> &Seen) {
+  const VarDecl *Def = nullptr;
+  if (!VD || !VD->getAnyInitializer(Def) || !isImmutableStatic(Def, true))
+    return false;
+  if (!Seen.insert(Def->getCanonicalDecl()).second)
+    return true;
+  // A table built at run time is zero before it is built, and the order
+  // statics are built in is not checked.
+  if (Def->getInit()->isValueDependent() ||
+      !(Def->isConstexpr() || Def->hasConstantInitialization()))
+    return false;
+  const APValue *V = Def->getEvaluatedValue();
+  return V &&
+         constBorrowsAreStatic(*V, Def->getType(), Def->getASTContext(), Seen);
+}
+
+static bool
+constBorrowsAreStatic(const APValue &V, QualType T, ASTContext &Ctx,
+                      llvm::SmallPtrSetImpl<const VarDecl *> &Seen) {
+  T = T.getCanonicalType();
+  if (!containsBorrow(T))
+    return true;
+  if (T->isReferenceType() || T->isPointerType()) {
+    // const_cast is a constant expression, so the pointee type is checked
+    // as well as the object it points at.
+    QualType P = T->getPointeeType();
+    if (!P.isConstQualified() || P.isVolatileQualified() || !V.isLValue())
+      return false;
+    if (V.isNullPointer())
+      return true;
+    // Checked code may read *p, so the whole pointee must lie inside the
+    // object: one past the end is a valid constant but not something to read.
+    APValue::LValueBase B = V.getLValueBase();
+    QualType BT = B.getType();
+    if (V.isLValueOnePastTheEnd() || P->isIncompleteType() || BT.isNull() ||
+        BT->isIncompleteType() || V.getLValueOffset().isNegative() ||
+        V.getLValueOffset() + Ctx.getTypeSizeInChars(P) >
+            Ctx.getTypeSizeInChars(BT))
+      return false;
+    if (const auto *E = B.dyn_cast<const Expr *>())
+      return isa<StringLiteral>(E);
+    return isStaticConstTableVar(
+        dyn_cast_or_null<VarDecl>(B.dyn_cast<const ValueDecl *>()), Seen);
+  }
+  if (const ArrayType *AT = Ctx.getAsArrayType(T)) {
+    if (!V.isArray())
+      return false;
+    QualType E = AT->getElementType();
+    for (unsigned I = 0, N = V.getArrayInitializedElts(); I != N; ++I)
+      if (!constBorrowsAreStatic(V.getArrayInitializedElt(I), E, Ctx, Seen))
+        return false;
+    return !V.hasArrayFiller() ||
+           constBorrowsAreStatic(V.getArrayFiller(), E, Ctx, Seen);
+  }
+  if (const auto *RD = T->getAsCXXRecordDecl()) {
+    if (V.isUnion()) {
+      const FieldDecl *F = V.getUnionField();
+      return !F ||
+             constBorrowsAreStatic(V.getUnionValue(), F->getType(), Ctx, Seen);
+    }
+    if (!V.isStruct() || V.getStructNumBases() != RD->getNumBases())
+      return false;
+    unsigned I = 0;
+    for (const CXXBaseSpecifier &Base : RD->bases())
+      if (!constBorrowsAreStatic(V.getStructBase(I++), Base.getType(), Ctx,
+                                 Seen))
+        return false;
+    for (const FieldDecl *F : RD->fields())
+      if (!constBorrowsAreStatic(V.getStructField(F->getFieldIndex()),
+                                 F->getType(), Ctx, Seen))
+        return false;
+    return true;
+  }
+  // Member pointers, and anything else that borrows.
+  return false;
+}
+static bool isStaticConstTableVar(const VarDecl *VD) {
+  llvm::SmallPtrSet<const VarDecl *, 8> Seen;
+  return isStaticConstTableVar(VD, Seen);
 }
 
 // Whether the bytes of T include a pointer anywhere, library internals too.
@@ -1436,6 +1562,14 @@ namespace {
 class BanVisitor : public RecursiveASTVisitor<BanVisitor> {
   Sema &S;
   ASTContext &Ctx;
+
+public:
+  // The initializer of a static const table, whose borrows are checked on its
+  // constant value instead (isStaticConstTableVar), so braced lists may build
+  // view classes and aggregates of borrows.
+  bool StaticTableInit = false;
+
+private:
   llvm::SmallPtrSet<const LambdaExpr *, 4> AllowedLambdas;
   // A condition variable wait's predicate. Waits stand only at the start of
   // a monitor method, where no borrow exists yet, so it may change this.
@@ -1791,22 +1925,27 @@ public:
         Sem && !Sem->isSyntacticForm())
       checkListConstructors(Sem);
     if (const auto *RD = E->getType()->getAsCXXRecordDecl();
-        RD && lifetimes::isSafeCXXViewClass(RD))
-      ban(S, E->getBeginLoc(), "building a view class without its constructor",
-          "give the class a constructor taking what it borrows");
+        RD && lifetimes::isSafeCXXViewClass(RD)) {
+      if (!StaticTableInit)
+        ban(S, E->getBeginLoc(),
+            "building a view class without its constructor",
+            "give the class a constructor taking what it borrows");
+    }
     // std::array<string_view, 2>{...}: the analysis does not carry the
     // elements' borrows into an aggregate built from a list.
-    else
+    else if (!StaticTableInit)
       checkBorrowTemporary(E);
     return true;
   }
   // V v(t): aggregate initialization with parentheses, same as with braces.
   bool VisitCXXParenListInitExpr(CXXParenListInitExpr *E) {
     if (const auto *RD = E->getType()->getAsCXXRecordDecl();
-        RD && lifetimes::isSafeCXXViewClass(RD))
-      ban(S, E->getBeginLoc(), "building a view class without its constructor",
-          "give the class a constructor taking what it borrows");
-    else
+        RD && lifetimes::isSafeCXXViewClass(RD)) {
+      if (!StaticTableInit)
+        ban(S, E->getBeginLoc(),
+            "building a view class without its constructor",
+            "give the class a constructor taking what it borrows");
+    } else if (!StaticTableInit)
       checkBorrowTemporary(E);
     return true;
   }
@@ -4510,7 +4649,12 @@ void clang::SafeCXXCheckVar(Sema &S, const VarDecl *VD) {
   if (VD->hasGlobalStorage() && !isa<ParmVarDecl>(VD) &&
       !isTrusted(S, VD->getLocation()) && !isSuppressed(VD)) {
     // A static keeps what it borrowed on its first initialization.
-    if (!VD->isConstexpr() && !isStringConstantVar(VD) &&
+    // An immutable one may hold borrows of other immutable statics; its
+    // initializer is checked once clang knows whether it is constant
+    // (SafeCXXCheckStaticTable). A declaration without one stays refused:
+    // its definition may sit in a file Safe C++ never checks.
+    bool MaybeTable = isImmutableStatic(VD, true) && VD->getInit();
+    if (!MaybeTable && !VD->isConstexpr() && !isStringConstantVar(VD) &&
         containsBorrow(VD->getType()))
       ban(S, VD->getLocation(),
           "a static or global that holds a reference, pointer, view or "
@@ -4625,6 +4769,30 @@ void clang::SafeCXXCheckErasedStores(Sema &S) {
             CheckMembers(CS->getDefinition(), Name);
     }
   }
+}
+
+void clang::SafeCXXCheckStaticTable(Sema &S, const VarDecl *VD) {
+  if (!VD->hasGlobalStorage() || isa<ParmVarDecl>(VD) || !VD->getInit() ||
+      isTrusted(S, VD->getLocation()) || isSuppressed(VD) ||
+      isStringConstantVar(VD) || !containsBorrow(VD->getType()))
+    return;
+  // A mutable one is refused by SafeCXXCheckVar already.
+  if (!VD->isConstexpr() && !isImmutableStatic(VD, true))
+    return;
+  // Constant evaluation rules out undefined behavior but not a view whose
+  // length overruns what it points at (string_view("ab", 100)), so the
+  // initializer gets the checks a function body gets (a static local's is
+  // part of its function body already).
+  BanVisitor V(S);
+  V.StaticTableInit = true;
+  if (!VD->isLocalVarDecl())
+    V.TraverseStmt(const_cast<Expr *>(VD->getInit()));
+  if (!isStaticConstTableVar(VD))
+    ban(S, VD->getLocation(),
+        "a static that holds a pointer or reference to something other than "
+        "a static const table, a string literal or null",
+        "point only at const statics built at compile time (no mutable "
+        "field), or store an index");
 }
 
 void clang::SafeCXXCheckGlobalInit(Sema &S, const VarDecl *VD) {
