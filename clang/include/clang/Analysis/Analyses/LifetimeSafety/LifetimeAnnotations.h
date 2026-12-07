@@ -219,6 +219,10 @@ inline bool bindsLifetimeParam(const LifetimeBinding &B, unsigned I) {
 // references and views and is tracked like a string_view.
 bool isSafeCXXViewClass(const CXXRecordDecl *RD);
 
+/// Safe C++: a view class's own operator= that is not a copy or move (an
+/// output iterator's `*it = c`): a method call, not a rebinding of the view.
+bool isSafeCXXViewMethodAssign(const FunctionDecl *FD);
+
 // Safe C++: the view a std container of views (or a std::span of views)
 // carries (Token for std::optional<Token> or std::vector<Token>, string_view
 // for std::vector<std::string_view>), or a null type. Such a container is one

@@ -1299,6 +1299,13 @@ bool FactsGenerator::handleAssignmentCall(const CallExpr *Call,
     handleFunctionCall(Call);
     return true;
   }
+  // Safe C++: a view class's operator= from a value that holds no borrow
+  // (an output iterator's `*it = c`) is a method writing through the view,
+  // not a rebinding; Sema refuses any other.
+  if (isSafeCXXViewMethodAssign(Call->getDirectCallee())) {
+    handleFunctionCall(Call);
+    return true;
+  }
   if (LHSTy->isPointerOrReferenceType() || isGslPointerType(LHSTy) ||
       isGslOwnerType(LHSTy)) {
     handleAssignment(Call, LHSExpr, RHSExpr);
