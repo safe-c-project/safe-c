@@ -2157,6 +2157,25 @@ void FactsGenerator::handleExitBlock() {
     }
 }
 
+// Safe C++: a class with begin(), end() or data() of its own or a base's (a
+// class deriving from std::vector, a user range over a member container).
+static bool isSafeCXXRangeClass(QualType T) {
+  const auto *RD = T.getNonReferenceType()->getAsCXXRecordDecl();
+  if (!RD || !RD->hasDefinition())
+    return false;
+  bool Found = false;
+  auto HasRangeMember = [&](const CXXRecordDecl *R) {
+    for (const CXXMethodDecl *MD : R->methods())
+      if (MD->getIdentifier() &&
+          llvm::is_contained({"begin", "end", "data"}, MD->getName()))
+        Found = true;
+    return !Found;
+  };
+  if (HasRangeMember(RD) && RD->getNumBases())
+    RD->forallBases(HasRangeMember);
+  return Found;
+}
+
 void FactsGenerator::handleGSLPointerConstruction(const CXXConstructExpr *CCE) {
   assert(isGslPointerType(CCE->getType()));
   // Only lifetimebound parameters propagate for a constructor taking several
@@ -3378,10 +3397,14 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
         // lock from its mutex) refers to the object itself, not into it: a
         // call that changes the object (cv.wait(mu)) leaves the view valid;
         // ending or moving the object still ends it.
+        // A range (a class deriving from a container, or one whose begin()
+        // returns a member's iterators) is not such an object: a view of it
+        // points into its buffer, which a non-const call may reallocate.
         bool WholeObject = SafeCXX && isa<CXXConstructorDecl>(FD) &&
                            isInStlNamespace(FD) && Args[I]->isGLValue() &&
                            !isPointerLikeType(Args[I]->getType()) &&
-                           !isGslOwnerType(Args[I]->getType());
+                           !isGslOwnerType(Args[I]->getType()) &&
+                           !isSafeCXXRangeClass(Args[I]->getType());
         CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
             CallList->getOuterOriginID(), ArgList->getOuterOriginID(), KillSrc,
             InteriorFrom(Args[I]) && !WholeObject, nullptr,

@@ -72,7 +72,7 @@ for d in "$here"/../ports/*/; do
 done
 for f in $notcxx; do fail=$((fail+1)); echo "FAIL bad/$(basename "$f" .cpp): not valid C++ without -fsafe-cxx"; done
 # A glob that stops matching checks nothing: with no filter, expect at least as many programs as exist today.
-n=$((pass + fail + skip)); [ -z "$1" ] && [ $n -lt 2235 ] && { fail=$((fail+1)); echo "FAIL only $n programs found, expected 2235"; }
+n=$((pass + fail + skip)); [ -z "$1" ] && [ $n -lt 2257 ] && { fail=$((fail+1)); echo "FAIL only $n programs found, expected 2257"; }
 for n in "${failed[@]}"; do echo "FAIL $n"; done
 echo "safe-cxx spike: $pass passed, $fail failed$([ $skip = 0 ] || echo ", $skip skipped (no std::jthread)")"
 [ $fail = 0 ]
