@@ -104,3 +104,7 @@ module SliceGroupsExact {
 module SafeCXXThread {
   header "SafeCXXThread.h"
 }
+
+module SafeCXXKind {
+  header "SafeCXXKind.h"
+}

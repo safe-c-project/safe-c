@@ -868,6 +868,15 @@ static void ProcessAPINotes(Sema &S, TagDecl *D, const api_notes::TagInfo &Info,
     addSwiftAttrIfAbsent(S, D, "release:" + ReleaseOp.value());
   if (auto DestroyOp = Info.SwiftDestroyOp)
     addSwiftAttrIfAbsent(S, D, "destroy:" + DestroyOp.value());
+  // An owner or view class, as if [[gsl::Owner]] or [[gsl::Pointer]] were
+  // written on it (a class template's entry covers its specializations).
+  if (auto Kind = Info.SafeCXXKindInfo;
+      Kind && !D->hasAttr<OwnerAttr>() && !D->hasAttr<PointerAttr>()) {
+    if (*Kind == api_notes::SafeCXXKind::Owner)
+      D->addAttr(OwnerAttr::CreateImplicit(S.Context, nullptr));
+    else
+      D->addAttr(PointerAttr::CreateImplicit(S.Context, nullptr));
+  }
   if (auto Thread = Info.SafeCXXThread; Thread && !D->hasAttr<SafeCXXThreadAttr>())
     D->addAttr(SafeCXXThreadAttr::CreateImplicit(
         S.Context, static_cast<SafeCXXThreadAttr::ThreadKind>(*Thread)));
