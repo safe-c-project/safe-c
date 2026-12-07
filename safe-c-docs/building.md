@@ -43,6 +43,10 @@ One flag; no other flags are needed:
 - Clang's thread-safety analysis (`-Wthread-safety`), for `_Guarded_by`,
   `_Requires`, `_Acquires` and `_Releases`.
 - `_FORTIFY_SOURCE` off: its checks are replaced by the bounds checks.
+- Control-flow integrity on Linux: signed return addresses and branch targets on aarch64
+  (`-mbranch-protection=standard`), CET on x86-64 (`-fcf-protection=full`). Checked code cannot write a code
+  pointer; this limits what a bug in unchecked code can do with one. An explicit `-mbranch-protection=` or
+  `-fcf-protection=` wins. Clang's full `-fsanitize=cfi` (needs `-flto`) is recommended on top.
 - Every memory-safety finding is an error, not a warning, and `-w` or
   `-Wno-...` cannot turn it off. Code inside `__unsafe { }` is exempt.
 
@@ -54,6 +58,10 @@ One flag; no other flags are needed:
   rather than wrapping (unsigned arithmetic wraps, as in standard C++).
 - Locals start zeroed, and stack-clash protection.
 - Bounds checks come from libc++'s hardening.
+- Control-flow integrity on Linux: signed return addresses and branch targets on aarch64
+  (`-mbranch-protection=standard`), CET on x86-64 (`-fcf-protection=full`). Checked code cannot write a code
+  pointer; this limits what a bug in unchecked code can do with one. An explicit `-mbranch-protection=` or
+  `-fcf-protection=` wins. Clang's full `-fsanitize=cfi` (needs `-flto`) is recommended on top.
 
 ## Prior work
 
