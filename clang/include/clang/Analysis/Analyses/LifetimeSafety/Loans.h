@@ -270,6 +270,12 @@ public:
   /// to points into (see FactsGenerator::issuePlaceholderLoans). Loans derived
   /// from P's own loan (P.f, P.*) are not marked.
   void markParamTargetsLoan(LoanID ID) { ParamTargetsLoans.insert(ID.Value); }
+  /// Safe C++: the $this.** loan a view class's method gives the view
+  /// object, standing for what the view refers to, and loans derived from it.
+  void markThisTargetsLoan(LoanID ID) { ThisTargetsLoans.insert(ID.Value); }
+  bool isThisTargetsLoan(LoanID ID) const {
+    return ThisTargetsLoans.contains(ID.Value);
+  }
   bool isParamTargetsLoan(LoanID ID) const {
     return ParamTargetsLoans.contains(ID.Value);
   }
@@ -304,6 +310,8 @@ public:
       return LID;
     LoanID Result = createLoan(AccessPath(P, E), L->getIssueExpr())->getID();
     ExtendedLoans[{LID.Value, Key}] = Result.Value;
+    if (isThisTargetsLoan(LID))
+      markThisTargetsLoan(Result);
     return Result;
   }
   LoanID getInteriorLoan(LoanID LID) {
@@ -338,6 +346,7 @@ private:
   /// optimisation.
   llvm::SmallVector<const Loan *> AllLoans;
   llvm::DenseSet<unsigned> ParamTargetsLoans;
+  llvm::DenseSet<unsigned> ThisTargetsLoans;
   llvm::BumpPtrAllocator LoanAllocator;
 };
 } // namespace clang::lifetimes::internal
