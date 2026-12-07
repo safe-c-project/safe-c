@@ -290,7 +290,9 @@ uses it as an opaque view of everything it was built from. The rules below are n
   call the member makes on it (a lambda or functor with by-value state, a `std::function`, an object with a method
   that gives a borrow to a non-const reference or pointer argument or returns one), the object and the result
   borrow that copy, so neither may be used after the call: `b.each([t](SRef& e) { e = SRef(t); })` then `b.first()`
-  is refused, as it is for the standard algorithms.
+  is refused, as it is for the standard algorithms. A standard owner taken by value (`std::string`,
+  `std::vector`, `std::optional`, `std::unique_ptr`) does not count: what its accessors return is its own storage,
+  which dies with the parameter, so keeping it breaks T6 (a) as `p_ = s.data()` does.
   A result of `std::for_each` (the callable it hands back) or of a fold (`accumulate`, `reduce`, `transform_reduce`,
   `inner_product`, `ranges::fold_left` and the like) that holds an object of the class is refused: the callable or
   operation may have kept a borrow of an element there. Keep the state in a variable a lambda captures by reference.
@@ -312,7 +314,8 @@ uses it as an opaque view of everything it was built from. The rules below are n
   or an element through its container's variable (`v[i]`, `v.front()`, `*o`, `o.value()`, `u->f()`). Through a
   local reference (`Foo& r = x; r = ...`, `for (Foo& e : v)`) it is refused.
 - T13. Two arguments of one call, the object included, may overlap only if both are const references
-  (`f(b, b)`, `b.g(b)`).
+  (`f(b, b)`, `b.g(b)`). The object counts as itself and as what it borrows: `h.extend(v)` is refused when `h`
+  may hold a borrow of `v`, through `o->`, `u->` and a base or virtual member too.
 - T14. Its destructor may use and change what it borrows (T10): the object, and any container or `std::unique_ptr`
   holding it, may not outlive those borrows. A virtual destructor counts as written even when it is `= default`:
   through `std::unique_ptr<Base>` it may be a derived class's destructor that runs.

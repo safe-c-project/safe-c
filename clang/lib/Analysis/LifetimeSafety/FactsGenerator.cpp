@@ -879,6 +879,18 @@ void FactsGenerator::handleSafeCXXCallArgs(const Expr *Call,
         continue;
       Kind = MD->isConst() || isSafeCXXElementAccessor(*MD) ? K::Shared
                                                             : K::Mutable;
+      // An __unsafe class object is an object of its own and a holder of
+      // borrows (T13): compare the object, then what it borrows, which its
+      // member may change (h.extend(v) where h holds &v), as a reference
+      // parameter of that class is compared.
+      if (isSafeCXXTrustedClass(MD->getParent()) &&
+          (Args[I]->isGLValue() || Args[I]->getType()->isPointerType()) &&
+          L->peelOuterOrigin()) {
+        Out.push_back(
+            {L->getOuterOriginID(), Args[I], Kind, -1, false, false, false});
+        Roles.push_back(LibraryParam());
+        L = L->peelOuterOrigin();
+      }
       // A view class's call writes through what it borrows: compare that.
       if (isSafeCXXViewClass(MD->getParent()) ||
           isSafeCXXBorrowingClosure(MD->getParent())) {

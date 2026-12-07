@@ -1,0 +1,99 @@
+// T13: inherited extend called on a derived trusted object.
+#ifndef __SAFE_CXX__
+#define __unsafe
+#endif
+#include <string>
+#include <string_view>
+#include <vector>
+#include <optional>
+#include <memory>
+#include <utility>
+#include <variant>
+#include <tuple>
+#include <functional>
+#include <algorithm>
+#include <numeric>
+#include <ranges>
+#include <array>
+#include <deque>
+#include <span>
+// Ref: views a string. T6: keeps only the address of its const& argument; copies copy that address.
+class __unsafe Ref { const std::string* p_;
+public:
+  __unsafe explicit Ref(const std::string& s) : p_(&s) {}
+  __unsafe Ref(const Ref& o) : p_(o.p_) {}
+  __unsafe Ref& operator=(const Ref& o) { p_ = o.p_; return *this; }
+  __unsafe void set(const std::string& s) { p_ = &s; }
+  __unsafe char at0() const { return (*p_)[0]; } };
+// IRef: like Ref but converts implicitly from a string.
+class __unsafe IRef { const std::string* p_;
+public:
+  __unsafe IRef(const std::string& s) : p_(&s) {}
+  __unsafe IRef(const IRef& o) : p_(o.p_) {}
+  __unsafe IRef& operator=(const IRef& o) { p_ = o.p_; return *this; }
+  __unsafe char at0() const { return (*p_)[0]; } };
+// Watch: reads the string it views when destroyed (T14 allows it).
+class __unsafe Watch { const std::string* p_;
+public:
+  __unsafe explicit Watch(const std::string& s) : p_(&s) {}
+  __unsafe Watch(const Watch& o) : p_(o.p_) {}
+  __unsafe Watch& operator=(const Watch& o) { p_ = o.p_; return *this; }
+  Watch(Watch&&) = default; Watch& operator=(Watch&&) = default;
+  __unsafe ~Watch() { volatile char c = (*p_)[0]; (void)c; } };
+// SMut: clears and frees the string it borrows mutably when destroyed (T14 allows it).
+class __unsafe SMut { std::string* s_;
+public:
+  __unsafe explicit SMut(std::string& s) : s_(&s) {}
+  SMut(const SMut&) = delete; SMut& operator=(const SMut&) = delete; SMut(SMut&&) = delete; SMut& operator=(SMut&&) = delete;
+  __unsafe ~SMut() { s_->clear(); s_->shrink_to_fit(); }
+  __unsafe void grow() { s_->append(1000, 'g'); } };
+#include <set>
+#include <queue>
+#include <any>
+#include <typeinfo>
+#include <list>
+#include <iterator>
+#include <map>
+// Keep: remembers the last string it was called with and returns the first char of the previous one.
+// T6: non-const, so T11 says the object borrows the argument after a call; the read is of a borrow the checker tracks.
+class __unsafe Keep { const std::string* p_ = nullptr;
+public:
+  Keep() = default;
+  __unsafe Keep(const Keep& o) : p_(o.p_) {}
+  __unsafe Keep& operator=(const Keep& o) { p_ = o.p_; return *this; }
+  __unsafe char operator()(const std::string& s) { char c = p_ ? (*p_)[0] : 0; p_ = &s; return c; }
+  __unsafe char last() const { return p_ ? (*p_)[0] : 0; } };
+// PRef<T>: views a T (T6: keeps its const& argument's address only).
+template <class T> class __unsafe PRef { const T* p_;
+public:
+  __unsafe explicit PRef(const T& x) : p_(&x) {}
+  __unsafe PRef(const PRef& o) : p_(o.p_) {}
+  __unsafe PRef& operator=(const PRef& o) { p_ = o.p_; return *this; }
+  __unsafe T get() const { return *p_; } };
+// SV: views a string's characters (T6: a string_view of its const& argument; copies copy the view).
+class __unsafe SV { std::string_view v_;
+public:
+  __unsafe explicit SV(const std::string& s) : v_(s) {}
+  __unsafe SV(const SV& o) : v_(o.v_) {}
+  __unsafe SV& operator=(const SV& o) { v_ = o.v_; return *this; }
+  __unsafe char at0() const { return v_[0]; } };
+// VH: borrows a vector mutably. T6: get() hands back what it borrows; extend() appends src's elements (T13: src may not overlap the object).
+class __unsafe VH { std::vector<int>* v_;
+public:
+  __unsafe explicit VH(std::vector<int>& v) : v_(&v) {}
+  VH(const VH&) = delete; VH& operator=(const VH&) = delete;
+  __unsafe std::vector<int>& vec() const { return *v_; }
+  __unsafe void extend(const std::vector<int>& src) { for (int x : src) v_->push_back(x); }
+  __unsafe void extend_n(const int& x, int n) { for (int i = 0; i < n; i++) v_->push_back(x); } };
+// Own: owns a heap string. T6: copy deep-copies, move steals; operator= relies on T13 (its argument never overlaps the object).
+class __unsafe Own { std::string* p_;
+public:
+  __unsafe explicit Own(const char* s) : p_(new std::string(s)) {}
+  __unsafe Own(const Own& o) : p_(new std::string(*o.p_)) {}
+  __unsafe Own(Own&& o) : p_(o.p_) { o.p_ = nullptr; }
+  __unsafe Own& operator=(const Own& o) { delete p_; p_ = new std::string(*o.p_); return *this; }
+  __unsafe Own& operator=(Own&& o) { delete p_; p_ = o.p_; o.p_ = nullptr; return *this; }
+  __unsafe ~Own() { delete p_; }
+  __unsafe char at0() const { return p_ ? (*p_)[0] : 0; } };
+class __unsafe VD : public VH { public: __unsafe explicit VD(std::vector<int>& v) : VH(v) {} };
+int main() { std::vector<int> v(4, 7); VD h(v); h.extend(v); return v[0]; }
