@@ -1110,6 +1110,79 @@ bool isStdCallableWrapperType(const CXXRecordDecl *RD) {
   return Name == "function" || Name == "move_only_function";
 }
 
+
+static bool signatureWritesArgs(const FunctionProtoType *FPT) {
+  return llvm::any_of(FPT->getParamTypes(), [](QualType P) {
+    return P->isReferenceType() &&
+           !P.getNonReferenceType().isConstQualified();
+  });
+}
+
+// Each call operator of RD and of its bases, a template's pattern included
+// (a generic lambda's auto& is a non-const reference before deduction).
+static bool recordCallOperators(const CXXRecordDecl *RD, bool &Any,
+                                unsigned Depth = 0) {
+  RD = RD ? RD->getDefinition() : nullptr;
+  if (!RD || Depth > 8)
+    return false;
+  for (const Decl *D : RD->decls()) {
+    const auto *FD = dyn_cast<FunctionDecl>(D);
+    if (const auto *FTD = dyn_cast<FunctionTemplateDecl>(D))
+      FD = FTD->getTemplatedDecl();
+    if (const auto *USD = dyn_cast<UsingShadowDecl>(D))
+      FD = dyn_cast<FunctionDecl>(USD->getTargetDecl()->getAsFunction());
+    if (!FD || FD->getOverloadedOperator() != OO_Call)
+      continue;
+    Any = true;
+    if (const auto *FPT = FD->getType()->getAs<FunctionProtoType>();
+        !FPT || signatureWritesArgs(FPT))
+      return true;
+  }
+  for (const CXXBaseSpecifier &B : RD->bases())
+    if (recordCallOperators(B.getType()->getAsCXXRecordDecl(), Any, Depth + 1))
+      return true;
+  return false;
+}
+
+bool callableMayWriteArgs(QualType T) {
+  T = T.getNonReferenceType();
+  if (const auto *PT = T->getAs<PointerType>())
+    T = PT->getPointeeType();
+  if (const auto *FPT = T->getAs<FunctionProtoType>())
+    return signatureWritesArgs(FPT);
+  // std::invoke(pm, obj) calls a non-const member on obj; a data member
+  // pointer only reads.
+  if (const auto *MPT = T->getAs<MemberPointerType>()) {
+    const auto *FPT = MPT->getPointeeType()->getAs<FunctionProtoType>();
+    return FPT && (!FPT->getMethodQuals().hasConst() ||
+                   signatureWritesArgs(FPT));
+  }
+  const auto *RD = T->getAsCXXRecordDecl();
+  if (!RD)
+    return false;
+  // std::function<R(Args...)> calls through its signature, whatever it holds.
+  if (isStdCallableWrapperType(RD))
+    if (const auto *TS = dyn_cast<ClassTemplateSpecializationDecl>(RD);
+        TS && TS->getTemplateArgs().size() == 1 &&
+        TS->getTemplateArgs()[0].getKind() == TemplateArgument::Type)
+      if (const auto *FPT = TS->getTemplateArgs()[0]
+                                .getAsType()
+                                ->getAs<FunctionProtoType>())
+        return signatureWritesArgs(FPT);
+  bool Any = false;
+  if (recordCallOperators(RD, Any))
+    return true;
+  // A class with no call operator in sight (only a conversion to a function
+  // pointer) cannot be judged by its signature.
+  return !Any && llvm::any_of(RD->getDefinition()
+                                  ? RD->getDefinition()->decls()
+                                  : RD->decls(),
+                              [](const Decl *D) {
+                                const auto *CD = dyn_cast<CXXConversionDecl>(D);
+                                return CD && CD->getConversionType()
+                                                 ->isFunctionPointerType();
+                              });
+}
 bool isStdReferenceCast(const FunctionDecl *FD) {
   if (!FD)
     return false;
