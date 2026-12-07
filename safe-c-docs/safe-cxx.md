@@ -19,8 +19,10 @@ includes another standard library is refused. `safec++` uses libc++ (the macOS d
 with plain `clang++ -fsafe-cxx`, add `-stdlib=libc++`.
 
 Safe C++ works file by file. A Safe C++ file can include ordinary headers and link with ordinary C++; only the file
-compiled with `-fsafe-cxx` is held to the rules. Headers marked as system headers are trusted, the way Rust trusts its
-standard library.
+compiled with `-fsafe-cxx` is held to the rules. Code in system headers is not checked, the way Rust trusts the `unsafe` inside its
+standard library, but checked code may call into it only where someone vouched for the API: the standard library
+(hardened libc++), a listed C function at global scope, or a class its author marked `[[gsl::Owner]]`. Including a
+header through `-isystem` does not by itself make its classes or functions callable.
 
 ## The model
 

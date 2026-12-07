@@ -3187,7 +3187,21 @@ public:
   // A member of an allowed type, an operator, or a listed function. The
   // type of the object (not the class that declares the member, which may be
   // an internal base) decides.
+  // A system header is trusted only as far as someone vouched for it: the
+  // standard library (hardened libc++), a listed C function at global scope,
+  // or a class its author marked [[gsl::Owner]]. Being under -isystem is not
+  // enough: any directory can be named there.
+  static bool isVouchedLibraryDecl(const FunctionDecl *FD) {
+    if (inStd(FD) || isOwnerLibraryFunction(FD))
+      return true;
+    if (const auto *MD = dyn_cast<CXXMethodDecl>(FD))
+      return lifetimes::isSafeCXXSystemOwnerClass(MD->getParent());
+    return FD->getDeclContext()->getRedeclContext()->isTranslationUnit();
+  }
+
   bool isAllowedLibraryCall(const FunctionDecl *FD) {
+    if (!isVouchedLibraryDecl(FD))
+      return false;
     if (FD->isOverloadedOperator() || isa<CXXConversionDecl>(FD))
       return true;
     // "abc"sv, "abc"s, 10ms: a value built from a literal. Called by name,
@@ -3217,7 +3231,8 @@ public:
         for (const DeclContext *DC = MD->getParent()->getParent(); DC;
              DC = DC->getParent())
           if (const auto *NS = dyn_cast<NamespaceDecl>(DC);
-              NS && NS->getIdentifier() && NS->getName() == "ranges") {
+              NS && NS->getIdentifier() && NS->getName() == "ranges" &&
+              inStd(NS)) {
             StringRef Alg = calledName(MD);
             return !Alg.empty() && isAllowedLibraryFunctionName(Alg);
           }
