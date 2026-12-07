@@ -2266,6 +2266,46 @@ void FactsGenerator::handleSafeCXXViewContainerCall(
     return;
   }
   if (Step == ViewContainerStep::Add) {
+    // A callable the algorithm takes by value is copied into its parameter,
+    // which dies when the call returns. What it returns may point into its
+    // own state (a by-value capture, a functor's member, what a std::function
+    // holds), and generate and an in-place transform store that in the
+    // elements. That loan is on the parameter, so it ends with the call.
+    StringRef AlgName = libraryAlgorithmName(FD);
+    bool ResultIntoElements =
+        AlgName == "generate" || AlgName == "generate_n" ||
+        (AlgName == "transform" && isInPlaceTransformCall(FD, Args));
+    llvm::SmallVector<const ParmVarDecl *, 2> CopiedCallables;
+    auto LendCallableCopy = [&](OriginList *Dst, unsigned J) {
+      const ParmVarDecl *P = getParamForArg(*FD, J);
+      if (!ResultIntoElements || !P || P->getType()->isReferenceType())
+        return;
+      const auto *RD = P->getType()->getAsCXXRecordDecl();
+      // An empty class (a lambda without captures) has no state to lend, and
+      // one holding only references (a lambda capturing by reference) lends
+      // what they refer to, which its origins carry.
+      if (!RD || RD->isEmpty() ||
+          (RD->getIdentifier() && RD->getName() == "reference_wrapper"))
+        return;
+      if (RD->getNumBases() == 0 &&
+          llvm::all_of(RD->fields(), [](const FieldDecl *F) {
+            return F->getType()->isReferenceType();
+          }))
+        return;
+      if (!RD->isLambda() && !isStdCallableWrapperType(RD) &&
+          RD->lookup(
+                AC.getASTContext().DeclarationNames.getCXXOperatorName(OO_Call))
+              .empty())
+        return;
+      OriginID O = FactMgr.getOriginMgr().createDetachedOrigin(Args[J]);
+      const Loan *L = FactMgr.getLoanMgr().createLoan(AccessPath(P), Args[J]);
+      CurrentBlockFacts.push_back(FactMgr.createFact<IssueFact>(L->getID(), O));
+      CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+          Dst->getOuterOriginID(), O, /*KillDest=*/false, /*Interior=*/true,
+          nullptr, /*AnyDepth=*/true));
+      if (!llvm::is_contained(CopiedCallables, P))
+        CopiedCallables.push_back(P);
+    };
     for (unsigned I = 0; I < Args.size(); ++I) {
       if (!IsTarget(I))
         continue;
@@ -2275,14 +2315,20 @@ void FactsGenerator::handleSafeCXXViewContainerCall(
         continue;
       size_t Before = CurrentBlockFacts.size();
       for (unsigned J = 0; J < Args.size(); ++J)
-        if (J != I)
+        if (J != I) {
           FlowFrom(Dst, J);
+          LendCallableCopy(Dst, J);
+        }
       // A reference to the container (const auto &r = v) holds a copy of
       // its borrows from when it was bound; once the container gains new
       // ones, that copy is stale, so the reference ends here.
       if (CurrentBlockFacts.size() != Before)
         invalidateViewContainer(Args[I], Call);
     }
+    // After every flow of the call, so its own uses of the elements are fine.
+    for (const ParmVarDecl *P : CopiedCallables)
+      CurrentBlockFacts.push_back(
+          FactMgr.createFact<ExpireFact>(AccessPath(P), Call->getEndLoc()));
     return;
   }
   // The result: a container the call builds or returns, or an element, a
