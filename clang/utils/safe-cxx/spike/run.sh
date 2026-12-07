@@ -6,7 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../../.." && pwd)
 CXX=${CXX:-$root/build.noindex/bin/clang++}
 # -w must not weaken Safe C++.
-flags=(-std=c++23 -fsafe-cxx -w)
+flags=(-std=c++23 -fsafe-cxx -w -isystem "$here/include")
 if [ "$(uname)" = Darwin ]; then
   sdk=$(xcrun --show-sdk-path)
   flags+=(-isysroot "$sdk" -isystem "$sdk/usr/include/c++/v1")
@@ -60,7 +60,7 @@ for d in "$here"/../ports/*/; do
 done
 for f in $notcxx; do fail=$((fail+1)); echo "FAIL bad/$(basename "$f" .cpp): not valid C++ without -fsafe-cxx"; done
 # A glob that stops matching checks nothing: with no filter, expect at least as many programs as exist today.
-n=$((pass + fail + skip)); [ -z "$1" ] && [ $n -lt 1252 ] && { fail=$((fail+1)); echo "FAIL only $n programs found, expected 1252"; }
+n=$((pass + fail + skip)); [ -z "$1" ] && [ $n -lt 1419 ] && { fail=$((fail+1)); echo "FAIL only $n programs found, expected 1419"; }
 for n in "${failed[@]}"; do echo "FAIL $n"; done
 echo "safe-cxx spike: $pass passed, $fail failed$([ $skip = 0 ] || echo ", $skip skipped (no std::jthread)")"
 [ $fail = 0 ]

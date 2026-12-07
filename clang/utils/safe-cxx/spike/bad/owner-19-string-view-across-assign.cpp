@@ -1,0 +1,5 @@
+// Checked code misusing a trusted [[gsl::Owner]] container (include/ownvec.h): string view across assign.
+#include <ownvec.h>
+#include <string>
+#include <string_view>
+int main() { ownvec<std::string> v; v.push_back(std::string(40, 'a')); std::string_view sv = v[0]; v[0] = std::string(400, 'b'); return sv[30]; }
