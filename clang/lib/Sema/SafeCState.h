@@ -27,6 +27,9 @@ namespace clang {
 class DiagnosticsEngine;
 /// Makes the safety diagnostics errors -w and -Wno-* cannot turn off.
 void safeCMarkSafetyDiagsUnsilenceable(DiagnosticsEngine &Diags);
+/// Safe C++: the warnings for certain undefined behavior, made errors the same
+/// way.
+void safeCXXMarkPromotedWarningsUnsilenceable(DiagnosticsEngine &Diags);
 
 class ASTContext;
 class CallExpr;
@@ -83,6 +86,11 @@ public:
     bool IsFunction = false;
     bool Used = false;
   };
+
+  /// The function whose body the analysis-based warnings are being issued
+  /// for. They run after its DeclContext is popped, so Safe C++ cannot tell
+  /// from CurContext whether a warning came from an `__unsafe` function.
+  const Decl *AnalyzedBody = nullptr;
 
   /// Error counts (all, Safe C safety errors) when each function body began.
   llvm::DenseMap<const Decl *, std::pair<unsigned, unsigned>> BodyErrorMarks;
