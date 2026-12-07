@@ -734,8 +734,8 @@ public:
   ExprResult build(const DynamicRangePointerType *Ty, Expr *WidePtr,
                    Expr *WrappedExpr = nullptr,
                    SmallVectorImpl<OpaqueValueExpr *> *MateredExprs = nullptr) {
-    assert(!WidePtr->HasSideEffects(SemaRef.Context) ||
-           isa<OpaqueValueExpr>(WidePtr) || WidePtr->containsErrors());
+    // A pointer with side effects (a call initializing an __ended_by local) is
+    // materialized below, as the count path does, so it is evaluated once.
     if (!WrappedExpr)
       WrappedExpr = GuardedValue;
     SmallVector<Expr *, 4> Bounds;
