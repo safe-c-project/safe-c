@@ -1,3 +1,4 @@
+// expect: 's' points into 'v', which a later call may move or free before 's' is used
 // A span from a named lambda with an init-capture by reference.
 #include <span>
 #include <vector>

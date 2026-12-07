@@ -1,3 +1,4 @@
+// expect: local variable 'd' is later invalidated
 // checked code: lock_guard on d.front(), then pop_front destroys it
 #ifndef __SAFE_CXX__
 #define __unsafe

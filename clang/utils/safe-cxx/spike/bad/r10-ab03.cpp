@@ -1,3 +1,4 @@
+// expect: a copy or move constructor in a view class
 #include <span>
 #include <vector>
 #define CAT(a, b) a##b

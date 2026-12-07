@@ -1,3 +1,4 @@
+// expect: a unique_ptr to a base class without a virtual destructor
 #include <cstdio>
 #include <memory>
 #include <vector>

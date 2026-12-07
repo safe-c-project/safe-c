@@ -1,3 +1,4 @@
+// expect: this points into 'a', which a later call may move or free before this is used
 // A non-const call in the loop body still invalidates the loop's iterators.
 struct arr {
   int data[4] = {};

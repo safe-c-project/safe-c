@@ -1,3 +1,4 @@
+// expect: a variable whose type holds a borrow inside a class
 #include <vector>
 int main() {
   std::vector<bool> vb(8);

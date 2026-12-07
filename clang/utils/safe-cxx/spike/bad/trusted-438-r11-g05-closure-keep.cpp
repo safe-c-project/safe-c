@@ -1,3 +1,4 @@
+// expect: 'k' points into 'u', which a later call may move or free before 'k' is used
 // T11: Keep called with a closure result.
 #ifndef __SAFE_CXX__
 #define __unsafe

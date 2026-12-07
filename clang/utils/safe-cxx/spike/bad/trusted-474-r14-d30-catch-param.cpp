@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // Watch declared before a handler borrows the caught string; handler ends with
 // throw
 #ifndef __SAFE_CXX__

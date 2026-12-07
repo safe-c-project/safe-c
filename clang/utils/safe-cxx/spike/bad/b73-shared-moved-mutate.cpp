@@ -1,3 +1,4 @@
+// expect: changing an object shared through std::shared_ptr
 // Moving the pointer out makes another owner the code here cannot follow.
 #include <memory>
 #include <utility>

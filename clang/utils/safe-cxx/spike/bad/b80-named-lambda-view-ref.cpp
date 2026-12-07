@@ -1,3 +1,4 @@
+// expect: a variable whose type holds a borrow inside a class
 #include <string>
 #include <string_view>
 #include <vector>

@@ -1,3 +1,4 @@
+// expect: a swap, iter_swap or iter_move of our own
 // A member swap taking its own class can be called with the object itself.
 #include <vector>
 struct Buf {

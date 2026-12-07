@@ -1,3 +1,4 @@
+// expect: local variable 'buf' does not live long enough
 // An optional view outlives the array it views.
 #include <optional>
 #include <string_view>

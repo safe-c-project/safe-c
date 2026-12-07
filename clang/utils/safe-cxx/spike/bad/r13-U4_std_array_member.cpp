@@ -1,3 +1,4 @@
+// expect: a field without a default value ('flags')
 #include <array>
 #include <cstdio>
 #include <memory>

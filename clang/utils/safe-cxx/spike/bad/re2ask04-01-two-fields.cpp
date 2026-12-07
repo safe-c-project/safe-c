@@ -1,3 +1,4 @@
+// expect: passing a range of our own class to a library function
 // Ask 04 hostile: begin() and end() forward to two different fields.
 #include <algorithm>
 #include <cstddef>

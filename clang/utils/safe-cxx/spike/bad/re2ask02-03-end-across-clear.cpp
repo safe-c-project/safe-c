@@ -1,3 +1,4 @@
+// expect: 'e' points into 'a', which a later call may move or free before 'e' is used
 // Ask 02: end() kept across clear().
 #include <ownspanvec.h>
 #include <utility>

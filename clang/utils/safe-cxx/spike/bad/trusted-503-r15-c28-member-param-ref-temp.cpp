@@ -1,3 +1,4 @@
+// expect: a by-value parameter holding an __unsafe object whose destructor runs code
 // checked member of a trusted class: by-value optional<Watch> parameter borrows
 // a reference parameter
 #ifndef __SAFE_CXX__

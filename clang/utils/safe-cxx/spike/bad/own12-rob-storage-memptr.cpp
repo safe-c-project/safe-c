@@ -1,3 +1,4 @@
+// expect: a pointer to a member of a [[gsl::Owner]] class
 // Red team a07: A member pointer to an owner's storage, reached through the explicit-instantiation access trick.
 #include <cstddef>
 #include <cstdlib>

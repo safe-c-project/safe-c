@@ -1,3 +1,4 @@
+// expect: an argument that overlaps a mutable reference argument
 // T13: virtual extend through unique_ptr<Base>.
 #ifndef __SAFE_CXX__
 #define __unsafe

@@ -1,3 +1,4 @@
+// expect: a temporary of a class that holds a borrow
 #include <vector>
 void f(std::vector<bool> &v, std::vector<bool>::reference r) {
   v.clear();

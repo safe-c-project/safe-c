@@ -1,3 +1,4 @@
+// expect: a parameter that is a non-const reference to a reference, pointer, view or iterator
 // Probe: same shape with std::string_view elements, no trusted class.
 #include <algorithm>
 #include <string>

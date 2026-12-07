@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // structured binding by const& of a temporary pair (lifetime extended)
 #ifndef __SAFE_CXX__
 #define __unsafe

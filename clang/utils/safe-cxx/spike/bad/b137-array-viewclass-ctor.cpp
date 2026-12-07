@@ -1,3 +1,4 @@
+// expect: temporary object does not live long enough
 // std::array of a constructed view class over a temporary, element copied out
 #include <algorithm>
 #include <array>

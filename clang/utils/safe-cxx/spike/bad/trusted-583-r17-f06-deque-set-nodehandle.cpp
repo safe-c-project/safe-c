@@ -1,3 +1,4 @@
+// expect: a container of __unsafe objects whose destructors run code
 // deque<SN>: field is set<string*>::node_type
 #ifndef __SAFE_CXX__
 #define __unsafe

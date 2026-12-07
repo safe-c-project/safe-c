@@ -1,3 +1,4 @@
+// expect: a virtual method in a view class
 #include <vector>
 #define CAT(a, b) a##b
 #define LB CAT(cla, ng)::lifetimebound

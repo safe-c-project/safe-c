@@ -1,3 +1,4 @@
+// expect: stack memory associated with parameter 's' escapes to the field 'v_' which will 
 #include <optional>
 #include <string>
 #include <string_view>

@@ -1,3 +1,4 @@
+// expect: 'a' points into 'v', which a later call may move or free before 'a' is used
 // A checked accessor that returns a borrow of the object but grows it first:
 // it is not taken as an element accessor, so the reference kept across a
 // second call is refused.

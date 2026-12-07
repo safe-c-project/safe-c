@@ -1,3 +1,4 @@
+// expect: std::exception_ptr
 #include <exception>
 #include <string>
 #include <string_view>

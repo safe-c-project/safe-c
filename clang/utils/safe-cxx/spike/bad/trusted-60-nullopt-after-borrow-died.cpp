@@ -1,3 +1,4 @@
+// expect: an __unsafe class with a raw pointer field and its own destructor that does not declare its copy constructor, copy assignment, move constructor, move assignment
 // o = std::nullopt runs the destructor, which may read what o borrows: after
 // s is gone it is refused, as o.reset() is.
 #include <optional>

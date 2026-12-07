@@ -1,3 +1,4 @@
+// expect: pointer arithmetic
 // A default argument added on a later declaration of the function.
 static constexpr char kT[] = "abcd";
 int idx() { return 9; }

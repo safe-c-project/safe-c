@@ -1,3 +1,4 @@
+// expect: a variable whose type holds a borrow inside a class
 // checked code: vector? (lock_guard not movable) use list<lock_guard<L>>
 #ifndef __SAFE_CXX__
 #define __unsafe

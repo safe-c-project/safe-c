@@ -1,3 +1,4 @@
+// expect: stack memory associated with temporary object is returned
 #include <initializer_list>
 auto mk() {
   std::initializer_list<int> il = {1, 2, 3};

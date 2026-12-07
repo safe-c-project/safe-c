@@ -1,3 +1,4 @@
+// expect: local variable 'longer' does not live long enough
 // In place over a container of views, the new views may borrow something
 // that ends first.
 #include <algorithm>

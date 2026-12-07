@@ -1,3 +1,4 @@
+// expect: a monitor method that does not lock first
 #include <atomic>
 #include <condition_variable>
 #include <memory>

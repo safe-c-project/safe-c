@@ -1,3 +1,4 @@
+// expect: a call to a function marked [[clang::unsafe_buffer_usage]]
 // A function its author marked [[clang::unsafe_buffer_usage]] (Safe Buffers):
 // it trusts n instead of v.size().
 #include <vector>

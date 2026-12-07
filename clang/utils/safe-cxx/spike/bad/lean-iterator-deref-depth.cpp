@@ -1,3 +1,4 @@
+// expect: 'y' points into 'vv', which a later call may move or free before 'y' is used
 #include <cstdio>
 #include <vector>
 int main() {

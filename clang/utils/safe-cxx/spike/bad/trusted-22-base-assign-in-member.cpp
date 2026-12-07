@@ -1,3 +1,4 @@
+// expect: assigning a view through a reference
 // A base class's assignment called on *this copies the argument's borrows
 // into the object.
 #include <string>

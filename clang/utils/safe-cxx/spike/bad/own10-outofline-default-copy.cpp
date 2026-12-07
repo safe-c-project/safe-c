@@ -1,3 +1,4 @@
+// expect: a [[gsl::Owner]] class with its own destructor or raw pointer storage, and a copy or move the compiler writes
 // Red team a05: A copy defaulted outside the class copies the raw storage pointer.
 #include <cstddef>
 #include <cstdlib>

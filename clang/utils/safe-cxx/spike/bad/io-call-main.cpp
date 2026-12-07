@@ -1,3 +1,4 @@
+// expect: calling main
 // Calling main again with a null argv breaks what argv[i] relies on.
 #include <string>
 int main(int argc, char **argv) {

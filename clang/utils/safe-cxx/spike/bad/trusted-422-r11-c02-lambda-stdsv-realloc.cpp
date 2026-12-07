@@ -1,3 +1,4 @@
+// expect: 'x' points into 's', which a later call may move or free before 'x' is used
 // T9 control (no trusted class): string_view from a [&] lambda, string reallocates.
 #ifndef __SAFE_CXX__
 #define __unsafe

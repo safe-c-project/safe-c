@@ -1,3 +1,4 @@
+// expect: temporary object does not live long enough
 // std::min over an initializer_list of views of temporaries
 #include <algorithm>
 #include <array>

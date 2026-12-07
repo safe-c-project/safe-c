@@ -1,3 +1,4 @@
+// expect: stack memory associated with local variable 'local' is returned
 #include <cstdio>
 #include <string>
 #include <string_view>

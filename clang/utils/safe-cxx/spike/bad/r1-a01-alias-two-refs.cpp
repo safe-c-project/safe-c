@@ -1,3 +1,4 @@
+// expect: an argument that overlaps a mutable reference argument
 #include <vector>
 void f(std::vector<int> &a, std::vector<int> &b) {
   int &r = a[0];

@@ -1,3 +1,4 @@
+// expect: a container of __unsafe objects whose destructors run code
 // deque<UF>: unique_ptr<string, void(*)(string*)> with a no-op deleter
 #ifndef __SAFE_CXX__
 #define __unsafe

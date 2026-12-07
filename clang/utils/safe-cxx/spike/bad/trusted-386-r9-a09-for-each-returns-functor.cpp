@@ -1,3 +1,4 @@
+// expect: a result of for_each that holds an __unsafe class object
 // operator() / ranges: std::for_each returns the functor, which took borrows of the elements.
 #ifndef __SAFE_CXX__
 #define __unsafe

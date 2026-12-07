@@ -1,3 +1,4 @@
+// expect: raw pointer passed to unchecked library function 'operator<<'; only a string lit
 // A stream's raw buffer pointer handed to another stream.
 #include <fstream>
 #include <sstream>

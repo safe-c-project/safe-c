@@ -1,3 +1,4 @@
+// expect: a variable holding std::back_inserter, std::inserter or a stream iterator
 #include <algorithm>
 #include <iterator>
 #include <vector>

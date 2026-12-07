@@ -1,3 +1,4 @@
+// expect: an argument that overlaps a mutable reference argument
 #include <string>
 #include <vector>
 int g(std::vector<std::string> &v, const std::string &s) {

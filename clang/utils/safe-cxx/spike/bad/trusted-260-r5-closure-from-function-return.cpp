@@ -1,3 +1,4 @@
+// expect: result of call to 'MakeLender' does not live long enough
 // Round 5: the algorithm takes the callable by value and its copy dies when the call returns; elements must not keep borrows of it.
 // Trusted classes used by the probes. Each keeps the T6 promises.
 #include <string>

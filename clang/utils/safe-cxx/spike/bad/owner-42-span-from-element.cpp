@@ -1,3 +1,4 @@
+// expect: a raw pointer handed to std::span
 // Checked code misusing a trusted [[gsl::Owner]] container (include/ownvec.h): span from element.
 #include <ownvec.h>
 #include <span>

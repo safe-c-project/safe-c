@@ -1,3 +1,4 @@
+// expect: local variable 'o' is later invalidated
 // checked code: lock_guard on *optional<L>, then reset
 #ifndef __SAFE_CXX__
 #define __unsafe

@@ -1,3 +1,4 @@
+// expect: a container of __unsafe objects whose destructors run code
 // deque<UP>: the borrow sits in a unique_ptr whose deleter does not delete
 #ifndef __SAFE_CXX__
 #define __unsafe

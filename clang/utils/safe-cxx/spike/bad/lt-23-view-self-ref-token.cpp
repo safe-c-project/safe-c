@@ -1,3 +1,4 @@
+// expect: a view class field that points into the object itself
 // Self-referential view class: the token from a view method outlives the temporary lexer.
 #include <cstddef>
 #include <string>

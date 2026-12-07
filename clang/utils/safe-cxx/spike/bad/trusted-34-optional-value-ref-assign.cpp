@@ -1,3 +1,4 @@
+// expect: assigning an __unsafe class object through a reference
 // A reference taken from o.value() is a local reference: assigning through it
 // is refused.
 #include <string>

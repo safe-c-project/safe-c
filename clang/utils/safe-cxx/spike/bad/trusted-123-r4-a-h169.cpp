@@ -1,3 +1,4 @@
+// expect: an __unsafe class with a raw pointer field and its own destructor that does not declare its move constructor, move assignment
 // Built by the library from a named object of its own class, the element may still borrow it: the constructor chosen is a template, not a copy (R4 A).
 #include <vector>
 #include <string>

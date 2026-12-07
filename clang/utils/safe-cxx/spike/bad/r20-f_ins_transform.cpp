@@ -1,3 +1,4 @@
+// expect: std::inserter
 #include <algorithm>
 #include <array>
 #include <bitset>

@@ -1,3 +1,4 @@
+// expect: giving an __unsafe class object borrows through a reference
 // A non-const member call may give the object what its arguments lend: it
 // must be called on the variable, not through a local reference.
 #include <string>

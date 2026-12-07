@@ -1,3 +1,4 @@
+// expect: a mutable global or static variable
 // A function-local thread_local string reassigned by a recursive call under a view.
 #include <string>
 #include <string_view>

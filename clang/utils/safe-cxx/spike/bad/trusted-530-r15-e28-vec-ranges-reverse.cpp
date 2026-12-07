@@ -1,3 +1,4 @@
+// expect: a container of __unsafe objects whose destructors run code
 // vector<Dual>: clearer then reader, reordered by ranges::reverse; vector
 // destroys the clearer (now at the back) first
 #ifndef __SAFE_CXX__

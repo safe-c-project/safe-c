@@ -1,3 +1,4 @@
+// expect: the range-for loop's iterator points into 'b', which a later call may move or fr
 // A non-const call in the loop body of a checked wrapper still invalidates.
 #include <vector>
 struct bag {

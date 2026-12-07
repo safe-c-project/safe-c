@@ -1,3 +1,4 @@
+// expect: a field without a default value ('a')
 #include <string>
 #include <string_view>
 struct P {

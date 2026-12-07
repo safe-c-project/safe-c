@@ -1,3 +1,4 @@
+// expect: a temporary of a class that holds a borrow
 // Ask 09 hostile: an iterator kept from insert in a loop, then erased.
 #include <memory>
 #include <set>

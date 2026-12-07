@@ -1,3 +1,4 @@
+// expect: temporary object does not live long enough
 // An initializer_list object lends its backing array (round 3 minimal).
 #include <initializer_list>
 #include <optional>

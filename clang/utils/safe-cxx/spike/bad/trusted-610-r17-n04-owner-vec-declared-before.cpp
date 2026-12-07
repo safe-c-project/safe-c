@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // MyVec<WSV> declared before the string it is given (drop check)
 #ifndef __SAFE_CXX__
 #define __unsafe

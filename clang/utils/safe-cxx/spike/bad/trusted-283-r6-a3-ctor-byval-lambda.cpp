@@ -1,3 +1,4 @@
+// expect: the call's copy of the callable does not live long enough
 // Round 6: a trusted member or constructor takes a callable or object by value; it lends its own state to the elements and dies at return.
 #include <string>
 #include <vector>

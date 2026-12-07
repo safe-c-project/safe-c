@@ -1,3 +1,4 @@
+// expect: local variable 'b' does not live long enough
 #include <cstdio>
 #include <string>
 #include <string_view>

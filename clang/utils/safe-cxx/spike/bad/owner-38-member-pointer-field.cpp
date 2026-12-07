@@ -1,3 +1,4 @@
+// expect: returning a class that holds a reference, pointer, view or iterator
 // Checked code misusing a trusted [[gsl::Owner]] container (include/ownvec.h): member pointer field.
 #include <ownvec.h>
 template <auto M> struct rob { friend auto field() { return M; } };

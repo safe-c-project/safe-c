@@ -1,3 +1,4 @@
+// expect: raw pointer passed to unchecked library function 'inet_pton'; only a string lite
 // inet_pton AF_INET6 writes 16 bytes over a std::string field of a pair
 #ifndef __SAFE_CXX__
 #define __unsafe

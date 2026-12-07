@@ -1,3 +1,4 @@
+// expect: local variable 't' does not live long enough
 // A span of a view class: a view its method returns borrows what the element
 // views.
 #include <array>

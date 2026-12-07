@@ -1,3 +1,4 @@
+// expect: pointer arithmetic
 // A default argument that depends on the template: checked per instantiation.
 int idx() { return 9; }
 struct K { static constexpr char k[] = "ab"; };

@@ -1,3 +1,4 @@
+// expect: this points into 's', which a later call may move or free before this is used
 // Round 8: an implicit destructor call of an __unsafe class (scope end, temporary, jump, unwind or holder) may change what it borrows.
 #include <string>
 #include <vector>

@@ -1,3 +1,4 @@
+// expect: pointer arithmetic
 // A table entry pointing one past the end of its array.
 #include <cstdio>
 struct R { unsigned short lo = 0, hi = 0; };

@@ -1,3 +1,4 @@
+// expect: a by-value parameter holding an __unsafe object whose destructor runs code
 // by-value FW parameter given a borrow by a friend
 #ifndef __SAFE_CXX__
 #define __unsafe

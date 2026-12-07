@@ -1,3 +1,4 @@
+// expect: a span or iterator over views as a field of a view class
 #include <algorithm>
 #include <array>
 #include <cstdio>

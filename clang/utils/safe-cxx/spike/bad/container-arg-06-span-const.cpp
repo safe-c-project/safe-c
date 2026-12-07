@@ -1,3 +1,4 @@
+// expect: 'r' points into 'a', which a later call may move or free before 'r' is used
 #include <vector>
 #include <array>
 #include <optional>

@@ -1,3 +1,4 @@
+// expect: passing a range of our own class to a library function
 // Ask 04 hostile: the field is a class of our own with a mismatched range.
 #include <algorithm>
 #include <cstddef>

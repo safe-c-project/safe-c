@@ -1,3 +1,4 @@
+// expect: an argument that overlaps a mutable reference argument
 // A template swap may be instantiated for two places of one type.
 #include <algorithm>
 #include <vector>

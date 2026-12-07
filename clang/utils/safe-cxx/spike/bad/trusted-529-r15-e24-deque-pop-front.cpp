@@ -1,3 +1,4 @@
+// expect: a container of __unsafe objects whose destructors run code
 // deque<Dual>: clearer then reader; pop_front runs the clearer, then the reader
 // is destroyed at scope end
 #ifndef __SAFE_CXX__

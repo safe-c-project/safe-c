@@ -1,3 +1,4 @@
+// expect: a by-value parameter holding an __unsafe object whose destructor runs code
 // by-value optional<DW> parameter; the borrowing member is in the base
 #ifndef __SAFE_CXX__
 #define __unsafe

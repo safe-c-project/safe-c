@@ -1,3 +1,4 @@
+// expect: 'sp' points into 'v', which a later call may move or free before 'sp' is used
 #include <span>
 #include <vector>
 int main() {

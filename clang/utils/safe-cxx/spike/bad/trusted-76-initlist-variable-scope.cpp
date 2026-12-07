@@ -1,3 +1,4 @@
+// expect: temporary object does not live long enough
 // A named list's backing array lives as long as the list variable.
 #include <initializer_list>
 class __unsafe L {

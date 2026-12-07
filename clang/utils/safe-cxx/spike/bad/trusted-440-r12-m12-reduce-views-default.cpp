@@ -1,3 +1,4 @@
+// expect: a result of accumulate that holds a reference, view or iterator
 // reduce over string_views with default plus is not defined; reduce over span of views with lambda
 #ifndef __SAFE_CXX__
 #define __unsafe

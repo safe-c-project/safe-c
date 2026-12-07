@@ -1,3 +1,4 @@
+// expect: 'r' points into 'w', which a later call may move or free before 'r' is used
 // Checked code misusing a trusted [[gsl::Owner]] container (include/ownvec.h): element ref across std swap.
 #include <ownvec.h>
 #include <utility>

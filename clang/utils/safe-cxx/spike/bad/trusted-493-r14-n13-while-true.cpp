@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // while(true) with a break-free body
 #ifndef __SAFE_CXX__
 #define __unsafe

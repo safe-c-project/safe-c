@@ -1,3 +1,4 @@
+// expect: 'memcpy'
 #include <algorithm>
 #include <cstring>
 #include <string>

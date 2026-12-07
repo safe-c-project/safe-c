@@ -1,3 +1,4 @@
+// expect: a C-style cast to a pointer or reference type
 // The pointer is const but what it points to is not: a write through it
 // changes the literal, which lives in read-only memory.
 #include <string>

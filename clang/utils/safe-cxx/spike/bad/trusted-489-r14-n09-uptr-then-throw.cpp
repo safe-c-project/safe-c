@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // unique_ptr<Watch> assigned then throw
 #ifndef __SAFE_CXX__
 #define __unsafe

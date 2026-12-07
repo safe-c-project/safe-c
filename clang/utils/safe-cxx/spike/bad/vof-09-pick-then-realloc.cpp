@@ -1,3 +1,4 @@
+// expect: parameter in intra-TU function should be marked [[clang::lifetimebound]]
 #include <string>
 #include <string_view>
 #include <vector>

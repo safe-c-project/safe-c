@@ -1,3 +1,4 @@
+// expect: std::reference_wrapper
 // A reference_wrapper to a thread_local moved into another thread.
 #include <functional>
 #include <thread>

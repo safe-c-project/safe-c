@@ -1,3 +1,4 @@
+// expect: a container of __unsafe objects whose destructors run code
 // deque<NH>: borrows kept in map node handles; first element clears s, second views it
 #ifndef __SAFE_CXX__
 #define __unsafe

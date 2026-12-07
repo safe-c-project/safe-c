@@ -1,3 +1,4 @@
+// expect: a raw pointer handed to std::span
 // A span from an array and a count: the count is not checked against the array.
 #include <cstddef>
 #include <span>

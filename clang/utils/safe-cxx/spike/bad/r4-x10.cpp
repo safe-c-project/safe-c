@@ -1,3 +1,4 @@
+// expect: passing a range of our own class to a library function
 #include <algorithm>
 #include <cstdio>
 #include <numeric>

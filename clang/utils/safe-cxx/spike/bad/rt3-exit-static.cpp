@@ -1,3 +1,4 @@
+// expect: 'exit'
 #include <thread>
 #include <cstdlib>
 #include <cstdio>

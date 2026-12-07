@@ -1,3 +1,4 @@
+// expect: passing a range of our own class to a library function
 // Ask 04 hostile: a free size() found by ADL instead of a member.
 #include <algorithm>
 #include <cstddef>

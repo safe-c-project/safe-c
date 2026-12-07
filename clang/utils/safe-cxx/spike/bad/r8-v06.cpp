@@ -1,3 +1,4 @@
+// expect: a field without a default value ('n')
 #include <algorithm>
 #include <cstdio>
 #include <map>

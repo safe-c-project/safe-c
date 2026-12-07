@@ -1,3 +1,4 @@
+// expect: a by-value parameter holding an __unsafe object whose destructor runs code
 // by-value DW parameter (no optional) reassigned through a base member to a
 // later temporary
 #ifndef __SAFE_CXX__

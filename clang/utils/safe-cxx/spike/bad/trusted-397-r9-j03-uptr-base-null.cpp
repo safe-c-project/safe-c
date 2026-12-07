@@ -1,3 +1,4 @@
+// expect: 'sv' points into 's', which a later call may move or free before 'sv' is used
 // T7/T10/T14: u = nullptr on unique_ptr<B> runs D's destructor.
 #ifndef __SAFE_CXX__
 #define __unsafe

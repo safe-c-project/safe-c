@@ -1,3 +1,4 @@
+// expect: giving an __unsafe class object borrows through a reference
 // A braced temporary built from a range-for reference: the borrows would go
 // to the reference, not the vector.
 #include <vector>

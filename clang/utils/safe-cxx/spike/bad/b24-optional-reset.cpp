@@ -1,3 +1,4 @@
+// expect: 'x' points into 'o', which a later call may move or free before 'x' is used
 #include <functional>
 #include <map>
 #include <memory>

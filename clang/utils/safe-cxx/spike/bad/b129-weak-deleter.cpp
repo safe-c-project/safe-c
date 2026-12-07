@@ -1,3 +1,4 @@
+// expect: a std::shared_ptr deleter or allocator that holds a reference, view or iterator
 // weak_ptr kept; the deleter runs when the last shared_ptr goes, after the string.
 #include <cstdio>
 #include <functional>

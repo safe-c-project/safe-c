@@ -1,3 +1,4 @@
+// expect: a range over main's argv in a main that changes argc or argv, or takes a reference to either
 // argc is changed before the span is made: it no longer counts argv.
 #include <span>
 #include <string>

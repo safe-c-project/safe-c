@@ -1,3 +1,4 @@
+// expect: assigning an __unsafe class object through a reference
 // Assigning through a local reference would give the borrows to the
 // reference alone, not to the variable it names.
 #include <string>

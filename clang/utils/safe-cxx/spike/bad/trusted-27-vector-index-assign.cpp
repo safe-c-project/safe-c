@@ -1,3 +1,4 @@
+// expect: local variable 's' does not live long enough
 // Assigning v[i] adds the new borrows to the vector.
 #include <string>
 #include <optional>

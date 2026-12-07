@@ -1,3 +1,4 @@
+// expect: pointer arithmetic
 #include <functional>
 #include <map>
 #include <memory>

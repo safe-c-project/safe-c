@@ -1,3 +1,4 @@
+// expect: '#pragma clang diagnostic' may not lower a diagnostic in Safe C++
 #include <vector>
 #pragma clang diagnostic ignored "-Wlifetime-safety-experimental-invalidation"
 int f() {

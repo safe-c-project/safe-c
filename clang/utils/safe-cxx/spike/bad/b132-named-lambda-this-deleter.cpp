@@ -1,3 +1,4 @@
+// expect: a std::shared_ptr deleter or allocator that holds a reference, view or iterator
 // Const method's named lambda (captures this) builds a deleter viewing a member; the object dies first.
 #include <cstdio>
 #include <functional>

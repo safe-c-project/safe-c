@@ -1,3 +1,4 @@
+// expect: local variable 'buf' does not live long enough
 // A container of views outlives the array it views.
 #include <string_view>
 #include <vector>

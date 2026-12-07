@@ -1,3 +1,4 @@
+// expect: 'it' points into 'a', which a later call may move or free before 'it' is used
 // Ask 02: a non-const call in the loop condition that is not begin()/end().
 #include <ownspanvec.h>
 #include <utility>

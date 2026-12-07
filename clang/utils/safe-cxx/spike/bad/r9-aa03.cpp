@@ -1,3 +1,4 @@
+// expect: 'sv' points into 'vs', which a later call may move or free before 'sv' is used
 #include <algorithm>
 #include <array>
 #include <cstdio>

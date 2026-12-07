@@ -1,3 +1,4 @@
+// expect: storing in a [[clang::lifetime(p)]] field a borrow the constructor's [[clang::lifetimes]] does not bind to p
 #include <cstdio>
 #include <string>
 #include <string_view>

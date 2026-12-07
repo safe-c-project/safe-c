@@ -1,3 +1,4 @@
+// expect: stack memory associated with local variable 'a' is returned
 // A span over a local array may not outlive the array.
 #include <span>
 std::span<const int> keep() {

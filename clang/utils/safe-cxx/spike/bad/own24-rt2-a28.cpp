@@ -1,3 +1,4 @@
+// expect: a pointer to a member of a [[gsl::Owner]] class
 // Red team 2 a28: A private __unsafe method reached by a member pointer template argument, called in an injected friend.
 // robbed private member fn pointer called inside a friend injected by the explicit instantiation
 #include <cstddef>

@@ -1,3 +1,4 @@
+// expect: declarations that disagree about [[clang::lifetimes]]
 #include <string>
 #include <string_view>
 [[clang::lifetimes(return = a)]] std::string_view pick(std::string_view a,

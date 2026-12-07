@@ -1,3 +1,4 @@
+// expect: a std::any holding a reference, view, iterator or a lambda that borrows
 #include <any>
 #include <functional>
 #include <string>

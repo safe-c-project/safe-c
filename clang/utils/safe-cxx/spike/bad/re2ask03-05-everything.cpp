@@ -1,3 +1,4 @@
+// expect: '#pragma clang diagnostic' may not lower a diagnostic in Safe C++
 // Ask 03/07 hostile: -Weverything stays locked.
 #include <span>
 #include <string>

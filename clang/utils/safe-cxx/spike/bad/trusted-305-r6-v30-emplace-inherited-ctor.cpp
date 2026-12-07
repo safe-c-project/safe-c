@@ -1,3 +1,4 @@
+// expect: temporary object does not live long enough
 // Round 6 follow-up: a scalar handed to a library build lends its temporary when a constructor can take it by reference.
 #include <string>
 #include <string_view>

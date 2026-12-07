@@ -1,3 +1,4 @@
+// expect: a by-value parameter holding an __unsafe object whose destructor runs code
 // by-value optional<SMut> parameter; exception skips reset; SMut dtor writes
 // freed memory
 #ifndef __SAFE_CXX__

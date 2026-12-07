@@ -1,3 +1,4 @@
+// expect: passing a range of our own class to a library function
 // Ask 04 hostile: a derived class hides end() with another field.
 #include <algorithm>
 #include <cstddef>

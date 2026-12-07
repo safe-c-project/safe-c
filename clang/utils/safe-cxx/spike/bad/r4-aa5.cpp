@@ -1,3 +1,4 @@
+// expect: capturing 'this' in a non-const method
 #include <algorithm>
 #include <cstdio>
 #include <functional>

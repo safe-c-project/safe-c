@@ -1,3 +1,4 @@
+// expect: local variable 's' does not live long enough
 #include <algorithm>
 #include <cstddef>
 #include <iterator>

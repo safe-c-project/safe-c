@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // lifetime-extended temporary string declared after optional<Watch>; exception
 // skips reset
 #ifndef __SAFE_CXX__

@@ -1,3 +1,4 @@
+// expect: a field holding a raw pointer, reference or view
 // A raw pointer field in a class not marked [[gsl::Owner]] is still a stored borrow.
 #include <cstddef>
 #include <cstdlib>

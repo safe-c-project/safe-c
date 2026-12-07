@@ -1,3 +1,4 @@
+// expect: a variable whose type holds a borrow inside a class
 // A [[gsl::Owner]] container of string_view holds borrows, as vector<string_view> does.
 #include <cstddef>
 #include <cstdlib>

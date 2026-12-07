@@ -1,3 +1,4 @@
+// expect: stack memory associated with local variable 'u' is returned
 #include <string>
 #include <string_view>
 class [[gsl::Pointer]] Token {

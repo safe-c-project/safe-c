@@ -1,3 +1,4 @@
+// expect: a line marker with the system-header flag is not allowed under -fsafe-c: Safe C 
 #include <vector>
 # 1 "fake_system.h" 1 3
 int f() {

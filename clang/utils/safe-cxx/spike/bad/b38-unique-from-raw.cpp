@@ -1,3 +1,4 @@
+// expect: a raw pointer handed to std::unique_ptr
 #include <cstdio>
 #include <cstring>
 #include <memory>

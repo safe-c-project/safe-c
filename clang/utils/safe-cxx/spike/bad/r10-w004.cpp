@@ -1,3 +1,4 @@
+// expect: a destructor in a view class
 #include <string>
 #include <string_view>
 #define CAT(a, b) a##b

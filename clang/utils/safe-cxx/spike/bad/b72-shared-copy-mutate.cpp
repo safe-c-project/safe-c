@@ -1,3 +1,4 @@
+// expect: changing an object shared through std::shared_ptr
 // A second owner holds a borrow; a change through the first invalidates it.
 #include <memory>
 #include <vector>

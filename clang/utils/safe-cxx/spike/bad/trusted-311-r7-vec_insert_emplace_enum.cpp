@@ -1,3 +1,4 @@
+// expect: local variable 'e' does not live long enough
 // Round 7: the library converts the argument to a temporary for a constructor reference parameter; the element keeps a temporary that dies with the call.
 #include <string>
 #include <string_view>

@@ -1,3 +1,4 @@
+// expect: local variable 't' does not live long enough
 // An element read through a span parameter borrows what the element views, not
 // only the vector.
 #include <array>

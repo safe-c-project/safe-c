@@ -1,3 +1,4 @@
+// expect: a result of for_each that holds an __unsafe class object
 // T9: std::for_each given a named functor lvalue; the copy it returns is assigned back.
 #ifndef __SAFE_CXX__
 #define __unsafe

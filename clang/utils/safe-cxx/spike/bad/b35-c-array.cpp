@@ -1,3 +1,4 @@
+// expect: indexing a C array or raw pointer
 #include <algorithm>
 #include <cstring>
 #include <string>

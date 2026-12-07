@@ -1,3 +1,4 @@
+// expect: a container of __unsafe objects whose destructors run code
 // deque<Dual> with clearer first, reader added through emplace_front of the
 // clearer afterwards
 #ifndef __SAFE_CXX__

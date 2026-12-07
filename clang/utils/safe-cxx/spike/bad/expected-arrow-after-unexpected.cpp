@@ -1,3 +1,4 @@
+// expect: dereferencing 'e', which may hold an error here
 // Assigning std::unexpected makes the next -> refused until checked.
 #include <expected>
 struct P { int x = 0; };

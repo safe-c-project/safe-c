@@ -1,3 +1,4 @@
+// expect: handing out the view object a reference parameter refers to, rather than what that view borrows
 // Elision picks the iterator parameter; the body returns an iterator a view-class reference parameter holds.
 #include <string>
 #include <string_view>

@@ -1,3 +1,4 @@
+// expect: an argument that overlaps a mutable reference argument
 // control: argument from a [&] lambda overlaps a mutable argument.
 #ifndef __SAFE_CXX__
 #define __unsafe

@@ -1,3 +1,4 @@
+// expect: an __unsafe class with a raw pointer field and its own destructor that does not declare its move constructor, move assignment
 // A template instantiated with an __unsafe class follows the same rules: a
 // checked class made from it may not derive from it.
 class __unsafe Base {

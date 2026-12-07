@@ -1,3 +1,4 @@
+// expect: 'r' points into 'a', which a later call may move or free before 'r' is used
 // The sole owner may change its object, but borrows into it still end.
 #include <memory>
 #include <vector>

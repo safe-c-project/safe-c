@@ -1,3 +1,4 @@
+// expect: 'sp' points into 'v', which a later call may move or free before 'sp' is used
 // control: span from a [&] lambda.
 #ifndef __SAFE_CXX__
 #define __unsafe

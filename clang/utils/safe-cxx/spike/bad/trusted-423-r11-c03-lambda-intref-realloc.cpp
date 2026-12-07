@@ -1,3 +1,4 @@
+// expect: 'r' points into 'v', which a later call may move or free before 'r' is used
 // control (no trusted class): int& from a [&] lambda, vector reallocates.
 #ifndef __SAFE_CXX__
 #define __unsafe

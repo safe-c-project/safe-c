@@ -1,3 +1,4 @@
+// expect: a mutable global or static variable
 // An extern mutable std::array.
 #include <array>
 extern std::array<int, 4> g_table;

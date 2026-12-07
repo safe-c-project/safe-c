@@ -1,3 +1,4 @@
+// expect: an argument that overlaps a mutable reference argument
 // A named lambda may change what it captures: growing the container being
 // transformed frees the storage the transform reads and writes.
 #include <algorithm>

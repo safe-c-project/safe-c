@@ -1,3 +1,4 @@
+// expect: an iterator range whose ends may come from different containers
 // Ends of different but convertible types (iterator, const_iterator).
 #include <vector>
 #include <iterator>

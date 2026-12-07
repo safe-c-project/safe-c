@@ -1,3 +1,4 @@
+// expect: 'e' points into 'log', which a later call may move or free before 'e' is used
 // A copy runs the __unsafe class's own copy constructor, which may change what the source borrows (R2).
 #include <cstdlib>
 #include <string>

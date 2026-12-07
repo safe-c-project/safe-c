@@ -1,3 +1,4 @@
+// expect: 'f' points into 'vec', which a later call may move or free before 'f' is used
 #include <string>
 #include <vector>
 int main() {

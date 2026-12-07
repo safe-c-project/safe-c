@@ -1,3 +1,4 @@
+// expect: a result of reduce that holds an __unsafe class object
 // T9: std::reduce with a trusted op; the result borrows an element.
 #ifndef __SAFE_CXX__
 #define __unsafe

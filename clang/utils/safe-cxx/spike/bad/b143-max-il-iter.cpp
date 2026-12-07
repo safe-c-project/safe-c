@@ -1,3 +1,4 @@
+// expect: temporary object does not live long enough
 // std::max over an initializer_list of iterators; the vector grows
 #include <algorithm>
 #include <array>

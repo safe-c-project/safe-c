@@ -1,3 +1,4 @@
+// expect: the raw storage of a [[gsl::Owner]] class
 // A checked method reads an owner's inline storage, which may hold no live element.
 #include <cstddef>
 #include <new>

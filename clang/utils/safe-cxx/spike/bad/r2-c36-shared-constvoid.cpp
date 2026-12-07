@@ -1,3 +1,4 @@
+// expect: a temporary of a class that holds a borrow
 #include <memory>
 #include <string>
 #include <string_view>

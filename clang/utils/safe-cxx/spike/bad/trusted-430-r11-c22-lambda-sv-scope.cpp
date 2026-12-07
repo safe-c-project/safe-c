@@ -1,3 +1,4 @@
+// expect: 'sv' points into 'u', which a later call may move or free before 'sv' is used
 // control: string_view from a [&] lambda outlives the string (lambda declared in outer scope via optional string).
 #ifndef __SAFE_CXX__
 #define __unsafe

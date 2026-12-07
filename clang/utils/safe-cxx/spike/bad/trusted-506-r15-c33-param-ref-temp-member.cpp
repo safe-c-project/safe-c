@@ -1,3 +1,4 @@
+// expect: a by-value parameter holding an __unsafe object whose destructor runs code
 // the reference parameter binds to a member of a later temporary
 #ifndef __SAFE_CXX__
 #define __unsafe

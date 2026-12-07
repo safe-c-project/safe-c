@@ -1,3 +1,4 @@
+// expect: temporary object does not live long enough
 #include <cstdio>
 #include <string>
 struct [[gsl::Pointer]] V {

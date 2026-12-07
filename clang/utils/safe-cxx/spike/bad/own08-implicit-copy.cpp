@@ -1,3 +1,4 @@
+// expect: a [[gsl::Owner]] class with its own destructor or raw pointer storage, and a copy or move the compiler writes
 // An owner with raw storage and the compiler's copy constructor: the copy
 // shares the pointer, and both destructors free it.
 #include <cstdlib>

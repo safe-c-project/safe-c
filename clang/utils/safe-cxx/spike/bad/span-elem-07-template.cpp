@@ -1,3 +1,4 @@
+// expect: local variable 't' does not live long enough
 // A function template over the element type.
 #include <array>
 #include <optional>

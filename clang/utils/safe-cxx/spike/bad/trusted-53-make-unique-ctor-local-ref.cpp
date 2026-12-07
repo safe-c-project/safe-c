@@ -1,3 +1,4 @@
+// expect: giving an __unsafe class object borrows through a reference
 // make_unique forwards a local reference to a constructor taking Cursor&.
 #include <memory>
 #include <string>

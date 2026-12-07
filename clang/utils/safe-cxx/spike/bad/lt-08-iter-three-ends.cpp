@@ -1,3 +1,4 @@
+// expect: an iterator range whose ends may come from different containers
 // first, middle, last: only the first pair is paired.
 #include <vector>
 #include <iterator>

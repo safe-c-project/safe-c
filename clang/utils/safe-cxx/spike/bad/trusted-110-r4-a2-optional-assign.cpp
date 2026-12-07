@@ -1,3 +1,4 @@
+// expect: local variable 'a' does not live long enough
 // Built by the library from a named object of its own class, the element may still borrow it: the constructor chosen is a template, not a copy (R4 A).
 #include <optional>
 class __unsafe N {

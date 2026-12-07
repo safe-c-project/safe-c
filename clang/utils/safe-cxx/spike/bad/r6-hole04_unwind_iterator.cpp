@@ -1,3 +1,4 @@
+// expect: local variable 'w' does not live long enough
 #include <vector>
 int main() {
   std::vector<int> v(4, 1);

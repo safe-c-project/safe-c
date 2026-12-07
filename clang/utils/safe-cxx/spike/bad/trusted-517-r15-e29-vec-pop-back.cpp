@@ -1,3 +1,4 @@
+// expect: a container of __unsafe objects whose destructors run code
 // vector<Dual>: reader inserted before the clearer; pop_back runs the clearer;
 // the reader is destroyed later
 #ifndef __SAFE_CXX__

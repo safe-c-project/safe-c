@@ -1,3 +1,4 @@
+// expect: an iterator range that is not X.begin(), X.end()
 #include <numeric>
 #include <set>
 int main() {

@@ -1,3 +1,4 @@
+// expect: stack memory associated with local variable 'h' is returned
 // Built in place from an __unsafe object, the element may keep the argument's address (R3).
 #include <cstdlib>
 #include <string>

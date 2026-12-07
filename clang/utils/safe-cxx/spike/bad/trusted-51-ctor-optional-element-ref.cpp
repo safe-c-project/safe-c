@@ -1,3 +1,4 @@
+// expect: giving an __unsafe class object borrows through a reference
 // A reference bound to *o is not o: a constructor given it is refused.
 #include <optional>
 #include <string>

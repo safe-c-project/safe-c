@@ -1,3 +1,4 @@
+// expect: an argument that overlaps a mutable reference argument
 // A swap of unrelated types is accepted, but a checked caller still may not
 // hand it an object and a part of that object.
 #include <vector>

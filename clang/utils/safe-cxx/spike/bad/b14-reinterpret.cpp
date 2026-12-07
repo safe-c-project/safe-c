@@ -1,3 +1,4 @@
+// expect: reinterpret_cast
 #include <functional>
 #include <map>
 #include <memory>

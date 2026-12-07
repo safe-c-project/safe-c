@@ -1,3 +1,4 @@
+// expect: an assignment operator in a view class
 #include <utility>
 #include <vector>
 #define CAT(a, b) a##b

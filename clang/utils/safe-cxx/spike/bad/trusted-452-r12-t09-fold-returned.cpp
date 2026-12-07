@@ -1,3 +1,4 @@
+// expect: a result of accumulate that holds a reference, view or iterator
 // function returns a fold result over a local vector
 #ifndef __SAFE_CXX__
 #define __unsafe

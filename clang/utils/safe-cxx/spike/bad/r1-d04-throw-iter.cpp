@@ -1,3 +1,4 @@
+// expect: throwing a reference, pointer, view or iterator
 #include <vector>
 int main() {
   try {

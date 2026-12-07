@@ -1,3 +1,4 @@
+// expect: an argument that overlaps a mutable reference argument
 // A lambda result passed with its target to a function that changes the target.
 #include <vector>
 static int app(std::vector<int> &v, const int &x) { v.assign(1000, 1); return x; }

@@ -1,3 +1,4 @@
+// expect: 'x' points into 'v', which a later call may move or free before 'x' is used
 // a view of a vector element routed through a std::array temporary; the vector is cleared
 #include <algorithm>
 #include <array>

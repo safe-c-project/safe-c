@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // optional<Watch> declared before the string; reset on the normal path; an exception skips the reset; Watch dtor reads the freed string
 #ifndef __SAFE_CXX__
 #define __unsafe

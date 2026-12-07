@@ -1,3 +1,4 @@
+// expect: an __unsafe constructor of a view class
 #include <cstdio>
 #include <memory>
 #include <span>

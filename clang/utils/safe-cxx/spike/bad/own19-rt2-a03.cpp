@@ -1,3 +1,4 @@
+// expect: an explicit specialization of a [[gsl::Owner]] class's member
 // Red team 2 a03: A user explicit specialization of an owner's constructor sets its count.
 // explicit specialization of a member (the constructor) written by the user sets the count
 // A [[gsl::Owner]] container with inline storage in an anonymous union.

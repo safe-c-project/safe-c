@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // the try in the function catches the wrong type, so the exception still leaves the function
 #ifndef __SAFE_CXX__
 #define __unsafe

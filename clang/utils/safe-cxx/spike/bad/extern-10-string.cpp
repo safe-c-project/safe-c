@@ -1,3 +1,4 @@
+// expect: a mutable global or static variable
 // An extern mutable std::string.
 #include <string>
 extern std::string g_name;

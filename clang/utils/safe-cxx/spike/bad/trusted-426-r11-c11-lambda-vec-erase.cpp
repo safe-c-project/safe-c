@@ -1,3 +1,4 @@
+// expect: 'r' points into 'v', which a later call may move or free before 'r' is used
 // T10: Ref into an element; vector cleared.
 #ifndef __SAFE_CXX__
 #define __unsafe

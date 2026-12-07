@@ -1,3 +1,4 @@
+// expect: a container of __unsafe objects whose destructors run code
 // deque<Der>: the const pointer to span<string> is in a trusted base
 #ifndef __SAFE_CXX__
 #define __unsafe

@@ -1,3 +1,4 @@
+// expect: 'r' points into 'vv', which a later call may move or free before 'r' is used
 #include <span>
 #include <vector>
 void f(const std::span<std::vector<int>> &s) {

@@ -1,3 +1,4 @@
+// expect: a std::shared_ptr deleter or allocator that holds a reference, view or iterator
 // Named lambda rule + deleter: a const ref parameter's view goes into a deleter that the caller keeps.
 #include <cstdio>
 #include <functional>

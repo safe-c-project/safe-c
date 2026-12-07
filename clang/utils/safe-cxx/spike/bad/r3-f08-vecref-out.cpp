@@ -1,3 +1,4 @@
+// expect: a parameter that is a non-const reference to a reference, pointer, view or iterator
 #include <span>
 #include <vector>
 void f(std::span<const int> &out, const std::vector<int> &v) { out = v; }

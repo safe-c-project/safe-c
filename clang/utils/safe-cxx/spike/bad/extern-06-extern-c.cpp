@@ -1,3 +1,4 @@
+// expect: a mutable global or static variable
 // extern "C" declarations, alone and in a block.
 extern "C" int g_flag;
 extern "C" {

@@ -1,3 +1,4 @@
+// expect: a result of accumulate that holds a reference, view or iterator
 // accumulate result stored in an optional view
 #ifndef __SAFE_CXX__
 #define __unsafe

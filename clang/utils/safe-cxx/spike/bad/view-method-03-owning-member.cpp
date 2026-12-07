@@ -1,3 +1,4 @@
+// expect: a field of class type in a view class
 #include <string>
 #include <string_view>
 class [[gsl::Pointer]] Named {

@@ -1,3 +1,4 @@
+// expect: a mutable global or static variable
 #include <functional>
 #include <map>
 #include <memory>

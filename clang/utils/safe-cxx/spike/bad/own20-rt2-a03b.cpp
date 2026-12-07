@@ -1,3 +1,4 @@
+// expect: an explicit specialization of a [[gsl::Owner]] class's member
 // Red team 2 a03b: A user explicit specialization sets the count, then reads a never-built std::string.
 // same, count covers never-constructed strings: destructor frees garbage
 // A [[gsl::Owner]] container with inline storage in an anonymous union.

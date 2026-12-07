@@ -1,3 +1,4 @@
+// expect: handing out the view object a reference parameter refers to, rather than what that view borrows
 #include <algorithm>
 #include <array>
 #include <cstdio>

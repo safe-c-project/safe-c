@@ -1,3 +1,4 @@
+// expect: 'it' points into 'vec', which a later call may move or free before 'it' is used
 #include <cstdio>
 #include <span>
 #include <string>

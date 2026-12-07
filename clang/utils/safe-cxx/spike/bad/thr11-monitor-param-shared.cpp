@@ -1,3 +1,4 @@
+// expect: a monitor method parameter another thread may still reach
 #include <atomic>
 #include <condition_variable>
 #include <memory>

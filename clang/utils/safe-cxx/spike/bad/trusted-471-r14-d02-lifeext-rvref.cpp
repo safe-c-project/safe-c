@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // rvalue-ref extended temporary string after optional<Watch>
 #ifndef __SAFE_CXX__
 #define __unsafe

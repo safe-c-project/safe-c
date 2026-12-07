@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // throw directly from the function body between emplace and reset
 #ifndef __SAFE_CXX__
 #define __unsafe

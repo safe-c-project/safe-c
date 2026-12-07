@@ -1,3 +1,4 @@
+// expect: temporary object does not live long enough
 // The elements of a braced list's backing array die with it.
 #include <initializer_list>
 #include <string>

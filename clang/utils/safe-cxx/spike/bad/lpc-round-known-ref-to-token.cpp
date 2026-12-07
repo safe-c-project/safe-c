@@ -1,3 +1,4 @@
+// expect: this points into 't', which a later call may move or free before this is used
 #include <algorithm>
 #include <array>
 #include <cstdio>

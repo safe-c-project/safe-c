@@ -1,3 +1,4 @@
+// expect: a by-value parameter holding an __unsafe object whose destructor runs code
 // overloaded operator with a by-value Watch left operand
 #ifndef __SAFE_CXX__
 #define __unsafe

@@ -1,3 +1,4 @@
+// expect: local variable 'os' does not live long enough
 // Round 8: a conversion temporary made inside a library build, or borrows added through an object expression that is not the variable.
 #include <string>
 #include <string_view>

@@ -1,3 +1,4 @@
+// expect: an __unsafe class with a raw pointer field and its own destructor that does not declare its move constructor, move assignment
 // Hostile initializer_list or smart pointer conversion angle (round 3 follow-up).
 #include <string>
 #include <vector>

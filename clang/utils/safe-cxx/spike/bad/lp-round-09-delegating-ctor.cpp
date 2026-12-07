@@ -1,3 +1,4 @@
+// expect: a delegating constructor in a class with lifetime parameters
 #include <cstdio>
 #include <string>
 #include <string_view>

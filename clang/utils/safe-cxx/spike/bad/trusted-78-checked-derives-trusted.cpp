@@ -1,3 +1,4 @@
+// expect: a class derived from an __unsafe class
 // A checked class may still not derive from an __unsafe one: it would reach
 // the base's fields and be converted to it without the rules.
 #include <string>

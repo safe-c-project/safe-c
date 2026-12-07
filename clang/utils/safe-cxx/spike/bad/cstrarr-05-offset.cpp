@@ -1,3 +1,4 @@
+// expect: raw pointer passed to unchecked library function 'basic_string_view'; only a str
 // Pointer arithmetic on the decayed array stays refused.
 #include <string_view>
 int main() {

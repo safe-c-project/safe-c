@@ -1,3 +1,4 @@
+// expect: a parameter that is a non-const reference to a reference, pointer, view or iterator
 #include <cstdio>
 #include <memory>
 #include <span>

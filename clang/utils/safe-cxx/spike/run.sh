@@ -36,8 +36,13 @@ for f in "$here"/bad/*.cpp "$here"/good/*.cpp "$here"/trap/*.cpp; do
   [ -n "$1" ] && [[ $n != *$1* ]] && continue
   [ $jthread = 0 ] && grep -q jthread "$f" && { skip=$((skip+1)); continue; }
   case $n in
-    bad/*)  if "$CXX" "${flags[@]}" -fsyntax-only "$f" >"$out/log" 2>&1; then ok=0
-            else grep -q "error:" "$out/log" && ! grep -qE "fatal error:|frontend command failed|PLEASE submit" "$out/log" && ok=1 || ok=0; fi ;;
+    # A bad/ program must be refused for the reason its "// expect:" line names, not just any
+    # error: otherwise a rule could disappear behind another one and the test would still pass.
+    bad/*)  want=$(sed -n "s|^// expect: ||p" "$f" | head -1)
+            if [ -z "$want" ]; then ok=0; echo "no // expect: line" >"$out/log"
+            elif "$CXX" "${flags[@]}" -fsyntax-only "$f" >"$out/log" 2>&1; then ok=0
+            else grep -q "error:" "$out/log" && grep -qF -- "$want" "$out/log" &&
+                 ! grep -qE "fatal error:|frontend command failed|PLEASE submit" "$out/log" && ok=1 || ok=0; fi ;;
     good/*) if grep -q "^// run:" "$f"; then
               # A program marked "// run: ARGS" must also build and exit 0 ({} is its own path).
               args=$(sed -n "s|^// run:||p" "$f" | head -1); args=${args//\{\}/$f}

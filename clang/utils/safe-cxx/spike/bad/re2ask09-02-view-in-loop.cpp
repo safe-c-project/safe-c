@@ -1,3 +1,4 @@
+// expect: temporary object does not live long enough
 // Ask 09 hostile: a view of a temporary taken in a loop body statement.
 #include <memory>
 #include <set>

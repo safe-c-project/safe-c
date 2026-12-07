@@ -1,3 +1,4 @@
+// expect: calling a destructor by hand
 #include <cstdio>
 #include <memory>
 #include <string>

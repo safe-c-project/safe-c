@@ -1,3 +1,4 @@
+// expect: 'it' points into 'v', which a later call may move or free before 'it' is used
 // control (no trusted class): iterator from a [&] lambda.
 #ifndef __SAFE_CXX__
 #define __unsafe

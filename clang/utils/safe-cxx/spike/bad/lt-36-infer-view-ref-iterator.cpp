@@ -1,3 +1,4 @@
+// expect: handing out the view object a reference parameter refers to, rather than what that view borrows
 // Narrowing: returns a or an iterator taken from a view-class reference parameter.
 #include <string>
 #include <string_view>

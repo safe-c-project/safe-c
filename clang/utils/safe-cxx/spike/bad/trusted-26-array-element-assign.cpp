@@ -1,3 +1,4 @@
+// expect: local variable 's' does not live long enough
 // Assigning an element of a std::array adds the new borrows to the array.
 #include <string>
 #include <utility>

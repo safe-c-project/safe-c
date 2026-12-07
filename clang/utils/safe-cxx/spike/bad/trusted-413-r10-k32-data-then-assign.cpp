@@ -1,3 +1,4 @@
+// expect: an argument that overlaps a mutable reference argument
 // T13: the member keeps src.data(), then replaces the string it borrows; src is that string.
 #ifndef __SAFE_CXX__
 #define __unsafe

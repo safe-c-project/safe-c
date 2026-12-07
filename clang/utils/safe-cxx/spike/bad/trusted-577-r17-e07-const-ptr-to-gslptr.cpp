@@ -1,3 +1,4 @@
+// expect: a container of __unsafe objects whose destructors run code
 // deque<CPG>: field is a pointer to a const [[gsl::Pointer]] class holding std::string&
 #ifndef __SAFE_CXX__
 #define __unsafe

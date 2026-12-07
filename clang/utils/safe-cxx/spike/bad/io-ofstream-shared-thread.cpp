@@ -1,3 +1,4 @@
+// expect: a thread given something it does not own
 // Two threads write one ofstream: its buffer is not locked.
 #include <fstream>
 #include <thread>

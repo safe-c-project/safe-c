@@ -1,3 +1,4 @@
+// expect: 'r' points into 'v', which a later call may move or free before 'r' is used
 // std::find_if_not with a callback that mutates the element: borrows into the element are not ended.
 #include <algorithm>
 #include <vector>

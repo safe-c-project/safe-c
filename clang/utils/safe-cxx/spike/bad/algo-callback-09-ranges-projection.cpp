@@ -1,3 +1,4 @@
+// expect: 'r' points into 'v', which a later call may move or free before 'r' is used
 // ranges::any_of projection grows the element
 #include <algorithm>
 #include <array>

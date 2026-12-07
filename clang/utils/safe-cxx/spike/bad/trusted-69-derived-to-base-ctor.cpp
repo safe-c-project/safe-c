@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // A derived variable passed to a constructor's Base& parameter is given the
 // borrows.
 #include <string>

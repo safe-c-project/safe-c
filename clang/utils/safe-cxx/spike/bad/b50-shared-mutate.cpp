@@ -1,3 +1,4 @@
+// expect: changing an object shared through std::shared_ptr
 #include <algorithm>
 #include <initializer_list>
 #include <map>

@@ -1,3 +1,4 @@
+// expect: giving an __unsafe class object borrows through a reference
 // A braced list is a borrow: it may not be given through a local reference.
 #include <initializer_list>
 class __unsafe L {

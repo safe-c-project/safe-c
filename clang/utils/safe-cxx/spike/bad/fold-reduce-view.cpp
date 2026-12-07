@@ -1,3 +1,4 @@
+// expect: a result of reduce that holds a reference, view or iterator
 // reduce, same as accumulate: the result views an element of the range.
 #include <numeric>
 #include <string>

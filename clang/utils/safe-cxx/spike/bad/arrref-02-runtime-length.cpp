@@ -1,3 +1,4 @@
+// expect: raw pointer passed to unchecked library function 'basic_string_view'; only a str
 // A length known only at run time is not checked against the bound.
 #include <cstddef>
 #include <string_view>

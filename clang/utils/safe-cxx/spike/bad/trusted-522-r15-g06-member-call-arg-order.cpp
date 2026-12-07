@@ -1,3 +1,4 @@
+// expect: a by-value parameter holding an __unsafe object whose destructor runs code
 // member function of a trusted class taking a by-value Watch and a const& to a
 // temporary
 #ifndef __SAFE_CXX__

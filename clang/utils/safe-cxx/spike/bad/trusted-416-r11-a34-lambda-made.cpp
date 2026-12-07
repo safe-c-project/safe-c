@@ -1,3 +1,4 @@
+// expect: an argument that overlaps a mutable reference argument
 // T13: handle made by a lambda capturing the vector by reference.
 #ifndef __SAFE_CXX__
 #define __unsafe

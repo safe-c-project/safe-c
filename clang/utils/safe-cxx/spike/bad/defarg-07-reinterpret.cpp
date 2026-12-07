@@ -1,3 +1,4 @@
+// expect: indexing a C array or raw pointer
 // Default argument reinterprets a 2-int table as longs and reads past it.
 static constexpr int kT[2] = {1, 2};
 int idx() { return 3; }

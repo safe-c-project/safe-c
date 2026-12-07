@@ -1,3 +1,4 @@
+// expect: __unsafe on a later declaration only
 // ... and of a member of a class template defined out of line.
 #include <vector>
 template <class T> class Box {

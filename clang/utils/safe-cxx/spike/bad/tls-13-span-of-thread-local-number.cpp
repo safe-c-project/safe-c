@@ -1,3 +1,4 @@
+// expect: a raw pointer handed to std::span
 // A one-element span over a thread_local number, sent to another thread.
 #include <span>
 #include <thread>

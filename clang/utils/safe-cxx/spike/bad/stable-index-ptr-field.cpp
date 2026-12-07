@@ -1,3 +1,4 @@
+// expect: indexing a C array or raw pointer
 // Indexing a table's pointer field: its extent is not known to the checker.
 #include <cstdio>
 struct R { unsigned short lo = 0, hi = 0; };

@@ -1,3 +1,4 @@
+// expect: local variable 'v' is later invalidated
 // A guard holds its mutex: destroying it after the mutex unlocks freed memory.
 #include <mutex>
 #include <string>

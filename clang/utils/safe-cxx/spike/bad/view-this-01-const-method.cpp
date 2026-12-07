@@ -1,3 +1,4 @@
+// expect: a call that may change memory a borrow still in use points into
 #include <vector>
 struct [[gsl::Pointer]] VR {
   std::vector<int>& v_;

@@ -1,3 +1,4 @@
+// expect: catching by non-const reference
 #include <vector>
 int main() {
   int r = 0;

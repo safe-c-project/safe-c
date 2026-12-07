@@ -1,3 +1,4 @@
+// expect: 'o' points into 's', which a later call may move or free before 'o' is used
 #include <cstdio>
 #include <optional>
 #include <string>

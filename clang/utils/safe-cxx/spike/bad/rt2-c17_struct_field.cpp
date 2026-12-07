@@ -1,3 +1,4 @@
+// expect: a const view of a std::shared_ptr that has a mutable owner
 #include <thread>
 #include <memory>
 struct S { int x = 0; int y = 0; };

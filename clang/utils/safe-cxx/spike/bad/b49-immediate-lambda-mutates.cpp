@@ -1,3 +1,4 @@
+// expect: 'x' points into 'v', which a later call may move or free before 'x' is used
 #include <algorithm>
 #include <initializer_list>
 #include <map>

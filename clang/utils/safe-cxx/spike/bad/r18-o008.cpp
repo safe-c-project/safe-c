@@ -1,3 +1,4 @@
+// expect: a view built from an iterator and a count or end
 #include <cstdio>
 #include <ranges>
 #include <span>

@@ -1,3 +1,4 @@
+// expect: 'x' points into 'u', which a later call may move or free before 'x' is used
 // T11: vector<Ref>::emplace_back from a closure result.
 #ifndef __SAFE_CXX__
 #define __unsafe

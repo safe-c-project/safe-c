@@ -1,3 +1,4 @@
+// expect: raw pointer passed to unchecked library function 'inet_pton'; only a string lite
 // inet_pton AF_INET6 writes over a vector field of a checked struct
 #ifndef __SAFE_CXX__
 #define __unsafe

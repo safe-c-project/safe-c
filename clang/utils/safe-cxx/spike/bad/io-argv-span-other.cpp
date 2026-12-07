@@ -1,3 +1,4 @@
+// expect: a raw pointer handed to std::span
 // A span over a char** that is not main's argv: nothing says it has argc entries.
 #include <span>
 #include <string>

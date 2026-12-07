@@ -1,3 +1,4 @@
+// expect: a field without a default value ('p')
 // Ask 08 hostile: a raw pointer field reached through nine owners.
 #include <memory>
 #include <set>

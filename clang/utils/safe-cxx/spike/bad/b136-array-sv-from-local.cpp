@@ -1,3 +1,4 @@
+// expect: local variable 't' does not live long enough
 // std::array element of a view copied out, the string dies
 #include <array>
 #include <cstdio>

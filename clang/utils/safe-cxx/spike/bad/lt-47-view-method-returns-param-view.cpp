@@ -1,3 +1,4 @@
+// expect: handing out the view object a reference parameter refers to, rather than what that view borrows
 // A view method returns what a view-class reference parameter borrows; callers think it carries only what the object borrows.
 #include <string>
 #include <string_view>

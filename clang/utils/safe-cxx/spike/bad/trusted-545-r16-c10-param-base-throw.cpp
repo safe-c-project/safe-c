@@ -1,3 +1,4 @@
+// expect: a by-value parameter holding an __unsafe object whose destructor runs code
 // by-value optional<DW> parameter borrows a callee local through a base member;
 // an exception skips reset
 #ifndef __SAFE_CXX__

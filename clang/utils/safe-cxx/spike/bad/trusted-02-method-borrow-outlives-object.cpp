@@ -1,3 +1,4 @@
+// expect: an __unsafe class with a raw pointer field and its own destructor that does not declare its move constructor, move assignment
 // A reference returned by an __unsafe class's method borrows the object.
 #include <string>
 #include <string_view>

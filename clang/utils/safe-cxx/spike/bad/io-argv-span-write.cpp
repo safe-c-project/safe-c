@@ -1,3 +1,4 @@
+// expect: using a span of main's argv other than reading a[i], size(), empty() or a range-for loop
 // Writing through a span of argv leaves a dangling pointer in argv.
 #include <span>
 #include <string>

@@ -1,3 +1,4 @@
+// expect: a result of accumulate that holds a reference, view or iterator
 // accumulate hands back the last value the operation returned: a view of an
 // element, which clear() frees.
 #include <numeric>

@@ -1,3 +1,4 @@
+// expect: base class 'A' is uninitialized when used here to access 'A::s'
 #include <string>
 #include <vector>
 struct A {

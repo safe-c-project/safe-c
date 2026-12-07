@@ -1,3 +1,4 @@
+// expect: a swap, iter_swap or iter_move of our own
 // swap_ranges(v, v) makes the library call our swap with one element as both
 // arguments. The body is fine for two objects; for one, the loop pushes into
 // the vector it is reading.

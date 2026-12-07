@@ -1,3 +1,4 @@
+// expect: the call's copy of the argument does not live long enough
 // Round 6 follow-up: a by-value parameter of an __unsafe class's member is a copy that dies at return; what it lends to the object or the result ends there.
 #include <string>
 #include <string_view>

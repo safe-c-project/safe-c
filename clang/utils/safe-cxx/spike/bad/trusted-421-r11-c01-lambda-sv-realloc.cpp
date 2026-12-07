@@ -1,3 +1,4 @@
+// expect: 'x' points into 's', which a later call may move or free before 'x' is used
 // T9/T10: SV made by a [&] lambda borrows the lambda, not the string; append reallocates under it.
 #ifndef __SAFE_CXX__
 #define __unsafe

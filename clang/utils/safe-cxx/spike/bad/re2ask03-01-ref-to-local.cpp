@@ -1,3 +1,4 @@
+// expect: stack memory associated with local variable 'x' is returned
 // Ask 03/07 hostile: lowering -Wdangling leaves the borrow checker's error.
 #include <span>
 #include <string>

@@ -1,3 +1,4 @@
+// expect: a by-value parameter holding an __unsafe object whose destructor runs code
 // by-value optional<Mix> parameter; borrow enters through link(const Mix&)
 #ifndef __SAFE_CXX__
 #define __unsafe

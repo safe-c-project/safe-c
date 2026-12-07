@@ -1,3 +1,4 @@
+// expect: local variable 't' does not live long enough
 // The element returned in an optional.
 #include <array>
 #include <optional>

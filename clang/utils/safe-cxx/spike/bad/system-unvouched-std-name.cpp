@@ -1,3 +1,4 @@
+// expect: 'size'
 // A free function outside std that shares a std function's name (size) is not
 // trusted by name.
 #include <unvouched.h>

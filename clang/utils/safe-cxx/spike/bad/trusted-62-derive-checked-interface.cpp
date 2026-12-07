@@ -1,3 +1,4 @@
+// expect: a base of an __unsafe class that is not __unsafe
 // An __unsafe class may not derive from a checked interface: converting to it
 // drops every borrow the object holds.
 #include <memory>

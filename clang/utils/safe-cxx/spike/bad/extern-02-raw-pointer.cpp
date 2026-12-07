@@ -1,3 +1,4 @@
+// expect: a static or global that holds a reference, pointer, view or iterator
 // An extern raw pointer may point at anything, freed or not.
 #include <string>
 #include <vector>

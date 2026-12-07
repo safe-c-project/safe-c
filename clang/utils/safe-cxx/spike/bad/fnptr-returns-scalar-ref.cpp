@@ -1,3 +1,4 @@
+// expect: a call through a function pointer that passes or returns a borrow
 // A function pointer returning a reference to a number still hides what the result borrows.
 #include <vector>
 static int &first(int &x) { return x; }

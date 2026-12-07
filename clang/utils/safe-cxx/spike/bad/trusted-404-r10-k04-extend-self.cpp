@@ -1,3 +1,4 @@
+// expect: an argument that overlaps a mutable reference argument
 // T13: h.extend(v) where h borrows v mutably; the loop reads src while pushing into the same vector.
 #ifndef __SAFE_CXX__
 #define __unsafe

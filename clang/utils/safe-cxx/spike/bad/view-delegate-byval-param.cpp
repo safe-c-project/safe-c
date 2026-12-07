@@ -1,3 +1,4 @@
+// expect: parameter 's' does not live long enough
 // A view class's delegating constructor may not pass a view of its by-value parameter to the constructor it delegates to.
 #include <string>
 #include <string_view>

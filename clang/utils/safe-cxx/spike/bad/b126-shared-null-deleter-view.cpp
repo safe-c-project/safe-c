@@ -1,3 +1,4 @@
+// expect: a std::shared_ptr deleter or allocator that holds a reference, view or iterator
 // shared_ptr(nullptr, D) keeps D in the control block, out of the type.
 #include <cstdio>
 #include <memory>

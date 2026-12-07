@@ -1,3 +1,4 @@
+// expect: 'sv' points into 'v', which a later call may move or free before 'sv' is used
 // The iterator form assigns each element too.
 #include <algorithm>
 #include <string>

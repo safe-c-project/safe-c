@@ -1,3 +1,4 @@
+// expect: local variable 's' does not live long enough
 // u->Reset(s) gives the object in u what s lends: u then borrows s. (A const
 // operator-> is handed u through a cast, whose origins are not u's.)
 #include <memory>

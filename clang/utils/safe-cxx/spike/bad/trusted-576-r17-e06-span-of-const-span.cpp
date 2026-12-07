@@ -1,3 +1,4 @@
+// expect: a container of __unsafe objects whose destructors run code
 // deque<SCS>: field is span<const span<string>>
 #ifndef __SAFE_CXX__
 #define __unsafe

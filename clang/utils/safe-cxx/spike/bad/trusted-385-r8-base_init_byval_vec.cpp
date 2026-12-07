@@ -1,3 +1,4 @@
+// expect: parameter 'v' does not live long enough
 // Round 8: a base or delegating constructor initializer keeps a borrow of a by-value parameter or temporary.
 #include <string>
 #include <vector>

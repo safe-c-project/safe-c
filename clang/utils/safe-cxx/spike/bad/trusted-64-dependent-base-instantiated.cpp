@@ -1,3 +1,4 @@
+// expect: a base of an __unsafe class that is not __unsafe
 // A dependent base of an __unsafe class template is checked when the
 // template is instantiated.
 #include <optional>

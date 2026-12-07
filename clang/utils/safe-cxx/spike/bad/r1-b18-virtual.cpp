@@ -1,3 +1,4 @@
+// expect: an argument that overlaps a mutable reference argument
 #include <vector>
 struct B {
   virtual void m(std::vector<int> &v) {}

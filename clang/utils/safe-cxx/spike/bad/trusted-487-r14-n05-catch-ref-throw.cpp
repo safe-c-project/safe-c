@@ -1,3 +1,4 @@
+// expect: a variable whose destructor may read what it borrows, holding a borrow of a variable declared after it
 // catch by reference, borrow, throw again (minimal of d30)
 #ifndef __SAFE_CXX__
 #define __unsafe

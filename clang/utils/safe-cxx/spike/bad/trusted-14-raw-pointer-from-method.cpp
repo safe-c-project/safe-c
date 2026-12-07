@@ -1,3 +1,4 @@
+// expect: a raw pointer, view, mutable or union field of an __unsafe class in a checked member
 // A method of an __unsafe class may not hand checked code a raw pointer to
 // another one.
 #include <memory>

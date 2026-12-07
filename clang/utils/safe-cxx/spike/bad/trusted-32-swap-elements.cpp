@@ -1,3 +1,4 @@
+// expect: local variable 's' does not live long enough
 // std::swap of two elements gives each container the other's borrows.
 #include <string>
 #include <string_view>

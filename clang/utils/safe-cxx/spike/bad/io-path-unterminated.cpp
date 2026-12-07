@@ -1,3 +1,4 @@
+// expect: a char array that may lack a terminator handed to std::filesystem::path
 // A char array without a terminator: path reads past it.
 #include <filesystem>
 int main() {

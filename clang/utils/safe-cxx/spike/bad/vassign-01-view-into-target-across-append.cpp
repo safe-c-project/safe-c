@@ -1,3 +1,4 @@
+// expect: 'sv' points into 's', which a later call may move or free before 'sv' is used
 #include <algorithm>
 #include <cstddef>
 #include <iterator>

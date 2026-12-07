@@ -1,3 +1,4 @@
+// expect: a [[gsl::Owner]] class with its own destructor or raw pointer storage, and a copy or move the compiler writes
 // Red team 2 a19: An owner hiding its allocation in an integer gets a compiler-written copy: two frees.
 // storage hidden in an integer: compiler-written copy frees twice
 #include <cstdlib>

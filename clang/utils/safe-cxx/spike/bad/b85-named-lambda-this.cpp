@@ -1,3 +1,4 @@
+// expect: a call that may change memory a borrow still in use points into
 #include <string>
 #include <string_view>
 #include <vector>

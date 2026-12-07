@@ -1,3 +1,4 @@
+// expect: a pointer to a member of a [[gsl::Owner]] class
 // Red team a17b: obj.*&C::field writes an owner's storage without a member expression.
 #include <cstdlib>
 template <class T> struct [[gsl::Owner(T)]] pbox {

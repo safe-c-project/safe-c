@@ -1,3 +1,4 @@
+// expect: the range-for loop's iterator points into 'c', which a later call may move or fr
 // A checked begin() that does more than hand out an iterator (a copy-on-write
 // container detaches here) keeps invalidating.
 #include <vector>

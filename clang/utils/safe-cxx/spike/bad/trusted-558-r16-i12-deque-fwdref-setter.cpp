@@ -1,3 +1,4 @@
+// expect: a container of __unsafe objects whose destructors run code
 // deque<FS>: clearer and reader enter through one forwarding-reference member
 // template set(S&&)
 #ifndef __SAFE_CXX__

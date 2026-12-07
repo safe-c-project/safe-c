@@ -1,3 +1,4 @@
+// expect: a call through a function pointer that passes or returns a borrow
 #include <vector>
 int &first(std::vector<int> &v) { return v[0]; }
 int main() {

@@ -1,3 +1,4 @@
+// expect: 'sv' points into 's', which a later call may move or free before 'sv' is used
 // T7/T14: unique_ptr<B> emplaced into an optional? Use a function returning unique_ptr<B> to a local.
 #ifndef __SAFE_CXX__
 #define __unsafe

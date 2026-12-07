@@ -1,3 +1,4 @@
+// expect: local variable 'd' does not live long enough
 // Passing *this to a function taking a non-const reference gives the object
 // what the member's arguments lend.
 #include <string>

@@ -1,3 +1,4 @@
+// expect: temporary object does not live long enough
 #include <initializer_list>
 std::initializer_list<int> id(std::initializer_list<int> x) { return x; }
 int main() {

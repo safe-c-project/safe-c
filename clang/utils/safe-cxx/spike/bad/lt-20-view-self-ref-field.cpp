@@ -1,3 +1,4 @@
+// expect: a view class field that points into the object itself
 // A view class whose reference field points at its own scalar field: a view method hands it out as if it were borrowed.
 #include <cstddef>
 #include <string>

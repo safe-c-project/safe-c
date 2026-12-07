@@ -1,3 +1,4 @@
+// expect: the call's copy of the callable does not live long enough
 // Round 5 follow-up: a by-value callable lends its own state to the elements; the algorithm copy dies at the end of the call.
 // Trusted classes used by the probes. Each keeps the T6 promises.
 #include <string>

@@ -1,3 +1,4 @@
+// expect: an explicit specialization of a [[gsl::Owner]] class's member
 // Red team 2 a21b: A user explicit specialization of a member template of a non-template owner.
 // same, without const_cast: a non-const member template
 #include <cstddef>

@@ -1,3 +1,4 @@
+// expect: a container of __unsafe objects whose destructors run code
 // deque<LS2>: an int id field; the borrows live in a function-local static table inside an __unsafe member
 #ifndef __SAFE_CXX__
 #define __unsafe

@@ -1,3 +1,4 @@
+// expect: a hand-written copy or move assignment
 #include <algorithm>
 #include <cstdio>
 #include <variant>
