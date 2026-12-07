@@ -833,6 +833,12 @@ template <typename T> static bool isRecordWithAttr(QualType Type) {
 
 bool isGslPointerType(QualType QT) {
   // Safe C++: an __unsafe class is tracked as a view of what it was given.
+  // So is std::initializer_list: a copy, a parameter or a library build of one
+  // still points at the braced list's backing array.
+  if (const auto *RD = QT->getAsCXXRecordDecl();
+      RD && RD->getASTContext().getLangOpts().SafeCXX && RD->getIdentifier() &&
+      RD->getName() == "initializer_list" && isInStlNamespace(RD))
+    return true;
   return isRecordWithAttr<PointerAttr>(QT) ||
          isSafeCXXTrustedClass(QT->getAsCXXRecordDecl());
 }

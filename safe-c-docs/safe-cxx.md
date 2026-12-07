@@ -271,7 +271,9 @@ uses it as an opaque view of everything it was built from. The rules below are n
   object the call builds or returns, may borrow the object, anything the object borrows, and anything any argument
   can lend, at any depth. A constructed object borrows everything its constructor was given that can hold a borrow.
   A braced list (`std::initializer_list`) lends its backing array, which ends with the full-expression, so
-  `Foo f{1, 2, 3}` borrows a temporary. Built by the library from an object of the class (`emplace`, `emplace_back`,
+  `Foo f{1, 2, 3}` borrows a temporary. A `std::initializer_list` object is a view of that array: a copy of it, a
+  by-value parameter, a variable, and one the library passes on (`emplace`, `std::in_place`, `make_optional`) all lend it.
+  Built by the library from an object of the class (`emplace`, `emplace_back`,
   `std::make_unique`, `std::make_shared`, `std::in_place`), the new object may also borrow that object, as a direct
   construction may, unless it is a copy or move (T6 d).
 - T10. A non-const call ends borrows into the object and into what it borrows. A const call ends nothing.
@@ -297,6 +299,9 @@ uses it as an opaque view of everything it was built from. The rules below are n
   holding it, may not outlive those borrows.
 - T15. No raw pointer to it in checked code (`p.get()`, a member returning one, `delete`). Hold it by value, by
   reference, in `std::unique_ptr` or `std::shared_ptr`, or in a container; `p->f()` on a smart pointer is allowed.
+  The container is one of the containers of views (`vector`, `deque`, `array`, `optional`): a `std::map` of it, or a
+  container of smart pointers to it, is refused, since the checker follows one level of elements and does not model a
+  map's members.
 - T16. A checked class may not hold one as a field. A checked template instantiated with it is checked under these
   rules at that instantiation.
 - T17. It is never sent to or shared with a thread (not even as `std::shared_ptr<const T>`), and is never a monitor.

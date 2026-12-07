@@ -381,6 +381,10 @@ static bool viewIsConst(QualType T) {
       CTSD->getTemplateArgs()[0].getKind() != TemplateArgument::Type)
     return false;
   QualType A = CTSD->getTemplateArgs()[0].getAsType();
+  // An initializer_list's elements are always const.
+  if (RD->getIdentifier() && RD->getName() == "initializer_list" &&
+      isInStlNamespace(RD) && !A->isPointerType())
+    return true;
   return A->isPointerType() ? A->getPointeeType().isConstQualified()
                             : A.isConstQualified();
 }
@@ -1594,6 +1598,20 @@ void FactsGenerator::VisitInitListExpr(const InitListExpr *ILE) {
   }
 }
 
+void FactsGenerator::VisitCXXStdInitializerListExpr(
+    const CXXStdInitializerListExpr *E) {
+  // Safe C++ tracks initializer_list as a view: it borrows the backing array.
+  // Outside Safe C++ the list keeps its upstream behavior (no loan), which
+  // the plain -Wlifetime-safety tests expect.
+  if (!AC.getASTContext().getLangOpts().SafeCXX)
+    return;
+  OriginList *Dest = getOriginsList(*E);
+  OriginList *Src = getOriginsList(*E->getSubExpr());
+  if (Dest && Src)
+    CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+        Dest->getOuterOriginID(), Src->getOuterOriginID(), /*Kill=*/true));
+}
+
 void FactsGenerator::VisitCXXBindTemporaryExpr(
     const CXXBindTemporaryExpr *BTE) {
   killAndFlowOrigin(*BTE, *BTE->getSubExpr());
@@ -2536,6 +2554,24 @@ void FactsGenerator::handleSafeCXXViewContainerCall(
     return P && P->getType()->isReferenceType() &&
            !P->getType().getNonReferenceType().isConstQualified();
   };
+  // The library's own smart pointer conversion (unique_ptr<Base> from
+  // unique_ptr<Derived>) moves the pointer and runs no constructor of the
+  // element, so the element borrows what the derived object borrows.
+  auto CarriesE = [&](QualType T) {
+    QualType C = getSafeCXXCarriedView(T);
+    if (C == E)
+      return true;
+    const auto *Owner = T.getNonReferenceType()->getAsCXXRecordDecl();
+    const auto *CD = C.isNull() ? nullptr : C->getAsCXXRecordDecl();
+    const auto *ED = E->getAsCXXRecordDecl();
+    auto IsSmart = [](const CXXRecordDecl *RD) {
+      return RD && isInStlNamespace(RD) && RD->getIdentifier() &&
+             (RD->getName() == "unique_ptr" || RD->getName() == "shared_ptr");
+    };
+    return MD && IsSmart(MD->getParent()) && IsSmart(Owner) && CD && ED &&
+           CD->isDerivedFrom(ED) &&
+           getNumLifetimeParams(C) == getNumLifetimeParams(E);
+  };
   // Adds what argument I may put into the elements to Dst.
   auto FlowFrom = [&](OriginList *Dst, unsigned I) {
     OriginList *ArgList = getOriginsList(*Args[I]);
@@ -2545,7 +2581,7 @@ void FactsGenerator::handleSafeCXXViewContainerCall(
     // elements' borrows, level by level. Not an object of the element class
     // itself that a template forwards to a constructor that may keep its
     // address (template <class T> N(T&) is no copy constructor).
-    if (getSafeCXXCarriedView(Args[I]->getType()) == E &&
+    if (CarriesE(Args[I]->getType()) &&
         !(FD->getPrimaryTemplate() &&
           Args[I]->getType().getNonReferenceType()->getAsCXXRecordDecl() ==
               E->getAsCXXRecordDecl() &&
@@ -3032,8 +3068,7 @@ bool FactsGenerator::handleSafeCXXTrustedCall(const FunctionDecl *FD,
   auto AllLevels = [&](const Expr *Skip, auto &&Each) {
     for (const Expr *A : Args)
       if (A != Skip)
-        for (OriginList *L = getSafeCXXLendingOrigins(A); L;
-             L = L->peelOuterOrigin())
+        for (OriginList *L = getOriginsList(*A); L; L = L->peelOuterOrigin())
           Each(L->getOuterOriginID());
   };
   auto FlowAllInto = [&](OriginList *Dst, bool Kill, const Expr *Skip) {
@@ -3134,29 +3169,6 @@ OriginList *FactsGenerator::getSafeCXXTrustedTarget(const Expr *E) {
   while (Elems && Elems->getLength() > L->getLength())
     Elems = Elems->peelOuterOrigin();
   return Elems && Elems->getLength() == L->getLength() ? Elems : L;
-}
-
-// Safe C++: the origins of what argument A can lend. A std::initializer_list
-// has no origins of its own, but lends its backing array: the temporary of the
-// full-expression, or the one extended to the list variable A names.
-OriginList *FactsGenerator::getSafeCXXLendingOrigins(const Expr *A) {
-  if (OriginList *L = getOriginsList(*A))
-    return L;
-  const auto *RD = A->getType()->getAsCXXRecordDecl();
-  if (!RD || !isInStlNamespace(RD) || !RD->getIdentifier() ||
-      RD->getName() != "initializer_list")
-    return nullptr;
-  const Expr *E = A->IgnoreImplicit();
-  if (const auto *CCE = dyn_cast<CXXConstructExpr>(E);
-      CCE && CCE->getNumArgs() == 1)
-    E = CCE->getArg(0)->IgnoreImplicit();
-  if (const auto *DRE = dyn_cast<DeclRefExpr>(E))
-    if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl());
-        VD && !VD->getType()->isReferenceType() && VD->getInit())
-      E = VD->getInit()->IgnoreImplicit();
-  if (const auto *IL = dyn_cast<CXXStdInitializerListExpr>(E))
-    return getOriginsList(*IL->getSubExpr());
-  return nullptr;
 }
 
 void FactsGenerator::bindContractParams(const Expr *Call,

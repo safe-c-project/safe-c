@@ -55,6 +55,7 @@ public:
   void VisitCXXOperatorCallExpr(const CXXOperatorCallExpr *OCE);
   void VisitCXXFunctionalCastExpr(const CXXFunctionalCastExpr *FCE);
   void VisitInitListExpr(const InitListExpr *ILE);
+  void VisitCXXStdInitializerListExpr(const CXXStdInitializerListExpr *E);
   void VisitCXXBindTemporaryExpr(const CXXBindTemporaryExpr *BTE);
   void VisitMaterializeTemporaryExpr(const MaterializeTemporaryExpr *MTE);
   void VisitLambdaExpr(const LambdaExpr *LE);
@@ -153,7 +154,6 @@ private:
                                 ArrayRef<const Expr *> Args,
                                 OriginList *CallList);
   OriginList *getSafeCXXTrustedTarget(const Expr *E);
-  OriginList *getSafeCXXLendingOrigins(const Expr *A);
 
   // Handles calls that allocate memory (e.g. functions annotated with
   // `ownership_returns`): the call result is a fresh allocation, so a new
