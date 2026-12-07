@@ -20,6 +20,7 @@ checked pointers. Safe C does it at compile time, with no runtime. Fil-C's creat
 > syntax. [How the two compare](safe-c-docs/vs-circle.md), including on Circle's own examples.
 
 - **[Two compilers, one guarantee](#two-compilers-one-guarantee)**
+- **[Write this, not that](#write-this-not-that)**: common memory bugs in C and C++, the error each one gets, and the fix.
 - **[Motivation](#motivation)**: Rust's safety without the cost and risk of a rewrite, and a codebase ready to port.
 - **[Safety guarantees](#safety-guarantees)**
 - **[Comparison](#comparison)**: Safe C and Safe C++ next to C, C++, Rust and Fil-C.
@@ -64,6 +65,90 @@ checked at run time, as in Rust.
 **You do not have to build with it.** `safecc -fsyntax-only file.c` and `safec++ -fsyntax-only file.cpp` check a file
 and write nothing: run them in CI and keep building with the compiler you use today. Every compile-time check runs
 this way; only the run-time bounds checks need a build with Safe C.
+
+## Write this, not that
+
+Safe C and Safe C++ guide you to correct, safe programs: doing something unsafe is hard, and doing the right thing is
+easy. Each refused example below is a real error from the compiler, and each fix compiles.
+
+### C
+
+**Use after free**
+```c
+#include <stdlib.h>
+int main(void) {
+  char *_Owned buf = malloc(16);
+  if (!buf) return 1;
+  free(buf);
+  buf[0] = 'x';
+  return 0;
+}
+```
+> error: 'buf' is used after it was freed on line 5
+
+Use it before you free it. An `_Owned` pointer cannot be used after `free`.
+
+**Reading past the end**
+```c
+int sum(int *xs, int n) { ... xs[i] ... }
+```
+> error: array subscript on single pointer 'xs' must use a constant index of 0 to be in bounds
+
+```c
+int sum(const int *__counted_by(n) xs, int n) { ... xs[i] ... }
+```
+Say how many elements the pointer has. An off-by-one (`i <= n`) then stops the program instead of reading past the end:
+> Bounds check failed: indexing above upper bound in 'xs[i]'
+
+**Unbounded string copy**
+```c
+strcpy(name, "a string that is too long");
+```
+> error: 'strcpy' is unavailable: unavailable with -fbounds-safety. Use strlcpy instead.
+
+```c
+snprintf(name, sizeof name, "%s", "a string that is too long");
+```
+
+### C++
+
+**Reference into a vector that grows**
+```cpp
+int &first = v[0];
+v.push_back(4);
+return first;
+```
+> error: 'first' points into 'v', which a later call may move or free before 'first' is used
+
+Take the reference after the `push_back`, or copy the value.
+
+**Returning a view of a local**
+```cpp
+std::string_view greeting(int n) {
+  std::string s = "hello " + std::to_string(n);
+  return s;
+}
+```
+> error: stack memory associated with local variable 's' is returned
+
+Return `std::string`.
+
+**Growing a container while looping over it**
+```cpp
+for (int x : v)
+  if (x % 2 == 0) v.push_back(x);
+```
+> error: the range-for loop's iterator points into 'v', which a later call may move or free before the range-for loop's
+> iterator is used
+
+Collect into a second vector, then `v.insert(v.end(), ...)` after the loop.
+
+**Using a moved-from object**
+```cpp
+auto q = std::move(p);
+return *p;
+```
+> error: 'p' is used after it was moved from; assign it a new value first
 
 ## Motivation
 
