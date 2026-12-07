@@ -1989,12 +1989,30 @@ bool FactsGenerator::escapesViaReturn(OriginID OID) const {
 bool FactsGenerator::destructorMayUseBorrows(QualType Ty) const {
   QualType Base = AC.getASTContext().getBaseElementType(Ty);
   QualType Elem = getSafeCXXContainedView(Base);
+  // A user [[gsl::Owner]] template (MyVec<T>) destroys its elements like a
+  // std container: an __unsafe element type with a destructor may read what
+  // it borrows.
+  auto UserOwnerOfTrusted = [&] {
+    const auto *CTSD = dyn_cast_or_null<ClassTemplateSpecializationDecl>(
+        Base->getAsCXXRecordDecl());
+    if (!CTSD || isInStlNamespace(CTSD))
+      return false;
+    return llvm::any_of(CTSD->getTemplateArgs().asArray(),
+                        [](const TemplateArgument &A) {
+                          return A.getKind() == TemplateArgument::Type &&
+                                 isSafeCXXTrustedClass(
+                                     A.getAsType()->getAsCXXRecordDecl()) &&
+                                 A.getAsType().isDestructedType() !=
+                                     QualType::DK_none;
+                        });
+  };
   return LSOpts.CheckDestructorUses &&
          Ty.isDestructedType() == QualType::DK_cxx_destructor &&
          (!isGslOwnerType(Base) ||
           (!Elem.isNull() &&
            isSafeCXXTrustedClass(Elem->getAsCXXRecordDecl()) &&
-           Elem.isDestructedType() != QualType::DK_none));
+           Elem.isDestructedType() != QualType::DK_none) ||
+          UserOwnerOfTrusted());
 }
 
 void FactsGenerator::handleLifetimeEnds(const CFGLifetimeEnds &LifetimeEnds) {

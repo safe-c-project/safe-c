@@ -957,61 +957,19 @@ static bool holdsTrustedObject(QualType T, unsigned Depth = 0) {
   return false;
 }
 
-// Whether a field of type T can hold a borrow (a writable one, with Mutable):
-// a pointer or reference, a view or iterator, or a class with such a field.
-static bool fieldTypeMayBorrow(QualType T, bool Mutable, unsigned Depth) {
-  T = T.getCanonicalType();
-  while (const ArrayType *AT = T->getAsArrayTypeUnsafe())
-    T = AT->getElementType().getCanonicalType();
-  if (Depth > 8)
-    return true;
-  if (T->isPointerType() || T->isReferenceType() || T->isMemberPointerType())
-    return !Mutable || !T->getPointeeType().isConstQualified();
-  const auto *RD = T->getAsCXXRecordDecl();
-  if (!RD)
-    return false;
-  if (inStd(RD)) {
-    if (!containsBorrow(T))
-      return false;
-    if (!Mutable)
-      return true;
-    StringRef N = stdRecordName(T);
-    if (N == "basic_string_view")
-      return false;
-    if (N == "span")
-      if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD))
-        return !CTSD->getTemplateArgs()[0].getAsType().isConstQualified();
-    return true;
-  }
-  if (!RD->hasDefinition())
-    return true;
-  RD = RD->getDefinition();
-  for (const CXXBaseSpecifier &B : RD->bases())
-    if (fieldTypeMayBorrow(B.getType(), Mutable, Depth + 1))
-      return true;
-  for (const FieldDecl *FD : RD->fields())
-    if (fieldTypeMayBorrow(FD->getType(), Mutable, Depth + 1))
-      return true;
-  return false;
+// Whether an __unsafe class may store a borrow, a writable one: its __unsafe
+// members can keep one anywhere (a field, a base, a std type with a no-op
+// deleter, a static table keyed by this), which no look at its declaration
+// can rule out. Only [[gsl::Owner]], a promise in its audited contract that it
+// owns what it points to, says it stores none.
+static bool trustedClassStoresBorrow(const CXXRecordDecl *RD) {
+  return !RD->hasAttr<OwnerAttr>();
 }
 
-// Whether an __unsafe class can store a borrow (a writable one, with
-// Mutable), judged by what its fields and bases can hold, however a borrow
-// gets in (a base's member, a friend, a member template, an inherited
-// constructor). A [[gsl::Owner]] class promises its pointers are storage it
-// owns, as part of its audited contract.
-static bool trustedClassStoresBorrow(const CXXRecordDecl *RD, bool Mutable) {
-  if (RD->hasAttr<OwnerAttr>())
-    return false;
-  return fieldTypeMayBorrow(RD->getASTContext().getCanonicalTagType(RD),
-                            Mutable, 0);
-}
-
-// Whether T holds an __unsafe class object that can store a borrow (a mutable
-// one, with Mutable) and whose destructor runs code, which the drop check
-// (T14) orders against what it borrows.
-static bool holdsDestructingTrusted(QualType T, bool Mutable,
-                                    unsigned Depth = 0) {
+// Whether T holds an __unsafe class object that may store a borrow and whose
+// destructor runs code, which the drop check (T14) orders against what it
+// borrows. std and [[gsl::Owner]] templates hold what their arguments name.
+static bool holdsDestructingTrusted(QualType T, unsigned Depth = 0) {
   T = T.getNonReferenceType();
   while (const ArrayType *AT = T->getAsArrayTypeUnsafe())
     T = AT->getElementType();
@@ -1020,12 +978,12 @@ static bool holdsDestructingTrusted(QualType T, bool Mutable,
     return false;
   if (isTrustedClass(RD))
     return T.isDestructedType() == QualType::DK_cxx_destructor &&
-           trustedClassStoresBorrow(RD, Mutable);
+           trustedClassStoresBorrow(RD);
   if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD);
-      CTSD && inStd(CTSD))
+      CTSD && (inStd(CTSD) || RD->hasAttr<OwnerAttr>()))
     for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray())
       if (A.getKind() == TemplateArgument::Type &&
-          holdsDestructingTrusted(A.getAsType(), Mutable, Depth + 1))
+          holdsDestructingTrusted(A.getAsType(), Depth + 1))
         return true;
   return false;
 }
@@ -1038,10 +996,10 @@ static bool holdsDestructingTrusted(QualType T, bool Mutable,
 static bool holdsSeveralDestructingTrusted(QualType T, unsigned Depth = 0) {
   T = T.getNonReferenceType();
   if (T->isArrayType())
-    return holdsDestructingTrusted(T, /*Mutable=*/true);
+    return holdsDestructingTrusted(T);
   const auto *CTSD = dyn_cast_or_null<ClassTemplateSpecializationDecl>(
       T->getAsCXXRecordDecl());
-  if (!CTSD || !inStd(CTSD) || Depth > 8)
+  if (!CTSD || !(inStd(CTSD) || CTSD->hasAttr<OwnerAttr>()) || Depth > 8)
     return false;
   StringRef N = CTSD->getName();
   bool Single = N == "optional" || N == "unique_ptr" || N == "shared_ptr" ||
@@ -1049,7 +1007,7 @@ static bool holdsSeveralDestructingTrusted(QualType T, unsigned Depth = 0) {
   for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray())
     if (A.getKind() == TemplateArgument::Type &&
         (Single ? holdsSeveralDestructingTrusted(A.getAsType(), Depth + 1)
-                : holdsDestructingTrusted(A.getAsType(), /*Mutable=*/true)))
+                : holdsDestructingTrusted(A.getAsType())))
       return true;
   return false;
 }
@@ -5418,7 +5376,7 @@ void clang::SafeCXXCheckFunction(Sema &S, const Decl *D,
     // cannot order it against what it borrows.
     for (const ParmVarDecl *P : FD->parameters())
       if (!P->getType()->isReferenceType() &&
-          holdsDestructingTrusted(P->getType(), /*Mutable=*/false))
+          holdsDestructingTrusted(P->getType()))
         ban(S, P->getLocation(),
             "a by-value parameter holding an __unsafe object whose destructor "
             "runs code",
