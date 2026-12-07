@@ -102,6 +102,10 @@ private:
   /// loans. TargetExpr is the assignment expression itself; it receives
   /// LHSExpr's origins so chained assignments like `a = b = c` can propagate
   /// through the result of `b = c`.
+  /// An assignment written as a call (operator or member syntax). Returns
+  /// false if \p Call is an ordinary call for the analysis.
+  bool handleAssignmentCall(const CallExpr *Call, const Expr *LHSExpr,
+                            const Expr *RHSExpr);
   void handleAssignment(const Expr *TargetExpr, const Expr *LHSExpr,
                         const Expr *RHSExpr);
 

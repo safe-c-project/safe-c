@@ -247,6 +247,16 @@ bool isSafeCXXElementView(QualType T);
 // std::optional<Token> both give Token).
 QualType getSafeCXXCarriedView(QualType T);
 
+// x = y however it is written: the operator, or a call x.operator=(y),
+// p->operator=(y) or, inside the class, operator=(y). For the last two Obj is
+// the pointer and ThroughPointer is set.
+struct AssignmentOperands {
+  const Expr *Obj = nullptr;
+  const Expr *Src = nullptr;
+  bool ThroughPointer = false;
+};
+std::optional<AssignmentOperands> getAssignmentOperands(const Expr *E);
+
 // Safe C++: for an element of a std container of views named through the
 // container (o.value(), *o, v[i], v.front()), the container expression; else
 // null.
