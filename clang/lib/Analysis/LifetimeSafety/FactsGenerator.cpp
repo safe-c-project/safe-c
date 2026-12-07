@@ -2752,6 +2752,19 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
       }
       return;
     }
+    // A named lambda that captures by reference is a struct of references:
+    // its result may borrow what the captures name (auto f = [&] { return
+    // v[0]; }; int &r = f();), not only the closure object, which the
+    // ordinary rules below add.
+    if (I == 0 && SafeCXX && hasImplicitObjectArg(*FD) &&
+        isSafeCXXBorrowingClosure(cast<CXXMethodDecl>(FD)->getParent()))
+      if (OriginList *Caps =
+              Args[0]->isGLValue() ? ArgList->peelOuterOrigin() : ArgList) {
+        CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+            CallList->getOuterOriginID(), Caps->getOuterOriginID(), KillSrc,
+            /*Interior=*/true, nullptr, /*AnyDepth=*/true));
+        KillSrc = false;
+      }
     bool ShouldTrackArg = getTrackedArgInfo(FD, Args, I).has_value();
     if (IsGslConstruction) {
       // TODO: document with code example.
