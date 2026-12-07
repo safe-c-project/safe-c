@@ -1,8 +1,10 @@
 name: Safe C++ Windows
 
+# Builds the Windows checker package on release tags and on demand; building
+# clang on a Windows runner takes over an hour, so not on every push.
 on:
   push:
-    branches: [windows/safecxx]
+    tags: ['safe-c-v*']
   workflow_dispatch:
 
 permissions:

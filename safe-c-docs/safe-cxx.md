@@ -20,8 +20,10 @@ with plain `clang++ -fsafe-cxx`, add `-stdlib=libc++`.
 
 For x64 Windows, use the `safecxx-windows-x64` artifact from the **Safe C++ Windows** workflow.
 Extract it, then run `bin\safec++.cmd foo.cpp` from an x64 Visual Studio developer shell
-with the Windows SDK installed. This package performs syntax-only checks against the included
-libc++ headers. Use your normal compiler and standard library for the application build.
+with the Windows SDK installed. This package checks code only (`-fsyntax-only`) against the included
+libc++ headers; it does not build programs. A program built afterwards with MSVC and its standard library gets the
+compile-time checks but not libc++'s run-time bounds checks, so an out-of-bounds index there is not stopped. For the
+full guarantee, build with `safec++` on Linux or macOS.
 To build the checker package locally from the same shell, install CMake, Ninja and Python, then run:
 
 ```powershell
