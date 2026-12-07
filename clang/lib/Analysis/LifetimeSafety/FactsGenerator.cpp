@@ -279,7 +279,19 @@ void FactsGenerator::run() {
         handleLifetimeEnds(*LifetimeEnds);
       else if (std::optional<CFGFullExprCleanup> FullExprCleanup =
                    Element.getAs<CFGFullExprCleanup>()) {
-        handleFullExprCleanup(*FullExprCleanup);
+        // Temporaries are destroyed in reverse order of construction, each
+        // one's storage ending after its destructor, so a temporary's
+        // destructor that runs later in this block may still use the ones
+        // built after it: those expire at their own destructor.
+        llvm::SmallPtrSet<const CXXBindTemporaryExpr *, 4> LaterDtors;
+        for (unsigned J = I + 1; J < Block->size(); ++J)
+          if (std::optional<CFGTemporaryDtor> TD =
+                  Block->Elements[J].getAs<CFGTemporaryDtor>())
+            LaterDtors.insert(TD->getBindTemporaryExpr());
+        handleFullExprCleanup(*FullExprCleanup, LaterDtors);
+      } else if (std::optional<CFGTemporaryDtor> TemporaryDtor =
+                     Element.getAs<CFGTemporaryDtor>()) {
+        handleTemporaryDtor(*TemporaryDtor);
       }
     }
     if (Block == &Cfg.getExit())
@@ -419,16 +431,117 @@ static bool mayRunTrustedSpecialMembers(QualType T) {
   return mayRunTrustedSpecialMembers(T, Seen);
 }
 
-// Safe C++: whether the library building an element of type E from an
-// argument of type Arg (emplace, make_unique, in_place) may run an __unsafe
-// class's constructor written to take Arg by reference, which may keep its
-// address. A copy or move of E promises not to (T6 d).
-static bool buildsTrustedFromAddress(QualType E, QualType Arg) {
+// Safe C++: whether a constructor of RD that is not a copy or move one may be
+// chosen for a single argument of type Arg. Overload resolution is not
+// redone here; instead: when a copy or move constructor binds the argument
+// directly (an exact match), only a constructor template (N(T&) beats
+// N(const N&) for a non-const lvalue) or an inherited one can win over it,
+// since any other constructor needs a conversion. When unsure, it may.
+static bool mayBuildFromSameClassWithoutCopy(const CXXRecordDecl *RD,
+                                             QualType Arg, bool IsLValue) {
+  const CXXRecordDecl *Def = RD->getDefinition();
+  if (!Def)
+    return true;
+  auto Binds = [&](QualType P) {
+    const auto *Ref = P->getAs<ReferenceType>();
+    if (!Ref)
+      return false;
+    QualType To = Ref->getPointeeType();
+    if (To->getAsCXXRecordDecl() == nullptr ||
+        To->getAsCXXRecordDecl()->getCanonicalDecl() !=
+            Def->getCanonicalDecl() ||
+        !To.isAtLeastAsQualifiedAs(Arg, Def->getASTContext()))
+      return false;
+    if (isa<RValueReferenceType>(Ref))
+      return !IsLValue;
+    return IsLValue || (To.isConstQualified() && !To.isVolatileQualified());
+  };
+  ASTContext &Ctx = Def->getASTContext();
+  QualType Self = Ctx.getCanonicalTagType(Def);
+  bool CopyBinds = false;
+  if (Def->needsImplicitCopyConstructor())
+    CopyBinds |= Binds(Def->implicitCopyConstructorHasConstParam()
+                           ? Ctx.getLValueReferenceType(Self.withConst())
+                           : Ctx.getLValueReferenceType(Self));
+  if (Def->needsImplicitMoveConstructor())
+    CopyBinds |= Binds(Ctx.getRValueReferenceType(Self));
+  for (const Decl *D : Def->decls()) {
+    if (const auto *FTD = dyn_cast<FunctionTemplateDecl>(D)) {
+      const auto *C = dyn_cast<CXXConstructorDecl>(FTD->getTemplatedDecl());
+      if (C && C->getMinRequiredArguments() <= 1 &&
+          (C->getNumParams() >= 1 || C->isVariadic()))
+        return true;
+    } else if (isa<UsingDecl, ConstructorUsingShadowDecl>(D)) {
+      if (cast<NamedDecl>(D)->getDeclName().getNameKind() ==
+          DeclarationName::CXXConstructorName)
+        return true;
+    } else if (const auto *C = dyn_cast<CXXConstructorDecl>(D)) {
+      if (C->isCopyOrMoveConstructor() && C->getNumParams() >= 1)
+        CopyBinds |= Binds(C->getParamDecl(0)->getType());
+    }
+  }
+  return !CopyBinds;
+}
+
+// Whether parameter P of a library function template forwards its argument
+// (Args&&... args, U&& v) to whatever the function builds, rather than taking
+// a position or a tag (vector::emplace's iterator, std::in_place).
+static bool isForwardingParam(const FunctionDecl &FD, const ParmVarDecl *P) {
+  const FunctionTemplateDecl *FTD = FD.getPrimaryTemplate();
+  if (!FTD || !P)
+    return false;
+  const FunctionDecl *Pattern = FTD->getTemplatedDecl();
+  unsigned Idx = P->getFunctionScopeIndex(), PIdx = Idx;
+  for (unsigned K = 0; K < Pattern->getNumParams(); ++K)
+    if (Pattern->getParamDecl(K)->isParameterPack() && Idx >= K) {
+      unsigned PackLen = FD.getNumParams() + 1 - Pattern->getNumParams();
+      PIdx = Idx < K + PackLen ? K : Idx + 1 - PackLen;
+      break;
+    }
+  if (PIdx >= Pattern->getNumParams())
+    return true;
+  QualType T = Pattern->getParamDecl(PIdx)->getType();
+  if (const auto *PE = T->getAs<PackExpansionType>())
+    T = PE->getPattern();
+  const auto *TT = T.getNonReferenceType()->getAs<TemplateTypeParmType>();
+  return TT && TT->getDepth() == FTD->getTemplateParameters()->getDepth();
+}
+
+// Safe C++: whether the library building an element of type E from argument
+// I of FD (emplace, make_unique, in_place) may run an __unsafe class's
+// constructor written to take the argument by reference, which may keep its
+// address (T9). Only a copy or move promises not to (T6 d), so this asks
+// which constructor overload resolution must pick, not just the argument's
+// type: a single forwarded argument of E's own class that a copy or move
+// constructor binds exactly, with no constructor template that could win.
+static bool buildsTrustedFromAddress(QualType E, const FunctionDecl &FD,
+                                     ArrayRef<const Expr *> Args, unsigned I) {
   const auto *ERD = E->getAsCXXRecordDecl();
   if (!ERD || !isSafeCXXTrustedClass(ERD))
     return false;
-  const auto *ARD = Arg->getAsCXXRecordDecl();
-  return !ARD || ARD->getCanonicalDecl() != ERD->getCanonicalDecl();
+  QualType T = Args[I]->getType().getNonReferenceType();
+  const auto *ARD = T->getAsCXXRecordDecl();
+  if (!ARD || ARD->getCanonicalDecl() != ERD->getCanonicalDecl())
+    return true;
+  for (unsigned J = 0; J < Args.size(); ++J)
+    if (isForwardingParam(FD, getParamForArg(FD, J)) != (J == I))
+      return true;
+  return mayBuildFromSameClassWithoutCopy(ERD, T, Args[I]->isLValue());
+}
+
+// The temporary an expression materializes, under the casts that keep the
+// same object (Tag(x) as a functional cast, a no-op const).
+static const CXXBindTemporaryExpr *getBoundTemporary(const Expr *E) {
+  while (true) {
+    if (const auto *ICE = dyn_cast<ImplicitCastExpr>(E))
+      E = ICE->getSubExpr();
+    else if (const auto *FC = dyn_cast<CXXFunctionalCastExpr>(E))
+      E = FC->getSubExpr();
+    else if (const auto *PE = dyn_cast<ParenExpr>(E))
+      E = PE->getSubExpr();
+    else
+      return dyn_cast<CXXBindTemporaryExpr>(E);
+  }
 }
 
 // Whether a callee may write through a view or iterator it is given. Library
@@ -1716,6 +1829,19 @@ bool FactsGenerator::escapesViaReturn(OriginID OID) const {
   });
 }
 
+// Whether destroying an object of type Ty may read the borrows it holds: a
+// non-trivial destructor other than an owner's, or (Safe C++) a container or
+// smart pointer of __unsafe class objects, which runs theirs.
+bool FactsGenerator::destructorMayUseBorrows(QualType Ty) const {
+  QualType Base = AC.getASTContext().getBaseElementType(Ty);
+  QualType Elem = getSafeCXXContainedView(Base);
+  return LSOpts.CheckDestructorUses &&
+         Ty.isDestructedType() == QualType::DK_cxx_destructor &&
+         (!isGslOwnerType(Base) ||
+          (!Elem.isNull() &&
+           isSafeCXXTrustedClass(Elem->getAsCXXRecordDecl())));
+}
+
 void FactsGenerator::handleLifetimeEnds(const CFGLifetimeEnds &LifetimeEnds) {
   const VarDecl *LifetimeEndsVD = LifetimeEnds.getVarDecl();
   if (!LifetimeEndsVD)
@@ -1723,24 +1849,27 @@ void FactsGenerator::handleLifetimeEnds(const CFGLifetimeEnds &LifetimeEnds) {
   SourceLocation EndLoc = LifetimeEnds.getTriggerStmt()->getEndLoc();
   // A cleanup callback or a non-trivial destructor (other than an owner's) run
   // at scope exit may read the borrows the variable holds.
-  QualType Ty = LifetimeEndsVD->getType();
   bool HasCleanup = LifetimeEndsVD->hasAttr<CleanupAttr>();
-  // Safe C++: a container or smart pointer of __unsafe class objects runs
-  // their destructors, which may read what they borrow.
-  QualType Base = AC.getASTContext().getBaseElementType(Ty);
-  QualType Elem = getSafeCXXContainedView(Base);
-  bool IsDestructorUse =
-      LSOpts.CheckDestructorUses &&
-      Ty.isDestructedType() == QualType::DK_cxx_destructor &&
-      (!isGslOwnerType(Base) ||
-       (!Elem.isNull() && isSafeCXXTrustedClass(Elem->getAsCXXRecordDecl())));
-  if (HasCleanup || IsDestructorUse)
+  if (HasCleanup || destructorMayUseBorrows(LifetimeEndsVD->getType()))
     if (OriginList *List = getOriginsList(*LifetimeEndsVD))
       CurrentBlockFacts.push_back(FactMgr.createFact<UseFact>(
           UseSite::scopeExit(EndLoc, *LifetimeEndsVD,
                              HasCleanup ? UseKind::Cleanup
                                         : UseKind::Destructor),
           List));
+  // A temporary bound to a reference (const Tag& t = Tag(x)) is destroyed
+  // here too, not at the end of its full-expression: its destructor uses
+  // what the object borrows, as a named variable's does.
+  auto Extended = ExtendedTemporaries.find(LifetimeEndsVD);
+  if (Extended != ExtendedTemporaries.end())
+    for (const MaterializeTemporaryExpr *MTE : Extended->second)
+      if (destructorMayUseBorrows(MTE->getType()))
+        if (OriginList *List = getOriginsList(*MTE))
+          if (OriginList *Object = List->peelOuterOrigin())
+            CurrentBlockFacts.push_back(FactMgr.createFact<UseFact>(
+                UseSite::scopeExit(EndLoc, *LifetimeEndsVD,
+                                   UseKind::Destructor),
+                Object));
   // Expire the origin when its variable's lifetime ends to ensure liveness
   // doesn't persist through loop back-edges.
   std::optional<OriginID> ExpiredOID;
@@ -1753,18 +1882,45 @@ void FactsGenerator::handleLifetimeEnds(const CFGLifetimeEnds &LifetimeEnds) {
   }
   CurrentBlockFacts.push_back(FactMgr.createFact<ExpireFact>(
       AccessPath(LifetimeEndsVD), EndLoc, ExpiredOID));
-  if (auto It = ExtendedTemporaries.find(LifetimeEndsVD);
-      It != ExtendedTemporaries.end())
-    for (const MaterializeTemporaryExpr *MTE : It->second)
+  if (Extended != ExtendedTemporaries.end())
+    for (const MaterializeTemporaryExpr *MTE : Extended->second)
       CurrentBlockFacts.push_back(
           FactMgr.createFact<ExpireFact>(AccessPath(MTE), EndLoc));
 }
 
+// A temporary is destroyed at the end of its full-expression, after the rest
+// of it ran ((Tag(*u), u.reset(), 0)): its destructor uses what it borrows
+// there.
+void FactsGenerator::handleTemporaryDtor(const CFGTemporaryDtor &Dtor) {
+  const CXXBindTemporaryExpr *BTE = Dtor.getBindTemporaryExpr();
+  if (!BTE)
+    return;
+  if (destructorMayUseBorrows(BTE->getType())) {
+    if (OriginList *List = getOriginsList(*BTE))
+      CurrentBlockFacts.push_back(FactMgr.createFact<UseFact>(*BTE, List));
+    if (auto It = ChangedTemporaries.find(BTE); It != ChangedTemporaries.end())
+      if (OriginList *List = getOriginsList(*It->second))
+        if (OriginList *Object = List->peelOuterOrigin())
+          CurrentBlockFacts.push_back(
+              FactMgr.createFact<UseFact>(*It->second, Object));
+  }
+  if (auto It = ExpireAtDtor.find(BTE); It != ExpireAtDtor.end())
+    CurrentBlockFacts.push_back(FactMgr.createFact<ExpireFact>(
+        AccessPath(It->second.first), It->second.second));
+}
+
 void FactsGenerator::handleFullExprCleanup(
-    const CFGFullExprCleanup &FullExprCleanup) {
-  for (const auto *MTE : FullExprCleanup.getExpiringMTEs())
+    const CFGFullExprCleanup &FullExprCleanup,
+    const llvm::SmallPtrSetImpl<const CXXBindTemporaryExpr *> &LaterDtors) {
+  for (const auto *MTE : FullExprCleanup.getExpiringMTEs()) {
+    if (const CXXBindTemporaryExpr *BTE = getBoundTemporary(MTE->getSubExpr());
+        BTE && LaterDtors.contains(BTE)) {
+      ExpireAtDtor[BTE] = {MTE, FullExprCleanup.getCleanupLoc()};
+      continue;
+    }
     CurrentBlockFacts.push_back(FactMgr.createFact<ExpireFact>(
         AccessPath(MTE), FullExprCleanup.getCleanupLoc()));
+  }
 }
 
 void FactsGenerator::handleExitBlock() {
@@ -2386,8 +2542,14 @@ void FactsGenerator::handleSafeCXXViewContainerCall(
     if (!ArgList)
       return;
     // A view, a container of them, a reference or an iterator to one: its
-    // elements' borrows, level by level.
-    if (getSafeCXXCarriedView(Args[I]->getType()) == E) {
+    // elements' borrows, level by level. Not an object of the element class
+    // itself that a template forwards to a constructor that may keep its
+    // address (template <class T> N(T&) is no copy constructor).
+    if (getSafeCXXCarriedView(Args[I]->getType()) == E &&
+        !(FD->getPrimaryTemplate() &&
+          Args[I]->getType().getNonReferenceType()->getAsCXXRecordDecl() ==
+              E->getAsCXXRecordDecl() &&
+          buildsTrustedFromAddress(E, *FD, Args, I))) {
       if (OriginList *Src = viewLevels(ArgList, ELen))
         flow(Dst, Src, /*Kill=*/false);
       return;
@@ -2407,7 +2569,7 @@ void FactsGenerator::handleSafeCXXViewContainerCall(
     // the argument's address (NameRef(const Name&)), as a direct
     // construction may (T9), unless it is a copy or move.
     if (Args[I]->isGLValue() && isGslPointerType(T) &&
-        !buildsTrustedFromAddress(E, T))
+        !buildsTrustedFromAddress(E, *FD, Args, I))
       ArgList = ArgList->peelOuterOrigin();
     for (OriginList *L = ArgList; L; L = L->peelOuterOrigin())
       CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
@@ -2565,6 +2727,23 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
     handleSafeCXXCallArgs(Call, FD, Args);
     handleSafeCXXViewContainerCall(Call, FD, Args, ViewContainerStep::Replace);
   }
+  // A temporary that code of its own (a method of it, or a function outside
+  // the library) is given may be made to borrow more than it was built with;
+  // its destructor uses that too. The library only moves or copies from one.
+  if (SafeCXX && FD)
+    for (unsigned I = 0; I < Args.size(); ++I) {
+      // Not IgnoreParenImpCasts, which looks through the temporary itself.
+      const Expr *A = Args[I];
+      while (const auto *ICE = dyn_cast<ImplicitCastExpr>(A->IgnoreParens()))
+        A = ICE->getSubExpr();
+      if (const auto *MTE =
+              dyn_cast<MaterializeTemporaryExpr>(A->IgnoreParens()))
+        if (const CXXBindTemporaryExpr *BTE =
+                getBoundTemporary(MTE->getSubExpr());
+            BTE &&
+            (!isInStlNamespace(FD) || (I == 0 && hasImplicitObjectArg(*FD))))
+          ChangedTemporaries[BTE] = MTE;
+    }
   // The callee may dereference any argument to any depth.
   for (unsigned I = 0; I < Args.size(); ++I)
     if (!UsedEarly[I])

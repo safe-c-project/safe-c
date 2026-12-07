@@ -116,8 +116,12 @@ private:
   void handleCXXCtorInitializer(const CXXCtorInitializer *CII);
 
   void handleLifetimeEnds(const CFGLifetimeEnds &LifetimeEnds);
+  bool destructorMayUseBorrows(QualType Ty) const;
+  void handleTemporaryDtor(const CFGTemporaryDtor &Dtor);
 
-  void handleFullExprCleanup(const CFGFullExprCleanup &FullExprCleanup);
+  void handleFullExprCleanup(
+      const CFGFullExprCleanup &FullExprCleanup,
+      const llvm::SmallPtrSetImpl<const CXXBindTemporaryExpr *> &LaterDtors);
 
   void handleExitBlock();
 
@@ -247,6 +251,16 @@ private:
   llvm::DenseMap<const ValueDecl *,
                  llvm::SmallVector<const MaterializeTemporaryExpr *, 1>>
       ExtendedTemporaries;
+  // Full-expression temporaries whose storage ends after their destructor,
+  // which comes later in the CFG than the full-expression's cleanup.
+  llvm::DenseMap<const CXXBindTemporaryExpr *,
+                 std::pair<const MaterializeTemporaryExpr *, SourceLocation>>
+      ExpireAtDtor;
+  // Full-expression temporaries given to code that may add to what they
+  // borrow after construction (Tag(a).set(s)), by the object they are
+  // materialized as, whose origins receive those borrows.
+  llvm::DenseMap<const CXXBindTemporaryExpr *, const MaterializeTemporaryExpr *>
+      ChangedTemporaries;
   const CFGBlock *CurrentBlock;
   bool IsCMode = false;
 };
