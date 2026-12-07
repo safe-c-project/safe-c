@@ -125,6 +125,7 @@ The reason and the replacement for each are in [library functions](safe-c-docs/l
 
 | Refused | Why |
 |---|---|
+| An integer cast to a pointer, such as `(int *)(intptr_t)0xabcdef` | it makes up an address that no bounds or lifetime check can follow; keep the pointer, or an index into its array |
 | `alloca` with a size known only at run time | its size is checked only when it is a constant |
 | Apple blocks | what a block captures may be gone when it runs |
 | Compiler builtins such as `__builtin_memcpy` | they access memory with no check; the library function they stand for is checked |
