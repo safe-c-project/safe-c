@@ -23,7 +23,8 @@ checked pointers. Safe C does it at compile time, with no runtime. Fil-C's creat
 - **[Comparison](#comparison)**: Safe C and Safe C++ next to C, C++, Rust and Fil-C.
 - **[Adopting](#adopting)**: one file at a time, and the code still compiles with every other compiler.
 - **[Performance](#performance)**: run time and compile time, measured on real libraries.
-- **[Evidence](#evidence)**: real CVEs, NIST's Juliet suite, rounds of independent test programs, Lean proofs.
+- **[Evidence](#evidence)**: real CVEs, NIST's Juliet suite, rounds of independent test programs, Lean proofs,
+  ported libraries, and every example from the Safe C++ proposal.
 - **[Install](#install)**: Homebrew, a release package, or from source.
 - **[Playground](#playground)**: try Safe C and Safe C++ in the browser, nothing to install.
 - **[Report a hole](#report-a-hole)**: a program that gets past the compiler and still breaks memory.
@@ -398,6 +399,9 @@ is closed and kept as a test. Now we are asking you to try: [report a hole](http
 | Blind attack rounds on memory | 13 rounds; the last (242 programs, single- and two-file) found no holes in the compiler |
 | NIST Juliet suite, ported | 8,330 cases, none missed: 645 of 645 rejected at compile time, 7,371 of 7,371 trapped at the bad access |
 | Rules proved sound in Lean | 46 of 46, and each model's "not modeled" list audited against the compiler |
+| Real C libraries ported | 11 (zlib, lz4, stb_image, parson, cJSON, inih, jsmn, heatshrink, lwrb, minmea, puff) pass their own tests with bounds checks on; ownership checking is not turned on for them yet |
+| Real C++ libraries ported | json11 (4.3% of lines changed) passes its own tests; argparse (25% changed, 4 `__unsafe` functions) gives identical output, and the port found 172 real hazards in it |
+| Safe C++ proposal (P3390) | 173 examples from the proposal, *Why Safety Profiles Failed* and the std2 tests: no memory error accepted ([comparison](https://github.com/safe-c-project/safecpp-comparison)) |
 
 Safe C++: the core borrow rules are proved in Lean ([safe-c-lean/SafeCxx](safe-c-lean/SafeCxx)), and every hole found by its rounds and by the API generator is closed and kept as a test (see [Safe C++](#safe-c) above).
 
