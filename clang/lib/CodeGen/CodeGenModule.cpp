@@ -29,6 +29,7 @@
 #include "QualTypeMapper.h"
 #include "TargetInfo.h"
 #include "clang/AST/SafeCTypes.h"
+#include "clang/Analysis/Analyses/LifetimeSafety/LifetimeAnnotations.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/ASTLambda.h"
 #include "clang/AST/CharUnits.h"
@@ -1536,6 +1537,68 @@ void CodeGenModule::emitSafeCTypeSignatures() {
   }
 }
 
+/// Safe C++: a checked file may call a function whose body is in another file
+/// only if that body was checked too, or someone vouched for it. A file
+/// defines a marker for each external function it defines; a call or address
+/// of a function it only declares references the marker, so linking it with a
+/// body compiled without -fsafe-cxx is an undefined symbol that names the
+/// function. Vouched for: declarations in system headers (std, and the
+/// library list Sema enforces) and functions declared __unsafe, whose author
+/// takes on the contract.
+void CodeGenModule::emitSafeCXXLinkMarkers() {
+  if (!getLangOpts().SafeCXX)
+    return;
+  SourceManager &SM = getContext().getSourceManager();
+  auto Marker = [](StringRef Name) {
+    // The linker prints only this name, so it says what went wrong.
+    return ("__safecxx_defined_without_safe_cxx." + Name).str();
+  };
+  auto Vouched = [&](const FunctionDecl *FD) {
+    return llvm::any_of(FD->redecls(), [&](const FunctionDecl *R) {
+      SourceLocation L = R->getLocation();
+      return L.isInvalid() || R->isImplicit() ||
+             SM.isInSystemHeader(SM.getExpansionLoc(L)) ||
+             lifetimes::isSafeCXXUnsafeDecl(R);
+    });
+  };
+  llvm::SmallVector<llvm::GlobalValue *, 8> Refs;
+  for (const auto &[GD, Name] : MangledDeclNames) {
+    const auto *FD = dyn_cast_or_null<FunctionDecl>(GD.getDecl());
+    if (!FD || !FD->isExternallyVisible() || FD->getBuiltinID())
+      continue;
+    llvm::GlobalValue *GV = GetGlobalValue(Name);
+    if (!GV)
+      continue;
+    std::string M = Marker(Name);
+    if (!GV->isDeclaration()) {
+      // Library code (an inline std function) is vouched for everywhere.
+      if (SM.isInSystemHeader(SM.getExpansionLoc(FD->getLocation())))
+        continue;
+      if (!getModule().getNamedGlobal(M))
+        new llvm::GlobalVariable(getModule(), Int8Ty, /*isConstant=*/true,
+                                 llvm::GlobalValue::WeakODRLinkage,
+                                 llvm::ConstantInt::get(Int8Ty, 0), M);
+      continue;
+    }
+    if (Vouched(FD))
+      continue;
+    llvm::GlobalVariable *Ref = getModule().getNamedGlobal(M);
+    if (!Ref)
+      Ref = new llvm::GlobalVariable(getModule(), Int8Ty, /*isConstant=*/true,
+                                     llvm::GlobalValue::ExternalLinkage,
+                                     nullptr, M);
+    Refs.push_back(Ref);
+  }
+  // A declaration cannot be kept alive directly; an internal pointer to it
+  // can, and makes the linker resolve it.
+  for (llvm::GlobalValue *R : Refs) {
+    auto *Keep = new llvm::GlobalVariable(
+        getModule(), R->getType(), /*isConstant=*/true,
+        llvm::GlobalValue::PrivateLinkage, R, "__safecxx_def_ref");
+    addCompilerUsedGlobal(Keep);
+  }
+}
+
 void CodeGenModule::Release() {
   Module *Primary = getContext().getCurrentNamedModule();
   if (CXX20ModuleInits && Primary && !Primary->isHeaderLikeModule())
@@ -1548,6 +1611,7 @@ void CodeGenModule::Release() {
   applyReplacements();
   // After deferred definitions, so this file's own definitions count as such.
   emitSafeCTypeSignatures();
+  emitSafeCXXLinkMarkers();
   emitMultiVersionFunctions();
   emitPFPFieldsWithEvaluatedOffset();
   emitGlobalDeleteForwardingBodies();

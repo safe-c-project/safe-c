@@ -1395,6 +1395,7 @@ public:
   /// Safe C: link-time type agreement for external symbols (see the
   /// definition).
   void emitSafeCTypeSignatures();
+  void emitSafeCXXLinkMarkers();
 
   /// Safe C: __safec_panic_at, which every failed run-time check calls
   /// (defined in CGExpr.cpp).

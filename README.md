@@ -9,6 +9,11 @@ out-of-bounds access, null dereference or data race. It runs, or it stops with a
 C adds a feature only when real code needs it. Nobody ships code with them yet, and we need people to try it on real code
 ([status](safe-c-docs/status.md)).
 
+> **Prior work.** Sean Baxter and Christian Mazakas's [Safe C++ proposal (P3390)](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2024/p3390r0.html),
+> built in the [Circle](https://www.circle-lang.org/) compiler, showed that a borrow checker for C++ can work and set the
+> bar this project measures its C++ side against. `-fsafe-cxx` takes a different route: plain C++, stock libc++, no new
+> syntax. [How the two compare](safe-c-docs/vs-circle.md), including on Circle's own examples.
+
 - **[Two compilers, one guarantee](#two-compilers-one-guarantee)**: what Safe C and Safe C++ each add, and
   checking without building.
 - **[Motivation](#motivation)**: Rust's safety without the cost and risk of a rewrite, and a codebase ready to port.
