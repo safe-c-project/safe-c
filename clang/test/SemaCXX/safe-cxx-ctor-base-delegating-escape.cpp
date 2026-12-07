@@ -1,0 +1,20 @@
+// A delegated-to constructor may keep what it is given, and that part of the
+// object outlives the constructor, so a by-value parameter or a temporary may
+// not reach it, as it may not reach a field.
+// RUN: %clang_cc1 -std=c++20 -fsyntax-only -fsafe-cxx -verify %s
+
+namespace std {
+template <class T> struct [[gsl::Owner]] vector {
+  vector();
+  vector(const vector &);
+  ~vector();
+  T &operator[](unsigned long i);
+};
+} // namespace std
+
+struct [[gsl::Pointer]] View {
+  View(const std::vector<int> &v [[clang::lifetimebound]], int = 0);
+  View(std::vector<int> v, long) : View(v) {} // expected-error {{parameter 'v' does not live long enough}} expected-note {{is destroyed here}} expected-note {{later used here}}
+  View(const std::vector<int> &v [[clang::lifetimebound]], char) : View(v) {}
+  int get() const;
+};

@@ -888,8 +888,34 @@ void FactsGenerator::VisitCXXDefaultInitExpr(const CXXDefaultInitExpr *DIE) {
 void FactsGenerator::handleCXXCtorInitializer(const CXXCtorInitializer *CII) {
   // Flows origins from the initializer expression to the field.
   // Example: `MyObj(std::string s) : view(s) {}`
-  if (const FieldDecl *FD = CII->getAnyMember())
+  if (const FieldDecl *FD = CII->getAnyMember()) {
     killAndFlowOrigin(*FD, *CII->getInit());
+    return;
+  }
+  // Safe C++: a base or delegated-to constructor may keep what it is given,
+  // and that part of *this outlives this constructor as a field does, so a
+  // by-value parameter or a temporary may not escape through it either.
+  if (!AC.getASTContext().getLangOpts().SafeCXX ||
+      !(CII->isBaseInitializer() || CII->isDelegatingInitializer()))
+    return;
+  auto ThisOrigins = FactMgr.getOriginMgr().getThisOrigins();
+  OriginList *Src = getOriginsList(*CII->getInit());
+  if (!ThisOrigins || !Src)
+    return;
+  OriginList *Dst = (*ThisOrigins)->peelOuterOrigin();
+  if (!Dst)
+    return;
+  if (CII->getInit()->isGLValue())
+    Src = Src->peelOuterOrigin();
+  // The base's origins need not line up with the whole object's: level by
+  // level, and any deeper ones into the innermost level of *this.
+  for (; Src; Src = Src->peelOuterOrigin()) {
+    CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+        Dst->getOuterOriginID(), Src->getOuterOriginID(), /*Kill=*/false));
+    if (OriginList *In = Dst->peelOuterOrigin())
+      Dst = In;
+  }
+  BaseOrDelegatingEscape = true;
 }
 
 void FactsGenerator::VisitCXXMemberCallExpr(const CXXMemberCallExpr *MCE) {
@@ -1700,9 +1726,17 @@ void FactsGenerator::handleExitBlock() {
   // every method with a `this` origin, not only those that capture something.
   // Destructors are skipped since the object is being destroyed.
   if (auto ThisOrigins = FactMgr.getOriginMgr().getThisOrigins();
-      ThisOrigins && !IsDestructor)
+      ThisOrigins && !IsDestructor) {
     EscapesInCurrentBlock.push_back(FactMgr.createFact<ThisEscapeFact>(
         (*ThisOrigins)->getOuterOriginID(), AC.getDecl()->getEndLoc()));
+    // Safe C++: what a base or delegating initializer gave *this is still
+    // held when the caller next uses the object.
+    if (BaseOrDelegatingEscape)
+      for (OriginList *L = (*ThisOrigins)->peelOuterOrigin(); L;
+           L = L->peelOuterOrigin())
+        EscapesInCurrentBlock.push_back(FactMgr.createFact<ThisEscapeFact>(
+            L->getOuterOriginID(), AC.getDecl()->getEndLoc()));
+  }
 
   // Storage reachable through a reference parameter, i.e. every origin of the
   // parameter but the outermost, is visible to the caller. A pointer parameter
