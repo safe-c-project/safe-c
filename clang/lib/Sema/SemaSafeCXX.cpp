@@ -312,11 +312,54 @@ static bool isSourceLocationName(const CXXMemberCallExpr *MC) {
          stdRecordName(MD->getParent()) == "source_location";
 }
 
+// C strings the function being checked holds in locals, found by BanVisitor
+// before it reaches their uses (it visits a statement before its parts) and
+// forgotten when it finishes: uses of an if condition variable set from
+// std::getenv inside the if's first branch, and of a range-for variable over
+// main's argv; the loop iterator of such a range-for (whose *it is argv[i]);
+// and local spans of main's argv, whose elements are argv[i].
+static llvm::SmallPtrSet<const Expr *, 8> CStringUses;
+static llvm::SmallPtrSet<const VarDecl *, 4> ArgvIterVars, ArgvSpanVars;
+
+static bool isArgvElement(const Expr *E) {
+  if (const auto *UO = dyn_cast<UnaryOperator>(E);
+      UO && UO->getOpcode() == UO_Deref) {
+    const auto *DRE =
+        dyn_cast<DeclRefExpr>(UO->getSubExpr()->IgnoreParenImpCasts());
+    const auto *VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+    return VD && ArgvIterVars.contains(VD);
+  }
+  const auto *OC = dyn_cast<CXXOperatorCallExpr>(E);
+  if (!OC || OC->getNumArgs() < 1 ||
+      (OC->getOperator() != OO_Subscript && OC->getOperator() != OO_Star))
+    return false;
+  const auto *DRE = dyn_cast<DeclRefExpr>(OC->getArg(0)->IgnoreParenImpCasts());
+  const auto *VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+  return VD && (OC->getOperator() == OO_Subscript ? ArgvSpanVars.contains(VD)
+                                                  : ArgvIterVars.contains(VD));
+}
+
+// A char array bound by reference (path(const Source &)) that ends in a
+// terminator: a string literal, or a const array initialized from one.
+static bool isTerminatedArray(const Expr *E) {
+  E = E->IgnoreParenImpCasts();
+  if (isa<StringLiteral>(E))
+    return true;
+  const auto *DRE = dyn_cast<DeclRefExpr>(E);
+  const auto *VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+  if (!VD || isa<ParmVarDecl>(VD) || !isa<ConstantArrayType>(VD->getType()))
+    return false;
+  QualType Elt = cast<ConstantArrayType>(VD->getType())->getElementType();
+  const Expr *Init = VD->getInit();
+  return Elt.isConstQualified() && !Elt.isVolatileQualified() && Init &&
+         isa<StringLiteral>(Init->IgnoreParenImpCasts());
+}
+
 static bool isTerminatedString(const Expr *E) {
   if (isStringLiteralArray(E))
     return true;
   E = E->IgnoreParenImpCasts();
-  if (isMainArgvIndex(E))
+  if (isMainArgvIndex(E) || CStringUses.contains(E) || isArgvElement(E))
     return true;
   if (isa<StringLiteral, PredefinedExpr>(E) || isStringConstant(E))
     return true;
@@ -1605,6 +1648,22 @@ static bool isAllowedStdType(StringRef N) {
                                           "basic_ostringstream",
                                           "basic_istringstream",
                                           "basic_stringstream",
+                                          // files: owned by one thread; a raw pointer
+                                          // argument (read, write, get) is held to the
+                                          // pointer and length rules
+                                          "basic_ifstream",
+                                          "basic_ofstream",
+                                          "basic_fstream",
+                                          // std::filesystem: paths are owned strings;
+                                          // directory iterators only in range-for
+                                          "path",
+                                          "directory_entry",
+                                          "file_status",
+                                          "space_info",
+                                          "filesystem_error",
+                                          "error_code",
+                                          "error_condition",
+                                          "system_error",
                                           "basic_ios",
                                           "ios_base",
                                           "locale",
@@ -1727,6 +1786,23 @@ static bool isAllowedLibraryFunctionName(StringRef N) {
       "printf", "fprintf", "puts", "putchar", "fputs", "strlen", "strcmp",
       "strtol", "strtoll", "strtoul", "strtoull", "strtod", "strtof", "atoi",
       "atol", "atoll", "atof", "abort", "time", "clock",
+      // std::filesystem (paths are owned strings; errors throw or go to an
+      // std::error_code&)
+      "exists", "is_directory", "is_regular_file", "file_size",
+      "create_directory", "create_directories", "remove_all", "rename",
+      "temp_directory_path", "copy_file", "is_empty", "absolute",
+      // only as an if condition variable (checked separately)
+      "getenv",
+      // POSIX sockets and file descriptors: a descriptor is a number, and a
+      // pointer argument is held to the pointer and length shapes
+      // (isSizedBufferArg, isSocketAddressArg)
+      "socket", "setsockopt", "bind", "connect", "listen", "accept", "close",
+      "shutdown", "htons", "htonl", "ntohs", "ntohl", "inet_pton", "send",
+      "recv", "read", "write",
+      // what htons and friends expand to (Darwin, glibc)
+      "__builtin_constant_p", "_OSSwapInt16", "_OSSwapInt32", "__bswap_16",
+      "__bswap_32", "__builtin_bswap16", "__builtin_bswap32",
+      "__uint16_identity", "__uint32_identity",
       // Not exit: it runs static destructors while other threads still run.
       // _Exit, like Rust's process::exit, runs no destructors.
       "_Exit",
@@ -1860,6 +1936,11 @@ private:
 
 public:
   BanVisitor(Sema &S) : S(S), Ctx(S.getASTContext()) {}
+  ~BanVisitor() {
+    CStringUses.clear();
+    ArgvIterVars.clear();
+    ArgvSpanVars.clear();
+  }
 
   // A lambda body is its own function and is checked as one.
   bool TraverseLambdaExpr(LambdaExpr *LE) {
@@ -1954,6 +2035,9 @@ public:
   // locks its FILE.
   bool VisitDeclRefExpr(DeclRefExpr *E) {
     checkTrustedMember(E->getDecl(), E->getBeginLoc());
+    if (const auto *VD = dyn_cast<VarDecl>(E->getDecl());
+        VD && ArgvSpanVars.contains(VD))
+      checkArgvSpanUse(E);
     if (isMainArgv(E) && !ArgvBases.count(E))
       ban(S, E->getBeginLoc(), "using main's argv other than as argv[i]",
           "read each argument as argv[i], with i below argc (checked when "
@@ -1987,6 +2071,8 @@ public:
     return true;
   }
   bool VisitCXXReinterpretCastExpr(CXXReinterpretCastExpr *E) {
+    if (SocketAddrOf.contains(E))
+      return true;
     ban(S, E->getBeginLoc(), "reinterpret_cast", "use std::bit_cast on values");
     return true;
   }
@@ -2035,8 +2121,9 @@ public:
     case BO_Sub:
     case BO_AddAssign:
     case BO_SubAssign:
-      if (E->getLHS()->getType()->isPointerType() ||
-          E->getRHS()->getType()->isPointerType())
+      if ((E->getLHS()->getType()->isPointerType() ||
+           E->getRHS()->getType()->isPointerType()) &&
+          !ArgvRanges.contains(E))
         ban(S, E->getOperatorLoc(), "pointer arithmetic",
             "use std::span, a container or an index");
       break;
@@ -2052,17 +2139,23 @@ public:
           "use std::span, a container or an index");
     // A raw pointer to an object has no length and no lifetime the library
     // can see; Safe C++ code borrows with references instead.
-    if (E->getOpcode() == UO_AddrOf && E->getType()->isPointerType())
+    if (E->getOpcode() == UO_AddrOf && E->getType()->isPointerType() &&
+        !SocketAddrOf.contains(E))
       ban(S, E->getOperatorLoc(), "taking the address of an object",
           "use a reference");
     return true;
   }
   // argv[i] in main: checked against argc when it runs. argv itself is used
   // only that way (no copy, no reassignment), so the bound always fits it.
+  // argv[i] is only read: a pointer stored there (argv[1] = s.data()) would
+  // dangle while every later argv[i] is still trusted as a C string.
   llvm::SmallPtrSet<const Expr *, 4> ArgvBases;
   bool VisitArraySubscriptExpr(ArraySubscriptExpr *E) {
     if (isMainArgv(E->getBase())) {
       ArgvBases.insert(E->getBase()->IgnoreParenImpCasts());
+      if (!ReadSubscripts.contains(E))
+        ban(S, E->getBeginLoc(), "changing or binding a reference to argv[i]",
+            "read it into a std::string or std::string_view");
       return true;
     }
     if (const ConstantArrayType *AT = constTable(E, S.Context)) {
@@ -2077,6 +2170,328 @@ public:
         "checked");
     return true;
   }
+  // ---- main's arguments, the environment, files and sockets ----
+  //
+  // main's argv and argc as one range: std::span(argv, argc) and
+  // std::vector<std::string>(argv, argv + argc). The standard gives argv argc
+  // entries, each a C string that lives as long as the program, so the range
+  // is exact as long as main never changes argc or argv (or argv[i], refused
+  // above) and nothing can call main again (refused in VisitCallExpr).
+  std::unique_ptr<ParentMap> PM;
+  const ParentMap &parents() {
+    if (!PM)
+      PM = std::make_unique<ParentMap>(const_cast<Stmt *>(Fn->getBody()));
+    return *PM;
+  }
+  llvm::SmallVector<const DeclRefExpr *, 8> usesOf(const VarDecl *VD,
+                                                   const Stmt *Root) {
+    struct V : RecursiveASTVisitor<V> {
+      const VarDecl *VD;
+      llvm::SmallVector<const DeclRefExpr *, 8> Uses;
+      bool VisitDeclRefExpr(DeclRefExpr *E) {
+        if (E->getDecl() == VD)
+          Uses.push_back(E);
+        return true;
+      }
+    } Vis;
+    Vis.VD = VD;
+    if (Root)
+      Vis.TraverseStmt(const_cast<Stmt *>(Root));
+    return Vis.Uses;
+  }
+  std::optional<bool> MainArgsRead;
+  bool mainArgsOnlyRead() {
+    if (!MainArgsRead) {
+      MainArgsRead = Fn && Fn->isMain() && Fn->getBody() &&
+                     Fn->getNumParams() >= 2;
+      for (unsigned I = 0; I < 2 && *MainArgsRead; ++I)
+        for (const DeclRefExpr *E : usesOf(Fn->getParamDecl(I), Fn->getBody()))
+          if (!onlyReads(S, parents(), E))
+            MainArgsRead = false;
+    }
+    return *MainArgsRead;
+  }
+  static const CXXConstructExpr *argvSpanCtor(const Expr *E) {
+    E = E->IgnoreImplicit();
+    if (const auto *FC = dyn_cast<CXXFunctionalCastExpr>(E))
+      E = FC->getSubExpr()->IgnoreImplicit();
+    const auto *CE = dyn_cast<CXXConstructExpr>(E);
+    if (!CE)
+      return nullptr;
+    if (CE->getNumArgs() == 1 &&
+        CE->getConstructor()->isCopyOrMoveConstructor())
+      return argvSpanCtor(CE->getArg(0));
+    if (CE->getNumArgs() == 2 && stdRecordName(CE->getType()) == "span" &&
+        lifetimes::isMainArgvExpr(CE->getArg(0)) &&
+        lifetimes::isMainArgcExpr(CE->getArg(1)))
+      return CE;
+    return nullptr;
+  }
+  static bool isArgvVectorCtor(const CXXConstructExpr *CE) {
+    if (CE->getNumArgs() != 2 || stdRecordName(CE->getType()) != "vector" ||
+        !lifetimes::isMainArgvRange(CE->getArg(0), CE->getArg(1)))
+      return false;
+    const auto *CTSD = dyn_cast_or_null<ClassTemplateSpecializationDecl>(
+        CE->getType()->getAsCXXRecordDecl());
+    if (!CTSD || CTSD->getTemplateArgs().size() == 0 ||
+        CTSD->getTemplateArgs()[0].getKind() != TemplateArgument::Type)
+      return false;
+    StringRef N = stdRecordName(CTSD->getTemplateArgs()[0].getAsType());
+    return N == "basic_string" || N == "basic_string_view";
+  }
+  // The argv range constructors, whose arguments are not checked further,
+  // and the 'argv + argc' each vector one ends with.
+  llvm::SmallPtrSet<const Expr *, 4> ArgvRanges;
+  bool checkArgvRange(const CXXConstructExpr *CE) {
+    if (argvSpanCtor(CE) != CE && !isArgvVectorCtor(CE))
+      return false;
+    if (!mainArgsOnlyRead())
+      ban(S, CE->getBeginLoc(),
+          "a range over main's argv in a main that changes argc or argv, or "
+          "takes a reference to either",
+          "only read argc and argv; count with a copy of argc");
+    ArgvRanges.insert(CE);
+    for (const Expr *A : CE->arguments()) {
+      const Expr *E = A->IgnoreParenImpCasts();
+      if (const auto *Add = dyn_cast<BinaryOperator>(E)) {
+        ArgvRanges.insert(Add);
+        E = (lifetimes::isMainArgvExpr(Add->getLHS()) ? Add->getLHS()
+                                                      : Add->getRHS())
+                ->IgnoreParenImpCasts();
+      }
+      ArgvBases.insert(E);
+    }
+    return true;
+  }
+  // A local span of argv: its elements are argv[i]. It is only indexed and
+  // read (a[i]), asked its size, or ranged over, since a write through it
+  // (a[0] = s.data()) would leave a dangling pointer in argv.
+  llvm::SmallPtrSet<const Expr *, 4> ArgvSpanRanges;
+  void checkArgvSpanUse(const DeclRefExpr *E) {
+    if (ArgvSpanRanges.contains(E))
+      return;
+    const ParentMap &P = parents();
+    const Stmt *Cur = E, *Up = P.getParent(Cur);
+    while (Up && (isa<ParenExpr>(Up) ||
+                  (isa<ImplicitCastExpr>(Up) &&
+                   cast<ImplicitCastExpr>(Up)->getCastKind() == CK_NoOp))) {
+      Cur = Up;
+      Up = P.getParent(Cur);
+    }
+    if (const auto *OC = dyn_cast_or_null<CXXOperatorCallExpr>(Up);
+        OC && OC->getOperator() == OO_Subscript && OC->getArg(0) == Cur &&
+        ReadSubscripts.contains(OC))
+      return;
+    if (const auto *ME = dyn_cast_or_null<MemberExpr>(Up))
+      if (const auto *MC = dyn_cast_or_null<CXXMemberCallExpr>(P.getParent(ME));
+          MC && MC->getMethodDecl() && MC->getMethodDecl()->getIdentifier() &&
+          llvm::is_contained({StringRef("size"), StringRef("empty")},
+                             MC->getMethodDecl()->getName()))
+        return;
+    ban(S, E->getBeginLoc(),
+        "using a span of main's argv other than reading a[i], size(), empty() "
+        "or a range-for loop",
+        "copy the arguments into a std::vector<std::string> to pass them on");
+  }
+  // for (std::string_view s : std::span(argv, argc)): each *it is argv[i],
+  // and a pointer loop variable holds it for the whole body.
+  void noteArgvRangeFor(const CXXForRangeStmt *St) {
+    const Expr *RI = St->getRangeInit();
+    if (!RI)
+      return;
+    const auto *DRE = dyn_cast<DeclRefExpr>(RI->IgnoreParenImpCasts());
+    const auto *RV = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+    if (RV && ArgvSpanVars.contains(RV))
+      ArgvSpanRanges.insert(DRE);
+    else if (!argvSpanCtor(RI))
+      return;
+    const VarDecl *LV = St->getLoopVariable();
+    QualType T = LV->getType();
+    if (T->isReferenceType() && !T.getNonReferenceType().isConstQualified()) {
+      ban(S, LV->getLocation(),
+          "a non-const reference to an element of main's argv",
+          "take each argument by value or const reference");
+      return;
+    }
+    if (const auto *BS = dyn_cast_or_null<DeclStmt>(St->getBeginStmt()))
+      if (const auto *B = dyn_cast_or_null<VarDecl>(BS->getSingleDecl()))
+        ArgvIterVars.insert(B);
+    if (T.getNonReferenceType()->isPointerType())
+      markCStringUses(LV, St->getBody(), nullptr);
+  }
+  // A pointer local that holds a C string within Scope: every use of it only
+  // reads it and lies in Scope (or in Cond, the if's own test). Its uses in
+  // Scope then count as C strings.
+  bool markCStringUses(const VarDecl *VD, const Stmt *Scope, const Expr *Cond) {
+    if (!Fn || !Fn->getBody() || !Scope)
+      return false;
+    llvm::SmallVector<const DeclRefExpr *, 8> In = usesOf(VD, Scope),
+                                              Test = usesOf(VD, Cond);
+    for (const DeclRefExpr *E : usesOf(VD, Fn->getBody()))
+      if (!onlyReads(S, parents(), E) ||
+          (!llvm::is_contained(In, E) && !llvm::is_contained(Test, E)))
+        return false;
+    CStringUses.insert(In.begin(), In.end());
+    return true;
+  }
+  // if (const char *v = std::getenv("HOME")) { std::string s = v; }: v is not
+  // null in the first branch, and the string lives until the environment
+  // changes, which setenv, putenv and unsetenv do and Safe C++ refuses.
+  // Anywhere else the result may be null.
+  llvm::SmallPtrSet<const Expr *, 2> GetenvConds;
+  static bool isGetenv(const FunctionDecl *FD) {
+    return FD && FD->getIdentifier() && FD->getName() == "getenv" &&
+           !isa<CXXMethodDecl>(FD);
+  }
+  void noteGetenvIf(const IfStmt *St) {
+    const VarDecl *CV = St->getConditionVariable();
+    if (!CV || !CV->getInit() || !CV->getType()->isPointerType())
+      return;
+    const auto *CE = dyn_cast<CallExpr>(CV->getInit()->IgnoreParenImpCasts());
+    if (CE && isGetenv(CE->getDirectCallee()) &&
+        markCStringUses(CV, St->getThen(), St->getCond()))
+      GetenvConds.insert(CE);
+  }
+
+  // A pointer and a length the callee trusts, written as the data() and
+  // size() of one buffer variable: recv(fd, v.data(), v.size(), 0),
+  // in.read(s.data(), s.size()). The other arguments have no side effects and
+  // do not name the buffer, so it is unchanged between the two calls and the
+  // callee's write or read stays inside it. Elements are bytes, so size() is
+  // the length in bytes.
+  llvm::SmallPtrSet<const Expr *, 4> SizedBufferData;
+  static const VarDecl *bufferCallVar(const Expr *E, StringRef Method) {
+    const auto *MC = dyn_cast<CXXMemberCallExpr>(E->IgnoreParenImpCasts());
+    const CXXMethodDecl *MD = MC ? MC->getMethodDecl() : nullptr;
+    if (!MD || !MD->getIdentifier() || MD->getName() != Method ||
+        MC->getNumArgs() != 0)
+      return nullptr;
+    StringRef R = stdRecordName(MD->getParent());
+    if (R != "basic_string" && R != "vector" && R != "array" && R != "span")
+      return nullptr;
+    const auto *DRE = dyn_cast<DeclRefExpr>(
+        MC->getImplicitObjectArgument()->IgnoreParenImpCasts());
+    return DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+  }
+  bool isSizedBufferArg(const FunctionDecl *FD, ArrayRef<const Expr *> Args,
+                        unsigned I, unsigned Shift) {
+    if (!FD->getIdentifier() || I < Shift || I + 1 >= Args.size() ||
+        I + 1 - Shift >= FD->getNumParams() ||
+        !FD->getParamDecl(I + 1 - Shift)->getType()->isIntegerType())
+      return false;
+    StringRef N = FD->getName();
+    if (const auto *MD = dyn_cast<CXXMethodDecl>(FD)) {
+      if (!stdRecordName(MD->getParent()).contains("stream") ||
+          !llvm::is_contained({StringRef("read"), StringRef("readsome"),
+                               StringRef("write"), StringRef("get"),
+                               StringRef("getline")},
+                              N))
+        return false;
+    } else if (!FD->getDeclContext()->getRedeclContext()->isTranslationUnit() ||
+               !llvm::is_contained({StringRef("read"), StringRef("write"),
+                                    StringRef("recv"), StringRef("send")},
+                                   N)) {
+      return false;
+    }
+    const VarDecl *Buf = bufferCallVar(Args[I], "data");
+    if (!Buf || bufferCallVar(Args[I + 1], "size") != Buf)
+      return false;
+    QualType Elt =
+        Args[I]->IgnoreParenImpCasts()->getType()->getPointeeType();
+    bool Byte = (Elt->isAnyCharacterType() &&
+                 S.Context.getTypeSize(Elt) == S.Context.getCharWidth()) ||
+                (Elt->isEnumeralType() && stdRecordName(Elt).empty() &&
+                 Elt->getAsTagDecl()->getIdentifier() &&
+                 Elt->getAsTagDecl()->getName() == "byte" &&
+                 inStd(Elt->getAsTagDecl()));
+    if (!Byte)
+      return false;
+    for (unsigned J = 0; J < Args.size(); ++J)
+      if (J != I && J != I + 1 &&
+          (Args[J]->HasSideEffects(S.Context) || !usesOf(Buf, Args[J]).empty()))
+        return false;
+    SizedBufferData.insert(Args[I]->IgnoreParenImpCasts());
+    return true;
+  }
+
+  // Socket calls that take an object's address and size: setsockopt's option
+  // (&one, sizeof one), bind's and connect's address
+  // (reinterpret_cast<sockaddr *>(&addr), sizeof addr), and inet_pton's
+  // destination (&addr.sin_addr). The kernel reads or writes at most that
+  // many bytes of the named local object during the call.
+  llvm::SmallPtrSet<const Expr *, 4> SocketAddrOf;
+  static const VarDecl *addressedVar(const Expr *E, const UnaryOperator *&AO) {
+    AO = dyn_cast<UnaryOperator>(E->IgnoreParenImpCasts());
+    if (!AO || AO->getOpcode() != UO_AddrOf)
+      return nullptr;
+    const auto *DRE = dyn_cast<DeclRefExpr>(AO->getSubExpr()->IgnoreParens());
+    const auto *VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+    return VD && !VD->getType()->isReferenceType() ? VD : nullptr;
+  }
+  static bool isSizeofVar(const Expr *E, const VarDecl *VD) {
+    const auto *U = dyn_cast<UnaryExprOrTypeTraitExpr>(E->IgnoreParenImpCasts());
+    if (!U || U->getKind() != UETT_SizeOf)
+      return false;
+    if (U->isArgumentType())
+      return U->getArgumentType().getCanonicalType().getUnqualifiedType() ==
+             VD->getType().getCanonicalType().getUnqualifiedType();
+    const auto *DRE =
+        dyn_cast<DeclRefExpr>(U->getArgumentExpr()->IgnoreParens());
+    return DRE && DRE->getDecl() == VD;
+  }
+  bool isSocketObjectArg(const FunctionDecl *FD, ArrayRef<const Expr *> Args,
+                         unsigned I) {
+    if (!FD->getIdentifier() || isa<CXXMethodDecl>(FD) ||
+        !FD->getDeclContext()->getRedeclContext()->isTranslationUnit())
+      return false;
+    StringRef N = FD->getName();
+    const UnaryOperator *AO = nullptr;
+    if (N == "setsockopt" && I == 3 && Args.size() == 5) {
+      const VarDecl *VD = addressedVar(Args[3], AO);
+      if (!VD || !VD->getType()->isIntegerType() || !isSizeofVar(Args[4], VD))
+        return false;
+    } else if ((N == "bind" || N == "connect") && I == 1 && Args.size() == 3) {
+      const auto *RC =
+          dyn_cast<CXXReinterpretCastExpr>(Args[1]->IgnoreParenImpCasts());
+      if (!RC || !RC->getType()->isPointerType() ||
+          !RC->getType()->getPointeeType()->getAsRecordDecl() ||
+          !RC->getType()->getPointeeType()->getAsRecordDecl()->getIdentifier() ||
+          RC->getType()->getPointeeType()->getAsRecordDecl()->getName() !=
+              "sockaddr")
+        return false;
+      const VarDecl *VD = addressedVar(RC->getSubExpr(), AO);
+      const RecordDecl *RD = VD ? VD->getType()->getAsRecordDecl() : nullptr;
+      if (!RD || !RD->getIdentifier() ||
+          !llvm::is_contained({StringRef("sockaddr_in"),
+                               StringRef("sockaddr_in6"),
+                               StringRef("sockaddr_un"),
+                               StringRef("sockaddr_storage")},
+                              RD->getName()) ||
+          !isSizeofVar(Args[2], VD))
+        return false;
+      SocketAddrOf.insert(RC);
+    } else if (N == "inet_pton" && I == 2 && Args.size() == 3) {
+      // AF_INET writes 4 bytes, AF_INET6 16, any other family none.
+      AO = dyn_cast<UnaryOperator>(Args[2]->IgnoreParenImpCasts());
+      const auto *ME = AO && AO->getOpcode() == UO_AddrOf
+                           ? dyn_cast<MemberExpr>(AO->getSubExpr()->IgnoreParens())
+                           : nullptr;
+      if (!ME || ME->isArrow() ||
+          !isa<DeclRefExpr>(ME->getBase()->IgnoreParenImpCasts()) ||
+          ME->getType()->isIncompleteType())
+        return false;
+      uint64_t Size = S.Context.getTypeSizeInChars(ME->getType()).getQuantity();
+      std::optional<llvm::APSInt> AF =
+          Args[0]->getIntegerConstantExpr(S.Context);
+      if (Size < 16 && !(Size >= 4 && AF && *AF == 2))
+        return false;
+    } else {
+      return false;
+    }
+    SocketAddrOf.insert(AO);
+    return true;
+  }
+
   // Two handlers can name one thrown object (throw; caught again), so a
   // handler may not change it: views into it then last as long as the
   // handler.
@@ -2251,6 +2666,9 @@ public:
   }
 
   bool VisitVarDecl(VarDecl *VD) {
+    if (VD->isLocalVarDecl() && !VD->isStaticLocal() && VD->getInit() &&
+        !VD->getType()->isReferenceType() && argvSpanCtor(VD->getInit()))
+      ArgvSpanVars.insert(VD);
     if (isNamedLambda(VD))
       return true;
     if (hasAliasUnsafeCallableArg(VD->getType()))
@@ -2516,6 +2934,7 @@ public:
       HarmlessTemps.insert(tempCore(E));
   }
   bool VisitIfStmt(IfStmt *St) {
+    noteGetenvIf(St);
     noteDiscarded(St->getThen());
     noteDiscarded(St->getElse());
     return true;
@@ -2526,6 +2945,7 @@ public:
     return true;
   }
   bool VisitCXXForRangeStmt(CXXForRangeStmt *St) {
+    noteArgvRangeFor(St);
     noteDiscarded(St->getBody());
     return true;
   }
@@ -3100,8 +3520,33 @@ public:
     return FD->getIdentifier() && isAllowedLibraryFunctionName(FD->getName());
   }
 
+  // A directory iterator is an input range over an open directory: ++ reads
+  // the next entry into the one *it refers to, and *it on the end iterator
+  // is not checked. Only a range-for loop, which stops at the end and whose
+  // variable is gone before the next ++, uses one.
+  static bool isDirectoryIterator(StringRef N) {
+    return N == "directory_iterator" || N == "recursive_directory_iterator";
+  }
+  void checkDirectoryIteratorUse(const FunctionDecl *FD,
+                                 ArrayRef<const Expr *> Args,
+                                 SourceLocation Loc) {
+    const auto *Ctor = dyn_cast<CXXConstructorDecl>(FD);
+    bool Own = Ctor && isDirectoryIterator(stdRecordName(Ctor->getParent()));
+    if (Own && !Ctor->isCopyOrMoveConstructor())
+      return;
+    bool Uses = Own || llvm::any_of(Args, [](const Expr *A) {
+                  return isDirectoryIterator(stdRecordName(A->getType()));
+                });
+    if (const auto *MC = dyn_cast_or_null<CXXMemberCallExpr>(CurCall))
+      Uses |= isDirectoryIterator(stdRecordName(MC->getObjectType()));
+    if (Uses)
+      ban(S, Loc, "using a directory iterator other than as a range-for range",
+          "write for (const auto &e : std::filesystem::directory_iterator(dir))");
+  }
+
   void checkArgs(const FunctionDecl *FD, ArrayRef<const Expr *> Args,
                  unsigned Shift, SourceLocation Loc) {
+    checkDirectoryIteratorUse(FD, Args, Loc);
     if (inStd(FD))
       checkLibraryPointerArgs(FD, Args, Shift);
     checkArgsRest(FD, Args, Shift, Loc);
@@ -3259,6 +3704,8 @@ public:
                      R.contains("stream") || R == "char_traits" ||
                      R.ends_with("_error") || R.ends_with("exception") ||
                      R == "invalid_argument" || R == "out_of_range" ||
+                     // A path copies a C string; an array is checked below.
+                     R == "path" ||
                      // Its constructor is consteval: the argument is a
                      // constant expression, so a literal in static storage.
                      R == "basic_format_string";
@@ -3287,6 +3734,14 @@ public:
                 "string; copy it into a std::string");
         }
     }
+    // A path reads a char array up to its terminator, whatever its bound.
+    if (const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+        MD && stdRecordName(MD->getParent()) == "path")
+      for (unsigned I = Shift; I < Args.size(); ++I)
+        if (Args[I]->getType()->isArrayType() && !isTerminatedArray(Args[I]))
+          ban(S, Args[I]->getBeginLoc(),
+              "a char array that may lack a terminator handed to std::filesystem::path",
+              "pass a string literal or a std::string");
     // std::inserter(v, pos) inserts at a position nothing checks, and
     // v.end() as pos overlaps v itself: refused, like insert at an iterator.
     if (calledName(FD) == "inserter" ||
@@ -3367,7 +3822,7 @@ public:
       StringRef N = calledName(FD);
       const auto *MD = dyn_cast<CXXMethodDecl>(FD);
       bool StringData = MD && stdRecordName(MD->getParent()) == "basic_string";
-      if (!StringData &&
+      if (!StringData && !SizedBufferData.contains(CurCall) &&
           (N == "data" || N == "cdata" || N == "begin" || N == "end" ||
            N == "cbegin" || N == "cend" || N == "rbegin" || N == "rend"))
         ban(S, Loc, "a raw pointer from data(), begin() or end()",
@@ -3789,11 +4244,14 @@ public:
                 ->getType()
                 ->getPointeeType()
                 ->isPointerType()) ||
-           (FD->getIdentifier() && FD->getName() == "time")))
+           (FD->getIdentifier() &&
+            (FD->getName() == "time" || FD->getName() == "accept"))))
         continue;
       if (!HasLength && isTerminatedString(Arg))
         continue;
       if (isArrayPrefixView(FD, Args, I))
+        continue;
+      if (isSizedBufferArg(FD, Args, I, Shift) || isSocketObjectArg(FD, Args, I))
         continue;
       S.Diag(Arg->getBeginLoc(), diag::err_safe_cxx_unchecked_pointer_arg)
           << FD << HasLength;
@@ -3888,6 +4346,17 @@ public:
           "a result of " + AlgName.str() +
               " that holds an __unsafe class object",
           "keep the state in a variable the callable captures by reference");
+    // The argv rules trust that main was called by the runtime, with argv
+    // holding argc C strings.
+    if (FD->isMain())
+      ban(S, CE->getBeginLoc(), "calling main",
+          "move its body into a function main and you both call");
+    if (isGetenv(FD) && !GetenvConds.contains(CE))
+      ban(S, CE->getBeginLoc(),
+          "std::getenv other than as an if condition variable used only in "
+          "the first branch",
+          "write if (const char *v = std::getenv(\"NAME\")) { std::string s = v; "
+          "}; the result may be null");
     unsigned Shift = 0;
     if (isa<CXXOperatorCallExpr>(CE))
       if (const auto *MD = dyn_cast<CXXMethodDecl>(FD);
@@ -3904,6 +4373,8 @@ public:
     checkUnsafeBufferUsageCallee(CE->getConstructor(), CE->getBeginLoc());
     if (!SeenConstructs.insert(CE).second)
       return true;
+    if (checkArgvRange(CE))
+      return true;
     if (!CE->getConstructor()->isCopyOrMoveConstructor())
       checkBorrowTemporary(CE);
     SmallVector<const Expr *, 4> Args(CE->arguments());
@@ -3915,14 +4386,18 @@ public:
   }
 };
 
-// Null smart pointers and empty optionals, on local variables. A local
+// Null smart pointers, empty optionals and std::expected holding an error, on
+// local variables. A local
 // becomes possibly null only through something visible (default
 // construction, nullptr or nullopt, reset(), release()); a check (if (p),
 // if (!p) return;, p != nullptr, o.has_value()) makes it non-null again on
 // that path. Dereferencing one that may be null is an error. Everything else
 // (parameters, fields, what a function returns) is taken as non-null here:
 // the run-time null trap still stops those, so this check only moves the
-// obvious mistakes to compile time, at no run-time cost.
+// obvious mistakes to compile time, at no run-time cost. std::expected is the
+// exception: it exists to come back from calls that may fail, so one from a
+// call, std::unexpected or anything but a plain value may hold an error until
+// checked (if (e), e.has_value()); e.value() stays allowed (it throws).
 class NullChecker {
   Sema &S;
   AnalysisDeclContext &AC;
@@ -3932,7 +4407,42 @@ class NullChecker {
 
   static bool isNullableType(QualType T) {
     StringRef N = stdRecordName(T);
-    return N == "unique_ptr" || N == "shared_ptr" || N == "optional";
+    return N == "unique_ptr" || N == "shared_ptr" || N == "optional" ||
+           N == "expected";
+  }
+  static bool isExpected(const VarDecl *VD) {
+    return stdRecordName(VD->getType()) == "expected";
+  }
+  // Whether an expression of std::expected type may hold an error.
+  std::variant<bool, unsigned> classifyExpected(const Expr *E,
+                                                const llvm::BitVector &St) {
+    for (;;) {
+      E = E->IgnoreParenImpCasts();
+      if (const auto *M = dyn_cast<MaterializeTemporaryExpr>(E))
+        E = M->getSubExpr();
+      else if (const auto *B = dyn_cast<CXXBindTemporaryExpr>(E))
+        E = B->getSubExpr();
+      else if (const auto *F = dyn_cast<CXXFunctionalCastExpr>(E))
+        E = F->getSubExpr();
+      else
+        break;
+    }
+    if (const auto *CE = dyn_cast<CXXConstructExpr>(E)) {
+      if (CE->getNumArgs() == 0)
+        return false; // holds a value-initialized T
+      const Expr *A = CE->getArg(0);
+      StringRef N = stdRecordName(A->getType());
+      if (N == "unexpected" || N == "unexpect_t")
+        return true;
+      if (N == "expected")
+        return classifyExpected(A, St);
+      return false; // built from a value, or std::in_place
+    }
+    if (const auto *DRE = dyn_cast<DeclRefExpr>(E))
+      if (auto I = var(DRE))
+        return *I < St.size() ? std::variant<bool, unsigned>(*I)
+                              : std::variant<bool, unsigned>(true);
+    return true; // a call's result, or anything else: may hold an error
   }
   std::optional<unsigned> var(const Expr *E) {
     const auto *DRE =
@@ -3951,6 +4461,10 @@ class NullChecker {
   std::variant<bool, unsigned> classify(const Expr *E,
                                         const llvm::BitVector &St) {
     if (!E)
+      return true;
+    if (stdRecordName(E->getType()) == "expected")
+      return classifyExpected(E, St);
+    if (stdRecordName(E->getType()) == "unexpected")
       return true;
     E = E->IgnoreImplicit();
     // reset() is reset(pointer = nullptr).
@@ -4013,9 +4527,13 @@ class NullChecker {
                    St[*I] && Report && Reported.insert(Vars[*I]).second)
             ban(S, OC->getBeginLoc(),
                 ("dereferencing '" + Vars[*I]->getName().str() +
-                 "', which may be null here")
+                 (isExpected(Vars[*I]) ? "', which may hold an error here"
+                                       : "', which may be null here"))
                     .c_str(),
-                "check it first (if (p)), or give it a value");
+                isExpected(Vars[*I])
+                    ? "check it first (if (e)), or use e.value(), which "
+                      "throws on an error"
+                    : "check it first (if (p)), or give it a value");
         }
       // p.operator=(q) is p = q.
       if (const auto *MC = dyn_cast<CXXMemberCallExpr>(St0))
@@ -4041,7 +4559,7 @@ class NullChecker {
             else if (N == "reset" || N == "emplace")
               St[*I] = false;
             else if (N == "swap")
-              St[*I] = false;
+              St[*I] = isExpected(Vars[*I]);
           }
     }
   }

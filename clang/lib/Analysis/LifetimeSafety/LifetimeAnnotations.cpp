@@ -1344,6 +1344,12 @@ bool isLibraryIteratorType(QualType T) {
   const auto *RD = T.getNonReferenceType()->getAsCXXRecordDecl();
   if (!RD || !RD->getIdentifier())
     return false;
+  // A directory iterator owns its state (a shared_ptr to the open directory)
+  // and borrows nothing: it is an input range, not a position in a container.
+  // Safe C++ allows it only as a range-for range (SemaSafeCXX).
+  if (RD->getName() == "directory_iterator" ||
+      RD->getName() == "recursive_directory_iterator")
+    return false;
   // The standard's iterator classes are named ...iterator; so is every
   // library's own iterator class in std (vector's, map's, list's).
   if (inStdNamespace(RD) && RD->getName().contains("iter"))
@@ -1704,4 +1710,26 @@ bool isInPlaceTransform(const FunctionDecl *FD,
   return false;
 }
 
+} // namespace clang::lifetimes
+
+namespace clang::lifetimes {
+static const ParmVarDecl *mainParam(const Expr *E, unsigned Index) {
+  const auto *DRE = dyn_cast<DeclRefExpr>(E->IgnoreParenImpCasts());
+  const auto *P = DRE ? dyn_cast<ParmVarDecl>(DRE->getDecl()) : nullptr;
+  const auto *FD = P ? dyn_cast<FunctionDecl>(P->getDeclContext()) : nullptr;
+  if (!FD || !FD->isMain() || FD->getNumParams() < 2 ||
+      !FD->getParamDecl(0)->getType()->isIntegerType() ||
+      P->getFunctionScopeIndex() != Index)
+    return nullptr;
+  return P;
+}
+bool isMainArgvExpr(const Expr *E) { return mainParam(E, 1); }
+bool isMainArgcExpr(const Expr *E) { return mainParam(E, 0); }
+bool isMainArgvRange(const Expr *First, const Expr *Last) {
+  const auto *Add = dyn_cast<BinaryOperator>(Last->IgnoreParenImpCasts());
+  if (!isMainArgvExpr(First) || !Add || Add->getOpcode() != BO_Add)
+    return false;
+  return (isMainArgvExpr(Add->getLHS()) && isMainArgcExpr(Add->getRHS())) ||
+         (isMainArgcExpr(Add->getLHS()) && isMainArgvExpr(Add->getRHS()));
+}
 } // namespace clang::lifetimes

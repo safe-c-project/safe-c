@@ -818,6 +818,11 @@ void FactsGenerator::handleSafeCXXCallArgs(const Expr *Call,
   using K = SafeCXXCallFact::ArgKind;
   if (isSafeCXXOwnerReplace(FD))
     return;
+  // vector<string>(argv, argv + argc): the two ends of main's argument array,
+  // only read. Its pointers are not library iterators, so nothing pairs them.
+  if (isa<CXXConstructExpr>(Call) && Args.size() == 2 &&
+      isMainArgvRange(Args[0], Args[1]))
+    return;
   const auto *MD = dyn_cast<CXXMethodDecl>(FD);
   bool Library = isInStlNamespace(FD);
   llvm::SmallVector<SafeCXXCallFact::Arg, 4> Out;
@@ -3297,6 +3302,19 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
       }
       return;
     }
+    // A named lambda that captures by reference is a struct of references:
+    // its result may borrow what the captures name (auto f = [&] { return
+    // v[0]; }; int &r = f();), not only the closure object, which the
+    // ordinary rules below add.
+    if (I == 0 && SafeCXX && hasImplicitObjectArg(*FD) &&
+        isSafeCXXBorrowingClosure(cast<CXXMethodDecl>(FD)->getParent()))
+      if (OriginList *Caps =
+              Args[0]->isGLValue() ? ArgList->peelOuterOrigin() : ArgList) {
+        CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+            CallList->getOuterOriginID(), Caps->getOuterOriginID(), KillSrc,
+            /*Interior=*/true, nullptr, /*AnyDepth=*/true));
+        KillSrc = false;
+      }
     bool ShouldTrackArg = getTrackedArgInfo(FD, Args, I).has_value();
     if (IsGslConstruction) {
       // TODO: document with code example.

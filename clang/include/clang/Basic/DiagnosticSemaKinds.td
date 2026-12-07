@@ -11208,7 +11208,8 @@ def err_safe_cxx_use_after_move : Error<
 def note_safe_cxx_moved_here : Note<"moved from here">;
 def err_safe_cxx_unchecked_pointer_arg : Error<
   "raw pointer passed to unchecked library function %0; only a string literal "
-  "or a std::string's c_str() can be passed%select{|, and not with a length}1">;
+  "or a std::string's c_str() can be passed%select{|, and not with a length; "
+  "a byte buffer goes as x.data(), x.size() of one variable x}1">;
 def err_lifetime_params_duplicate : Error<
   "duplicate lifetime parameter %0">;
 def err_lifetime_field_no_params : Error<
