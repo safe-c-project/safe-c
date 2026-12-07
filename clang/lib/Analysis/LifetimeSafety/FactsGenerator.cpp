@@ -1854,7 +1854,8 @@ bool FactsGenerator::escapesViaReturn(OriginID OID) const {
 
 // Whether destroying an object of type Ty may read the borrows it holds: a
 // non-trivial destructor other than an owner's, or (Safe C++) a container or
-// smart pointer of __unsafe class objects, which runs theirs.
+// smart pointer of __unsafe class objects whose destructor does something,
+// which runs theirs (one with a trivial destructor reads nothing).
 bool FactsGenerator::destructorMayUseBorrows(QualType Ty) const {
   QualType Base = AC.getASTContext().getBaseElementType(Ty);
   QualType Elem = getSafeCXXContainedView(Base);
@@ -1862,7 +1863,8 @@ bool FactsGenerator::destructorMayUseBorrows(QualType Ty) const {
          Ty.isDestructedType() == QualType::DK_cxx_destructor &&
          (!isGslOwnerType(Base) ||
           (!Elem.isNull() &&
-           isSafeCXXTrustedClass(Elem->getAsCXXRecordDecl())));
+           isSafeCXXTrustedClass(Elem->getAsCXXRecordDecl()) &&
+           Elem.isDestructedType() != QualType::DK_none));
 }
 
 void FactsGenerator::handleLifetimeEnds(const CFGLifetimeEnds &LifetimeEnds) {
@@ -2200,10 +2202,11 @@ void FactsGenerator::handleInvalidatingCall(const Expr *Call,
       }
     }
     // std::begin(v) is v.begin(): it takes v by non-const reference only to
-    // hand back a mutable iterator.
+    // hand back a mutable iterator; std::as_const(v) only adds const.
     if (!MD && isInStlNamespace(FD) && FD->getIdentifier() &&
         llvm::is_contained({"begin", "end", "rbegin", "rend", "cbegin", "cend",
-                            "crbegin", "crend", "size", "ssize", "empty"},
+                            "crbegin", "crend", "size", "ssize", "empty",
+                            "as_const"},
                            FD->getName()))
       return;
     // ranges::transform(X, X.begin(), op) only assigns X's elements, through
@@ -2669,23 +2672,42 @@ void FactsGenerator::handleSafeCXXViewContainerCall(
   }
   if (Step == ViewContainerStep::Add) {
     // A callable the algorithm takes by value is copied into its parameter,
-    // which dies when the call returns. What it returns may point into its
-    // own state (a by-value capture, a functor's member, what a std::function
-    // holds), and generate and an in-place transform store that in the
-    // elements. That loan is on the parameter, so it ends with the call.
+    // which dies when the call returns. Its own state (a by-value capture, a
+    // functor's member, what a std::function holds) can be lent to the
+    // elements as a direct call g(x) lends g's: through a non-const reference
+    // parameter, or through what it returns (generate). That loan is on the
+    // parameter, so it ends with the call. std::ref(g) lends g itself, which
+    // the reference_wrapper's origins already carry.
     StringRef AlgName = libraryAlgorithmName(FD);
     bool ResultIntoElements =
         AlgName == "generate" || AlgName == "generate_n" ||
         (AlgName == "transform" && isInPlaceTransformCall(FD, Args));
+    // Whether argument J is a callable whose calls may put borrows into the
+    // elements.
+    auto CallableLends = [&](unsigned J) {
+      const ParmVarDecl *P = getParamForArg(*FD, J);
+      if (AlgName.empty() || !P)
+        return false;
+      QualType T = P->getType().getNonReferenceType();
+      if (callableMayWriteArgs(T))
+        return true;
+      const auto *RD = T->getAsCXXRecordDecl();
+      return ResultIntoElements && RD &&
+             (RD->isLambda() || isStdCallableWrapperType(RD) ||
+              !RD->lookup(
+                     AC.getASTContext().DeclarationNames.getCXXOperatorName(
+                         OO_Call))
+                   .empty());
+    };
     llvm::SmallVector<const ParmVarDecl *, 2> CopiedCallables;
     auto LendCallableCopy = [&](OriginList *Dst, unsigned J) {
       const ParmVarDecl *P = getParamForArg(*FD, J);
-      if (!ResultIntoElements || !P || P->getType()->isReferenceType())
+      if (!P || P->getType()->isReferenceType() || !CallableLends(J))
         return;
       const auto *RD = P->getType()->getAsCXXRecordDecl();
-      // An empty class (a lambda without captures) has no state to lend, and
-      // one holding only references (a lambda capturing by reference) lends
-      // what they refer to, which its origins carry.
+      // An empty class (std::identity, a lambda without captures) has no
+      // state to lend, and one holding only references (a lambda capturing
+      // by reference) lends what they refer to, which its origins carry.
       if (!RD || RD->isEmpty() ||
           (RD->getIdentifier() && RD->getName() == "reference_wrapper"))
         return;
@@ -2693,11 +2715,6 @@ void FactsGenerator::handleSafeCXXViewContainerCall(
           llvm::all_of(RD->fields(), [](const FieldDecl *F) {
             return F->getType()->isReferenceType();
           }))
-        return;
-      if (!RD->isLambda() && !isStdCallableWrapperType(RD) &&
-          RD->lookup(
-                AC.getASTContext().DeclarationNames.getCXXOperatorName(OO_Call))
-              .empty())
         return;
       OriginID O = FactMgr.getOriginMgr().createDetachedOrigin(Args[J]);
       const Loan *L = FactMgr.getLoanMgr().createLoan(AccessPath(P), Args[J]);
@@ -2707,6 +2724,12 @@ void FactsGenerator::handleSafeCXXViewContainerCall(
           nullptr, /*AnyDepth=*/true));
       if (!llvm::is_contained(CopiedCallables, P))
         CopiedCallables.push_back(P);
+    };
+    // After every flow of the call, so its own uses of the elements are fine.
+    auto ExpireCallableCopies = [&] {
+      for (const ParmVarDecl *P : CopiedCallables)
+        CurrentBlockFacts.push_back(
+            FactMgr.createFact<ExpireFact>(AccessPath(P), Call->getEndLoc()));
     };
     for (unsigned I = 0; I < Args.size(); ++I) {
       if (!IsTarget(I))
@@ -2731,38 +2754,38 @@ void FactsGenerator::handleSafeCXXViewContainerCall(
     // ranges::for_each(X, f) does: if f may take one by non-const reference,
     // X's elements borrow what f lends. Sema allows such a call only on a
     // container variable X (no span, no reference), which the begin() names.
-    if (!libraryAlgorithmName(FD).empty() && algorithmWritesInputs(FD, Args)) {
-      llvm::SmallVector<LibraryParam, 8> Roles = getLibraryParamRoles(FD);
-      for (unsigned I = 0; I < Args.size(); ++I) {
-        const ParmVarDecl *P = getParamForArg(*FD, I);
-        if (!P || P->getFunctionScopeIndex() >= Roles.size() ||
-            Roles[P->getFunctionScopeIndex()].Role !=
-                LibraryParamRole::RangeBegin)
-          continue;
-        const Expr *X = rangeBaseExpr(Args[I]);
-        for (const auto *ICE = dyn_cast_or_null<ImplicitCastExpr>(X);
-             ICE && ICE->getCastKind() == CK_NoOp;
-             ICE = dyn_cast<ImplicitCastExpr>(X))
-          X = ICE->getSubExpr();
-        if (!X || !IsContainer(X) || !X->isGLValue())
-          continue;
-        OriginList *Dst = getOriginsList(*X);
-        Dst = Dst ? viewLevels(Dst, ELen) : nullptr;
-        if (!Dst)
-          continue;
-        size_t Before = CurrentBlockFacts.size();
-        for (unsigned J = 0; J < Args.size(); ++J)
-          if (getParamForArg(*FD, J) &&
-              callableMayWriteArgs(Args[J]->getType()))
-            FlowFrom(Dst, J);
-        if (CurrentBlockFacts.size() != Before)
-          invalidateViewContainer(X, Call);
-      }
+    if (libraryAlgorithmName(FD).empty() || !algorithmWritesInputs(FD, Args)) {
+      ExpireCallableCopies();
+      return;
     }
-    // After every flow of the call, so its own uses of the elements are fine.
-    for (const ParmVarDecl *P : CopiedCallables)
-      CurrentBlockFacts.push_back(
-          FactMgr.createFact<ExpireFact>(AccessPath(P), Call->getEndLoc()));
+    llvm::SmallVector<LibraryParam, 8> Roles = getLibraryParamRoles(FD);
+    for (unsigned I = 0; I < Args.size(); ++I) {
+      const ParmVarDecl *P = getParamForArg(*FD, I);
+      if (!P || P->getFunctionScopeIndex() >= Roles.size() ||
+          Roles[P->getFunctionScopeIndex()].Role !=
+              LibraryParamRole::RangeBegin)
+        continue;
+      const Expr *X = rangeBaseExpr(Args[I]);
+      for (const auto *ICE = dyn_cast_or_null<ImplicitCastExpr>(X);
+           ICE && ICE->getCastKind() == CK_NoOp;
+           ICE = dyn_cast<ImplicitCastExpr>(X))
+        X = ICE->getSubExpr();
+      if (!X || !IsContainer(X) || !X->isGLValue())
+        continue;
+      OriginList *Dst = getOriginsList(*X);
+      Dst = Dst ? viewLevels(Dst, ELen) : nullptr;
+      if (!Dst)
+        continue;
+      size_t Before = CurrentBlockFacts.size();
+      for (unsigned J = 0; J < Args.size(); ++J)
+        if (CallableLends(J)) {
+          FlowFrom(Dst, J);
+          LendCallableCopy(Dst, J);
+        }
+      if (CurrentBlockFacts.size() != Before)
+        invalidateViewContainer(X, Call);
+    }
+    ExpireCallableCopies();
     return;
   }
   // The result: a container the call builds or returns, or an element, a
