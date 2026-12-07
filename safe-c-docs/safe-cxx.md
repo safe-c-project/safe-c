@@ -146,6 +146,26 @@ as one value that borrows everything any element borrows:
 - A view class may not hold a span or iterator over views as a field: a field carries one borrow, and those carry two.
 - Assigning a view variable ends references to it (`const std::string_view &r = sv; sv = s;` ends `r`).
 
+### Your own containers
+
+A container library of your own is trusted the way libc++ is when it is included as a system header (`-isystem`).
+Mark each container `[[gsl::Owner]]`; nothing else changes in the library. Its own code (raw storage, destructor, copies,
+`swap`) is not checked, as with `std::vector`. The code that uses it is:
+
+- A method that returns a reference or view borrows the object (`int &r = v[0];`), shared if the method is const. A free
+  function of the library that takes the container borrows from it.
+- A non-const call ends borrows into the container, except a method with a const twin of the same name and parameters
+  (`operator[]`, `front`, `begin`), which only hands out what is inside. Two references from `v[0]` and `v[1]` are fine.
+- A raw pointer from any of its methods is refused (`*v.end()`, `v.find(x)`, `v.data()`): it may point one past the last
+  element. A range-for loop over the container is allowed even when `begin()` returns `T*`, since the loop stops at
+  `end()` and the container cannot change during it. Use range-for, an index, or a method that returns a reference.
+- Fields, private bases and member pointers stay out of reach, and an explicit specialization of a member is refused.
+- A free function of the library that takes a raw pointer (`sort(a.begin(), b.end())`) stays refused.
+- Such a container is not given to a thread: the library may share an allocator between threads.
+
+The library answers for its own code: a method with a const twin must not move the elements, and indexing must check
+its bounds.
+
 ### Threads
 
 Threads are `std::jthread`, which needs libc++ 20 or later (Xcode 16's libc++ has none). A thread receives only what it owns. To share data between threads, use one of these:

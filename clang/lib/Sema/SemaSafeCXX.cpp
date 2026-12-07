@@ -290,6 +290,32 @@ static bool inStd(const Decl *D) {
   return false;
 }
 
+static bool isStdUtilityThatIgnoresRanges(const FunctionDecl *FD) {
+  StringRef N = calledName(FD);
+  if (isa<CXXMethodDecl>(FD))
+    return false;
+  if (FD->getNumParams() == 1)
+    return N == "move" || N == "forward" || N == "as_const";
+  return FD->getNumParams() == 2 && (N == "swap" || N == "exchange");
+}
+
+// A free function of a trusted container library (hxswap(a, b) on two
+// hxvectors): trusted like the class it works on. One taking a raw pointer
+// stays refused, as its range could be anything (hxsort(a.begin(), b.end())).
+static bool isOwnerLibraryFunction(const FunctionDecl *FD) {
+  if (isa<CXXMethodDecl>(FD) || inStd(FD) || FD->isExternC() ||
+      FD->getReturnType()->isPointerType())
+    return false;
+  bool TakesOwner = false;
+  for (const ParmVarDecl *P : FD->parameters()) {
+    QualType T = P->getType().getNonReferenceType();
+    if (T->isPointerType() || T->isArrayType())
+      return false;
+    TakesOwner |= lifetimes::isSafeCXXSystemOwnerClass(T->getAsCXXRecordDecl());
+  }
+  return TakesOwner;
+}
+
 static StringRef stdRecordName(const CXXRecordDecl *RD) {
   return RD && inStd(RD) && RD->getIdentifier() ? RD->getName() : StringRef();
 }
@@ -2479,6 +2505,8 @@ public:
           }
       return N.empty() || isAllowedStdType(N);
     }
+    if (isOwnerLibraryFunction(FD))
+      return true;
     return FD->getIdentifier() && isAllowedLibraryFunctionName(FD->getName());
   }
 
@@ -2729,6 +2757,17 @@ public:
          })))
       ban(S, Loc, "std::bit_cast to or from a type with pointers",
           "bit cast only plain data");
+    // A trusted owner class of our own hands out raw pointers as iterators
+    // (T* begin()), and any method of it may return end() or spare capacity.
+    // A range-for over it is fine: its begin() and end() calls are implicit
+    // and never reach here, and the loop stops at end().
+    if (const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+        MD && lifetimes::isSafeCXXSystemOwnerClass(MD->getParent()) &&
+        FD->getReturnType()->isPointerType() &&
+        !FD->getReturnType()->isFunctionPointerType())
+      ban(S, Loc, "a raw pointer from a [[gsl::Owner]] class's method",
+          "it may point one past the last element; use a range-for loop, "
+          "an index or a method that returns a reference");
     // A pointer from data(), begin() or end() has no bounds the library or
     // the checker can see: end() is one past the last element and data() of
     // an empty container may point at spare capacity.
@@ -2849,8 +2888,9 @@ public:
       }
     }
     // A library algorithm trusts a range's begin() and end() to be one
-    // range; a class of our own could return two members'.
-    if (inStd(FD))
+    // range; a class of our own could return two members'. std::move and
+    // friends never call begin().
+    if (inStd(FD) && !isStdUtilityThatIgnoresRanges(FD))
       for (unsigned I = 0; I < Args.size(); ++I)
         if (const auto *RD =
                 Args[I]->getType().getNonReferenceType()->getAsCXXRecordDecl();

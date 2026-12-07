@@ -279,6 +279,11 @@ bool safeCXXResultBorrowsViewTargets(const FunctionDecl *FD);
 // through its template arguments.
 bool isSafeCXXOwnerClass(const CXXRecordDecl *RD);
 
+// Safe C++: an owner class declared in a system header outside std (a third
+// party container library included with -isystem). Its own code is trusted
+// like the standard library; checked code that uses it is not.
+bool isSafeCXXSystemOwnerClass(const CXXRecordDecl *RD);
+
 // Returns true if the function destroys its first argument
 // (e.g., destructors via implicit 'this', std::destroy_at).
 bool destructsFirstArg(const FunctionDecl &FD);

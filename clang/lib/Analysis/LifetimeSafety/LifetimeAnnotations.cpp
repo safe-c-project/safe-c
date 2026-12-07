@@ -463,6 +463,12 @@ bool isSafeCXXOwnerClass(const CXXRecordDecl *RD) {
          RD->hasAttr<OwnerAttr>() && !isInStlNamespace(RD);
 }
 
+bool isSafeCXXSystemOwnerClass(const CXXRecordDecl *RD) {
+  return isSafeCXXOwnerClass(RD) &&
+         RD->getASTContext().getSourceManager().isInSystemHeader(
+             RD->getLocation());
+}
+
 bool paramIsLifetimeBound(const ParmVarDecl &PVD) {
   if (PVD.hasAttr<LifetimeBoundAttr>())
     return true;
@@ -818,11 +824,12 @@ bool isUniquePtrRelease(const CXXMethodDecl &MD) {
 }
 
 // A non-const method of a [[gsl::Owner]] class of our own that only hands
-// out what is inside, as operator[], begin() and find() do: '__unsafe' (its
-// author answers for it, as for the rest of its body), a borrow of the object
-// ([[clang::lifetimebound]] on this), and a const twin with the same name and
-// parameters. The twin is what tells it from push_back or emplace_back, which
-// also return a borrow but change the object and have no const version.
+// out what is inside, as operator[], begin() and find() do: '__unsafe' or in
+// a system header (its author answers for it, as for the rest of its body),
+// a borrow of the object ([[clang::lifetimebound]] on this, or elided), and
+// a const twin with the same name and parameters. The twin is what tells it
+// from push_back or emplace_back, which also return a borrow but change the
+// object and have no const version.
 static bool hasConstTwin(const CXXMethodDecl &MD) {
   for (const NamedDecl *ND : MD.getParent()->lookup(MD.getDeclName())) {
     const auto *M = dyn_cast<CXXMethodDecl>(ND->getUnderlyingDecl());
@@ -843,8 +850,9 @@ static bool hasConstTwin(const CXXMethodDecl &MD) {
 
 static bool isOwnerElementAccessor(const CXXMethodDecl &MD) {
   return isSafeCXXOwnerClass(MD.getParent()) && !MD.isConst() &&
-         isSafeCXXUnsafeDecl(&MD) && implicitObjectParamIsLifetimeBound(&MD) &&
-         hasConstTwin(MD);
+         (isSafeCXXUnsafeDecl(&MD) ||
+          isSafeCXXSystemOwnerClass(MD.getParent())) &&
+         implicitObjectParamIsLifetimeBound(&MD) && hasConstTwin(MD);
 }
 
 bool isSafeCXXElementAccessor(const CXXMethodDecl &MD) {
