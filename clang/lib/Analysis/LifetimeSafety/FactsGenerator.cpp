@@ -1847,6 +1847,18 @@ void FactsGenerator::handleInvalidatingCall(const Expr *Call,
         continue;
       QualType T = PVD->getType();
       QualType Target = T->isReferenceType() ? T.getNonReferenceType() : T;
+      // A container of views, a span of them or an iterator into one hands
+      // the callee every element, and a copy of an element can write through
+      // what it borrows (a const one too: a view's constness is shallow). The
+      // elements' borrows are the innermost origin, as for v[i] = t.
+      if (QualType E = getSafeCXXViewSource(Target);
+          !E.isNull() && !viewIsConst(E) && mayWriteThroughViews(FD))
+        if (OriginList *L = getOriginsList(*Args[I])) {
+          while (OriginList *In = L->peelOuterOrigin())
+            L = In;
+          CurrentBlockFacts.push_back(FactMgr.createFact<InvalidateOriginFact>(
+              L->getOuterOriginID(), Call, /*InteriorOnly=*/true));
+        }
       // A named lambda handed to an algorithm: each call can write through
       // its captures.
       if (isSafeCXXBorrowingClosure(Target->getAsCXXRecordDecl())) {
