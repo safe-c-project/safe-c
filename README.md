@@ -17,8 +17,7 @@ checked pointers. Safe C does it at compile time, with no runtime. Fil-C's creat
 > bar this project measures its C++ side against. `-fsafe-cxx` takes a different route: plain C++, stock libc++, no new
 > syntax. [How the two compare](safe-c-docs/vs-circle.md), including on Circle's own examples.
 
-- **[Two compilers, one guarantee](#two-compilers-one-guarantee)**: what Safe C and Safe C++ each add, and
-  checking without building.
+- **[Two compilers, one guarantee](#two-compilers-one-guarantee)**
 - **[Motivation](#motivation)**: Rust's safety without the cost and risk of a rewrite, and a codebase ready to port.
 - **[Safety guarantees](#safety-guarantees)**: what is promised, the keywords that say it, and what is refused.
 - **[Comparison](#comparison)**: Safe C and Safe C++ next to C, C++, Rust and Fil-C.
