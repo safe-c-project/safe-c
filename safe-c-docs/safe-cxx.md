@@ -256,6 +256,8 @@ uses it as an opaque view of everything it was built from. The rules below are n
   (c) the memory behind the raw fields stays valid for as long as T8 to T13 say it is borrowed.
   A copy or move constructor also promises (d): the new object borrows what the source borrows, never the source
   object itself (it keeps no `&other`). Copies are everywhere, so the checker does not make them borrow the source.
+  A by-value parameter is a local of the member: (a) counts it as an argument only for what T9 lets it lend. Storing
+  a borrow of its own state in the object (`p_ = s.data()` for a `std::string s`, `&o` for any `o`) breaks (a).
 
 **Bases**
 
@@ -276,6 +278,13 @@ uses it as an opaque view of everything it was built from. The rules below are n
   Built by the library from an object of the class (`emplace`, `emplace_back`,
   `std::make_unique`, `std::make_shared`, `std::in_place`), the new object may also borrow that object, as a direct
   construction may, unless it is a copy or move (T6 d).
+  A number, enum or other scalar handed to such a build (`v.emplace_back(3)`, `std::make_unique<Own>(3)`) lends nothing
+  unless a constructor of the class could take it by reference.
+  A by-value parameter is a copy that dies when the member returns. If its type can lend its own state through a
+  call the member makes on it (a lambda or functor with by-value state, a `std::function`, an object with a method
+  that gives a borrow to a non-const reference or pointer argument or returns one), the object and the result
+  borrow that copy, so neither may be used after the call: `b.each([t](SRef& e) { e = SRef(t); })` then `b.first()`
+  is refused, as it is for the standard algorithms.
 - T10. A non-const call ends borrows into the object and into what it borrows. A const call ends nothing.
   A destructor, copy, move or assignment the class writes (or a field's) is a non-const call on every object it
   touches, the source of a copy included, even a const one: `Foo b = a`, `push_back(a)` and `std::optional<Foo>(a)` end

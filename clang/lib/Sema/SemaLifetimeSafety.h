@@ -1098,15 +1098,23 @@ private:
       return "temporary object";
     if (isa<CXXNewExpr>(E))
       return "allocated object";
-    // Safe C++ issues a loan on a library algorithm's by-value copy of a
-    // callable at the argument that initializes it.
+    // Safe C++ issues a loan on a callee's by-value parameter (a library
+    // algorithm's copy of a callable, an __unsafe class member's by-value
+    // argument) at the argument that initializes it.
     if (const auto *FC = dyn_cast<CXXFunctionalCastExpr>(E))
       E = FC->getSubExpr()->IgnoreParenImpCasts();
     if (const auto *BTE = dyn_cast<CXXBindTemporaryExpr>(E))
       E = BTE->getSubExpr()->IgnoreParenImpCasts();
-    if (isa<LambdaExpr, CXXConstructExpr, InitListExpr>(E) &&
-        E->getType()->isRecordType())
-      return "the call's copy of the callable";
+    if (isa<LambdaExpr, CXXConstructExpr, InitListExpr>(E))
+      if (const auto *RD = E->getType()->getAsCXXRecordDecl()) {
+        bool Callable =
+            RD->isLambda() ||
+            !RD->lookup(RD->getASTContext().DeclarationNames.getCXXOperatorName(
+                            OO_Call))
+                 .empty();
+        return Callable ? "the call's copy of the callable"
+                        : "the call's copy of the argument";
+      }
     if (const auto *DRE = dyn_cast<DeclRefExpr>(E))
       return getDiagSubjectDescription(DRE->getDecl());
     if (const auto *ME = dyn_cast<MemberExpr>(E))
