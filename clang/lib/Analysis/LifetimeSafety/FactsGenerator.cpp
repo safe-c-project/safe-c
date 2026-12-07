@@ -2122,6 +2122,46 @@ void FactsGenerator::invalidateViewContainer(const Expr *Container,
         L->getOuterOriginID(), Change, /*InteriorOnly=*/false));
 }
 
+bool FactsGenerator::flowFromElementView(const Expr *Call, OriginList *CallList,
+                                         OriginList *ArgList, QualType E,
+                                         bool Interior, bool AnyDepth,
+                                         bool Kill) {
+  unsigned N = getNumLifetimeParams(E);
+  unsigned ELen = 1 + (N >= 2 ? N : 0);
+  OriginList *Elems = viewLevels(ArgList, ELen);
+  OriginList *Target = viewLevels(ArgList, ELen + 1);
+  if (!Elems || !Target)
+    return false;
+  QualType R = Call->getType();
+  QualType RV = getSafeCXXCarriedView(R);
+  OriginID Result = CallList->getOuterOriginID();
+  // A span, iterator, pointer or reference to the elements: it points into
+  // the storage, and its elements still borrow what they did.
+  if (RV == E && CallList->getLength() > ELen) {
+    CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+        Result, Target->getOuterOriginID(), Kill, Interior, nullptr, AnyDepth));
+    if (OriginList *Dst = viewLevels(CallList, ELen))
+      flow(Dst, Elems, /*Kill=*/false);
+    return true;
+  }
+  // An element read out (a copy of a view, or something a view's method
+  // gives) borrows what the elements borrow; the storage only when the
+  // result can point at the element object itself. A user view class with
+  // plain fields may hand out a view of those fields. Clearing the container
+  // then does not end it, but ending what an element viewed does.
+  CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+      Result, Elems->getOuterOriginID(), Kill, /*Interior=*/false, nullptr,
+      /*AnyDepth=*/true));
+  const CXXRecordDecl *ERD = E->getAsCXXRecordDecl();
+  if (Call->isGLValue() || R->isPointerType() || RV.isNull() ||
+      viewMayBorrowScalar(RV) ||
+      (ERD && !isInStlNamespace(ERD) && viewHasPlainFields(ERD)))
+    CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+        Result, Target->getOuterOriginID(), /*KillDest=*/false,
+        /*Interior=*/true, nullptr, /*AnyDepth=*/true));
+  return true;
+}
+
 void FactsGenerator::handleSafeCXXViewContainerCall(
     const Expr *Call, const FunctionDecl *FD, ArrayRef<const Expr *> RawArgs,
     ViewContainerStep Step) {
@@ -2478,6 +2518,15 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
             Outer && InteriorFrom(Args[I]), nullptr, AnyDepthCall));
         Outer = false;
       }
+      KillSrc = false;
+    } else if (QualType E = ShouldTrackArg && SafeCXX
+                                ? getSafeCXXViewSource(
+                                      Args[I]->getType().getNonReferenceType())
+                                : QualType();
+               !E.isNull() && isGslPointerType(Args[I]->getType()) &&
+               flowFromElementView(Call, CallList, ArgList, E,
+                                   InteriorFrom(Args[I]), AnyDepthCall,
+                                   KillSrc)) {
       KillSrc = false;
     } else if (ShouldTrackArg && SafeCXX && Args[I]->isGLValue() &&
                (isPointerLikeType(Args[I]->getType()) ||

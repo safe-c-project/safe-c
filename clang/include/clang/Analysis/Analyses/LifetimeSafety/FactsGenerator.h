@@ -170,6 +170,11 @@ private:
   /// Safe C++: ends every borrow of a container of views (a reference to it,
   /// or into it) when \p Change gives it new borrows.
   void invalidateViewContainer(const Expr *Container, const Expr *Change);
+  /// Safe C++: ties the result of a call to a span or iterator argument over
+  /// views of type \p E. False if the argument does not have that shape.
+  bool flowFromElementView(const Expr *Call, OriginList *CallList,
+                           OriginList *ArgList, QualType E, bool Interior,
+                           bool AnyDepth, bool Kill);
   void handleSafeCXXViewContainerCall(const Expr *Call, const FunctionDecl *FD,
                                       ArrayRef<const Expr *> Args,
                                       ViewContainerStep Step);
