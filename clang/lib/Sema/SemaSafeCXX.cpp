@@ -3769,6 +3769,20 @@ public:
         ban(S, Args.empty() ? FD->getLocation() : Args[0]->getBeginLoc(),
             "locking or unlocking by hand",
             "lock with std::scoped_lock at the start of a monitor method");
+      // The operation's result becomes the new size unchecked (libc++ checks
+      // it only in debug hardening), so a larger result reads past the buffer.
+      if ((R == "basic_string") && M == "resize_and_overwrite")
+        ban(S, Args.empty() ? FD->getLocation() : Args[0]->getBeginLoc(),
+            "resize_and_overwrite",
+            "the size its operation returns is not checked; use resize() "
+            "and write the characters through s[i]");
+      // iword(-1) and pword(-1) index before the array: libc++ computes the
+      // new size as index + 1, which wraps to 0, and never grows it.
+      if (R == "ios_base" && (M == "iword" || M == "pword"))
+        ban(S, Args.empty() ? FD->getLocation() : Args[0]->getBeginLoc(),
+            "ios_base::iword and pword",
+            "their index is not range checked; keep the state in your own "
+            "object");
     }
     // A held lock is only waited on: std::move or swap would let it unlock
     // in the middle of a monitor method.
