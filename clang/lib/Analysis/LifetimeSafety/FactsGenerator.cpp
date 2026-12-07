@@ -2132,6 +2132,173 @@ static OriginList *viewLevels(OriginList *L, unsigned Len) {
   return L && L->getLength() == Len ? L : nullptr;
 }
 
+// Whether parameter P of a library function template forwards its argument
+// (Args&&... args, U&& v) to whatever the function builds, rather than taking
+// a position or a tag (vector::emplace's iterator, std::in_place).
+static bool isForwardingParam(const FunctionDecl &FD, const ParmVarDecl *P) {
+  const FunctionTemplateDecl *FTD = FD.getPrimaryTemplate();
+  if (!FTD || !P)
+    return false;
+  const FunctionDecl *Pattern = FTD->getTemplatedDecl();
+  unsigned Idx = P->getFunctionScopeIndex(), PIdx = Idx;
+  for (unsigned K = 0; K < Pattern->getNumParams(); ++K)
+    if (Pattern->getParamDecl(K)->isParameterPack() && Idx >= K) {
+      unsigned PackLen = FD.getNumParams() + 1 - Pattern->getNumParams();
+      PIdx = Idx < K + PackLen ? K : Idx + 1 - PackLen;
+      break;
+    }
+  if (PIdx >= Pattern->getNumParams())
+    return true;
+  QualType T = Pattern->getParamDecl(PIdx)->getType();
+  if (const auto *PE = T->getAs<PackExpansionType>())
+    T = PE->getPattern();
+  const auto *TT = T.getNonReferenceType()->getAs<TemplateTypeParmType>();
+  return TT && TT->getDepth() == FTD->getTemplateParameters()->getDepth();
+}
+
+// Where argument I of a library call that forwards a pack to a constructor
+// (emplace, make_unique, optional(in_place, ...)) lands: as the K-th of N
+// constructor arguments. libc++ takes std::in_place as a template parameter
+// too; a tag (an empty std class) is not handed to the constructor.
+static void forwardedPosition(const FunctionDecl &FD,
+                              ArrayRef<const Expr *> Args, unsigned I,
+                              unsigned &K, unsigned &N) {
+  auto IsTag = [](const Expr *A) {
+    const auto *RD = A->getType().getNonReferenceType()->getAsCXXRecordDecl();
+    return RD && isInStlNamespace(RD) && RD->hasDefinition() && RD->isEmpty();
+  };
+  K = N = 0;
+  for (unsigned J = 0; J < Args.size(); ++J)
+    if (isForwardingParam(FD, getParamForArg(FD, J)) && !IsTag(Args[J])) {
+      K += J < I;
+      ++N;
+    }
+}
+
+// Whether a constructor of E taking N arguments (or, for an aggregate, the
+// field initialized from argument K) binds argument K, of type Src, to a
+// const or rvalue reference of another type. The library then converts Src
+// to a temporary inside its own call (emplace_back(short) for
+// E(const int &)), and the element keeps the address of that temporary,
+// which dies when the call returns.
+static bool ctorBindsConvertedTemporary(QualType E, QualType Src, unsigned K,
+                                        unsigned N, unsigned Depth = 0) {
+  const auto *RD = E->getAsCXXRecordDecl();
+  RD = RD ? RD->getDefinition() : nullptr;
+  if (!RD || Depth > 4)
+    return false;
+  auto Converts = [&](QualType R) {
+    if (!R->isReferenceType() || R->isDependentType() ||
+        (R->isLValueReferenceType() &&
+         !R.getNonReferenceType().isConstQualified()))
+      return false;
+    QualType To =
+        R.getNonReferenceType().getCanonicalType().getUnqualifiedType();
+    QualType From = Src.getCanonicalType().getUnqualifiedType();
+    if (To == From)
+      return false;
+    const auto *FromRD = From->getAsCXXRecordDecl();
+    const auto *ToRD = To->getAsCXXRecordDecl();
+    return !(FromRD && ToRD && FromRD->hasDefinition() &&
+             FromRD->isDerivedFrom(ToRD));
+  };
+  if (RD->isAggregate()) {
+    unsigned J = 0;
+    for (const FieldDecl *F : RD->fields())
+      if (J++ == K)
+        return Converts(F->getType());
+    return false;
+  }
+  for (const Decl *D : RD->decls()) {
+    const auto *CD = dyn_cast<CXXConstructorDecl>(D);
+    if (const auto *FTD = dyn_cast<FunctionTemplateDecl>(D))
+      CD = dyn_cast<CXXConstructorDecl>(FTD->getTemplatedDecl());
+    if (!CD || CD->isCopyOrMoveConstructor() || K >= CD->getNumParams() ||
+        CD->getMinRequiredArguments() > N ||
+        (N > CD->getNumParams() && !CD->isVariadic()))
+      continue;
+    if (Converts(CD->getParamDecl(K)->getType()))
+      return true;
+  }
+  for (const CXXBaseSpecifier &B : RD->bases())
+    if (ctorBindsConvertedTemporary(B.getType(), Src, K, N, Depth + 1))
+      return true;
+  return false;
+}
+
+// What a library construction hands E's constructor from an argument of
+// type T: T itself, or for an iterator, a pointer, or a std::optional the
+// call converts from, the value it holds.
+static QualType libraryValueType(QualType T) {
+  if (T->isPointerType())
+    return T->getPointeeType();
+  const auto *RD = T->getAsCXXRecordDecl();
+  if (!RD || !isInStlNamespace(RD))
+    return {};
+  IdentifierInfo &II = RD->getASTContext().Idents.get("value_type");
+  for (const NamedDecl *D : RD->lookup(&II))
+    if (const auto *TD = dyn_cast<TypedefNameDecl>(D))
+      return TD->getUnderlyingType().getNonReferenceType();
+  return {};
+}
+
+// Whether building E from argument I of the library call FD may bind a
+// conversion temporary the library makes (see ctorBindsConvertedTemporary).
+// A copy or move of E needs none. Forwarded arguments (emplace, make_unique)
+// reach the constructor together; an iterator or an optional to convert
+// from hands it one value.
+static bool libraryBuildConverts(QualType E, const FunctionDecl &FD,
+                                 ArrayRef<const Expr *> Args, unsigned I) {
+  const auto *ERD = E->getAsCXXRecordDecl();
+  if (!ERD)
+    return false;
+  QualType T = Args[I]->getType().getNonReferenceType();
+  auto IsE = [&](QualType S) {
+    const auto *SRD = S.isNull() ? nullptr : S->getAsCXXRecordDecl();
+    return SRD && (SRD->getCanonicalDecl() == ERD->getCanonicalDecl() ||
+                   (SRD->hasDefinition() && SRD->isDerivedFrom(ERD)));
+  };
+  if (isForwardingParam(FD, getParamForArg(FD, I)) && !T->isPointerType() &&
+      !isLibraryIteratorType(T)) {
+    if (IsE(T))
+      return false;
+    unsigned K, N;
+    forwardedPosition(FD, Args, I, K, N);
+    return ctorBindsConvertedTemporary(E, T, K, N);
+  }
+  QualType V = libraryValueType(T);
+  if (V.isNull() || IsE(V))
+    return false;
+  return ctorBindsConvertedTemporary(E, V, 0, 1);
+}
+
+// The objects a container expression may denote: both arms of a ?:, the
+// right of a comma, under parentheses, casts that keep the same object and
+// std::move or std::forward. Borrows added through the expression go to each
+// of them; the expression's own origins are a copy nothing reads later.
+static void collectDenotedObjects(const Expr *E,
+                                  llvm::SmallVectorImpl<const Expr *> &Out) {
+  E = E->IgnoreParens();
+  if (const auto *CE = dyn_cast<CastExpr>(E);
+      CE &&
+      (CE->getCastKind() == CK_NoOp || CE->getCastKind() == CK_DerivedToBase ||
+       CE->getCastKind() == CK_UncheckedDerivedToBase))
+    return collectDenotedObjects(CE->getSubExpr(), Out);
+  if (const auto *CO = dyn_cast<ConditionalOperator>(E);
+      CO && CO->isGLValue()) {
+    collectDenotedObjects(CO->getTrueExpr(), Out);
+    return collectDenotedObjects(CO->getFalseExpr(), Out);
+  }
+  if (const auto *BO = dyn_cast<BinaryOperator>(E);
+      BO && BO->getOpcode() == BO_Comma)
+    return collectDenotedObjects(BO->getRHS(), Out);
+  if (const auto *Call = dyn_cast<CallExpr>(E);
+      Call && Call->getNumArgs() == 1 &&
+      isStdReferenceCast(Call->getDirectCallee()))
+    return collectDenotedObjects(Call->getArg(0), Out);
+  Out.push_back(E);
+}
+
 void FactsGenerator::invalidateViewContainer(const Expr *Container,
                                              const Expr *Change) {
   if (OriginList *L = getOriginsList(*Container))
@@ -2228,6 +2395,26 @@ void FactsGenerator::handleSafeCXXViewContainerCall(
     return P && P->getType()->isReferenceType() &&
            !P->getType().getNonReferenceType().isConstQualified();
   };
+  // A conversion temporary the library makes lives only during the call:
+  // Dst borrows parameter P, which ends after every flow of the call, so its
+  // own uses of the elements are fine.
+  llvm::SmallVector<const ParmVarDecl *, 2> ConvertedTemps;
+  auto LendConversionTemp = [&](OriginList *Dst, const ParmVarDecl *P,
+                                const Expr *A) {
+    OriginID O = FactMgr.getOriginMgr().createDetachedOrigin(A);
+    const Loan *L = FactMgr.getLoanMgr().createLoan(AccessPath(P), A);
+    CurrentBlockFacts.push_back(FactMgr.createFact<IssueFact>(L->getID(), O));
+    CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+        Dst->getOuterOriginID(), O, /*KillDest=*/false, /*Interior=*/true,
+        nullptr, /*AnyDepth=*/true));
+    if (!llvm::is_contained(ConvertedTemps, P))
+      ConvertedTemps.push_back(P);
+  };
+  auto ExpireConversionTemps = [&] {
+    for (const ParmVarDecl *P : ConvertedTemps)
+      CurrentBlockFacts.push_back(
+          FactMgr.createFact<ExpireFact>(AccessPath(P), Call->getEndLoc()));
+  };
   // Adds what argument I may put into the elements to Dst.
   auto FlowFrom = [&](OriginList *Dst, unsigned I) {
     OriginList *ArgList = getOriginsList(*Args[I]);
@@ -2246,6 +2433,8 @@ void FactsGenerator::handleSafeCXXViewContainerCall(
     const ParmVarDecl *P = getParamForArg(*FD, I);
     if (!P || !FD->getPrimaryTemplate())
       return;
+    if (libraryBuildConverts(E, *FD, Args, I))
+      LendConversionTemp(Dst, P, Args[I]);
     QualType T = Args[I]->getType().getNonReferenceType();
     if (T->isScalarType() && !T->isPointerType() && !viewMayBorrowScalar(E))
       return;
@@ -2326,26 +2515,31 @@ void FactsGenerator::handleSafeCXXViewContainerCall(
     for (unsigned I = 0; I < Args.size(); ++I) {
       if (!IsTarget(I))
         continue;
-      OriginList *Dst = getOriginsList(*Args[I]);
-      Dst = Dst ? viewLevels(Dst, ELen) : nullptr;
-      if (!Dst)
-        continue;
-      size_t Before = CurrentBlockFacts.size();
-      for (unsigned J = 0; J < Args.size(); ++J)
-        if (J != I) {
-          FlowFrom(Dst, J);
-          LendCallableCopy(Dst, J);
-        }
-      // A reference to the container (const auto &r = v) holds a copy of
-      // its borrows from when it was bound; once the container gains new
-      // ones, that copy is stale, so the reference ends here.
-      if (CurrentBlockFacts.size() != Before)
-        invalidateViewContainer(Args[I], Call);
+      llvm::SmallVector<const Expr *, 2> Objects;
+      collectDenotedObjects(Args[I], Objects);
+      for (const Expr *X : Objects) {
+        OriginList *Dst = getOriginsList(*X);
+        Dst = Dst ? viewLevels(Dst, ELen) : nullptr;
+        if (!Dst)
+          continue;
+        size_t Before = CurrentBlockFacts.size();
+        for (unsigned J = 0; J < Args.size(); ++J)
+          if (J != I) {
+            FlowFrom(Dst, J);
+            LendCallableCopy(Dst, J);
+          }
+        // A reference to the container (const auto &r = v) holds a copy of
+        // its borrows from when it was bound; once the container gains new
+        // ones, that copy is stale, so the reference ends here.
+        if (CurrentBlockFacts.size() != Before)
+          invalidateViewContainer(X, Call);
+      }
     }
     // After every flow of the call, so its own uses of the elements are fine.
     for (const ParmVarDecl *P : CopiedCallables)
       CurrentBlockFacts.push_back(
           FactMgr.createFact<ExpireFact>(AccessPath(P), Call->getEndLoc()));
+    ExpireConversionTemps();
     return;
   }
   // The result: a container the call builds or returns, or an element, a
@@ -2359,6 +2553,7 @@ void FactsGenerator::handleSafeCXXViewContainerCall(
     return;
   for (unsigned I = 0; I < Args.size(); ++I)
     FlowFrom(Dst, I);
+  ExpireConversionTemps();
 }
 
 void FactsGenerator::handleFunctionCall(const Expr *Call,
