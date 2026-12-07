@@ -1669,10 +1669,16 @@ void FactsGenerator::handleLifetimeEnds(const CFGLifetimeEnds &LifetimeEnds) {
   // at scope exit may read the borrows the variable holds.
   QualType Ty = LifetimeEndsVD->getType();
   bool HasCleanup = LifetimeEndsVD->hasAttr<CleanupAttr>();
-  bool IsDestructorUse =
-      LSOpts.CheckDestructorUses &&
-      Ty.isDestructedType() == QualType::DK_cxx_destructor &&
-      !isGslOwnerType(AC.getASTContext().getBaseElementType(Ty));
+  // An owner's own destructor reads nothing it borrows, but destroying it
+  // runs its elements' destructors: a view element whose destructor does
+  // something (std::lock_guard unlocks its mutex) reads what it borrows.
+  QualType Base = AC.getASTContext().getBaseElementType(Ty);
+  QualType Elem = getSafeCXXContainedView(Base);
+  bool IsDestructorUse = LSOpts.CheckDestructorUses &&
+                         Ty.isDestructedType() == QualType::DK_cxx_destructor &&
+                         (!isGslOwnerType(Base) ||
+                          (!Elem.isNull() && Elem.isDestructedType() ==
+                                                 QualType::DK_cxx_destructor));
   if (HasCleanup || IsDestructorUse)
     if (OriginList *List = getOriginsList(*LifetimeEndsVD))
       CurrentBlockFacts.push_back(FactMgr.createFact<UseFact>(
@@ -2794,9 +2800,18 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
         // destination origin lists may have different lengths.
         // FIXME: Handle origin-shape mismatches gracefully so we can also flow
         // inner origins.
+        // Safe C++: a library view built from a plain object by reference (a
+        // lock from its mutex) refers to the object itself, not into it: a
+        // call that changes the object (cv.wait(mu)) leaves the view valid;
+        // ending or moving the object still ends it.
+        bool WholeObject = SafeCXX && isa<CXXConstructorDecl>(FD) &&
+                           isInStlNamespace(FD) && Args[I]->isGLValue() &&
+                           !isPointerLikeType(Args[I]->getType()) &&
+                           !isGslOwnerType(Args[I]->getType());
         CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
             CallList->getOuterOriginID(), ArgList->getOuterOriginID(), KillSrc,
-            InteriorFrom(Args[I]), nullptr, AnyDepthCall));
+            InteriorFrom(Args[I]) && !WholeObject, nullptr,
+            AnyDepthCall && !WholeObject));
         KillSrc = false;
       }
     } else if (shouldTrackPointerImplicitObjectArg(I)) {

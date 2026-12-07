@@ -278,6 +278,10 @@ The same file can say what a library class is, with the `SafeCXXKind` key: `owne
 written in the library's header. Checked code may then hold the class and call its methods, and the borrow checker
 tracks references into it as it does for std containers. An `owner` entry is a promise that the class checks its
 bounds (as hardened libc++ does), so an entry is reviewed like an `__unsafe` member.
+The std locks (`std::lock_guard`, `std::unique_lock`, `std::scoped_lock`, `std::shared_lock`) are views of their
+mutex this way: a lock may not outlive the mutex it unlocks, in a `std::optional` or a container as on its own.
+A view's constructor borrows the object any reference parameter names; for a library view of a plain object (a lock
+of its mutex) the borrow is of the whole object, so `cv.wait(mu)` while a lock holds `mu` is fine.
 
 ```yaml
 Namespaces:
