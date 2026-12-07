@@ -923,7 +923,125 @@ static bool isMutableBorrowRef(QualType T) {
   if (!T->isReferenceType())
     return false;
   QualType R = T.getNonReferenceType();
+  // An __unsafe class object taken by non-const reference: every call gives
+  // it, at worst, every borrow the call could lend (FactsGenerator).
+  if (lifetimes::isSafeCXXTrustedClass(R->getAsCXXRecordDecl()))
+    return false;
   return !R.isConstQualified() && containsBorrow(R);
+}
+
+static StringRef disallowedStdType(QualType T, unsigned Depth);
+
+static bool isTrustedClass(const CXXRecordDecl *RD) {
+  return lifetimes::isSafeCXXTrustedClass(RD);
+}
+
+// Whether a value of T holds an __unsafe class object: itself, an array of
+// one, or a std class with one among its type arguments (in_fun_result,
+// pair, optional, vector).
+static bool holdsTrustedObject(QualType T, unsigned Depth = 0) {
+  T = T.getNonReferenceType();
+  while (const ArrayType *AT = T->getAsArrayTypeUnsafe())
+    T = AT->getElementType();
+  const auto *RD = T->getAsCXXRecordDecl();
+  if (!RD || Depth > 8)
+    return false;
+  if (isTrustedClass(RD))
+    return true;
+  if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD);
+      CTSD && inStd(CTSD))
+    for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray())
+      if (A.getKind() == TemplateArgument::Type &&
+          holdsTrustedObject(A.getAsType(), Depth + 1))
+        return true;
+  return false;
+}
+
+// Whether an __unsafe class may store a borrow, a writable one: its __unsafe
+// members can keep one anywhere (a field, a base, a std type with a no-op
+// deleter, a static table keyed by this), which no look at its declaration
+// can rule out. Only [[gsl::Owner]], a promise in its audited contract that it
+// owns what it points to, says it stores none.
+static bool trustedClassStoresBorrow(const CXXRecordDecl *RD) {
+  return !RD->hasAttr<OwnerAttr>();
+}
+
+// Whether T holds an __unsafe class object that may store a borrow and whose
+// destructor runs code, which the drop check (T14) orders against what it
+// borrows. std and [[gsl::Owner]] templates hold what their arguments name.
+static bool holdsDestructingTrusted(QualType T, unsigned Depth = 0) {
+  T = T.getNonReferenceType();
+  while (const ArrayType *AT = T->getAsArrayTypeUnsafe())
+    T = AT->getElementType();
+  const auto *RD = T->getAsCXXRecordDecl();
+  if (!RD || Depth > 8)
+    return false;
+  if (isTrustedClass(RD))
+    return T.isDestructedType() == QualType::DK_cxx_destructor &&
+           trustedClassStoresBorrow(RD);
+  if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD);
+      CTSD && (inStd(CTSD) || RD->hasAttr<OwnerAttr>()))
+    for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray())
+      if (A.getKind() == TemplateArgument::Type &&
+          holdsDestructingTrusted(A.getAsType(), Depth + 1))
+        return true;
+  return false;
+}
+
+// Whether T holds several such objects, ones storing a mutable borrow, in one
+// container (a C array, or a std container other than optional and the smart
+// pointers). The drop check orders whole variables; inside a container,
+// destruction, clear() and pop_* run one element's destructor while another
+// may still borrow what it frees.
+static bool holdsSeveralDestructingTrusted(QualType T, unsigned Depth = 0) {
+  T = T.getNonReferenceType();
+  if (T->isArrayType())
+    return holdsDestructingTrusted(T);
+  const auto *CTSD = dyn_cast_or_null<ClassTemplateSpecializationDecl>(
+      T->getAsCXXRecordDecl());
+  if (!CTSD || !(inStd(CTSD) || CTSD->hasAttr<OwnerAttr>()) || Depth > 8)
+    return false;
+  StringRef N = CTSD->getName();
+  bool Single = N == "optional" || N == "unique_ptr" || N == "shared_ptr" ||
+                N == "weak_ptr" || N == "variant" || N == "reference_wrapper";
+  // A deleter, allocator, comparator or hash names the element type but holds
+  // no element (unique_ptr<T, default_delete<T>>, vector<T, allocator<T>>).
+  auto Policy = [](QualType T) {
+    const auto *RD = T->getAsCXXRecordDecl();
+    return RD && inStd(RD) && RD->getIdentifier() &&
+           llvm::is_contained({"default_delete", "allocator", "less",
+                               "greater", "hash", "equal_to", "char_traits"},
+                              RD->getName());
+  };
+  for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray())
+    if (A.getKind() == TemplateArgument::Type && !Policy(A.getAsType()) &&
+        (Single ? holdsSeveralDestructingTrusted(A.getAsType(), Depth + 1)
+                : holdsDestructingTrusted(A.getAsType())))
+      return true;
+  return false;
+}
+
+// A field of an __unsafe class that only its __unsafe members may name: one
+// a checked class could not have (a raw pointer, reference, view or iterator,
+// a mutable field, a union member, a library type not on the Safe C++ list),
+// or one marked __unsafe (say, a buffer left uninitialized for speed). Its
+// other fields hold values the checker follows, and its checked members use
+// them freely.
+static bool isRawTrustedField(const FieldDecl *F) {
+  const auto *RD = dyn_cast<CXXRecordDecl>(F->getParent());
+  return isTrustedClass(RD) &&
+         (RD->isUnion() || F->isMutable() || containsBorrow(F->getType()) ||
+          !disallowedStdType(F->getType(), 0).empty() ||
+          llvm::any_of(F->attrs(),
+                       [](const Attr *A) { return isSuppressed(A); }));
+}
+
+// A static member of an __unsafe class that only its __unsafe members may
+// name: one that is not a constant of plain value type.
+static bool isRawTrustedStatic(const VarDecl *VD) {
+  const auto *RD = dyn_cast<CXXRecordDecl>(VD->getDeclContext());
+  return VD->isStaticDataMember() && isTrustedClass(RD) &&
+         (!VD->getType().isConstQualified() || containsBorrow(VD->getType()));
 }
 
 // Whether destroying a T runs user code (a destructor of a class that is
@@ -990,6 +1108,20 @@ static bool runsUserDestructor(QualType T, unsigned Depth = 0) {
     if (runsUserDestructor(B.getType(), Depth + 1))
       return true;
   return false;
+}
+
+// X itself (not X's variable) for X.begin() / std::begin(X), as rangeEndOf
+// reads it.
+static const Expr *rangeBaseOf(const Expr *E) {
+  E = E->IgnoreImplicit();
+  if (const auto *CE = dyn_cast<CXXConstructExpr>(E);
+      CE && CE->getNumArgs() == 1)
+    E = CE->getArg(0)->IgnoreImplicit();
+  if (const auto *MC = dyn_cast<CXXMemberCallExpr>(E))
+    return MC->getImplicitObjectArgument();
+  if (const auto *C = dyn_cast<CallExpr>(E); C && C->getNumArgs() == 1)
+    return C->getArg(0);
+  return nullptr;
 }
 
 // For X.begin() / X.end() / std::begin(X) (and c-, r-, cr- forms): the
@@ -1102,7 +1234,9 @@ static bool hasAliasUnsafeCallableArg(QualType T) {
 // private and every method locks the mutex first, so it can be shared.
 static bool isMonitorClass(const CXXRecordDecl *RD) {
   RD = RD ? RD->getDefinition() : nullptr;
-  if (!RD || inStd(RD) || RD->isLambda())
+  // An __unsafe class's methods may reach state the lock does not guard.
+  if (!RD || inStd(RD) || RD->isLambda() ||
+      lifetimes::isSafeCXXTrustedClass(RD))
     return false;
   return llvm::any_of(RD->fields(), [](const FieldDecl *F) {
     return stdRecordName(F->getType()) == "mutex";
@@ -1257,6 +1391,9 @@ static bool isSendType(QualType T, SendSeen &Seen, bool UnderConst) {
            isSyncType(CTSD->getTemplateArgs()[0].getAsType(), Seen);
   if (isMonitorClass(RD))
     return true;
+  // What an __unsafe class shares, and with whom, is not checked.
+  if (lifetimes::isSafeCXXTrustedClass(RD))
+    return false;
   // Marked Send or Sync: what its fields hold does not matter, but values of
   // its type arguments still move with it.
   if (Kind == SafeCXXThreadAttr::Send || Kind == SafeCXXThreadAttr::Sync)
@@ -2010,6 +2147,7 @@ public:
   // by every formatted write) every thread changes without a lock. stdio
   // locks its FILE.
   bool VisitDeclRefExpr(DeclRefExpr *E) {
+    checkTrustedMember(E->getDecl(), E->getBeginLoc());
     if (const auto *VD = dyn_cast<VarDecl>(E->getDecl());
         VD && ArgvSpanVars.contains(VD))
       checkArgvSpanUse(E);
@@ -2512,7 +2650,7 @@ public:
         Sem && !Sem->isSyntacticForm())
       checkListConstructors(Sem);
     if (const auto *RD = E->getType()->getAsCXXRecordDecl();
-        RD && lifetimes::isSafeCXXViewClass(RD)) {
+        RD && (lifetimes::isSafeCXXViewClass(RD) || isTrustedClass(RD))) {
       if (!StaticTableInit)
         ban(S, E->getBeginLoc(),
             "building a view class without its constructor",
@@ -2527,7 +2665,7 @@ public:
   // V v(t): aggregate initialization with parentheses, same as with braces.
   bool VisitCXXParenListInitExpr(CXXParenListInitExpr *E) {
     if (const auto *RD = E->getType()->getAsCXXRecordDecl();
-        RD && lifetimes::isSafeCXXViewClass(RD)) {
+        RD && (lifetimes::isSafeCXXViewClass(RD) || isTrustedClass(RD))) {
       if (!StaticTableInit)
         ban(S, E->getBeginLoc(),
             "building a view class without its constructor",
@@ -2692,8 +2830,10 @@ public:
     if (isa<ParmVarDecl>(VD) || !VD->isLocalVarDecl() || VD->isImplicit())
       return true;
     if (const auto *DD = dyn_cast<DecompositionDecl>(VD);
-        DD && lifetimes::isSafeCXXViewClass(
-                  DD->getType().getNonReferenceType()->getAsCXXRecordDecl()))
+        DD && (lifetimes::isSafeCXXViewClass(
+                   DD->getType().getNonReferenceType()->getAsCXXRecordDecl()) ||
+               isTrustedClass(
+                   DD->getType().getNonReferenceType()->getAsCXXRecordDecl())))
       ban(S, VD->getLocation(), "a structured binding of a view class",
           "read it through its methods");
     // std::array's get<> hands out an element the checker would see only as
@@ -2730,6 +2870,11 @@ public:
       ban(S, VD->getLocation(),
           "a non-const reference to a reference, pointer, view or iterator",
           "use the variable itself");
+    if (holdsSeveralDestructingTrusted(T))
+      ban(S, VD->getLocation(),
+          "a container of __unsafe objects whose destructors run code",
+          "one element's destructor can run while another still borrows "
+          "what it frees; use one std::optional or std::unique_ptr per object");
     QualType Obj = T.getNonReferenceType();
     if ((containsBorrow(T) && !isTrackedBorrow(T)) ||
         (T->isReferenceType() && containsBorrow(Obj) && !isTrackedBorrow(Obj)))
@@ -2953,6 +3098,76 @@ public:
 
   // Whether the function being checked is RD's own code: a member, a lambda
   // inside one, or a friend defined in the class.
+  // A default member initializer being checked: the class it belongs to.
+  const CXXRecordDecl *FieldInitOf = nullptr;
+  // operator-> results used at once as the object of a member access.
+  llvm::SmallPtrSet<const Expr *, 4> ArrowBases;
+
+  // Code of RD: its members, friends defined in it, members of classes nested
+  // in it or derived from it, and its default member initializers.
+  bool isCodeOf(const CXXRecordDecl *RD) {
+    const CXXRecordDecl *C = FieldInitOf;
+    if (!C) {
+      const FunctionDecl *FD = Fn;
+      while (const auto *MD = dyn_cast_or_null<CXXMethodDecl>(FD)) {
+        if (!MD->getParent()->isLambda())
+          break;
+        FD = dyn_cast<FunctionDecl>(MD->getParent()->getDeclContext());
+      }
+      if (!FD)
+        return false;
+      if (const auto *MD = dyn_cast<CXXMethodDecl>(FD))
+        C = MD->getParent();
+      else if (FD->getFriendObjectKind())
+        C = dyn_cast<CXXRecordDecl>(FD->getLexicalDeclContext());
+    }
+    for (; C; C = dyn_cast<CXXRecordDecl>(C->getDeclContext()))
+      if (C->getCanonicalDecl() == RD->getCanonicalDecl() ||
+          (C->hasDefinition() && !C->isBeingDefined() && C->isDerivedFrom(RD)))
+        return true;
+    return false;
+  }
+
+  void checkTrustedMember(const ValueDecl *D, SourceLocation Loc) {
+    const auto *VD = dyn_cast<VarDecl>(D);
+    if (!isa<FieldDecl>(D) && !(VD && VD->isStaticDataMember()))
+      return;
+    const auto *RD = dyn_cast<CXXRecordDecl>(D->getDeclContext());
+    if (!isTrustedClass(RD))
+      return;
+    if (VD && !isRawTrustedStatic(VD))
+      return;
+    if (!isCodeOf(RD))
+      ban(S, Loc, "a field of an __unsafe class reached from outside the class",
+          "call one of its methods");
+    else if (VD || isRawTrustedField(cast<FieldDecl>(D)))
+      ban(S, Loc,
+          "a raw pointer, view, mutable or union field of an __unsafe class "
+          "in a checked member",
+          "move this use into a member marked __unsafe");
+  }
+
+  bool VisitExpr(Expr *E) {
+    // A raw pointer to an __unsafe class could be freed, kept or stepped
+    // past the object; 'this' and an operator-> used at once are the only
+    // ones checked code sees.
+    QualType T = E->getType();
+    if (T.isNull() || !T->isPointerType() ||
+        !isTrustedClass(T->getPointeeType()->getAsCXXRecordDecl()) ||
+        isa<CXXThisExpr>(E->IgnoreParenImpCasts()) || ArrowBases.contains(E) ||
+        E->isNullPointerConstant(Ctx, Expr::NPC_ValueDependentIsNotNull))
+      return true;
+    if (const auto *ICE = dyn_cast<ImplicitCastExpr>(E);
+        ICE && (ICE->getCastKind() == CK_LValueToRValue ||
+                ICE->getCastKind() == CK_NoOp ||
+                ICE->getCastKind() == CK_DerivedToBase ||
+                ICE->getCastKind() == CK_UncheckedDerivedToBase))
+      return true; // reported on the operand
+    ban(S, E->getBeginLoc(), "a raw pointer to an __unsafe class",
+        "hold it in a std::unique_ptr or std::shared_ptr, or by reference");
+    return true;
+  }
+
   bool isMemberOf(const CXXRecordDecl *RD) {
     const FunctionDecl *FD = Fn;
     while (const auto *MD = dyn_cast_or_null<CXXMethodDecl>(FD)) {
@@ -2984,6 +3199,17 @@ public:
 
   // p->m through a const unique_ptr: a const method or nothing.
   bool VisitMemberExpr(MemberExpr *ME) {
+    checkTrustedMember(ME->getMemberDecl(), ME->getMemberLoc());
+    if (ME->isArrow())
+      for (const Expr *B = ME->getBase();;) {
+        ArrowBases.insert(B);
+        const Expr *N = B->IgnoreParens();
+        if (const auto *ICE = dyn_cast<ImplicitCastExpr>(N))
+          N = ICE->getSubExpr();
+        if (N == B)
+          break;
+        B = N;
+      }
     // An owner class's raw storage: what is live in it is the class's own
     // invariant, which only its '__unsafe' code keeps (a checked copy of the
     // pointer would be freed twice).
@@ -3065,6 +3291,10 @@ public:
     // (the constructor is consteval), and the temporary ends with the call.
     if (stdRecordName(T) == "basic_format_string")
       return;
+    if (E->isPRValue() && holdsSeveralDestructingTrusted(T))
+      ban(S, E->getBeginLoc(),
+          "a container of __unsafe objects whose destructors run code",
+          "use one std::optional or std::unique_ptr per object");
     if (E->isPRValue() && T->isRecordType() && containsBorrow(T) &&
         !isTrackedBorrow(T))
       ban(S, E->getBeginLoc(), "a temporary of a class that holds a borrow",
@@ -3085,6 +3315,97 @@ public:
     const auto *DRE = dyn_cast<DeclRefExpr>(E);
     const auto *VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
     return VD && !VD->getType()->isReferenceType();
+  }
+
+  // Where new borrows given to an __unsafe class object reach what the
+  // checker follows (FactsGenerator's getSafeCXXTrustedTarget): its variable
+  // (a reference parameter is the caller's variable), the object itself in
+  // its own code, a temporary, or an element through its container's
+  // variable. A local reference (Cursor &r = c; r = Cursor(s)) would take
+  // the borrows alone and leave c unchanged.
+  static bool namesTrustedObject(const Expr *E) {
+    E = E->IgnoreParenImpCasts();
+    if (isa<MaterializeTemporaryExpr, CXXThisExpr, MemberExpr>(E) ||
+        (E->isPRValue() && !E->getType()->isPointerType()))
+      return true;
+    if (const auto *UO = dyn_cast<UnaryOperator>(E);
+        UO && UO->getOpcode() == UO_Deref &&
+        isa<CXXThisExpr>(UO->getSubExpr()->IgnoreParenImpCasts()))
+      return true;
+    if (const auto *DRE = dyn_cast<DeclRefExpr>(E))
+      if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl()))
+        return !VD->getType()->isReferenceType() || isa<ParmVarDecl>(VD);
+    if (const Expr *Obj = lifetimes::getSafeCXXElementContainer(E))
+      return namesContainerVariable(Obj);
+    // u->Reset(s) on a std::unique_ptr or std::shared_ptr variable.
+    if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(E);
+        OC && OC->getOperator() == OO_Arrow && OC->getNumArgs() == 1 &&
+        lifetimes::isSafeCXXViewContainer(OC->getArg(0)->getType()))
+      return namesContainerVariable(OC->getArg(0));
+    return false;
+  }
+
+  // A call that may give an __unsafe class object new borrows (the object
+  // of its non-const member, an argument for a non-const reference to it,
+  // when another argument can lend one) must name the object where the
+  // checker adds them. Assignment is checkViewElementAssign's. CE is a call
+  // or a constructor call (Setter x(r, s) gives r borrows as Set(r, s) does).
+  void checkTrustedTargets(const Expr *CE, const FunctionDecl *FD,
+                           ArrayRef<const Expr *> Args) {
+    const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+    if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(CE);
+        OC && OC->getOperator() == OO_Equal)
+      return;
+    // The call's operands, the object first, each with whether it may be
+    // given borrows and whether it may lend some.
+    struct Operand {
+      const Expr *E;
+      bool Target, Lends;
+    };
+    SmallVector<Operand, 4> Ops;
+    auto IsTrustedRef = [](QualType T) {
+      return T->isReferenceType() &&
+             !T.getNonReferenceType().isConstQualified() &&
+             isTrustedClass(T.getNonReferenceType()->getAsCXXRecordDecl());
+    };
+    // An initializer_list lends its backing array (FactsGenerator).
+    auto LendsAs = [](QualType T) {
+      return T->isReferenceType() || T->isPointerType() || containsBorrow(T) ||
+             stdRecordName(T) == "initializer_list";
+    };
+    bool ObjTarget = MD && MD->isImplicitObjectMemberFunction() &&
+                     !MD->isConst() && isTrustedClass(MD->getParent());
+    unsigned First = 0;
+    if (const auto *MCE = dyn_cast<CXXMemberCallExpr>(CE)) {
+      if (const Expr *Obj = MCE->getImplicitObjectArgument())
+        Ops.push_back({Obj, ObjTarget, true});
+    } else if (isa<CXXOperatorCallExpr>(CE) && MD &&
+               MD->isImplicitObjectMemberFunction() && !Args.empty()) {
+      Ops.push_back({Args[0], ObjTarget, true});
+      First = 1;
+    }
+    for (unsigned I = First; I < Args.size(); ++I) {
+      unsigned P = I - First;
+      if (P < FD->getNumParams()) {
+        QualType T = FD->getParamDecl(P)->getType();
+        Ops.push_back({Args[I], IsTrustedRef(T), LendsAs(T)});
+      } else
+        Ops.push_back({Args[I], false, true});
+    }
+    for (unsigned I = 0; I < Ops.size(); ++I) {
+      if (!Ops[I].Target || namesTrustedObject(Ops[I].E))
+        continue;
+      bool Others = false;
+      for (unsigned J = 0; J < Ops.size(); ++J)
+        Others |= J != I && Ops[J].Lends;
+      if (Others) {
+        ban(S, Ops[I].E->getBeginLoc(),
+            "giving an __unsafe class object borrows through a reference",
+            "name the variable that holds it, or the element through its "
+            "container's variable (v[i], *o, o.value())");
+        return;
+      }
+    }
   }
 
   // A library call that may change a container of views (a non-const method,
@@ -3114,6 +3435,53 @@ public:
         ban(S, Args[I]->getBeginLoc(),
             "changing a container of views other than through its variable",
             "call the method on the variable that holds the container");
+    }
+  }
+
+  // A callable that may take elements by non-const reference and lends
+  // borrows can give them to each __unsafe class element an algorithm hands
+  // it. The checker adds those borrows to the container variable the range
+  // names (ranges::for_each(v, f), for_each(v.begin(), v.end(), f)); a span,
+  // a reference or another iterator would take them alone.
+  void checkTrustedElementCallbacks(
+      const FunctionDecl *FD, ArrayRef<const Expr *> Args, unsigned Shift,
+      llvm::function_ref<lifetimes::LibraryParam(unsigned)> RoleOf) {
+    using lifetimes::LibraryParamRole;
+    if (!inStd(FD))
+      return;
+    bool Lends = false;
+    for (unsigned I = Shift; I < Args.size(); ++I) {
+      QualType T = Args[I]->getType().getNonReferenceType();
+      Lends |= lifetimes::callableMayWriteArgs(T) && containsBorrow(T);
+    }
+    if (!Lends)
+      return;
+    for (unsigned I = Shift; I < Args.size(); ++I) {
+      QualType E = lifetimes::getSafeCXXViewSource(
+          Args[I]->getType().getNonReferenceType());
+      if (E.isNull() || E.isConstQualified() ||
+          !isTrustedClass(E->getAsCXXRecordDecl()))
+        continue;
+      LibraryParamRole Role = RoleOf(I).Role;
+      if (Role == LibraryParamRole::RangeEnd ||
+          Role == LibraryParamRole::Output)
+        continue;
+      const Expr *X = Args[I];
+      if (Role == LibraryParamRole::RangeBegin) {
+        StringRef N;
+        X = rangeEndOf(X, N) ? rangeBaseOf(X) : nullptr;
+      }
+      if (X &&
+          lifetimes::isSafeCXXViewContainer(
+              X->IgnoreParenImpCasts()->getType()) &&
+          namesContainerVariable(X))
+        continue;
+      ban(S, Args[I]->getBeginLoc(),
+          "a callable that may give borrows to the __unsafe class elements "
+          "of a span, a reference or an iterator range other than "
+          "X.begin(), X.end() on a container variable",
+          "pass the container's variable, or its begin() and end()");
+      return;
     }
   }
 
@@ -3208,6 +3576,15 @@ public:
     if (!lifetimes::isSafeCXXElementView(T))
       return;
     const Expr *E = LHS->IgnoreParenImpCasts();
+    if (isTrustedClass(T.getNonReferenceType()->getAsCXXRecordDecl())) {
+      // Unlike a view, an __unsafe class object may be named by a local
+      // non-const reference.
+      if (!namesTrustedObject(E))
+        ban(S, Loc, "assigning an __unsafe class object through a reference",
+            "assign the variable that holds it, or the element through its "
+            "container's variable (o = t, *o = t, v[i] = t)");
+      return;
+    }
     if (isa<DeclRefExpr>(E) || isa<MemberExpr>(E))
       return;
     if (const Expr *Obj = lifetimes::getSafeCXXElementContainer(E);
@@ -3537,6 +3914,7 @@ public:
       return I >= Shift && I - Shift < Roles.size() ? Roles[I - Shift]
                                                     : lifetimes::LibraryParam();
     };
+    checkTrustedElementCallbacks(FD, Args, Shift, RoleOf);
     for (unsigned I = 0; I < Args.size(); ++I) {
       const Expr *Arg = Args[I];
       const ParmVarDecl *P = I >= Shift && I - Shift < FD->getNumParams()
@@ -4098,6 +4476,25 @@ public:
             "call the function by name, or pass a lambda to a template");
       return true;
     }
+    // for_each hands back its callable, and a fold hands back what the
+    // operation last returned: an __unsafe functor or operation may have
+    // kept a borrow of an element there (T6 a lets it), which the borrow
+    // checker does not carry to the result.
+    if (StringRef AlgName = lifetimes::getLibraryCallName(FD);
+        inStd(FD) &&
+        (!isa<CXXMethodDecl>(FD) ||
+         cast<CXXMethodDecl>(FD)->getOverloadedOperator() == OO_Call) &&
+        llvm::is_contained(
+            {"for_each", "for_each_n", "accumulate", "reduce",
+             "transform_reduce", "inner_product", "fold_left", "fold_right",
+             "fold_left_first", "fold_right_last", "fold_left_with_iter",
+             "fold_left_first_with_iter"},
+            AlgName) &&
+        holdsTrustedObject(CE->getType()))
+      ban(S, CE->getBeginLoc(),
+          "a result of " + AlgName.str() +
+              " that holds an __unsafe class object",
+          "keep the state in a variable the callable captures by reference");
     // The argv rules trust that main was called by the runtime, with argv
     // holding argc C strings.
     if (FD->isMain())
@@ -4137,6 +4534,7 @@ public:
         Shift = 1;
     SmallVector<const Expr *, 4> Args(CE->arguments());
     CurCall = CE;
+    checkTrustedTargets(CE, FD, Args);
     checkArgs(FD, Args, Shift, CE->getBeginLoc());
     CurCall = nullptr;
     return true;
@@ -4151,6 +4549,7 @@ public:
       checkBorrowTemporary(CE);
     SmallVector<const Expr *, 4> Args(CE->arguments());
     CurCall = CE;
+    checkTrustedTargets(CE, CE->getConstructor(), Args);
     checkArgs(CE->getConstructor(), Args, 0, CE->getBeginLoc());
     CurCall = nullptr;
     return true;
@@ -4658,18 +5057,26 @@ static void checkViewFieldsDistinct(Sema &S, const CXXConstructorDecl *Ctor) {
 // The lifetimebound rules a caller relies on: on references, pointers and
 // views only, and the same on every declaration and every override.
 static void checkLifetimeBoundSignature(Sema &S, const FunctionDecl *FD) {
-  // A view class method's contract (its view result borrows only what the
-  // object borrows) comes from its first declaration; a body that is __unsafe
-  // only on a later declaration would be trusted under that contract unchecked.
-  if (const auto *MD = dyn_cast<CXXMethodDecl>(FD);
-      MD && MD->getPreviousDecl() &&
-      lifetimes::isSafeCXXViewClass(MD->getParent()) &&
-      lifetimes::isSafeCXXUnsafeDecl(MD) &&
-      !lifetimes::isSafeCXXUnsafeDecl(MD->getCanonicalDecl()))
-    ban(S, FD->getLocation(),
-        "__unsafe on a later declaration of a view class method",
-        "callers of the first declaration would trust what it returns; mark "
-        "the first declaration __unsafe");
+  // Callers are checked against the first declaration (what a member call
+  // into an __unsafe body may do, a view method's contract), so a body that
+  // is __unsafe only from a later declaration would be trusted unchecked.
+  // A template reaches here only as an instantiation: judge the declarations
+  // written in the source, from the definition the instantiation came from
+  // (a member's pattern is its declaration in the class).
+  const FunctionDecl *Written = FD;
+  if (const FunctionDecl *P = FD->getTemplateInstantiationPattern()) {
+    const FunctionDecl *Def = nullptr;
+    Written = P->isDefined(Def) ? Def : P;
+  }
+  if (const FunctionDecl *First =
+          lifetimes::getSafeCXXFirstWrittenDecl(Written);
+      First && First != Written &&
+      llvm::any_of(Written->attrs(),
+                   [](const Attr *A) { return isSuppressed(A); }) &&
+      !llvm::any_of(First->attrs(),
+                    [](const Attr *A) { return isSuppressed(A); }))
+    ban(S, Written->getLocation(), "__unsafe on a later declaration only",
+        "__unsafe must appear on the first declaration; mark it there too");
   for (const ParmVarDecl *P : FD->parameters())
     if (P->hasAttr<LifetimeBoundAttr>()) {
       QualType T = P->getType();
@@ -4973,14 +5380,27 @@ void clang::SafeCXXCheckFunction(Sema &S, const Decl *D,
   }
   if (const auto *FD = dyn_cast<FunctionDecl>(D)) {
     checkLifetimeBoundSignature(S, FD);
+    // The caller destroys a by-value parameter after the callee's locals and
+    // on exits the callee does not see (a throw included), so the drop check
+    // cannot order it against what it borrows.
+    for (const ParmVarDecl *P : FD->parameters())
+      if (!P->getType()->isReferenceType() &&
+          holdsDestructingTrusted(P->getType()))
+        ban(S, P->getLocation(),
+            "a by-value parameter holding an __unsafe object whose destructor "
+            "runs code",
+            "take it by reference; the caller destroys a parameter after the "
+            "callee's locals");
     // The library assigns, swaps and compares an object with itself
     // (swap_ranges of a range with itself): code it calls that way cannot
     // assume two parameters are different objects.
-    // An '__unsafe' one in a [[gsl::Owner]] class is the class's own storage
-    // code; its author answers for self-assignment, as for the rest of it.
+    // An '__unsafe' one in a [[gsl::Owner]] or '__unsafe' class is the class's
+    // own storage code; its author answers for self-assignment, as for the
+    // rest of it.
     if (const auto *MD = dyn_cast<CXXMethodDecl>(FD);
         MD && MD->isUserProvided() &&
-        !(lifetimes::isSafeCXXOwnerClass(MD->getParent()) &&
+        !((lifetimes::isSafeCXXOwnerClass(MD->getParent()) ||
+           isTrustedClass(MD->getParent())) &&
           isSuppressed(MD)) &&
         (MD->isCopyAssignmentOperator() || MD->isMoveAssignmentOperator() ||
          (MD->getOverloadedOperator() == OO_Equal &&
@@ -5035,13 +5455,32 @@ void clang::SafeCXXCheckFunction(Sema &S, const Decl *D,
   }
   if (const auto *FD = dyn_cast<FunctionDecl>(D); FD && Unsafe) {
     QualType R = FD->getReturnType();
+    // An assignment operator is taken to return *this.
     bool Names = getImplicitObjectLifetimeBound(FD) ||
+                 lifetimes::isNormalAssignmentOperator(FD) ||
                  llvm::any_of(FD->parameters(), [](const ParmVarDecl *P) {
                    return P->hasAttr<LifetimeBoundAttr>();
                  });
+    // An __unsafe class's members are called as unchecked calls: their
+    // result borrows the object and every argument.
+    // A function with no object and only scalar parameters can return only
+    // what outlives every caller (a static, or new memory): nothing to name.
+    // Only read-only results: a caller holding a borrow of a mutable static
+    // could change it through a second call.
+    QualType Pointee = R->isReferenceType() || R->isPointerType()
+                           ? R->getPointeeType()
+                           : QualType();
+    bool NothingToName =
+        !Pointee.isNull() && Pointee.isConstQualified() &&
+        (!isa<CXXMethodDecl>(FD) || cast<CXXMethodDecl>(FD)->isStatic()) &&
+        llvm::all_of(FD->parameters(), [](const ParmVarDecl *P) {
+          return P->getType()->isScalarType() &&
+                 !P->getType()->isPointerType() &&
+                 !P->getType()->isMemberPointerType();
+        });
     if ((R->isReferenceType() || R->isPointerType() ||
          lifetimes::isPointerLikeType(R)) &&
-        !Names)
+        !Names && !NothingToName && !lifetimes::getSafeCXXTrustedClassOf(FD))
       ban(S, FD->getLocation(),
           "an __unsafe function that returns a reference, pointer or view "
           "without saying what it borrows from",
@@ -5125,7 +5564,7 @@ void clang::SafeCXXCheckFunction(Sema &S, const Decl *D,
         Set.insert(I->getMember());
     for (const FieldDecl *F : Ctor->getParent()->fields())
       if (F->getType()->isScalarType() && !F->hasInClassInitializer() &&
-          !Set.contains(F))
+          !Set.contains(F) && !isRawTrustedField(F))
         ban(S, Ctor->getLocation(),
             ("a constructor that leaves '" + F->getName().str() + "' unset")
                 .c_str(),
@@ -5152,6 +5591,11 @@ void clang::SafeCXXCheckFunction(Sema &S, const Decl *D,
           ban(S, I->getSourceLocation(),
               "the raw storage of a [[gsl::Owner]] class",
               "touch it only in methods marked '__unsafe'");
+        if (const FieldDecl *F = I->getMember(); F && isRawTrustedField(F))
+          ban(S, I->getSourceLocation(),
+              "a raw pointer, view, mutable or union field of an __unsafe "
+              "class in a checked member",
+              "move this use into a member marked __unsafe");
         V.TraverseStmt(I->getInit());
         checkInitUsesOnlyBuiltMembers(S, I->getMember(), I->getInit());
         // A view class's initializers (base and delegating ones too) may not
@@ -5170,7 +5614,10 @@ void clang::SafeCXXCheckFieldInit(Sema &S, const FieldDecl *Field,
                                   const Expr *Init) {
   if (isTrusted(S, Init->getBeginLoc()))
     return;
+  if (isSuppressed(Field))
+    return;
   BanVisitor V(S);
+  V.FieldInitOf = dyn_cast<CXXRecordDecl>(Field->getParent());
   V.TraverseStmt(const_cast<Expr *>(Init));
   checkInitUsesOnlyBuiltMembers(S, Field, Init);
 }
@@ -5250,6 +5697,85 @@ void clang::SafeCXXCheckRecord(Sema &S, const CXXRecordDecl *RD) {
             "the library trusts it for lengths and memory; use the standard "
             "one");
     }
+  // A checked class derived from an __unsafe one would reach its fields.
+  if (!isTrusted(S, RD->getLocation()) && !isTrustedClass(RD) &&
+      !RD->isLambda() && !isSuppressed(RD))
+    for (const CXXBaseSpecifier &B : RD->bases())
+      if (isTrustedClass(B.getType()->getAsCXXRecordDecl()))
+        ban(S, B.getBeginLoc(), "a class derived from an __unsafe class",
+            "mark it __unsafe too, or hold the base as a member");
+  // __unsafe on a class lets it declare what a checked class may not (its
+  // raw fields); its other fields are held to the usual rules.
+  if (isTrustedClass(RD) && !isTrusted(S, RD->getLocation()) &&
+      !RD->isImplicit()) {
+    // Only __unsafe bases: a conversion to a checked base (an interface, a
+    // std container) would drop what the object borrows, and a checked base's
+    // public fields and members would reach state the class's __unsafe code
+    // relies on. Dependent bases are checked when the template is
+    // instantiated.
+    for (const CXXBaseSpecifier &B : RD->bases())
+      if (!isTrustedClass(B.getType()->getAsCXXRecordDecl()))
+        ban(S, B.getBeginLoc(),
+            "a base of an __unsafe class that is not __unsafe",
+            "an __unsafe class may only derive from __unsafe classes; mark the "
+            "base __unsafe or hold it as a field");
+    // The compiler's copy or move of a raw pointer leaves two objects whose
+    // destructors both free it. Requiring all four to be declared (written,
+    // = default or = delete) makes the author decide each one. A template is
+    // checked through its instantiations.
+    const CXXDestructorDecl *Dtor = RD->getDestructor();
+    if (Dtor && Dtor->isUserProvided() &&
+        llvm::any_of(RD->fields(), [](const FieldDecl *F) {
+          return F->getType()->isPointerType() &&
+                 !F->getType()->isFunctionPointerType();
+        })) {
+      bool CopyCtor = false, MoveCtor = false, CopyAssign = false,
+           MoveAssign = false;
+      for (const Decl *D : RD->decls()) {
+        const auto *M = dyn_cast<CXXMethodDecl>(D);
+        if (const auto *FTD = dyn_cast<FunctionTemplateDecl>(D))
+          M = dyn_cast<CXXMethodDecl>(FTD->getTemplatedDecl());
+        if (!M || M->isImplicit())
+          continue;
+        if (const auto *C = dyn_cast<CXXConstructorDecl>(M)) {
+          CopyCtor |= C->isCopyConstructor();
+          MoveCtor |= C->isMoveConstructor();
+        }
+        CopyAssign |= M->isCopyAssignmentOperator();
+        MoveAssign |= M->isMoveAssignmentOperator();
+      }
+      std::string Missing;
+      for (auto [Has, Name] : {std::pair{CopyCtor, "copy constructor"},
+                               std::pair{CopyAssign, "copy assignment"},
+                               std::pair{MoveCtor, "move constructor"},
+                               std::pair{MoveAssign, "move assignment"}})
+        if (!Has)
+          Missing += (Missing.empty() ? "" : ", ") + std::string(Name);
+      if (!Missing.empty())
+        ban(S, RD->getLocation(),
+            ("an __unsafe class with a raw pointer field and its own "
+             "destructor that does not declare its " +
+             Missing)
+                .c_str(),
+            "a copy or move the compiler writes copies the pointer, and both "
+            "destructors free it (a double free); write each one, or "
+            "= delete it, or = default it if the pointer does not own");
+    }
+    for (const FieldDecl *F : RD->fields()) {
+      if (isRawTrustedField(F))
+        continue;
+      QualType T = F->getType();
+      if (isIndeterminateByDefault(T) && !F->hasInClassInitializer())
+        ban(S, F->getLocation(),
+            ("a field without a default value ('" + F->getName().str() + "')")
+                .c_str(),
+            "give it one, as in bool flag = false; or int n{};");
+      if (StringRef Bad = disallowedStdType(T); !Bad.empty())
+        ban(S, F->getLocation(), ("std::" + Bad.str()).c_str(),
+            "it is not on the Safe C++ library list yet");
+    }
+    return;
+  }
   if (RD->isLambda() || RD->isImplicit() || isTrusted(S, RD->getLocation()) ||
       isSuppressed(RD))
     return;
@@ -5416,6 +5942,11 @@ void clang::SafeCXXCheckDefaulted(Sema &S, const FunctionDecl *FD,
 }
 
 void clang::SafeCXXCheckVar(Sema &S, const VarDecl *VD) {
+  // A static member of an __unsafe class: only its __unsafe members name it
+  // unless it is a plain constant (BanVisitor).
+  if (VD->isStaticDataMember() &&
+      isTrustedClass(dyn_cast<CXXRecordDecl>(VD->getDeclContext())))
+    return;
   if (VD->hasGlobalStorage() && !isa<ParmVarDecl>(VD) &&
       !isTrusted(S, VD->getLocation()) && !isSuppressed(VD)) {
     // A static keeps what it borrowed on its first initialization.

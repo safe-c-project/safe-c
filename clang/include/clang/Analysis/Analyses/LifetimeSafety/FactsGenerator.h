@@ -55,6 +55,7 @@ public:
   void VisitCXXOperatorCallExpr(const CXXOperatorCallExpr *OCE);
   void VisitCXXFunctionalCastExpr(const CXXFunctionalCastExpr *FCE);
   void VisitInitListExpr(const InitListExpr *ILE);
+  void VisitCXXStdInitializerListExpr(const CXXStdInitializerListExpr *E);
   void VisitCXXBindTemporaryExpr(const CXXBindTemporaryExpr *BTE);
   void VisitMaterializeTemporaryExpr(const MaterializeTemporaryExpr *MTE);
   void VisitLambdaExpr(const LambdaExpr *LE);
@@ -119,8 +120,16 @@ private:
   bool BaseOrDelegatingEscape = false;
 
   void handleLifetimeEnds(const CFGLifetimeEnds &LifetimeEnds);
+  bool destructorMayUseBorrows(QualType Ty) const;
+  void registerDropCheck(const VarDecl *VD);
+  void invalidateAtTrustedDestructor(QualType Ty, OriginList *L,
+                                     const Expr *At);
+  void invalidateAtTrustedDestructor(const VarDecl *VD, SourceLocation Loc);
+  void handleTemporaryDtor(const CFGTemporaryDtor &Dtor);
 
-  void handleFullExprCleanup(const CFGFullExprCleanup &FullExprCleanup);
+  void handleFullExprCleanup(
+      const CFGFullExprCleanup &FullExprCleanup,
+      const llvm::SmallPtrSetImpl<const CXXBindTemporaryExpr *> &LaterDtors);
 
   void handleExitBlock();
 
@@ -148,6 +157,10 @@ private:
   /// \param IsGslConstruction True if this is a GSL construction where all
   ///   argument origins should flow to the returned origin.
   void handleFunctionCall(const Expr *Call, bool IsGslConstruction = false);
+  bool handleSafeCXXTrustedCall(const Expr *Call, const FunctionDecl *FD,
+                                ArrayRef<const Expr *> Args,
+                                OriginList *CallList);
+  OriginList *getSafeCXXTrustedTarget(const Expr *E);
 
   // Handles calls that allocate memory (e.g. functions annotated with
   // `ownership_returns`): the call result is a fresh allocation, so a new
@@ -245,6 +258,16 @@ private:
   llvm::DenseMap<const ValueDecl *,
                  llvm::SmallVector<const MaterializeTemporaryExpr *, 1>>
       ExtendedTemporaries;
+  // Full-expression temporaries whose storage ends after their destructor,
+  // which comes later in the CFG than the full-expression's cleanup.
+  llvm::DenseMap<const CXXBindTemporaryExpr *,
+                 std::pair<const MaterializeTemporaryExpr *, SourceLocation>>
+      ExpireAtDtor;
+  // Full-expression temporaries given to code that may add to what they
+  // borrow after construction (Tag(a).set(s)), by the object they are
+  // materialized as, whose origins receive those borrows.
+  llvm::DenseMap<const CXXBindTemporaryExpr *, const MaterializeTemporaryExpr *>
+      ChangedTemporaries;
   const CFGBlock *CurrentBlock;
   bool IsCMode = false;
 };

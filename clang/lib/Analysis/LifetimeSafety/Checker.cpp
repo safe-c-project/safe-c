@@ -175,6 +175,8 @@ private:
         return ReturnEsc->getReturnExpr()->getExprLoc();
       if (auto *FieldEsc = dyn_cast<FieldEscapeFact>(OEF))
         return FieldEsc->getFieldDecl()->getLocation();
+      if (auto *ParamEsc = dyn_cast<ParamEscapeFact>(OEF))
+        return ParamEsc->getParam()->getLocation();
     }
     llvm_unreachable("unhandled causing fact in PointerUnion");
   }
@@ -200,6 +202,10 @@ public:
           checkSafeCXXCall(SCF);
         else if (const auto *OEF = F->getAs<OriginEscapesFact>())
           checkAnnotations(OEF);
+    if (!FactMgr.getDropCheckOrigins().empty())
+      for (const CFGBlock *B : *ADC.getAnalysis<PostOrderCFGView>())
+        for (const Fact *F : FactMgr.getFacts(B))
+          checkDropOrder(F);
     issuePendingWarnings();
     if (ViewSelfReturn && SemaHelper)
       SemaHelper->reportSafeCXXCall(ViewSelfReturn, 4);
@@ -521,6 +527,48 @@ public:
   /// if `x` expires, loans to `x`, `x.field`, and `x.field.*` all expire.
   /// This method examines all live origins and reports warnings for loans they
   /// hold that are prefixed by the expired path.
+  /// Safe C++ drop check: a local whose destructor may read what it borrows
+  /// is destroyed after every local declared later, on any exit, an
+  /// exception's included. Holding a borrow of one at any point is refused,
+  /// as Rust's drop check refuses it.
+  llvm::SmallPtrSet<const VarDecl *, 4> DropOrderReported;
+  void checkDropOrder(const Fact *F) {
+    const SourceManager &SM = AST.getSourceManager();
+    for (auto [W, OID] : FactMgr.getDropCheckOrigins()) {
+      if (DropOrderReported.contains(W))
+        continue;
+      for (LoanID LID : LoanPropagation.getLoans(OID, F)) {
+        const AccessPath &P =
+            FactMgr.getLoanMgr().getLoan(LID)->getAccessPath();
+        const auto *S = dyn_cast_or_null<VarDecl>(P.getAsValueDecl());
+        // A temporary lives as long as the reference that extends it (a
+        // range-for's __range included); one not extended dies within its
+        // statement, so before any earlier holder.
+        if (const MaterializeTemporaryExpr *MTE =
+                P.getAsMaterializeTemporaryExpr()) {
+          S = dyn_cast_or_null<VarDecl>(MTE->getExtendingDecl());
+          if (!S || (!S->hasGlobalStorage() && !isa<ParmVarDecl>(S) && S != W &&
+                     !SM.isBeforeInTranslationUnit(S->getLocation(),
+                                                   W->getLocation()))) {
+            DropOrderReported.insert(W);
+            if (SemaHelper)
+              SemaHelper->reportSafeCXXAt(W->getLocation(), 9);
+            break;
+          }
+          continue;
+        }
+        if (!S || S == W || isa<ParmVarDecl>(S) || S->hasGlobalStorage() ||
+            S->getDeclContext() != W->getDeclContext() ||
+            !SM.isBeforeInTranslationUnit(W->getLocation(), S->getLocation()))
+          continue;
+        DropOrderReported.insert(W);
+        if (SemaHelper)
+          SemaHelper->reportSafeCXXAt(W->getLocation(), 9);
+        break;
+      }
+    }
+  }
+
   void checkExpiry(const ExpireFact *EF) {
     const AccessPath &ExpiredPath = EF->getAccessPath();
     LiveOriginSet Origins = LiveOrigins.getLiveOriginsAt(EF);
@@ -584,6 +632,10 @@ public:
     // Rust's rule for &mut: a mutable argument overlaps no other argument.
     for (unsigned I = 0; I < Args.size(); ++I)
       for (unsigned J = I + 1; J < Args.size(); ++J) {
+        // An __unsafe class argument is listed twice (the object, what it
+        // borrows): two views of one argument.
+        if (Args[I].E == Args[J].E)
+          continue;
         if ((!IsMut(I) && !IsMut(J)) || Partners(I, J) ||
             Args[I].K == K::Position || Args[J].K == K::Position ||
             (Args[I].InPlace && Args[J].InPlace))
@@ -659,6 +711,18 @@ public:
       if (IOF->isInteriorOnly() &&
           DirectlyInvalidatedLoans.contains(L->getID()))
         return false;
+      // Safe C++: what an __unsafe class object taken by reference borrows
+      // is written P.** but lies outside it: a change to the object leaves
+      // it alone.
+      if (IOF->isInteriorOnly() &&
+          FactMgr.getLoanMgr().isParamTargetsLoan(L->getID()))
+        if (const PlaceholderBase *PB =
+                L->getAccessPath().getAsPlaceholderBase())
+          if (const ParmVarDecl *PVD = PB->getParmVarDecl();
+              PVD &&
+              isSafeCXXTrustedClass(
+                  PVD->getType().getNonReferenceType()->getAsCXXRecordDecl()))
+            return false;
       for (LoanID InvalidID : DirectlyInvalidatedLoans) {
         const Loan *InvalidL = FactMgr.getLoanMgr().getLoan(InvalidID);
         const AccessPath &P = InvalidL->getAccessPath();
@@ -768,13 +832,16 @@ public:
               SemaHelper->reportInvalidatedGlobal(
                   InvalidatedPVD, GlobalEscape->getGlobal(),
                   Warning.InvalidatedByExpr, ExprChain);
-          } else if (isa<ReturnEscapeFact, ThisEscapeFact>(OEF)) {
+          } else if (isa<ReturnEscapeFact, ThisEscapeFact, ParamEscapeFact>(
+                         OEF)) {
             // An invalidated loan is returned, or is still held by the object
-            // at the method's exit.
+            // (or an __unsafe class object taken by reference) at the exit.
             const auto *RetEscape = dyn_cast<ReturnEscapeFact>(OEF);
-            UseSite Use =
-                RetEscape ? UseSite::fromExpr(*RetEscape->getReturnExpr())
-                          : UseSite::at(cast<ThisEscapeFact>(OEF)->getLoc());
+            UseSite Use = RetEscape
+                              ? UseSite::fromExpr(*RetEscape->getReturnExpr())
+                          : isa<ThisEscapeFact>(OEF)
+                              ? UseSite::at(cast<ThisEscapeFact>(OEF)->getLoc())
+                              : UseSite::at(FD->getEndLoc());
             if (IssueExpr)
               SemaHelper->reportUseAfterInvalidation(
                   IssueExpr, Use, Warning.InvalidatedByExpr, ExprChain);
@@ -802,7 +869,14 @@ public:
           SemaHelper->reportDanglingGlobal(IssueExpr, GlobalEscape->getGlobal(),
                                            MovedExpr, ExpiryLoc, ExprChain,
                                            IsMain);
-        } else if (const auto *ThisEscape = dyn_cast<ThisEscapeFact>(OEF))
+        } else if (isa<ParamEscapeFact>(OEF))
+          // Safe C++: a borrow still held at the exit by an __unsafe class
+          // object the caller passed by reference.
+          SemaHelper->reportUseAfterScope(
+              IssueExpr, UseSite::at(FD->getEndLoc()), MovedExpr, ExpiryLoc,
+              getExprChain(
+                  LoanPropagation.buildOriginFlowChain(OEF, LID, Cfg)));
+        else if (const auto *ThisEscape = dyn_cast<ThisEscapeFact>(OEF))
           // A borrow is still held by the object (e.g. captured via
           // lifetime_capture_by_this) when the captured local goes out of
           // scope; reuse the use-after-scope diagnostic at the capturing
@@ -872,6 +946,10 @@ public:
   void suggestWithScopeForParmVar(const ParmVarDecl *PVD,
                                   EscapingTarget EscapeTarget) {
     if (llvm::isa<const VarDecl *>(EscapeTarget))
+      return;
+    // Safe C++: callers take an __unsafe class member's result to borrow
+    // every argument already, so the annotation would change nothing.
+    if (getSafeCXXTrustedClassOf(cast<FunctionDecl>(FD)))
       return;
 
     for (auto [Decl, Scope] : getTargetDeclsForAttr(cast<FunctionDecl>(FD))) {

@@ -211,6 +211,42 @@ bool isSafeCXXViewMethodAssign(const FunctionDecl *FD) {
          !MD->isCopyAssignmentOperator() && !MD->isMoveAssignmentOperator();
 }
 
+static bool isSafeCXXSuppressAttr(const Attr *A);
+
+bool isSafeCXXTrustedClass(const CXXRecordDecl *RD) {
+  if (!RD || !RD->getASTContext().getLangOpts().SafeCXX || RD->isLambda() ||
+      isInStlNamespace(RD))
+    return false;
+  // The class, a class around it, or the template it was made from (before
+  // or after the specialization is complete) is marked.
+  for (const auto *C = RD; C;
+       C = dyn_cast<CXXRecordDecl>(C->getDeclContext())) {
+    if (llvm::any_of(C->attrs(), isSafeCXXSuppressAttr))
+      return true;
+    if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(C);
+        CTSD && CTSD->getSpecializationKind() != TSK_ExplicitSpecialization &&
+        llvm::any_of(
+            CTSD->getSpecializedTemplate()->getTemplatedDecl()->attrs(),
+            isSafeCXXSuppressAttr))
+      return true;
+  }
+  return false;
+}
+
+const CXXRecordDecl *getSafeCXXTrustedClassOf(const FunctionDecl *FD) {
+  if (!FD)
+    return nullptr;
+  if (const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+      MD && isSafeCXXTrustedClass(MD->getParent()))
+    return MD->getParent();
+  // A friend defined inside the class is part of its code.
+  if (FD->getFriendObjectKind() != Decl::FOK_None)
+    if (const auto *RD = dyn_cast<CXXRecordDecl>(FD->getLexicalDeclContext());
+        RD && isSafeCXXTrustedClass(RD))
+      return RD;
+  return nullptr;
+}
+
 // The std containers that may hold views, and std::span, which views them.
 // A map or set is not one: its lookups hash or compare elements through user
 // code the checker does not follow. A list is not one either: nothing needs
@@ -234,11 +270,17 @@ QualType getSafeCXXContainedView(QualType T) {
       T->getAsCXXRecordDecl());
   if (!CTSD || !CTSD->getASTContext().getLangOpts().SafeCXX ||
       !CTSD->getIdentifier() || !isInStlNamespace(CTSD) ||
-      !isSafeCXXViewContainerName(CTSD->getName()) ||
       CTSD->getTemplateArgs().size() == 0 ||
       CTSD->getTemplateArgs()[0].getKind() != TemplateArgument::Type)
     return {};
   QualType E = CTSD->getTemplateArgs()[0].getAsType();
+  // A smart pointer to an __unsafe class object holds what the object
+  // borrows, like an optional of it.
+  bool TrustedOwner =
+      (CTSD->getName() == "unique_ptr" || CTSD->getName() == "shared_ptr") &&
+      isSafeCXXTrustedClass(E->getAsCXXRecordDecl());
+  if (!isSafeCXXViewContainerName(CTSD->getName()) && !TrustedOwner)
+    return {};
   if (E->isReferenceType() || !isSafeCXXElementView(E))
     return {};
   return E.getCanonicalType().getUnqualifiedType();
@@ -803,7 +845,17 @@ template <typename T> static bool isRecordWithAttr(QualType Type) {
   return isRecordWithAttr<T>(Type->getAsCXXRecordDecl());
 }
 
-bool isGslPointerType(QualType QT) { return isRecordWithAttr<PointerAttr>(QT); }
+bool isGslPointerType(QualType QT) {
+  // Safe C++: an __unsafe class is tracked as a view of what it was given.
+  // So is std::initializer_list: a copy, a parameter or a library build of one
+  // still points at the braced list's backing array.
+  if (const auto *RD = QT->getAsCXXRecordDecl();
+      RD && RD->getASTContext().getLangOpts().SafeCXX && RD->getIdentifier() &&
+      RD->getName() == "initializer_list" && isInStlNamespace(RD))
+    return true;
+  return isRecordWithAttr<PointerAttr>(QT) ||
+         isSafeCXXTrustedClass(QT->getAsCXXRecordDecl());
+}
 bool isGslOwnerType(QualType QT) { return isRecordWithAttr<OwnerAttr>(QT); }
 bool isGslOwnerType(const CXXRecordDecl *RD) {
   return isRecordWithAttr<OwnerAttr>(RD);
@@ -904,15 +956,43 @@ static bool isSafeCXXSuppressAttr(const Attr *A) {
 }
 
 bool isSafeCXXUnsafeDecl(const Decl *D) {
+  const Decl *Start = D;
   for (; D; D = dyn_cast_or_null<Decl>(D->getDeclContext())) {
+    // Safe C++: __unsafe on a class lets it hold raw pointers and views; its
+    // members are still checked unless each is marked itself.
+    if (D != Start && isa<CXXRecordDecl>(D) &&
+        D->getASTContext().getLangOpts().SafeCXX)
+      continue;
     if (llvm::any_of(D->attrs(), isSafeCXXSuppressAttr))
       return true;
-    if (const auto *FD = dyn_cast<FunctionDecl>(D))
+    if (const auto *FD = dyn_cast<FunctionDecl>(D)) {
       if (const FunctionDecl *P = FD->getTemplateInstantiationPattern())
         if (llvm::any_of(P->attrs(), isSafeCXXSuppressAttr))
           return true;
+      // Safe C++: a function marked __unsafe where it is first declared (a
+      // header, a class) is __unsafe in its later definition too. An explicit
+      // specialization is its own function: the template's mark, copied onto
+      // the declaration the compiler made for it, does not carry over.
+      if (FD->getASTContext().getLangOpts().SafeCXX)
+        if (const FunctionDecl *First = getSafeCXXFirstWrittenDecl(FD))
+          if (llvm::any_of(First->attrs(), isSafeCXXSuppressAttr))
+            return true;
+    }
   }
   return false;
+}
+
+const FunctionDecl *getSafeCXXFirstWrittenDecl(const FunctionDecl *FD) {
+  if (FD->getTemplateSpecializationKind() != TSK_ExplicitSpecialization)
+    return FD->getCanonicalDecl();
+  // The first declaration of an explicit specialization is the one deduction
+  // (or the class template's instantiation) made, with the template's
+  // attributes; the user's declarations follow it.
+  const FunctionDecl *Canon = FD->getCanonicalDecl();
+  const FunctionDecl *First = nullptr;
+  for (const FunctionDecl *R = FD; R && R != Canon; R = R->getPreviousDecl())
+    First = R;
+  return First;
 }
 
 bool isSafeCXXRangeForAccessor(const CXXMethodDecl &MD) {

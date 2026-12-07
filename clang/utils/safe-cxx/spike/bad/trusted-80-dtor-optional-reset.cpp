@@ -1,0 +1,19 @@
+// The library runs an __unsafe element's destructor, copy or assignment, which may change what the element borrows (R1).
+#include <cstdlib>
+#include <string>
+#include <vector>
+#include <optional>
+class __unsafe Flusher {
+  std::vector<int>* out_;
+ public:
+  __unsafe explicit Flusher(std::vector<int>& out) : out_(&out) {}
+  __unsafe ~Flusher() { out_->resize(out_->size() + 100); }
+};
+int main() {
+  std::vector<int> out{1};
+  std::optional<Flusher> f;
+  f.emplace(out);
+  int& e = out[0];
+  f.reset();
+  return e;
+}

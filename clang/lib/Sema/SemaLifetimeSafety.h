@@ -244,7 +244,11 @@ public:
          "bind to the result there",
          "name where it comes from in the contract, as in "
          "[[clang::lifetimes(return = arg)]] or (p = arg) for lifetime "
-         "parameter p of the result"}};
+         "parameter p of the result"},
+        {"a variable whose destructor may read what it borrows, holding a "
+         "borrow of a variable declared after it",
+         "on every exit from the scope, an exception's included, the later "
+         "variable is destroyed first; declare what it borrows before it"}};
     S.Diag(Loc, diag::err_safe_cxx_banned) << What[Which][0] << What[Which][1];
   }
 
@@ -945,10 +949,27 @@ private:
                               "%0 points into %1, which a later call may move "
                               "or free before %0 is used"))
           << Borrow << Container << IssueRange;
-    S.Diag(InvalidationExpr->getExprLoc(),
-           Custom(DiagnosticIDs::CLASS_NOTE,
-                  "this call may move or free what %0 holds"))
-        << Container << InvalidationExpr->getSourceRange();
+    // An implicit destructor call has no expression of its own: the analysis
+    // hands over the destroyed variable (a DeclRefExpr at its scope's end)
+    // or the temporary, which no call ever is.
+    if (const auto *DRE = dyn_cast<DeclRefExpr>(InvalidationExpr))
+      S.Diag(DRE->getLocation(),
+             Custom(DiagnosticIDs::CLASS_NOTE,
+                    "%0 is destroyed here, and its destructor may change "
+                    "what %1 holds"))
+          << DRE->getDecl() << Container;
+    else if (isa<CXXBindTemporaryExpr, MaterializeTemporaryExpr>(
+                 InvalidationExpr))
+      S.Diag(InvalidationExpr->getExprLoc(),
+             Custom(DiagnosticIDs::CLASS_NOTE,
+                    "this temporary's destructor may change what %0 holds "
+                    "when it runs"))
+          << Container << InvalidationExpr->getSourceRange();
+    else
+      S.Diag(InvalidationExpr->getExprLoc(),
+             Custom(DiagnosticIDs::CLASS_NOTE,
+                    "this call may move or free what %0 holds"))
+          << Container << InvalidationExpr->getSourceRange();
     reportAliasingChain(ExprChain);
     S.Diag(Use.getLoc(),
            Custom(DiagnosticIDs::CLASS_NOTE,
@@ -1109,15 +1130,23 @@ private:
       return "temporary object";
     if (isa<CXXNewExpr>(E))
       return "allocated object";
-    // Safe C++ issues a loan on a library algorithm's by-value copy of a
-    // callable at the argument that initializes it.
+    // Safe C++ issues a loan on a callee's by-value parameter (a library
+    // algorithm's copy of a callable, an __unsafe class member's by-value
+    // argument) at the argument that initializes it.
     if (const auto *FC = dyn_cast<CXXFunctionalCastExpr>(E))
       E = FC->getSubExpr()->IgnoreParenImpCasts();
     if (const auto *BTE = dyn_cast<CXXBindTemporaryExpr>(E))
       E = BTE->getSubExpr()->IgnoreParenImpCasts();
-    if (isa<LambdaExpr, CXXConstructExpr, InitListExpr>(E) &&
-        E->getType()->isRecordType())
-      return "the call's copy of the callable";
+    if (isa<LambdaExpr, CXXConstructExpr, InitListExpr>(E))
+      if (const auto *RD = E->getType()->getAsCXXRecordDecl()) {
+        bool Callable =
+            RD->isLambda() ||
+            !RD->lookup(RD->getASTContext().DeclarationNames.getCXXOperatorName(
+                            OO_Call))
+                 .empty();
+        return Callable ? "the call's copy of the callable"
+                        : "the call's copy of the argument";
+      }
     if (const auto *DRE = dyn_cast<DeclRefExpr>(E))
       return getDiagSubjectDescription(DRE->getDecl());
     if (const auto *ME = dyn_cast<MemberExpr>(E))
