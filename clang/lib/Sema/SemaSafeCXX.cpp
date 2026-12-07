@@ -2406,6 +2406,18 @@ public:
           !isa<DeclRefExpr>(ME->getBase()->IgnoreParenImpCasts()) ||
           ME->getType()->isIncompleteType())
         return false;
+      // The bytes land as raw data: only an address struct may take them,
+      // never a field with an invariant (a std::string's pointer, a
+      // unique_ptr) that the write would break.
+      QualType FT = ME->getType().getCanonicalType();
+      const RecordDecl *FR = FT->getAsRecordDecl();
+      bool AddrStruct =
+          FR && FR->getIdentifier() &&
+          (FR->getName() == "in_addr" || FR->getName() == "in6_addr") &&
+          FR->getDeclContext()->getRedeclContext()->isTranslationUnit() &&
+          S.getSourceManager().isInSystemHeader(FR->getLocation());
+      if (!AddrStruct)
+        return false;
       uint64_t Size = S.Context.getTypeSizeInChars(ME->getType()).getQuantity();
       std::optional<llvm::APSInt> AF =
           Args[0]->getIntegerConstantExpr(S.Context);
@@ -4033,6 +4045,27 @@ public:
           "the first branch",
           "write if (const char *v = std::getenv(\"NAME\")) { std::string s = v; "
           "}; the result may be null");
+    // A fold hands back what the operation last returned, which may borrow
+    // any element of the range or anything the operation captures; the
+    // borrow checker carries only init to the result, so a result that can
+    // hold a borrow is refused.
+    if (StringRef Fold = lifetimes::getLibraryCallName(FD);
+        inStd(FD) &&
+        (!isa<CXXMethodDecl>(FD) ||
+         cast<CXXMethodDecl>(FD)->getOverloadedOperator() == OO_Call) &&
+        llvm::is_contained(
+            {"accumulate", "reduce", "transform_reduce", "inner_product",
+             "fold_left", "fold_right", "fold_left_first", "fold_right_last",
+             "fold_left_with_iter", "fold_left_first_with_iter", "partial_sum",
+             "inclusive_scan", "exclusive_scan", "transform_inclusive_scan",
+             "transform_exclusive_scan"},
+            Fold) &&
+        containsBorrow(CE->getType()))
+      ban(S, CE->getBeginLoc(),
+          "a result of " + Fold.str() +
+              " that holds a reference, view or "
+              "iterator",
+          "fold into an owning value (std::string, a number), or loop by hand");
     unsigned Shift = 0;
     if (isa<CXXOperatorCallExpr>(CE))
       if (const auto *MD = dyn_cast<CXXMethodDecl>(FD);
