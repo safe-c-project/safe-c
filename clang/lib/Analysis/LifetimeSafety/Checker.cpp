@@ -538,8 +538,25 @@ public:
       if (DropOrderReported.contains(W))
         continue;
       for (LoanID LID : LoanPropagation.getLoans(OID, F)) {
-        const auto *S = dyn_cast_or_null<VarDecl>(
-            FactMgr.getLoanMgr().getLoan(LID)->getAccessPath().getAsValueDecl());
+        const AccessPath &P =
+            FactMgr.getLoanMgr().getLoan(LID)->getAccessPath();
+        const auto *S = dyn_cast_or_null<VarDecl>(P.getAsValueDecl());
+        // A temporary lives as long as the reference that extends it (a
+        // range-for's __range included); one not extended dies within its
+        // statement, so before any earlier holder.
+        if (const MaterializeTemporaryExpr *MTE =
+                P.getAsMaterializeTemporaryExpr()) {
+          S = dyn_cast_or_null<VarDecl>(MTE->getExtendingDecl());
+          if (!S || (!S->hasGlobalStorage() && !isa<ParmVarDecl>(S) && S != W &&
+                     !SM.isBeforeInTranslationUnit(S->getLocation(),
+                                                   W->getLocation()))) {
+            DropOrderReported.insert(W);
+            if (SemaHelper)
+              SemaHelper->reportSafeCXXAt(W->getLocation(), 9);
+            break;
+          }
+          continue;
+        }
         if (!S || S == W || isa<ParmVarDecl>(S) || S->hasGlobalStorage() ||
             S->getDeclContext() != W->getDeclContext() ||
             !SM.isBeforeInTranslationUnit(W->getLocation(), S->getLocation()))

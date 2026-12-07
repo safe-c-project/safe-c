@@ -121,6 +121,7 @@ private:
 
   void handleLifetimeEnds(const CFGLifetimeEnds &LifetimeEnds);
   bool destructorMayUseBorrows(QualType Ty) const;
+  void registerDropCheck(const VarDecl *VD);
   void invalidateAtTrustedDestructor(QualType Ty, OriginList *L,
                                      const Expr *At);
   void invalidateAtTrustedDestructor(const VarDecl *VD, SourceLocation Loc);

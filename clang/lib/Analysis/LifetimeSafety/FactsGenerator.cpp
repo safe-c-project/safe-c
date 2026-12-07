@@ -318,7 +318,25 @@ OriginList *FactsGenerator::readValue(const Expr *E) {
   return List->peelOuterOrigin();
 }
 
+// Safe C++: an exception leaving the function destroys the locals in reverse
+// order without the cleanup the normal path does first (w.reset()), so a
+// local whose destructor may read its borrows may only ever borrow what is
+// declared before it. The checker holds every origin of it to that, at every
+// point. Registered at the declaration: a scope left only by a throw has no
+// lifetime-end element in the CFG.
+void FactsGenerator::registerDropCheck(const VarDecl *VD) {
+  if (!AC.getASTContext().getLangOpts().SafeCXX || !VD->isLocalVarDecl() ||
+      VD->hasGlobalStorage() ||
+      !(VD->hasAttr<CleanupAttr>() || destructorMayUseBorrows(VD->getType())))
+    return;
+  for (OriginList *L = getOriginsList(*VD); L; L = L->peelOuterOrigin())
+    FactMgr.addDropCheckOrigin(VD, L->getOuterOriginID());
+}
+
 void FactsGenerator::VisitDeclStmt(const DeclStmt *DS) {
+  for (const Decl *D : DS->decls())
+    if (const auto *VD = dyn_cast<VarDecl>(D))
+      registerDropCheck(VD);
   for (const Decl *D : DS->decls())
     if (const auto *VD = dyn_cast<VarDecl>(D))
       if (const Expr *InitExpr = VD->getInit()) {
@@ -1987,15 +2005,6 @@ void FactsGenerator::handleLifetimeEnds(const CFGLifetimeEnds &LifetimeEnds) {
   // A cleanup callback or a non-trivial destructor (other than an owner's) run
   // at scope exit may read the borrows the variable holds.
   bool HasCleanup = LifetimeEndsVD->hasAttr<CleanupAttr>();
-  // Safe C++: an exception leaving the function destroys the locals in
-  // reverse order without the cleanup the normal path does first (w.reset()),
-  // so such a variable may only ever borrow what is declared before it. The
-  // checker holds every origin of it to that, at every point.
-  if (AC.getASTContext().getLangOpts().SafeCXX &&
-      (HasCleanup || destructorMayUseBorrows(LifetimeEndsVD->getType())))
-    for (OriginList *L = getOriginsList(*LifetimeEndsVD); L;
-         L = L->peelOuterOrigin())
-      FactMgr.addDropCheckOrigin(LifetimeEndsVD, L->getOuterOriginID());
   if (HasCleanup || destructorMayUseBorrows(LifetimeEndsVD->getType()))
     if (OriginList *List = getOriginsList(*LifetimeEndsVD))
       CurrentBlockFacts.push_back(FactMgr.createFact<UseFact>(
