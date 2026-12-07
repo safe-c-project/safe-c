@@ -100,3 +100,7 @@ module RedeclAnnotation {
 module SliceGroupsExact {
   header "SliceGroupsExact.h"
 }
+
+module SafeCXXThread {
+  header "SafeCXXThread.h"
+}

@@ -670,6 +670,7 @@ struct Tag {
   std::optional<std::string> SwiftRetainOp;
   std::optional<std::string> SwiftReleaseOp;
   std::optional<std::string> SwiftDestroyOp;
+  std::optional<SafeCXXThreadKind> SafeCXXThread;
   std::optional<std::string> SwiftDefaultOwnership;
   std::optional<std::string> SwiftConformance;
   std::optional<EnumExtensibilityKind> EnumExtensibility;
@@ -691,6 +692,15 @@ LLVM_YAML_IS_SEQUENCE_VECTOR(Tag)
 
 namespace llvm {
 namespace yaml {
+template <> struct ScalarEnumerationTraits<SafeCXXThreadKind> {
+  static void enumeration(IO &IO, SafeCXXThreadKind &K) {
+    IO.enumCase(K, "not-send", SafeCXXThreadKind::NotSend);
+    IO.enumCase(K, "shared-owner", SafeCXXThreadKind::SharedOwner);
+    IO.enumCase(K, "send", SafeCXXThreadKind::Send);
+    IO.enumCase(K, "sync", SafeCXXThreadKind::Sync);
+  }
+};
+
 template <> struct ScalarEnumerationTraits<EnumExtensibilityKind> {
   static void enumeration(IO &IO, EnumExtensibilityKind &EEK) {
     IO.enumCase(EEK, "none", EnumExtensibilityKind::None);
@@ -713,6 +723,7 @@ template <> struct MappingTraits<Tag> {
     IO.mapOptional("SwiftReleaseOp", T.SwiftReleaseOp);
     IO.mapOptional("SwiftRetainOp", T.SwiftRetainOp);
     IO.mapOptional("SwiftDestroyOp", T.SwiftDestroyOp);
+    IO.mapOptional("SafeCXXThread", T.SafeCXXThread);
     IO.mapOptional("SwiftDefaultOwnership", T.SwiftDefaultOwnership);
     IO.mapOptional("SwiftConformsTo", T.SwiftConformance);
     IO.mapOptional("EnumExtensibility", T.EnumExtensibility);
@@ -1261,6 +1272,8 @@ public:
       TI.SwiftReleaseOp = T.SwiftReleaseOp;
     if (T.SwiftDestroyOp)
       TI.SwiftDestroyOp = T.SwiftDestroyOp;
+    if (T.SafeCXXThread)
+      TI.SafeCXXThread = T.SafeCXXThread;
     if (T.SwiftDefaultOwnership)
       TI.SwiftDefaultOwnership = T.SwiftDefaultOwnership;
 

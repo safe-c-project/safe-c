@@ -918,6 +918,15 @@ void CompilerInstance::createSema(TranslationUnitKind TUKind,
     if (auto F = getFileManager().getOptionalFileRef(P))
       TheSema->APINotes.loadSystemAPINotes(*F);
   }
+  // Safe C++: what the checker needs to know about library classes that their
+  // declarations do not say (which ones threads may share), kept out of the
+  // compiler so another library can state the same in its own file.
+  if (getLangOpts().SafeCXX) {
+    SmallString<128> P(getHeaderSearchOpts().ResourceDir);
+    llvm::sys::path::append(P, "include", "safecxx-std.apinotes");
+    if (auto F = getFileManager().getOptionalFileRef(P))
+      TheSema->APINotes.loadSystemAPINotes(*F);
+  }
 
   // If we're building a module and are supposed to load API notes,
   // notify the API notes manager.
