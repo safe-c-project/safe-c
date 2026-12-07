@@ -38,10 +38,15 @@ compiled with `-fsafe-cxx` is held to the rules. Code in system headers is not c
 standard library, but checked code may call into it only where someone vouched for the API: the standard library
 (hardened libc++), a listed C function at global scope, or a class its author marked `[[gsl::Owner]]`. Including a
 header through `-isystem` does not by itself make its classes or functions callable.
-A checked file may call a function whose body is in another file only if that body was also compiled with
-`-fsafe-cxx`, or its declaration is `__unsafe` (its author vouches for it). Otherwise the link fails with an undefined
-`__safecxx_defined_without_safe_cxx.<name>` symbol naming the function. Not yet covered: a virtual call on a class whose
-methods are defined in an unchecked file goes through its vtable and is not checked at link time.
+A checked file may use a function or variable defined in another file only if that definition was also compiled with
+`-fsafe-cxx` and declared the same way there, or its declaration is `__unsafe` (its author vouches for it). "The same
+way" covers the type (the return type and an array's bound included), the lifetime contract (`[[clang::lifetimebound]]`,
+`[[clang::lifetimes]]`) and the layout of the user classes the type names. Otherwise the link fails with an undefined
+`__safecxx_defined_without_safe_cxx_or_differently.<name>.<hash>` symbol naming it. Inline functions and templates are
+defined in every file that uses them and the linker keeps one body; if two files' bodies differ (a macro), the program
+stops at startup. Within one file, every declaration of a function must state the same `[[clang::lifetimes]]`, and every
+declaration of a class the same `[[clang::lifetime_params]]`. Not yet covered: a virtual call on a class whose methods
+are defined in an unchecked file goes through its vtable and is not checked at link time.
 
 ## The model
 

@@ -38,6 +38,8 @@ GATES=(
   "lean|bash safe-c-lean/check.sh"
   # Safe C++: every bad/ program rejected, good/ compiles, trap/ builds and traps.
   "cxx|CXX=$B/bin/clang++ bash clang/utils/safe-cxx/spike/run.sh"
+  # Safe C++ across files: disagreeing declarations fail to link or stop at startup.
+  "cxxlink|CXX=$B/bin/clang++ bash clang/utils/safe-cxx/link/check.sh"
 )
 
 want=" $* "

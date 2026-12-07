@@ -1537,51 +1537,131 @@ void CodeGenModule::emitSafeCTypeSignatures() {
   }
 }
 
-/// Safe C++: a checked file may call a function whose body is in another file
-/// only if that body was checked too, or someone vouched for it. A file
-/// defines a marker for each external function it defines; a call or address
-/// of a function it only declares references the marker, so linking it with a
-/// body compiled without -fsafe-cxx is an undefined symbol that names the
-/// function. Vouched for: declarations in system headers (std, and the
-/// library list Sema enforces) and functions declared __unsafe, whose author
-/// takes on the contract.
+/// Safe C++: a checked file may use a function or variable defined in another
+/// file only if that definition was checked too, or someone vouched for it,
+/// and only as declared there. A file defines a marker for each external
+/// function and variable it defines, named for the symbol and a hash of what
+/// callers rely on: its type (the return type and an array's bound included),
+/// its lifetime contract (lifetimebound, [[clang::lifetimes]]) and the layout
+/// of the user classes in its type. A use of one it only declares references
+/// the marker for the declaration it sees, so a definition built without
+/// -fsafe-cxx, or declared differently, is an undefined symbol at link time
+/// that names it. Vouched for: declarations in system headers (std, and the
+/// library list Sema enforces) and ones declared __unsafe.
 void CodeGenModule::emitSafeCXXLinkMarkers() {
   if (!getLangOpts().SafeCXX)
     return;
   SourceManager &SM = getContext().getSourceManager();
-  auto Marker = [](StringRef Name) {
-    // The linker prints only this name, so it says what went wrong.
-    return ("__safecxx_defined_without_safe_cxx." + Name).str();
+  ASTContext &Ctx = getContext();
+  auto InSystem = [&](const Decl *D) {
+    SourceLocation L = D->getLocation();
+    return L.isInvalid() || D->isImplicit() ||
+           SM.isInSystemHeader(SM.getExpansionLoc(L));
   };
-  auto Vouched = [&](const FunctionDecl *FD) {
-    return llvm::any_of(FD->redecls(), [&](const FunctionDecl *R) {
-      SourceLocation L = R->getLocation();
-      return L.isInvalid() || R->isImplicit() ||
-             SM.isInSystemHeader(SM.getExpansionLoc(L)) ||
-             lifetimes::isSafeCXXUnsafeDecl(R);
-    });
+  // The layout of every user class a type names, so two files that define a
+  // class differently do not agree on its signature.
+  std::function<void(QualType, std::string &, unsigned)> Layouts =
+      [&](QualType T, std::string &Out, unsigned Depth) {
+        if (Depth > 4)
+          return;
+        T = Ctx.getBaseElementType(T.getNonReferenceType());
+        while (T->isPointerType())
+          T = T->getPointeeType();
+        const auto *RD = T->getAsCXXRecordDecl();
+        if (!RD || !RD->hasDefinition())
+          return;
+        RD = RD->getDefinition();
+        if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD))
+          for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray())
+            if (A.getKind() == TemplateArgument::Type)
+              Layouts(A.getAsType(), Out, Depth + 1);
+        if (InSystem(RD) || isa<ClassTemplateSpecializationDecl>(RD))
+          return;
+        Out += "|" + RD->getQualifiedNameAsString() + "=" +
+               llvm::utohexstr(RD->getODRHash());
+        for (const FieldDecl *F : RD->fields())
+          Layouts(F->getType(), Out, Depth + 1);
+      };
+  auto Promise = [&](const ValueDecl *VD) {
+    std::string P = VD->getType().getCanonicalType().getAsString();
+    if (const auto *FD = dyn_cast<FunctionDecl>(VD)) {
+      for (const ParmVarDecl *PVD : FD->parameters()) {
+        P += lifetimes::paramIsLifetimeBound(*PVD) ? "|lb" : "|-";
+        Layouts(PVD->getType(), P, 0);
+      }
+      if (lifetimes::implicitObjectParamIsLifetimeBound(FD))
+        P += "|lbthis";
+      if (const auto *A = FD->getAttr<LifetimeContractAttr>())
+        for (const IdentifierInfo *I : A->bindings())
+          P += "|" + (I ? I->getName() : StringRef("?")).str();
+      Layouts(FD->getReturnType(), P, 0);
+    } else {
+      Layouts(VD->getType(), P, 0);
+    }
+    return P;
+  };
+  auto Marker = [&](StringRef Name, const ValueDecl *VD) {
+    // The linker prints only this name, so it says what went wrong.
+    return ("__safecxx_defined_without_safe_cxx_or_differently." + Name + "." +
+            llvm::utohexstr(llvm::xxh3_64bits(Promise(VD))))
+        .str();
   };
   llvm::SmallVector<llvm::GlobalValue *, 8> Refs;
+  // Inline functions (and template instantiations) are defined in every file
+  // that uses them, and the linker keeps one body. If two files' bodies
+  // differ (a macro), one file's callers were checked against a body that
+  // does not run. Each file puts its body's hash in a weak global the linker
+  // also keeps one of, and checks at startup that it is its own: whichever
+  // the linker kept, a file whose body differs sees another hash and stops.
+  llvm::SmallVector<std::pair<llvm::GlobalVariable *, uint64_t>, 8> BodyHashes;
   for (const auto &[GD, Name] : MangledDeclNames) {
-    const auto *FD = dyn_cast_or_null<FunctionDecl>(GD.getDecl());
-    if (!FD || !FD->isExternallyVisible() || FD->getBuiltinID())
+    const auto *VD = dyn_cast_or_null<ValueDecl>(GD.getDecl());
+    const auto *FD = dyn_cast_or_null<FunctionDecl>(VD);
+    if (FD && FD->isExternallyVisible() && !InSystem(FD) &&
+        FD->doesThisDeclarationHaveABody())
+      if (llvm::GlobalValue *GV = GetGlobalValue(Name);
+          GV && !GV->isDeclaration() &&
+          (GV->hasLinkOnceODRLinkage() || GV->hasWeakODRLinkage())) {
+        FunctionDecl *Body = const_cast<FunctionDecl *>(FD);
+        if (FunctionDecl *P = Body->getTemplateInstantiationPattern())
+          Body = P;
+        uint64_t H = Body->getODRHash();
+        std::string HN = ("__safecxx_body." + Name).str();
+        if (!getModule().getNamedGlobal(HN))
+          BodyHashes.push_back(
+              {new llvm::GlobalVariable(getModule(), Int64Ty,
+                                        /*isConstant=*/true,
+                                        llvm::GlobalValue::WeakODRLinkage,
+                                        llvm::ConstantInt::get(Int64Ty, H), HN),
+               H});
+      }
+    const auto *Var = dyn_cast_or_null<VarDecl>(VD);
+    if (!(FD || (Var && Var->hasGlobalStorage())) ||
+        !VD->isExternallyVisible() || (FD && FD->getBuiltinID()))
       continue;
     llvm::GlobalValue *GV = GetGlobalValue(Name);
     if (!GV)
       continue;
-    std::string M = Marker(Name);
+    auto Vouched = [&] {
+      return llvm::any_of(VD->redecls(), [&](const Decl *R) {
+        return InSystem(R) || lifetimes::isSafeCXXUnsafeDecl(R);
+      });
+    };
     if (!GV->isDeclaration()) {
       // Library code (an inline std function) is vouched for everywhere.
-      if (SM.isInSystemHeader(SM.getExpansionLoc(FD->getLocation())))
+      if (InSystem(VD))
         continue;
+      // Callers describe the first declaration they saw (a shared header's).
+      std::string M = Marker(Name, cast<ValueDecl>(VD->getCanonicalDecl()));
       if (!getModule().getNamedGlobal(M))
         new llvm::GlobalVariable(getModule(), Int8Ty, /*isConstant=*/true,
                                  llvm::GlobalValue::WeakODRLinkage,
                                  llvm::ConstantInt::get(Int8Ty, 0), M);
       continue;
     }
-    if (Vouched(FD))
+    if (Vouched())
       continue;
+    std::string M = Marker(Name, cast<ValueDecl>(VD->getCanonicalDecl()));
     llvm::GlobalVariable *Ref = getModule().getNamedGlobal(M);
     if (!Ref)
       Ref = new llvm::GlobalVariable(getModule(), Int8Ty, /*isConstant=*/true,
@@ -1597,6 +1677,30 @@ void CodeGenModule::emitSafeCXXLinkMarkers() {
         llvm::GlobalValue::PrivateLinkage, R, "__safecxx_def_ref");
     addCompilerUsedGlobal(Keep);
   }
+  if (BodyHashes.empty())
+    return;
+  llvm::LLVMContext &LC = getLLVMContext();
+  auto *Ctor = llvm::Function::Create(llvm::FunctionType::get(VoidTy, false),
+                                      llvm::GlobalValue::InternalLinkage,
+                                      "__safecxx_body_check", getModule());
+  Ctor->setDoesNotThrow();
+  llvm::IRBuilder<> B(llvm::BasicBlock::Create(LC, "", Ctor));
+  llvm::Value *Differs = B.getFalse();
+  for (auto [GV, H] : BodyHashes) {
+    // Volatile: the optimizer would otherwise read this file's own constant.
+    llvm::LoadInst *L = B.CreateLoad(Int64Ty, GV);
+    L->setVolatile(true);
+    Differs = B.CreateOr(Differs, B.CreateICmpNE(L, B.getInt64(H)));
+  }
+  auto *Trap = llvm::BasicBlock::Create(LC, "differs", Ctor);
+  auto *Done = llvm::BasicBlock::Create(LC, "same", Ctor);
+  B.CreateCondBr(Differs, Trap, Done);
+  B.SetInsertPoint(Trap);
+  B.CreateIntrinsic(llvm::Intrinsic::trap, {});
+  B.CreateUnreachable();
+  B.SetInsertPoint(Done);
+  B.CreateRetVoid();
+  AddGlobalCtor(Ctor, /*Priority=*/0);
 }
 
 void CodeGenModule::Release() {

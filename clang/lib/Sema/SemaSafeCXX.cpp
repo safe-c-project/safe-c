@@ -6021,6 +6021,65 @@ void clang::SafeCXXCheckStdLib(Sema &S) {
       "lacks; build with -stdlib=libc++ (safec++ does)");
 }
 
+// Callers use whichever declaration they see, and the body is checked against
+// its own, so every declaration of a function must state the same lifetime
+// contract, and every declaration of a class the same lifetime parameters.
+// Checked once the whole file is read: a narrower redeclaration after the
+// definition misleads the callers after it.
+void clang::SafeCXXCheckContractRedecls(Sema &S) {
+  auto Names = [](auto Begin, auto End) {
+    std::string Out;
+    for (auto I = Begin; I != End; ++I)
+      Out += (*I ? (*I)->getName() : StringRef("?")).str() + ",";
+    return Out;
+  };
+  struct V : RecursiveASTVisitor<V> {
+    Sema &S;
+    decltype(Names) &N;
+    V(Sema &S, decltype(Names) &N) : S(S), N(N) {}
+    bool shouldVisitTemplateInstantiations() const { return false; }
+    bool VisitFunctionDecl(FunctionDecl *FD) {
+      if (!FD->isFirstDecl() || isTrusted(S, FD->getLocation()) ||
+          std::next(FD->redecls_begin()) == FD->redecls_end())
+        return true;
+      // A declaration with none written inherits the earlier one's.
+      std::optional<std::string> Seen;
+      for (const FunctionDecl *R : FD->redecls()) {
+        const auto *A = R->getAttr<LifetimeContractAttr>();
+        std::string C = A ? N(A->bindings_begin(), A->bindings_end()) : "";
+        if (Seen && *Seen != C) {
+          ban(S, R->getLocation(),
+              "declarations that disagree about [[clang::lifetimes]]",
+              "a caller would believe the one it sees; write the same "
+              "contract on every declaration");
+          return true;
+        }
+        Seen = C;
+      }
+      return true;
+    }
+    bool VisitCXXRecordDecl(CXXRecordDecl *RD) {
+      if (!RD->isFirstDecl() || isTrusted(S, RD->getLocation()))
+        return true;
+      std::optional<std::string> Seen;
+      for (const TagDecl *T : RD->redecls()) {
+        const auto *A = T->getAttr<LifetimeParamsAttr>();
+        std::string P = A ? N(A->params_begin(), A->params_end()) : "";
+        if (Seen && *Seen != P) {
+          ban(S, T->getLocation(),
+              "declarations of a class that disagree about "
+              "[[clang::lifetime_params]]",
+              "write the same lifetime parameters on every declaration");
+          return true;
+        }
+        Seen = P;
+      }
+      return true;
+    }
+  } Vis(S, Names);
+  Vis.TraverseDecl(S.getASTContext().getTranslationUnitDecl());
+}
+
 void clang::SafeCXXCheckErasedStores(Sema &S) {
   NamespaceDecl *Std = S.getStdNamespace();
   if (!Std)

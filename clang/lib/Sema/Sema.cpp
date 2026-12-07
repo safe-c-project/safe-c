@@ -1631,6 +1631,7 @@ void Sema::ActOnEndOfTranslationUnitFragment(TUFragmentKind Kind) {
   if (getLangOpts().SafeCXX) {
     SafeCXXCheckErasedStores(*this);
     SafeCXXCheckStdLib(*this);
+    SafeCXXCheckContractRedecls(*this);
   }
 
   emitDeferredDiags();
