@@ -37,18 +37,17 @@ checked pointers. Safe C does it at compile time, with no runtime. Fil-C's creat
 Safe C and Safe C++ are an opinionated fork of Clang: advanced dataflow analysis and Clang-specific attributes that
 enable compile-time checks as strong as Rust's.
 
-C is not memory safe. A program can free memory and keep using it, free it twice, read or write past the end of an
-array, dereference a null pointer, or let two threads race on the same data, and the compiler accepts all of it. Safe C
-turns these into errors. Annotations such as `_Owned`, `_Take` and `_View` say who frees each pointer and how long a
-borrow lasts, and the compiler checks them. Bounds it cannot prove are checked at run time.
+C is not memory safe: it compiles use after free, double free, out-of-bounds access, null dereference and data races
+without complaint. Safe C adds annotations such as `_Owned`, `_Take` and `_View` that say who frees each pointer and how
+long a borrow lasts, and checks them.
 
-C++ is not memory safe either. It has more tools for safety than C (`std::unique_ptr`, containers, RAII, `std::move`),
-but it still lets a reference into a `std::vector` dangle after `push_back`, an iterator after `erase`, a
-`std::string_view` after its string is gone, and code use an object after moving from it. Avoiding these depends on
-learned best practices and code review; the compiler doesn't catch them. Safe C++ (`-fsafe-cxx`) accepts only the
-subset of C++ it can prove safe. At compile time it checks dangling references, iterators and views, overlapping
-mutable arguments, data races between threads, and use after move. At run time it checks bounds, empty
-`std::optional` access and signed overflow.
+C++ is not memory safe either. It has better tools (`std::unique_ptr`, RAII, containers), but references, iterators
+and views still dangle and moved-from objects can still be used; avoiding that relies on best practices and review.
+Safe C++ (`-fsafe-cxx`) accepts only the subset of C++ it can prove safe.
+
+Both approaches are tailored to their language, but the result is the same: a sufficiently expressive language with a
+sufficiently strict compiler to rule out these bugs at compile time. What cannot be proven there, such as bounds, is
+checked at run time, as in Rust.
 
 | | Safe C (`safecc`, `-fsafe-c`) | Safe C++ (`safec++`, `-fsafe-cxx`) |
 |---|---|---|
