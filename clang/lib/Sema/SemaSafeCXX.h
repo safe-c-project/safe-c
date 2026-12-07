@@ -53,6 +53,9 @@ void SafeCXXCheckFieldInit(Sema &S, const FieldDecl *Field, const Expr *Init);
 void SafeCXXCheckDefaultArg(Sema &S, const Expr *Arg);
 /// A global whose initializer is not constant (after clang has decided).
 void SafeCXXCheckGlobalInit(Sema &S, const VarDecl *VD);
+/// A static that holds borrows: each must be of an immutable static built at
+/// compile time (after clang has decided whether the initializer is constant).
+void SafeCXXCheckStaticTable(Sema &S, const VarDecl *VD);
 /// Mutable globals and statics.
 void SafeCXXCheckVar(Sema &S, const VarDecl *VD);
 } // namespace clang
