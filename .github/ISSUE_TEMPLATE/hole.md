@@ -1,5 +1,5 @@
 ---
-name: Hole
+name: Memory safety bug
 about: A program -fsafe-c or -fsafe-cxx accepts that has a memory error or a data race
 labels: hole
 ---

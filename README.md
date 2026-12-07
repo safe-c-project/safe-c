@@ -2,6 +2,8 @@
 
 **C and C++ with compile-time memory safety guarantees as strong as Rust.**
 
+*[Try it in the online playground](https://safe-c-project.github.io/), nothing to install.*
+
 **Goal:** if `safecc` or `safec++` compiles it, it is as safe as safe Rust: no use after free, double free,
 out-of-bounds access, null dereference or data race. It runs, or it stops with a panic message before memory goes wrong.
 
@@ -27,7 +29,7 @@ checked pointers. Safe C does it at compile time, with no runtime. Fil-C's creat
   ported libraries, and every example from the Safe C++ proposal.
 - **[Install](#install)**: Homebrew, a release package, or from source.
 - **[Playground](#playground)**: try Safe C and Safe C++ in the browser, nothing to install.
-- **[Report a hole](#report-a-hole)**: a program that gets past the compiler and still breaks memory.
+- **[Report a memory safety bug](#report-a-memory-safety-bug)**: a program the compiler accepts that still breaks memory.
 - **[Docs](#docs)**: rules, annotations, library contracts, building.
 
 ## Two compilers, one guarantee
@@ -389,7 +391,7 @@ port got there: each port's `PORT.md` in [safe-c-notes/ports](safe-c-notes/ports
 
 **We can no longer break it.** We have attacked Safe C with blind agent rounds, fuzzing, NIST's Juliet suite and real
 CVEs, and we cannot write a program that gets past the compiler and still has one of these bugs. Every hole we ever found
-is closed and kept as a test. Now we are asking you to try: [report a hole](https://github.com/safe-c-project/safe-c/issues/new?template=hole.md).
+is closed and kept as a test. Now we are asking you to try: [report a memory safety bug](https://github.com/safe-c-project/safe-c/issues/new?template=hole.md).
 
 | Test | Result |
 |---|---|
@@ -433,9 +435,9 @@ each example compiles with `-fsafe-c` (or `-fsafe-cxx`) and as plain C (or C++) 
 
 To install it instead, see [Install](#install).
 
-## Report a hole
+## Report a memory safety bug
 
-Found one? [Report it with the hole template](https://github.com/safe-c-project/safe-c/issues/new?template=hole.md). Our own judges are in the repo to check it first:
+Found one? [Report it with the memory safety bug template](https://github.com/safe-c-project/safe-c/issues/new?template=hole.md). Our own judges are in the repo to check it first:
 `clang/utils/safe-c/holes/blind3/judge.sh` (memory) and `clang/utils/safe-c/races/judge.sh` (races) print `HOLE` for one. That is the most useful
 thing anyone can do for the project.
 
@@ -458,7 +460,7 @@ Safe C:
 
 Safe C++:
 
-- [Safe C++ guide](safe-c-docs/safe-cxx.md): the model, what is refused and what to write instead, and how to report a hole
+- [Safe C++ guide](safe-c-docs/safe-cxx.md): the model, what is refused and what to write instead, and how to report a memory safety bug
 - [Safe C++ and Circle](safe-c-docs/vs-circle.md): each addition in Sean Baxter's Safe C++ proposal, what `-fsafe-cxx`
   does instead, and every example from his work run under both
 - Ports: [json11](clang/utils/safe-cxx/ports/json11), [argparse](clang/utils/safe-cxx/ports/argparse)
