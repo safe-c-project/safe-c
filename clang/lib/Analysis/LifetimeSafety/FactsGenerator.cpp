@@ -373,6 +373,64 @@ static bool viewIsConst(QualType T) {
                             : A.isConstQualified();
 }
 
+// Safe C++: whether destroying, copying, moving or assigning a value of T
+// may run an __unsafe class's own destructor, copy, move or assignment,
+// which may change what the object borrows (a flusher, a logging copy). It
+// may: through a field, a base, an array element, or a std class's type
+// arguments (a vector, optional or unique_ptr of one). A raw pointer or
+// reference to one runs nothing.
+static bool mayRunTrustedSpecialMembers(
+    QualType T, llvm::SmallPtrSetImpl<const CXXRecordDecl *> &Seen) {
+  T = T.getNonReferenceType();
+  while (const ArrayType *AT = T->getAsArrayTypeUnsafe())
+    T = AT->getElementType();
+  const auto *RD = T->getAsCXXRecordDecl();
+  if (!RD || !(RD = RD->getDefinition()) || !Seen.insert(RD).second)
+    return false;
+  if (isSafeCXXTrustedClass(RD)) {
+    if (const CXXDestructorDecl *D = RD->getDestructor();
+        D && D->isUserProvided())
+      return true;
+    for (const CXXConstructorDecl *C : RD->ctors())
+      if (C->isCopyOrMoveConstructor() && C->isUserProvided())
+        return true;
+    for (const CXXMethodDecl *M : RD->methods())
+      if ((M->isCopyAssignmentOperator() || M->isMoveAssignmentOperator()) &&
+          M->isUserProvided())
+        return true;
+  }
+  for (const FieldDecl *F : RD->fields())
+    if (mayRunTrustedSpecialMembers(F->getType(), Seen))
+      return true;
+  for (const CXXBaseSpecifier &B : RD->bases())
+    if (mayRunTrustedSpecialMembers(B.getType(), Seen))
+      return true;
+  if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD);
+      CTSD && isInStlNamespace(CTSD))
+    for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray())
+      if (A.getKind() == TemplateArgument::Type &&
+          mayRunTrustedSpecialMembers(A.getAsType(), Seen))
+        return true;
+  return false;
+}
+
+static bool mayRunTrustedSpecialMembers(QualType T) {
+  llvm::SmallPtrSet<const CXXRecordDecl *, 8> Seen;
+  return mayRunTrustedSpecialMembers(T, Seen);
+}
+
+// Safe C++: whether the library building an element of type E from an
+// argument of type Arg (emplace, make_unique, in_place) may run an __unsafe
+// class's constructor written to take Arg by reference, which may keep its
+// address. A copy or move of E promises not to (T6 d).
+static bool buildsTrustedFromAddress(QualType E, QualType Arg) {
+  const auto *ERD = E->getAsCXXRecordDecl();
+  if (!ERD || !isSafeCXXTrustedClass(ERD))
+    return false;
+  const auto *ARD = Arg->getAsCXXRecordDecl();
+  return !ARD || ARD->getCanonicalDecl() != ERD->getCanonicalDecl();
+}
+
 // Whether a callee may write through a view or iterator it is given. Library
 // operators and members (it != end, std::next) only read or move them; the
 // library's algorithms (free, or the std::ranges objects) and code of our own
@@ -849,6 +907,19 @@ void FactsGenerator::VisitDeclRefExpr(const DeclRefExpr *DRE) {
 }
 
 void FactsGenerator::VisitCXXConstructExpr(const CXXConstructExpr *CCE) {
+  // Safe C++: a copy or move may run an __unsafe class's own copy or move
+  // constructor, which may change what the source borrows (T10), even from
+  // a const source, also inside a library copy (optional<T>(o)).
+  if (AC.getASTContext().getLangOpts().SafeCXX &&
+      CCE->getConstructor()->isCopyOrMoveConstructor() &&
+      CCE->getNumArgs() >= 1 && mayRunTrustedSpecialMembers(CCE->getType())) {
+    const Expr *Src = CCE->getArg(0);
+    // From the object itself too: a mutable field may change.
+    OriginList *L = getOriginsList(*Src);
+    for (; L; L = L->peelOuterOrigin())
+      CurrentBlockFacts.push_back(FactMgr.createFact<InvalidateOriginFact>(
+          L->getOuterOriginID(), CCE, /*InteriorOnly=*/true));
+  }
   if (isGslPointerType(CCE->getType())) {
     handleGSLPointerConstruction(CCE);
     return;
@@ -1908,6 +1979,47 @@ void FactsGenerator::handleInvalidatingCall(const Expr *Call,
       } else
         InvalidateTarget(Args[0]);
     }
+    // The library destroys, copies, moves and assigns the elements it holds
+    // or is given (clear, reset, o = nullopt, reallocation, a copy of the
+    // container, push_back(t)). For an __unsafe class that runs its own code,
+    // which may change what each element borrows, as a non-const call on
+    // each element would. Only members that hand out elements, read, or
+    // exchange the buffers of two containers run none.
+    if (isInStlNamespace(FD)) {
+      bool ObjectArg = hasImplicitObjectArg(*FD);
+      bool Keeps = false;
+      if (MD && ObjectArg)
+        Keeps = MD->isConst() || isSafeCXXElementAccessor(*MD) ||
+                RangeForAccessorCalls.contains(Call) ||
+                (MD->getIdentifier() && MD->getName() == "swap" &&
+                 MD->getParent()->getIdentifier() &&
+                 llvm::is_contained({"vector", "deque", "unique_ptr",
+                                     "shared_ptr", "basic_string"},
+                                    MD->getParent()->getName()));
+      for (unsigned I = 0; I < Args.size(); ++I) {
+        if (I == 0 && ObjectArg && Keeps)
+          continue;
+        QualType T = Args[I]->getType();
+        bool Ptr = I == 0 && ObjectArg && T->isPointerType();
+        if (!mayRunTrustedSpecialMembers(Ptr ? T->getPointeeType() : T))
+          continue;
+        // A method of an internal base (optional::reset) gets the object
+        // through a cast whose origins are a copy: invalidate the object's.
+        const Expr *A = Args[I];
+        while (const auto *ICE = dyn_cast<ImplicitCastExpr>(A)) {
+          CastKind K = ICE->getCastKind();
+          if (K != CK_DerivedToBase && K != CK_UncheckedDerivedToBase &&
+              K != CK_NoOp)
+            break;
+          A = ICE->getSubExpr();
+        }
+        // The object itself too: a mutable field may change.
+        OriginList *L = getOriginsList(*A);
+        for (; L; L = L->peelOuterOrigin())
+          CurrentBlockFacts.push_back(FactMgr.createFact<InvalidateOriginFact>(
+              L->getOuterOriginID(), Call, /*InteriorOnly=*/true));
+      }
+    }
     // std::begin(v) is v.begin(): it takes v by non-const reference only to
     // hand back a mutable iterator.
     if (!MD && isInStlNamespace(FD) && FD->getIdentifier() &&
@@ -2291,7 +2403,11 @@ void FactsGenerator::handleSafeCXXViewContainerCall(
       return;
     // A view is copied into the element, which borrows what it points at,
     // never the view object itself (a view class may not refer to a view).
-    if (Args[I]->isGLValue() && isGslPointerType(T))
+    // An __unsafe element class's constructor is its own code and may keep
+    // the argument's address (NameRef(const Name&)), as a direct
+    // construction may (T9), unless it is a copy or move.
+    if (Args[I]->isGLValue() && isGslPointerType(T) &&
+        !buildsTrustedFromAddress(E, T))
       ArgList = ArgList->peelOuterOrigin();
     for (OriginList *L = ArgList; L; L = L->peelOuterOrigin())
       CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(

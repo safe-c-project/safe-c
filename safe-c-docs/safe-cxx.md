@@ -129,7 +129,9 @@ output (`s.begin() + 1`, another container, a binary transform) is refused.
 - A lambda passed straight to a standard algorithm or `std::ranges` algorithm may capture by reference, but it may only
   read what it captures (scalars excepted).
 - A lambda kept in a local variable may capture locals by reference and change them, as long as the variable is only
-  called or handed to an algorithm. The checker treats each call as a write through every capture. Such a lambda may
+  called or handed to an algorithm. The checker treats each call as a write through every capture. It may not
+  capture a view, a trusted class object or a container of them: a call could give it new borrows the checker does
+  not see. Such a lambda may
   also capture `this` in a const method and const reference parameters, which it can only read.
 
 ### View classes
@@ -252,6 +254,8 @@ uses it as an opaque view of everything it was built from. The rules below are n
   (a) a result never borrows anything but the object, what the object borrows, and the arguments;
   (b) a const member changes nothing checked code can see: not the object, not what it borrows;
   (c) the memory behind the raw fields stays valid for as long as T8 to T13 say it is borrowed.
+  A copy or move constructor also promises (d): the new object borrows what the source borrows, never the source
+  object itself (it keeps no `&other`). Copies are everywhere, so the checker does not make them borrow the source.
 
 **Bases**
 
@@ -267,8 +271,17 @@ uses it as an opaque view of everything it was built from. The rules below are n
   object the call builds or returns, may borrow the object, anything the object borrows, and anything any argument
   can lend, at any depth. A constructed object borrows everything its constructor was given that can hold a borrow.
   A braced list (`std::initializer_list`) lends its backing array, which ends with the full-expression, so
-  `Foo f{1, 2, 3}` borrows a temporary.
+  `Foo f{1, 2, 3}` borrows a temporary. Built by the library from an object of the class (`emplace`, `emplace_back`,
+  `std::make_unique`, `std::make_shared`, `std::in_place`), the new object may also borrow that object, as a direct
+  construction may, unless it is a copy or move (T6 d).
 - T10. A non-const call ends borrows into the object and into what it borrows. A const call ends nothing.
+  A destructor, copy, move or assignment the class writes (or a field's) is a non-const call on every object it
+  touches, the source of a copy included, even a const one: `Foo b = a`, `push_back(a)` and `std::optional<Foo>(a)` end
+  borrows into what `a` borrows. So does any library call that may destroy, copy, move or assign the objects held by
+  a container, `std::optional` or smart pointer (`clear`, `erase`, `pop_back`, `reset`, `= std::nullopt`, `= nullptr`,
+  assignment, a copy of the container, the reallocation in `push_back`): it ends borrows into what every element
+  borrows. Const members, element accessors and `swap` of a `vector`, `deque`, `unique_ptr` or `shared_ptr` end
+  nothing.
 - T11. An object taken by non-const reference (a parameter of any function or constructor, or the object of a
   non-const member) may come back borrowing anything the call could lend. Through a base (`d.Reset(s)` for an
   inherited member, `d` passed for a `Base&`) the borrows go to the derived object `d`. Assignment, the class's own
@@ -280,8 +293,8 @@ uses it as an opaque view of everything it was built from. The rules below are n
   local reference (`Foo& r = x; r = ...`, `for (Foo& e : v)`) it is refused.
 - T13. Two arguments of one call, the object included, may overlap only if both are const references
   (`f(b, b)`, `b.g(b)`).
-- T14. Its destructor may use what it borrows: the object, and any container or `std::unique_ptr` holding it, may
-  not outlive those borrows.
+- T14. Its destructor may use and change what it borrows (T10): the object, and any container or `std::unique_ptr`
+  holding it, may not outlive those borrows.
 - T15. No raw pointer to it in checked code (`p.get()`, a member returning one, `delete`). Hold it by value, by
   reference, in `std::unique_ptr` or `std::shared_ptr`, or in a container; `p->f()` on a smart pointer is allowed.
 - T16. A checked class may not hold one as a field. A checked template instantiated with it is checked under these
@@ -292,6 +305,14 @@ uses it as an opaque view of everything it was built from. The rules below are n
 The audit list is the `__unsafe` members (T6), as with `__unsafe` functions, not whole classes. A checked member of
 a trusted class is proven like any other function.
 
+Promises that are easy to break by accident, for class authors:
+
+- An owning raw pointer with a written destructor but no written copy gets an implicit copy that copies the pointer,
+  and both objects free it. Write the copy and move (or `= delete` them) whenever the destructor frees a raw field.
+- A raw field that points into another field (`p_ = d_.data()`) is invalidated by any member that changes that
+  field, checked members included: a checked `add()` that resizes `d_` leaves `p_` dangling for the next `__unsafe`
+  read. The audit then covers every member that writes a field a raw field points into; prefer an index to a
+  pointer.
 ## Evidence so far
 
 | | json11 | argparse |
