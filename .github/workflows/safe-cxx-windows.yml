@@ -1,0 +1,29 @@
+name: Safe C++ Windows
+
+on:
+  push:
+    branches: [windows/safecxx]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-package:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and check Windows package
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          pwsh -NoProfile -File clang/utils/safe-cxx/package-windows.ps1 -BuildRoot "%RUNNER_TEMP%\safe-cxx-windows"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: safecxx-windows-x64
+          path: ${{ runner.temp }}/safe-cxx-windows/package/
+          if-no-files-found: error
