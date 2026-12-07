@@ -144,8 +144,15 @@ void Sema::inferGslPointerAttribute(NamedDecl *ND,
                                            "reverse_iterator",
                                            "const_reverse_iterator"};
 
+  // Safe C++ also tracks a view's iterators. Without this a std::span
+  // iterator (libc++'s __bounded_iter<T *>) was a view only when some
+  // container of the same T had already named it, which depends on what
+  // the headers happen to instantiate (it differed between C++20 and C++23).
+  bool SafeCXXView =
+      getLangOpts().SafeCXX &&
+      (Parent->getName() == "span" || Parent->getName() == "basic_string_view");
   if (Parent->isInStdNamespace() && Iterators.count(ND->getName()) &&
-      Containers.count(Parent->getName()))
+      (Containers.count(Parent->getName()) || SafeCXXView))
     addGslOwnerPointerAttributeIfNotExisting<PointerAttr>(Context,
                                                           UnderlyingRecord);
 }
