@@ -1072,6 +1072,33 @@ static void handleConsumableAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   D->addAttr(::new (S.Context) ConsumableAttr(S.Context, AL, DefaultState));
 }
 
+static void handleSafeCXXThreadAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
+  if (!AL.isArgIdent(0)) {
+    S.Diag(AL.getLoc(), diag::err_attribute_argument_type)
+        << AL << AANT_ArgumentIdentifier;
+    return;
+  }
+  IdentifierLoc *IL = AL.getArgAsIdent(0);
+  SafeCXXThreadAttr::ThreadKind Kind;
+  if (!SafeCXXThreadAttr::ConvertStrToThreadKind(
+          IL->getIdentifierInfo()->getName(), Kind)) {
+    S.Diag(IL->getLoc(), diag::warn_attribute_type_not_supported)
+        << AL << IL->getIdentifierInfo();
+    return;
+  }
+  // Only a library's API notes may state it for now: in checked code it would
+  // be an unchecked claim, and trusted classes are where such claims will go.
+  if (S.getLangOpts().SafeCXX &&
+      !S.getSourceManager().isInSystemHeader(
+          S.getSourceManager().getExpansionLoc(AL.getLoc()))) {
+    S.Diag(AL.getLoc(), diag::err_safe_cxx_banned)
+        << "[[clang::safe_cxx_thread]] in checked code"
+        << "state it for a library class in the library's API notes";
+    return;
+  }
+  D->addAttr(::new (S.Context) SafeCXXThreadAttr(S.Context, AL, Kind));
+}
+
 static bool checkForConsumableClass(Sema &S, const CXXMethodDecl *MD,
                                     const ParsedAttr &AL) {
   QualType ThisType = MD->getFunctionObjectParameterType();
@@ -9851,6 +9878,9 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
     break;
   case ParsedAttr::AT_EnumExtensibility:
     handleEnumExtensibilityAttr(S, D, AL);
+    break;
+  case ParsedAttr::AT_SafeCXXThread:
+    handleSafeCXXThreadAttr(S, D, AL);
     break;
   case ParsedAttr::AT_SYCLKernel:
     S.SYCL().handleKernelAttr(D, AL);

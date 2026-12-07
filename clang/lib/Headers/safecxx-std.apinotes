@@ -1,0 +1,27 @@
+# Safe C++: facts about standard library classes that their declarations do
+# not state, loaded for system headers under -fsafe-cxx. Each entry is trusted
+# input, like an __unsafe member: review it as such.
+#
+# SafeCXXThread (a class template's entry covers every specialization):
+#   not-send      may not move to another thread
+#   shared-owner  shares its object: Send when that object is Sync
+#   send          may move to another thread when its type arguments may
+#   sync          may also be used by several threads at once
+Name: SafeCXXStd
+Namespaces:
+  - Name: std
+    Tags:
+      # What they hold is erased: it may share mutable state with this thread.
+      - Name: function
+        SafeCXXThread: not-send
+      - Name: move_only_function
+        SafeCXXThread: not-send
+      - Name: any
+        SafeCXXThread: not-send
+      - Name: shared_ptr
+        SafeCXXThread: shared-owner
+      - Name: weak_ptr
+        SafeCXXThread: shared-owner
+      # Every access is one indivisible step; values go in and out by copy.
+      - Name: atomic
+        SafeCXXThread: sync

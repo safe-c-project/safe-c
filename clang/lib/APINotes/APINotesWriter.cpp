@@ -1398,7 +1398,7 @@ public:
            2 + (TI.SwiftReleaseOp ? TI.SwiftReleaseOp->size() : 0) +
            2 + (TI.SwiftDestroyOp ? TI.SwiftDestroyOp->size() : 0) +
            2 + (TI.SwiftDefaultOwnership ? TI.SwiftDefaultOwnership->size() : 0) +
-           3 + getCommonTypeInfoSize(TI);
+           1 + 3 + getCommonTypeInfoSize(TI);
     // clang-format on
   }
 
@@ -1457,6 +1457,8 @@ public:
     } else {
       writer.write<uint16_t>(0);
     }
+    writer.write<uint8_t>(
+        TI.SafeCXXThread ? static_cast<uint8_t>(*TI.SafeCXXThread) + 1 : 0);
 
     emitCommonTypeInfo(OS, TI);
   }
