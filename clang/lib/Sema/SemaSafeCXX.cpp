@@ -281,7 +281,40 @@ static bool constTableIndexFits(const ArraySubscriptExpr *E,
   return true;
 }
 
+// A const char array of any storage, initialized from a string literal and
+// named directly ('const char buf[] = "hi"; std::string s(buf);'). The literal
+// fits in the bound, so the terminator is inside the array, and const keeps it
+// there. The pointer borrows the array like any decay; the lifetime analysis
+// ends it with the array's scope.
+static bool isStringLiteralArray(const Expr *E) {
+  const auto *Decay = dyn_cast<ImplicitCastExpr>(E->IgnoreParens());
+  if (!Decay || Decay->getCastKind() != CK_ArrayToPointerDecay)
+    return false;
+  const auto *DRE = dyn_cast<DeclRefExpr>(Decay->getSubExpr()->IgnoreParens());
+  const auto *VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+  if (!VD || isa<ParmVarDecl>(VD) || !isa<ConstantArrayType>(VD->getType()))
+    return false;
+  QualType Elt = cast<ConstantArrayType>(VD->getType())->getElementType();
+  if (!Elt.isConstQualified() || Elt.isVolatileQualified())
+    return false;
+  const Expr *Init = VD->getInit();
+  return Init && isa<StringLiteral>(Init->IgnoreParenImpCasts());
+}
+
+static StringRef stdRecordName(const CXXRecordDecl *RD);
+
+// std::source_location's names point at strings the compiler emitted for
+// the whole program run.
+static bool isSourceLocationName(const CXXMemberCallExpr *MC) {
+  const CXXMethodDecl *MD = MC->getMethodDecl();
+  return MD && MD->getIdentifier() &&
+         (MD->getName() == "file_name" || MD->getName() == "function_name") &&
+         stdRecordName(MD->getParent()) == "source_location";
+}
+
 static bool isTerminatedString(const Expr *E) {
+  if (isStringLiteralArray(E))
+    return true;
   E = E->IgnoreParenImpCasts();
   if (isMainArgvIndex(E))
     return true;
@@ -292,7 +325,7 @@ static bool isTerminatedString(const Expr *E) {
            isTerminatedString(CO->getFalseExpr());
   if (const auto *MC = dyn_cast<CXXMemberCallExpr>(E))
     return isStdMethod(MC->getMethodDecl(), "c_str") ||
-           isStdMethod(MC->getMethodDecl(), "what");
+           isStdMethod(MC->getMethodDecl(), "what") || isSourceLocationName(MC);
   return false;
 }
 
@@ -4671,6 +4704,18 @@ void clang::SafeCXXCheckVar(Sema &S, const VarDecl *VD) {
   if (!VD->hasGlobalStorage() || VD->isConstexpr() ||
       VD->getType().isConstQualified() || isTrusted(S, VD->getLocation()) ||
       isSuppressed(VD) || isa<ParmVarDecl>(VD))
+    return;
+  // A thread_local number cannot race, and no borrow into it can dangle when
+  // a hidden write changes it: a write replaces the value and frees nothing.
+  // A thread_local container stays refused: a call the caller cannot see
+  // (another function, or a recursive one) could grow it under a borrow.
+  // An extern declaration stays refused: the definition, in a file Safe C++
+  // never checks, may hand its address to another thread.
+  QualType T = VD->getType();
+  if (VD->getTLSKind() != VarDecl::TLS_None &&
+      VD->isThisDeclarationADefinition() != VarDecl::DeclarationOnly &&
+      !T.isVolatileQualified() &&
+      (T->isArithmeticType() || T->isEnumeralType()))
     return;
   // Any function could modify it while a caller holds a borrow into it.
   ban(S, VD->getLocation(), "a mutable global or static variable",

@@ -56,7 +56,7 @@ overflow, division by zero and a shift by too much stop the program too; unsigne
 | Changing an object through `std::shared_ptr<T>` | `std::shared_ptr<const T>`, or a single owner |
 | Stepping a map, set, list or deque iterator by hand | `at()`, `contains()`, range-for, a standard algorithm |
 | An iterator range other than `X.begin(), X.end()` | the `std::ranges` form with the whole container, or `std::span(v).subspan(i, n)` |
-| Mutable globals, C varargs, coroutines, `std::exit` | a parameter, a variadic template, returning from `main` or `std::_Exit` |
+| Mutable globals and statics, except a `thread_local` number or enum defined in the file; C varargs, coroutines, `std::exit` | a parameter, a variadic template, returning from `main` or `std::_Exit` |
 | A `std::function` or `std::any` holding a borrow | capture or store by value |
 | `iter_swap` or `iter_move` of our own; a `swap` whose parameters (and object, for a member) could name one object: two of one type, base and derived, a template, or any taken by value or const reference | the standard `std::swap`, or a swap of another type by non-const reference (`void Binary::swap(std::vector<char>& r)`) |
 | A parameter that is a non-const reference to a pointer, view or iterator. A forwarding reference (`OutputIt&& out`) deduced as one is allowed when the function only reads it: copies it, calls const methods, or passes it by value, by const reference or to another such parameter | return the new view or iterator |
@@ -73,8 +73,11 @@ also on an `__unsafe` function; a template's default argument is checked for eac
 const that is itself const (`const char* const kMsg = "bad file";`, with or without `constexpr`) or a `constexpr`
 char array (`constexpr char kMsg[] = "bad file";`), at namespace scope, as a static member or as a static local. A
 static member needs its initializer where it is declared (`inline static const char* const`), not in a later
-definition. Refused: a local `constexpr` array (it is on the stack), a pointer that is not itself const
-(`const char* k` can be set to anything later), and any other initializer (`static const char* const k = s.c_str();`).
+definition. A const char array of any storage initialized from a string literal (`const char buf[] = "hi";`, also a
+local) is a C string when named directly; a view of a local one may not outlive it. `std::source_location`'s
+`file_name()` and `function_name()` are C strings too. Refused: a pointer that is not itself const (`const char* k`
+can be set to anything later), a pointer variable a local array decayed to, an array that is not const or was built
+from a braced list (it may have no terminator), and any other initializer (`static const char* const k = s.c_str();`).
 
 An array of known bound, such as a parameter `const char (&s)[N]`, carries its size in its type. `std::span(s)` and
 `std::span<const char, N>(s)` view all of it, and `std::string_view(s, n)` is allowed when `n` is a constant no larger
