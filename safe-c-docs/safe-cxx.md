@@ -397,6 +397,11 @@ uses it as an opaque view of everything it was built from. The rules below are n
   A local that holds one (directly or in such a container) may only borrow variables declared before it, even if
   the normal path ends the borrow first (`w.reset()`): an exception leaving the scope destroys the locals in reverse
   order and skips that cleanup. This is Rust's drop check.
+  Two shapes the drop check cannot order are refused when the class can store a borrow (a member other than copy
+  and move takes a reference, pointer or view): a by-value parameter holding one, which the caller destroys after
+  the callee's locals (take it by reference), and a container of several that can store a writable borrow, where
+  destroying, `clear()` or `pop_*` runs one element's destructor while another still borrows what it frees (use
+  one `std::optional` or `std::unique_ptr` per object).
 - T15. No raw pointer to it in checked code (`p.get()`, a member returning one, `delete`). Hold it by value, by
   reference, in `std::unique_ptr` or `std::shared_ptr`, or in a container; `p->f()` on a smart pointer is allowed.
   The container is one of the containers of views (`vector`, `deque`, `array`, `optional`): a `std::map` of it, or a

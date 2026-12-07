@@ -957,6 +957,80 @@ static bool holdsTrustedObject(QualType T, unsigned Depth = 0) {
   return false;
 }
 
+// Whether an __unsafe class can store a borrow: one of its members (other
+// than copy and move) takes a reference, pointer or view, a writable one with
+// Mutable. A class whose members take only values (an owner of heap memory)
+// holds no borrow for its destructor to read.
+static bool trustedClassStoresBorrow(const CXXRecordDecl *RD, bool Mutable) {
+  QualType Self = RD->getASTContext().getCanonicalTagType(RD);
+  for (const Decl *D : RD->decls()) {
+    const auto *FD = D->getAsFunction();
+    if (!FD || isa<CXXDestructorDecl>(FD))
+      continue;
+    for (const ParmVarDecl *P : FD->parameters()) {
+      QualType T = P->getType();
+      QualType Pointee = T->isReferenceType() || T->isPointerType()
+                             ? T->getPointeeType()
+                             : QualType();
+      if (!Pointee.isNull() &&
+          RD->getASTContext().hasSameUnqualifiedType(Pointee, Self))
+        continue;
+      if (Mutable ? (!Pointee.isNull() && !Pointee.isConstQualified() &&
+                     !T->isRValueReferenceType())
+                  : (!Pointee.isNull() || containsBorrow(T)))
+        return true;
+    }
+  }
+  return false;
+}
+
+// Whether T holds an __unsafe class object that can store a borrow (a mutable
+// one, with Mutable) and whose destructor runs code, which the drop check
+// (T14) orders against what it borrows.
+static bool holdsDestructingTrusted(QualType T, bool Mutable,
+                                    unsigned Depth = 0) {
+  T = T.getNonReferenceType();
+  while (const ArrayType *AT = T->getAsArrayTypeUnsafe())
+    T = AT->getElementType();
+  const auto *RD = T->getAsCXXRecordDecl();
+  if (!RD || Depth > 8)
+    return false;
+  if (isTrustedClass(RD))
+    return T.isDestructedType() == QualType::DK_cxx_destructor &&
+           trustedClassStoresBorrow(RD, Mutable);
+  if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD);
+      CTSD && inStd(CTSD))
+    for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray())
+      if (A.getKind() == TemplateArgument::Type &&
+          holdsDestructingTrusted(A.getAsType(), Mutable, Depth + 1))
+        return true;
+  return false;
+}
+
+// Whether T holds several such objects, ones storing a mutable borrow, in one
+// container (a C array, or a std container other than optional and the smart
+// pointers). The drop check orders whole variables; inside a container,
+// destruction, clear() and pop_* run one element's destructor while another
+// may still borrow what it frees.
+static bool holdsSeveralDestructingTrusted(QualType T, unsigned Depth = 0) {
+  T = T.getNonReferenceType();
+  if (T->isArrayType())
+    return holdsDestructingTrusted(T, /*Mutable=*/true);
+  const auto *CTSD = dyn_cast_or_null<ClassTemplateSpecializationDecl>(
+      T->getAsCXXRecordDecl());
+  if (!CTSD || !inStd(CTSD) || Depth > 8)
+    return false;
+  StringRef N = CTSD->getName();
+  bool Single = N == "optional" || N == "unique_ptr" || N == "shared_ptr" ||
+                N == "weak_ptr" || N == "variant" || N == "reference_wrapper";
+  for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray())
+    if (A.getKind() == TemplateArgument::Type &&
+        (Single ? holdsSeveralDestructingTrusted(A.getAsType(), Depth + 1)
+                : holdsDestructingTrusted(A.getAsType(), /*Mutable=*/true)))
+      return true;
+  return false;
+}
+
 // A field of an __unsafe class that only its __unsafe members may name: one
 // a checked class could not have (a raw pointer, reference, view or iterator,
 // a mutable field, a union member, a library type not on the Safe C++ list),
@@ -2806,6 +2880,11 @@ public:
       ban(S, VD->getLocation(),
           "a non-const reference to a reference, pointer, view or iterator",
           "use the variable itself");
+    if (holdsSeveralDestructingTrusted(T))
+      ban(S, VD->getLocation(),
+          "a container of __unsafe objects whose destructors run code",
+          "one element's destructor can run while another still borrows "
+          "what it frees; use one std::optional or std::unique_ptr per object");
     QualType Obj = T.getNonReferenceType();
     if ((containsBorrow(T) && !isTrackedBorrow(T)) ||
         (T->isReferenceType() && containsBorrow(Obj) && !isTrackedBorrow(Obj)))
@@ -3222,6 +3301,10 @@ public:
     // (the constructor is consteval), and the temporary ends with the call.
     if (stdRecordName(T) == "basic_format_string")
       return;
+    if (E->isPRValue() && holdsSeveralDestructingTrusted(T))
+      ban(S, E->getBeginLoc(),
+          "a container of __unsafe objects whose destructors run code",
+          "use one std::optional or std::unique_ptr per object");
     if (E->isPRValue() && T->isRecordType() && containsBorrow(T) &&
         !isTrackedBorrow(T))
       ban(S, E->getBeginLoc(), "a temporary of a class that holds a borrow",
@@ -5307,6 +5390,17 @@ void clang::SafeCXXCheckFunction(Sema &S, const Decl *D,
   }
   if (const auto *FD = dyn_cast<FunctionDecl>(D)) {
     checkLifetimeBoundSignature(S, FD);
+    // The caller destroys a by-value parameter after the callee's locals and
+    // on exits the callee does not see (a throw included), so the drop check
+    // cannot order it against what it borrows.
+    for (const ParmVarDecl *P : FD->parameters())
+      if (!P->getType()->isReferenceType() &&
+          holdsDestructingTrusted(P->getType(), /*Mutable=*/false))
+        ban(S, P->getLocation(),
+            "a by-value parameter holding an __unsafe object whose destructor "
+            "runs code",
+            "take it by reference; the caller destroys a parameter after the "
+            "callee's locals");
     // The library assigns, swaps and compares an object with itself
     // (swap_ranges of a range with itself): code it calls that way cannot
     // assume two parameters are different objects.
