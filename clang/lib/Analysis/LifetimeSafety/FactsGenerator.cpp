@@ -507,11 +507,14 @@ static bool isSafeCXXOwnerReplace(const FunctionDecl *FD) {
 }
 
 // A lambda that captures by reference: like a view class, a call (its
-// operator() is const) can write through every capture.
+// operator() is const) can write through every capture. So can one that
+// captures this, or a copy of a view (*this in a view class's method).
 static bool isSafeCXXBorrowingClosure(const CXXRecordDecl *RD) {
   return RD && RD->isLambda() &&
          llvm::any_of(RD->fields(), [](const FieldDecl *F) {
-           return F->getType()->isReferenceType();
+           QualType T = F->getType();
+           return T->isReferenceType() || T->isPointerType() ||
+                  (isPointerLikeType(T) && !viewIsConst(T));
          });
 }
 
@@ -881,6 +884,13 @@ void FactsGenerator::VisitCXXMemberCallExpr(const CXXMemberCallExpr *MCE) {
     handleFunctionCall(MCE, /*IsGslConstruction=*/true);
     return;
   }
+  // Safe C++: v.operator=(t) is v = t and must rebind v's borrows. Through a
+  // pointer (p->operator=(t), or operator=(t) in the class) Sema refuses it
+  // for a view, as it does *p = t.
+  if (AC.getASTContext().getLangOpts().SafeCXX)
+    if (auto A = getAssignmentOperands(MCE);
+        A && !A->ThroughPointer && handleAssignmentCall(MCE, A->Obj, A->Src))
+      return;
   handleFunctionCall(MCE, /*IsGslConstruction=*/false);
 }
 
@@ -903,28 +913,34 @@ void FactsGenerator::VisitMemberExpr(const MemberExpr *ME) {
   if (const auto *Field = dyn_cast<FieldDecl>(MD);
       Field && AC.getASTContext().getLangOpts().SafeCXX &&
       !isa<CXXThisExpr>(ME->getBase()->IgnoreParenImpCasts()) &&
-      isSafeCXXViewClass(dyn_cast<CXXRecordDecl>(Field->getParent())))
-    if (std::optional<unsigned> Param = getFieldLifetimeParam(Field)) {
-      OriginList *Dst = getOriginsList(*ME);
-      OriginList *Src = getOriginsList(*ME->getBase());
-      OriginList *Value = Src ? Src->peelOuterOrigin() : nullptr;
-      if (Dst && Value) {
-        OriginID P = paramOrigin(Value->getOuterOriginID(), *Param);
-        if (Field->getType()->isReferenceType()) {
-          CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
-              Dst->getOuterOriginID(), P, /*Kill=*/true));
-          return;
-        }
+      isSafeCXXViewClass(dyn_cast<CXXRecordDecl>(Field->getParent()))) {
+    std::optional<unsigned> Param = getFieldLifetimeParam(Field);
+    OriginList *Dst = getOriginsList(*ME);
+    OriginList *Src = getOriginsList(*ME->getBase());
+    OriginList *Value = Src ? Src->peelOuterOrigin() : nullptr;
+    if (Dst && Value) {
+      // A field without a lifetime parameter (read by the class's own code
+      // from another object of the class) holds what that object borrows,
+      // anywhere inside, as its methods' results do.
+      OriginID P = Param ? paramOrigin(Value->getOuterOriginID(), *Param)
+                         : Value->getOuterOriginID();
+      bool Inside = !Param;
+      if (Field->getType()->isReferenceType()) {
         CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
-            Dst->getOuterOriginID(), Src->getOuterOriginID(),
-            /*Kill=*/true, /*Interior=*/false, Field));
-        for (OriginList *L = Dst->peelOuterOrigin(); L;
-             L = L->peelOuterOrigin())
-          CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
-              L->getOuterOriginID(), P, /*Kill=*/true));
+            Dst->getOuterOriginID(), P, /*Kill=*/true, Inside, nullptr,
+            /*AnyDepth=*/Inside));
         return;
       }
+      CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+          Dst->getOuterOriginID(), Src->getOuterOriginID(),
+          /*Kill=*/true, /*Interior=*/false, Field));
+      for (OriginList *L = Dst->peelOuterOrigin(); L; L = L->peelOuterOrigin())
+        CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+            L->getOuterOriginID(), P, /*Kill=*/true, Inside, nullptr,
+            /*AnyDepth=*/Inside));
+      return;
     }
+  }
   if (isa<FieldDecl>(MD) && doesDeclHaveStorage(MD)) {
     assert(ME->isGLValue() && "Field member should be GL value");
     OriginList *Dst = getOriginsList(*ME);
@@ -1264,46 +1280,52 @@ void FactsGenerator::VisitCXXOperatorCallExpr(const CXXOperatorCallExpr *OCE) {
   // Assignment operators have special "kill-then-propagate" semantics
   // and are handled separately.
   if (OCE->getOperator() == OO_Equal && OCE->getNumArgs() == 2 &&
-      hasOrigins(OCE->getArg(0)->getType())) {
-    // Pointer-like types: assignment inherently propagates origins.
-    QualType LHSTy = OCE->getArg(0)->getType();
-    // Safe C++: a container of views may be assigned from anything its
-    // elements can be built from (optional<string_view> = string), which
-    // the library call handles.
-    if (isSafeCXXViewContainer(LHSTy)) {
-      handleFunctionCall(OCE);
-      return;
-    }
-    // Safe C++: a view class's operator= from a value that holds no borrow
-    // (an output iterator's `*it = c`) is a method writing through the view,
-    // not a rebinding; Sema refuses any other.
-    if (isSafeCXXViewMethodAssign(OCE->getDirectCallee())) {
-      handleFunctionCall(OCE);
-      return;
-    }
-    if (LHSTy->isPointerOrReferenceType() || isGslPointerType(LHSTy) ||
-        isGslOwnerType(LHSTy)) {
-      handleAssignment(OCE, OCE->getArg(0), OCE->getArg(1));
-      return;
-    }
-    // Standard library callable wrappers (e.g., std::function) can propagate
-    // the stored lambda's origins.
-    if (const auto *RD = LHSTy->getAsCXXRecordDecl();
-        RD && isStdCallableWrapperType(RD)) {
-      handleAssignment(OCE, OCE->getArg(0), OCE->getArg(1));
-      return;
-    }
-    // Other tracked types: only defaulted operator= propagates origins.
-    // User-defined operator= has opaque semantics, so don't handle them now.
-    if (const auto *MD =
-            dyn_cast_or_null<CXXMethodDecl>(OCE->getDirectCallee());
-        MD && MD->isDefaulted()) {
-      handleAssignment(OCE, OCE->getArg(0), OCE->getArg(1));
-      return;
-    }
-  }
-
+      handleAssignmentCall(OCE, OCE->getArg(0), OCE->getArg(1)))
+    return;
   handleFunctionCall(OCE);
+}
+
+bool FactsGenerator::handleAssignmentCall(const CallExpr *Call,
+                                          const Expr *LHSExpr,
+                                          const Expr *RHSExpr) {
+  if (!hasOrigins(LHSExpr->getType()))
+    return false;
+  // Pointer-like types: assignment inherently propagates origins.
+  QualType LHSTy = LHSExpr->getType();
+  // Safe C++: a container of views may be assigned from anything its
+  // elements can be built from (optional<string_view> = string), which
+  // the library call handles.
+  if (isSafeCXXViewContainer(LHSTy)) {
+    handleFunctionCall(Call);
+    return true;
+  }
+  // Safe C++: a view class's operator= from a value that holds no borrow
+  // (an output iterator's `*it = c`) is a method writing through the view,
+  // not a rebinding; Sema refuses any other.
+  if (isSafeCXXViewMethodAssign(Call->getDirectCallee())) {
+    handleFunctionCall(Call);
+    return true;
+  }
+  if (LHSTy->isPointerOrReferenceType() || isGslPointerType(LHSTy) ||
+      isGslOwnerType(LHSTy)) {
+    handleAssignment(Call, LHSExpr, RHSExpr);
+    return true;
+  }
+  // Standard library callable wrappers (e.g., std::function) can propagate
+  // the stored lambda's origins.
+  if (const auto *RD = LHSTy->getAsCXXRecordDecl();
+      RD && isStdCallableWrapperType(RD)) {
+    handleAssignment(Call, LHSExpr, RHSExpr);
+    return true;
+  }
+  // Other tracked types: only defaulted operator= propagates origins.
+  // User-defined operator= has opaque semantics, so don't handle them now.
+  if (const auto *MD = dyn_cast_or_null<CXXMethodDecl>(Call->getDirectCallee());
+      MD && MD->isDefaulted()) {
+    handleAssignment(Call, LHSExpr, RHSExpr);
+    return true;
+  }
+  return false;
 }
 
 void FactsGenerator::VisitCXXFunctionalCastExpr(
@@ -1851,6 +1873,18 @@ void FactsGenerator::handleInvalidatingCall(const Expr *Call,
         continue;
       QualType T = PVD->getType();
       QualType Target = T->isReferenceType() ? T.getNonReferenceType() : T;
+      // A container of views, a span of them or an iterator into one hands
+      // the callee every element, and a copy of an element can write through
+      // what it borrows (a const one too: a view's constness is shallow). The
+      // elements' borrows are the innermost origin, as for v[i] = t.
+      if (QualType E = getSafeCXXViewSource(Target);
+          !E.isNull() && !viewIsConst(E) && mayWriteThroughViews(FD))
+        if (OriginList *L = getOriginsList(*Args[I])) {
+          while (OriginList *In = L->peelOuterOrigin())
+            L = In;
+          CurrentBlockFacts.push_back(FactMgr.createFact<InvalidateOriginFact>(
+              L->getOuterOriginID(), Call, /*InteriorOnly=*/true));
+        }
       // A named lambda handed to an algorithm: each call can write through
       // its captures.
       if (isSafeCXXBorrowingClosure(Target->getAsCXXRecordDecl())) {
@@ -1866,6 +1900,16 @@ void FactsGenerator::handleInvalidatingCall(const Expr *Call,
             !algorithmWritesInputs(Alg);
         if (mayWriteThroughViews(FD) && !Reads)
           InvalidateTarget(Args[I]);
+      } else if (T->isPointerType() && isPointerLikeType(T->getPointeeType()) &&
+                 !viewIsConst(T->getPointeeType())) {
+        // f(this) in a view class's method, even to a const pointer: the
+        // view is one level in, as for o->grow().
+        if (OriginList *L = getOriginsList(*Args[I]))
+          if ((L = Args[I]->isGLValue() ? L->peelOuterOrigin() : L))
+            if ((L = L->peelOuterOrigin()))
+              CurrentBlockFacts.push_back(
+                  FactMgr.createFact<InvalidateOriginFact>(
+                      L->getOuterOriginID(), Call, /*InteriorOnly=*/true));
       } else if ((T->isReferenceType() || T->isPointerType()) &&
                  !T->getPointeeType().isConstQualified() &&
                  !isSafeCXXReadOnlyFormatArg(*FD, *PVD) &&
@@ -2634,6 +2678,22 @@ llvm::SmallVector<Fact *> FactsGenerator::issuePlaceholderLoans() {
         !isa<CXXConstructorDecl>(MD))
       issueFieldPlaceholderLoans(MD->getParent()->getDefinition(),
                                  PlaceholderLoanFacts);
+    // Safe C++: inside a view class's method, what *this borrows is reached
+    // through $this (its field v_ refers to $this.v_). The view object's own
+    // origin holds $this.**, so a call on *this (even a const one: a view's
+    // constness is shallow), a copy of *this or *this passed on counts as
+    // writing through every borrow the view holds, as it does from outside.
+    // Like a parameter's P.**, it stands for the targets, not the object, so
+    // returning a copy of *this returns only what the view borrows.
+    if (AC.getASTContext().getLangOpts().SafeCXX &&
+        isSafeCXXViewClass(MD->getParent()))
+      if (OriginList *Obj = List->peelOuterOrigin()) {
+        const Loan *TL = FactMgr.getLoanMgr().createLoan(AccessPath(
+            AccessPath(L->getAccessPath()), PathElement::getAnyDepth()));
+        FactMgr.getLoanMgr().markThisTargetsLoan(TL->getID());
+        PlaceholderLoanFacts.push_back(FactMgr.createFact<IssueFact>(
+            TL->getID(), Obj->getOuterOriginID()));
+      }
     // Safe C++: what *this borrows under each lifetime parameter, for a call
     // on *this or a copy of it. A placeholder for a field of that parameter
     // stands for all of them; the checker reads a field's loan as its

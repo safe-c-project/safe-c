@@ -24,6 +24,7 @@
 #include "clang/AST/Attr.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/ExprCXX.h"
+#include "clang/AST/ParentMap.h"
 #include "clang/AST/RecursiveASTVisitor.h"
 #include "clang/AST/StmtCXX.h"
 #include "clang/Analysis/Analyses/LifetimeSafety/LifetimeAnnotations.h"
@@ -488,6 +489,113 @@ static bool viewPointsAtConst(QualType T) {
 // A non-const reference to something holding a borrow (string_view&,
 // iterator&): writing through it gives the caller's variable a new borrow
 // the caller's checker never sees.
+// A forwarding reference parameter (T&& of the function template's own T,
+// deduced as an lvalue iterator, as in format_to(OutputIt&& out)) that the
+// body never changes gives the callee nothing a by-value copy would not: the
+// caller's variable is read, not rebound to a shorter borrow.
+static bool isForwardingRefParam(const FunctionDecl *FD, unsigned I);
+
+// Whether \p Use, a use of a forwarding reference parameter, only reads it:
+// copied, read as a value, a const method or operator called on it, or passed
+// by value, by const reference, or on to another forwarding reference (which
+// is checked where that template is instantiated). Anything else may change it.
+static bool onlyReads(Sema &S, const ParentMap &PM, const Expr *Use) {
+  const Stmt *Cur = Use;
+  const Stmt *Up = PM.getParent(Cur);
+  while (Up && (isa<ParenExpr>(Up) ||
+                (isa<ImplicitCastExpr>(Up) &&
+                 cast<ImplicitCastExpr>(Up)->getCastKind() == CK_NoOp))) {
+    Cur = Up;
+    Up = PM.getParent(Cur);
+  }
+  if (!Up)
+    return false;
+  if (const auto *ICE = dyn_cast<ImplicitCastExpr>(Up))
+    return ICE->getCastKind() == CK_LValueToRValue;
+  auto ReadsParam = [&](const FunctionDecl *Callee, unsigned I) {
+    if (!Callee || I >= Callee->getNumParams())
+      return false;
+    QualType T = Callee->getParamDecl(I)->getType();
+    // A library or __unsafe callee is not checked, and std::move(it) = x
+    // writes through its forwarding reference.
+    return !T->isReferenceType() ||
+           T.getNonReferenceType().isConstQualified() ||
+           (isForwardingRefParam(Callee, I) && !isSuppressed(Callee) &&
+            !isTrusted(S, Callee->getLocation()));
+  };
+  auto ArgIndex = [&](ArrayRef<const Expr *> Args) -> std::optional<unsigned> {
+    for (unsigned I = 0; I < Args.size(); ++I)
+      if (Args[I] == Cur)
+        return I;
+    return std::nullopt;
+  };
+  if (const auto *CE = dyn_cast<CXXConstructExpr>(Up)) {
+    std::optional<unsigned> I =
+        ArgIndex(ArrayRef(CE->getArgs(), CE->getNumArgs()));
+    return I && ReadsParam(CE->getConstructor(), *I);
+  }
+  if (const auto *MC = dyn_cast<CXXMemberCallExpr>(Up)) {
+    if (MC->getImplicitObjectArgument() == Cur)
+      return MC->getMethodDecl() && MC->getMethodDecl()->isConst();
+    std::optional<unsigned> I =
+        ArgIndex(ArrayRef(MC->getArgs(), MC->getNumArgs()));
+    return I && ReadsParam(MC->getDirectCallee(), *I);
+  }
+  if (const auto *CE = dyn_cast<CallExpr>(Up)) {
+    std::optional<unsigned> I =
+        ArgIndex(ArrayRef(CE->getArgs(), CE->getNumArgs()));
+    if (!I)
+      return false;
+    const auto *MD = dyn_cast_or_null<CXXMethodDecl>(CE->getDirectCallee());
+    if (isa<CXXOperatorCallExpr>(CE) && MD && MD->isInstance())
+      return *I == 0 ? MD->isConst() : ReadsParam(MD, *I - 1);
+    return ReadsParam(CE->getDirectCallee(), *I);
+  }
+  return false;
+}
+
+static bool isUnchangedForwardingRef(Sema &S, const FunctionDecl *FD,
+                                     const ParmVarDecl *P) {
+  if (!FD->getBody() || isSuppressed(FD) ||
+      !isForwardingRefParam(FD, P->getFunctionScopeIndex()))
+    return false;
+  ParentMap PM(FD->getBody());
+  struct Uses : RecursiveASTVisitor<Uses> {
+    const ParmVarDecl *P;
+    llvm::SmallVector<const DeclRefExpr *, 4> Found;
+    bool VisitDeclRefExpr(DeclRefExpr *E) {
+      if (E->getDecl() == P)
+        Found.push_back(E);
+      return true;
+    }
+  } V;
+  V.P = P;
+  V.TraverseStmt(FD->getBody());
+  return llvm::all_of(
+      V.Found, [&](const DeclRefExpr *E) { return onlyReads(S, PM, E); });
+}
+
+// Parameter \p I of \p FD was written T&& for the function template's own T.
+static bool isForwardingRefParam(const FunctionDecl *FD, unsigned I) {
+  const FunctionDecl *Pattern = FD->getTemplateInstantiationPattern();
+  if (!Pattern)
+    Pattern = FD;
+  const FunctionTemplateDecl *FTD = Pattern->getDescribedFunctionTemplate();
+  if (!FTD)
+    return false;
+  // Parameters before the first pack match the pattern's one to one.
+  for (unsigned J = 0; J <= I; ++J)
+    if (J >= Pattern->getNumParams() ||
+        Pattern->getParamDecl(J)->isParameterPack())
+      return false;
+  QualType PT = Pattern->getParamDecl(I)->getType();
+  const auto *RR = dyn_cast<RValueReferenceType>(PT.getTypePtr());
+  if (!RR || PT.hasQualifiers() || RR->getPointeeType().hasQualifiers())
+    return false;
+  const auto *TTP = dyn_cast<TemplateTypeParmType>(RR->getPointeeType());
+  return TTP && TTP->getDepth() == FTD->getTemplateParameters()->getDepth();
+}
+
 static bool isMutableBorrowRef(QualType T) {
   if (!T->isReferenceType())
     return false;
@@ -1273,6 +1381,8 @@ static bool isAllowedLibraryFunctionName(StringRef N) {
       "current_exception", "rethrow_exception", "uncaught_exceptions",
       // what assert expands to
       "__builtin_expect", "__assert_rtn", "__assert_fail", "__assert",
+      // read a compile-time flag only
+      "is_constant_evaluated", "__builtin_is_constant_evaluated",
       // streams
       "back_inserter", "front_inserter", "inserter", "endl", "flush",
       "setprecision", "setw", "setfill", "boolalpha", "fixed", "hex", "dec"};
@@ -2063,8 +2173,10 @@ public:
         containsBorrow(F->getType()) &&
         !isa<CXXThisExpr>(ME->getBase()->IgnoreParenImpCasts()) &&
         // A [[clang::lifetime(p)]] field is read as what the object borrows
-        // under p.
-        !lifetimes::getFieldLifetimeParam(F))
+        // under p; inside the class, any field is read as everything the
+        // object borrows.
+        !lifetimes::getFieldLifetimeParam(F) &&
+        !isMemberOf(cast<CXXRecordDecl>(F->getParent())))
       ban(S, ME->getMemberLoc(), "reading a view class's borrow from outside",
           "add a method that returns it");
     if (const auto *F = dyn_cast<FieldDecl>(ME->getMemberDecl());
@@ -3029,10 +3141,17 @@ public:
               dyn_cast<LambdaExpr>(OC->getArg(0)->IgnoreImplicit()))
         AllowedLambdas.insert(LE);
     checkBorrowTemporary(CE);
-    if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(CE);
-        OC && OC->getOperator() == OO_Equal && OC->getNumArgs() == 2 &&
-        !lifetimes::isSafeCXXViewMethodAssign(OC->getDirectCallee()))
-      checkViewFieldAssign(OC->getArg(0), OC->getOperatorLoc());
+    if (auto A = lifetimes::getAssignmentOperands(CE);
+        A && !lifetimes::isSafeCXXViewMethodAssign(CE->getDirectCallee())) {
+      if (!A->ThroughPointer)
+        checkViewFieldAssign(A->Obj, CE->getExprLoc());
+      // p->operator=(t) and operator=(t) in the class assign *p and *this.
+      else if (lifetimes::isSafeCXXElementView(
+                   A->Obj->getType()->getPointeeType()))
+        ban(S, CE->getExprLoc(), "assigning a view through a reference",
+            "assign the variable that holds it, or the element through its "
+            "container's variable (o = t, *o = t, v[i] = t)");
+    }
     if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(CE))
       checkStringSubscript(OC);
     const FunctionDecl *FD = CE->getDirectCallee();
@@ -3188,6 +3307,15 @@ class NullChecker {
                     .c_str(),
                 "check it first (if (p)), or give it a value");
         }
+      // p.operator=(q) is p = q.
+      if (const auto *MC = dyn_cast<CXXMemberCallExpr>(St0))
+        if (auto A = lifetimes::getAssignmentOperands(MC);
+            A && !A->ThroughPointer)
+          if (auto I = var(A->Obj)) {
+            if (*I >= St.size())
+              St.resize(Vars.size());
+            set(St, *I, classify(A->Src, St));
+          }
       if (const auto *MC = dyn_cast<CXXMemberCallExpr>(St0))
         if (auto I = var(MC->getImplicitObjectArgument()))
           if (const CXXMethodDecl *MD = MC->getMethodDecl();
@@ -3351,11 +3479,11 @@ class MoveChecker {
           FD->getName() == "move" && CE->getNumArgs() == 1)
         if (auto I = tracked(CE->getArg(0)))
           Moves[St] = *I;
-      if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(St);
-          OC && OC->getOperator() == OO_Equal)
-        if (auto I = tracked(OC->getArg(0))) {
+      if (auto A = lifetimes::getAssignmentOperands(CE);
+          A && !A->ThroughPointer)
+        if (auto I = tracked(A->Obj)) {
           Revives[St] = *I;
-          AssignedRefs.insert(OC->getArg(0)->IgnoreParenImpCasts());
+          AssignedRefs.insert(A->Obj->IgnoreParenImpCasts());
         }
     } else if (const auto *BO = dyn_cast<BinaryOperator>(St);
                BO && BO->getOpcode() == BO_Assign) {
@@ -3946,7 +4074,8 @@ void clang::SafeCXXCheckFunction(Sema &S, const Decl *D,
           "the borrow checker does not see implicit conversions; write a named "
           "method");
     for (const ParmVarDecl *P : FD->parameters())
-      if (isMutableBorrowRef(P->getType()))
+      if (isMutableBorrowRef(P->getType()) &&
+          !isUnchangedForwardingRef(S, FD, P))
         ban(S, P->getLocation(),
             "a parameter that is a non-const reference to a reference, "
             "pointer, view or iterator",
@@ -4065,6 +4194,10 @@ void clang::SafeCXXCheckDefaultArg(Sema &S, const Expr *Arg) {
 // default-initialization.
 static bool isIndeterminateByDefault(QualType T) {
   T = T.getCanonicalType();
+  // A reference field must be bound by every constructor, so it is never
+  // garbage; stdRecordName would also look through it to the array.
+  if (T->isReferenceType())
+    return false;
   if (const auto *AT = dyn_cast<ArrayType>(T.getTypePtr()))
     return isIndeterminateByDefault(AT->getElementType());
   if (T->isScalarType())
@@ -4160,10 +4293,15 @@ void clang::SafeCXXCheckRecord(Sema &S, const CXXRecordDecl *RD) {
       Plain(RD->getLocation(), "a base class of a view class");
     for (const FieldDecl *F : RD->fields()) {
       QualType T = F->getType();
+      // A view class field joins its borrows into the outer view's one
+      // borrow, as a string_view field does; one with lifetime parameters
+      // keeps them apart, which a single borrow cannot say.
+      const CXXRecordDecl *FR = T->getAsCXXRecordDecl();
       bool OK = T->isReferenceType() ||
                 (T->isPointerType() && !T->isFunctionPointerType()) ||
                 (lifetimes::isPointerLikeType(T) &&
-                 !lifetimes::isSafeCXXViewClass(T->getAsCXXRecordDecl())) ||
+                 (!lifetimes::isSafeCXXViewClass(FR) ||
+                  !lifetimes::getLifetimeParams(FR))) ||
                 T->isScalarType();
       // A span or iterator over views borrows twice (the storage and what the
       // elements borrow); a view class field carries one borrow only.

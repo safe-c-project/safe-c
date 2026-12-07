@@ -59,6 +59,7 @@ overflow, division by zero and a shift by too much stop the program too; unsigne
 | Mutable globals, C varargs, coroutines, `std::exit` | a parameter, a variadic template, returning from `main` or `std::_Exit` |
 | A `std::function` or `std::any` holding a borrow | capture or store by value |
 | `iter_swap` or `iter_move` of our own; a `swap` whose parameters (and object, for a member) could name one object: two of one type, base and derived, a template, or any taken by value or const reference | the standard `std::swap`, or a swap of another type by non-const reference (`void Binary::swap(std::vector<char>& r)`) |
+| A parameter that is a non-const reference to a pointer, view or iterator. A forwarding reference (`OutputIt&& out`) deduced as one is allowed when the function only reads it: copies it, calls const methods, or passes it by value, by const reference or to another such parameter | return the new view or iterator |
 
 Each error message gives the replacement, so most fixes follow from the message alone.
 
@@ -118,7 +119,11 @@ output (`s.begin() + 1`, another container, a binary transform) is refused.
 A class marked `[[gsl::Pointer]]` may hold references, views and iterators. The checker tracks it the way it tracks a
 `string_view`: the view may not outlive what it refers to, and changing that object ends the view. A view class has no
 destructor and no assignment operator, except `operator=` from a value that holds no borrow (an output iterator's
-`*it = c`), which is an ordinary method: it cannot change what the view borrows.
+`*it = c`), which is an ordinary method: it cannot change what the view borrows. It may hold another view class as a field (one without lifetime parameters); the
+outer view then borrows everything the inner one borrows, as one borrow.
+
+The class's own methods may read the fields of another object of the class (`other.p_`); the value read borrows what
+that object borrows, as a method's result would.
 
 ### Containers of views
 
@@ -167,6 +172,9 @@ types without iterator members are unaffected.
 Put `__unsafe` before a function to stop checking its body. Its signature is still checked: callers see the same rules,
 and a returned reference, pointer or view must name its source with `[[clang::lifetimebound]]`. Use it for what the
 rules cannot express, and keep these functions small. The two ports below needed 4 each.
+
+A view class's constructor cannot be `__unsafe`: its initializer list is what the view borrows, so it stays checked.
+Move the unchecked work into an `__unsafe` helper called from the initializer list (`n_(length(s))`).
 
 ## Evidence so far
 

@@ -6066,8 +6066,9 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     EmitStoreOfScalar(llvm::Constant::getNullValue(V->getType()), LV);
     const auto *ME = dyn_cast<MemberExpr>(Arg);
     const auto *Field = ME ? dyn_cast<FieldDecl>(ME->getMemberDecl()) : nullptr;
-    if (const auto *CAT = Arg->getType()->getAs<CountAttributedType>();
-        CAT && Field) {
+    const auto *CAT = Arg->getType()->getAs<CountAttributedType>();
+    std::optional<LValue> RecLV;
+    if (CAT && Field) {
       // The count is a sibling field: find the record from the field's own
       // address rather than evaluating the base again.
       const RecordDecl *RD = Field->getParent();
@@ -6077,14 +6078,52 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
           Builder.CreateConstInBoundsByteGEP(LV.getAddress().withElementType(Int8Ty),
                                              -FieldOff)
               .withElementType(ConvertTypeForMem(getContext().getCanonicalTagType(RD)));
-      LValue RecLV = MakeAddrLValue(RecAddr, getContext().getCanonicalTagType(RD));
+      RecLV = MakeAddrLValue(RecAddr, getContext().getCanonicalTagType(RD));
+    }
+    // Sema made the result of taking a counted pointer wide: give it the
+    // bounds its count says, read before any count is zeroed below.
+    Address Wide = Address::invalid();
+    if (CAT && !hasScalarEvaluationKind(E->getType())) {
+      const Expr *CountE = CAT->getCountExpr();
+      llvm::Value *Count;
+      if (const auto *DRE =
+              dyn_cast<DeclRefExpr>(CountE->IgnoreParenImpCasts());
+          DRE && RecLV && isa<FieldDecl>(DRE->getDecl()))
+        Count = EmitLoadOfScalar(
+            EmitLValueForField(*RecLV, cast<FieldDecl>(DRE->getDecl())),
+            E->getExprLoc());
+      else
+        Count = EmitScalarExpr(CountE);
+      Count = Builder.CreateIntCast(
+          Count, IntPtrTy,
+          CountE->getType()->isSignedIntegerOrEnumerationType());
+      llvm::Type *ElemTy =
+          CAT->isCountInBytes()
+              ? Int8Ty
+              : ConvertTypeForMem(Arg->getType()->getPointeeType());
+      llvm::Value *Upper =
+          Builder.CreateGEP(ElemTy, V, Count, "safec.take.upper");
+      // A null pointer (an _or_null field) gets null bounds whatever its count.
+      Upper = Builder.CreateSelect(Builder.CreateIsNull(V), V, Upper);
+      Wide = ReturnValue.isNull()
+                 ? Address(CreateMemTemp(E->getType(), "safec.take"))
+                 : ReturnValue.getAddress();
+      Builder.CreateStore(V, Builder.CreateStructGEP(Wide, 0));
+      Builder.CreateStore(Upper, Builder.CreateStructGEP(Wide, 1));
+      Builder.CreateStore(V, Builder.CreateStructGEP(Wide, 2));
+    }
+    // Null with any count is valid for an '_or_null' pointer, so its count is
+    // kept: fields often share one, and zeroing it would shrink the bounds of
+    // the ones not taken yet to nothing (parson frees five that share one).
+    if (CAT && RecLV && !CAT->isOrNull())
       for (const TypeCoupledDeclRefInfo &DI : CAT->getCoupledDecls())
         if (auto *Count = dyn_cast<FieldDecl>(DI.getDecl());
-            Count && Count->getParent() == RD)
+            Count && Count->getParent() == Field->getParent())
           EmitStoreOfScalar(
               llvm::Constant::getNullValue(ConvertType(Count->getType())),
-              EmitLValueForField(RecLV, Count));
-    }
+              EmitLValueForField(*RecLV, Count));
+    if (Wide.isValid())
+      return RValue::getAggregate(Wide);
     return RValue::get(V);
   }
   case Builtin::BI__builtin_function_start:
