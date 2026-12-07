@@ -1,6 +1,6 @@
 # Safe C and Safe C++
 
-**C and C++ with memory safety guarantees as strong as Rust.**
+**C and C++ with compile-time memory safety guarantees as strong as Rust.**
 
 **Goal:** if `safecc` or `safec++` compiles it, it is as safe as safe Rust: no use after free, double free,
 out-of-bounds access, null dereference or data race. It runs, or it stops with a panic message before memory goes wrong.
@@ -8,6 +8,10 @@ out-of-bounds access, null dereference or data race. It runs, or it stops with a
 **Status:** ready for testing. Both ship in the release packages and in Homebrew (`safecc` and `safec++`), and Safe
 C adds a feature only when real code needs it. Nobody ships code with them yet, and we need people to try it on real code
 ([status](safe-c-docs/status.md)).
+
+**Not Fil-C.** [Fil-C](https://fil-c.org) makes C and C++ memory safe at run time, with a garbage collector and
+checked pointers. Safe C does it at compile time, with no runtime. Fil-C's creator, Filip Pizło, called it
+["Super cool"](https://x.com/filpizlo/status/2128330301906796618). [How they differ](#compared-to-fil-c).
 
 > **Prior work.** Sean Baxter and Christian Mazakas's [Safe C++ proposal (P3390)](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2024/p3390r0.html),
 > built in the [Circle](https://www.circle-lang.org/) compiler, showed that a borrow checker for C++ can work and set the
