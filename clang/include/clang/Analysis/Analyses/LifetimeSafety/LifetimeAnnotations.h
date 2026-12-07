@@ -331,6 +331,13 @@ StringRef getLibraryCallName(const FunctionDecl *FD);
 /// declares it.
 bool isLibraryIteratorType(QualType T);
 
+// Safe C++: main's own argv and argc parameters named directly, and the
+// range (argv, argv + argc) they make. Sema refuses a main that changes
+// either, so the range is exactly the arguments the program was given.
+bool isMainArgvExpr(const Expr *E);
+bool isMainArgcExpr(const Expr *E);
+bool isMainArgvRange(const Expr *First, const Expr *Last);
+
 /// What a library function's parameter is in the standard's signature.
 enum class LibraryParamRole : uint8_t {
   None,

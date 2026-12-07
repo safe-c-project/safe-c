@@ -569,6 +569,11 @@ void FactsGenerator::handleSafeCXXCallArgs(const Expr *Call,
   using K = SafeCXXCallFact::ArgKind;
   if (isSafeCXXOwnerReplace(FD))
     return;
+  // vector<string>(argv, argv + argc): the two ends of main's argument array,
+  // only read. Its pointers are not library iterators, so nothing pairs them.
+  if (isa<CXXConstructExpr>(Call) && Args.size() == 2 &&
+      isMainArgvRange(Args[0], Args[1]))
+    return;
   const auto *MD = dyn_cast<CXXMethodDecl>(FD);
   bool Library = isInStlNamespace(FD);
   llvm::SmallVector<SafeCXXCallFact::Arg, 4> Out;

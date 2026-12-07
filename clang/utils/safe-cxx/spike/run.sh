@@ -38,7 +38,11 @@ for f in "$here"/bad/*.cpp "$here"/good/*.cpp "$here"/trap/*.cpp; do
   case $n in
     bad/*)  if "$CXX" "${flags[@]}" -fsyntax-only "$f" >"$out/log" 2>&1; then ok=0
             else grep -q "error:" "$out/log" && ! grep -qE "fatal error:|frontend command failed|PLEASE submit" "$out/log" && ok=1 || ok=0; fi ;;
-    good/*) "$CXX" "${flags[@]}" -fsyntax-only "$f" >"$out/log" 2>&1 && ok=1 || ok=0 ;;
+    good/*) if grep -q "^// run:" "$f"; then
+              # A program marked "// run: ARGS" must also build and exit 0 ({} is its own path).
+              args=$(sed -n "s|^// run:||p" "$f" | head -1); args=${args//\{\}/$f}
+              "$CXX" "${flags[@]}" -O1 "$f" -o "$out/g" >"$out/log" 2>&1 && "$out/g" $args >>"$out/log" 2>&1 && ok=1 || ok=0
+            else "$CXX" "${flags[@]}" -fsyntax-only "$f" >"$out/log" 2>&1 && ok=1 || ok=0; fi ;;
     trap/*) ok=0
             if "$CXX" "${flags[@]}" -O1 "$f" -o "$out/a" >"$out/log" 2>&1; then
               "$out/a" >"$out/run" 2>&1; rc=$?
@@ -60,7 +64,7 @@ for d in "$here"/../ports/*/; do
 done
 for f in $notcxx; do fail=$((fail+1)); echo "FAIL bad/$(basename "$f" .cpp): not valid C++ without -fsafe-cxx"; done
 # A glob that stops matching checks nothing: with no filter, expect at least as many programs as exist today.
-n=$((pass + fail + skip)); [ -z "$1" ] && [ $n -lt 1419 ] && { fail=$((fail+1)); echo "FAIL only $n programs found, expected 1419"; }
+n=$((pass + fail + skip)); [ -z "$1" ] && [ $n -lt 1586 ] && { fail=$((fail+1)); echo "FAIL only $n programs found, expected 1586"; }
 for n in "${failed[@]}"; do echo "FAIL $n"; done
 echo "safe-cxx spike: $pass passed, $fail failed$([ $skip = 0 ] || echo ", $skip skipped (no std::jthread)")"
 [ $fail = 0 ]

@@ -51,8 +51,8 @@ in an `__unsafe` function they stay warnings.
 | Refused | Write instead |
 |---|---|
 | `new`, `delete`, raw memory functions | `std::make_unique`, `std::make_shared`, a container |
-| `reinterpret_cast`, `const_cast`, C casts, `static_cast` down a hierarchy | `dynamic_cast`, `std::bit_cast` on plain data |
-| Pointer arithmetic, `&x`, indexing a raw pointer or C array (except reading a const table, below) | references, `std::array`, `std::vector`, `std::span` |
+| `reinterpret_cast`, `const_cast`, C casts, `static_cast` down a hierarchy (except a socket address, below) | `dynamic_cast`, `std::bit_cast` on plain data |
+| Pointer arithmetic, `&x`, indexing a raw pointer or C array (except reading a const table, and the socket and argv forms, below) | references, `std::array`, `std::vector`, `std::span` |
 | Unions, `mutable` | `std::variant`; const methods that change nothing |
 | A field that holds a borrow; a container of references or iterators (`optional<int&>`), a map or set of views, or a container of containers of views | an owning type, a view class, or one of the containers of views below |
 | A lambda that captures by reference and can outlive the call | capture by value, pass it to a standard algorithm, or keep it in a local that is only called |
@@ -62,6 +62,10 @@ in an `__unsafe` function they stay warnings.
 | A class of our own given to a library function (`std::ranges::sort(s)`), unless each of its `begin`, `end`, `size`, `data` (and `c`, `r`, `s` forms, `empty`) is `return v_.begin();` on one standard container field, with no base, friend or free function of those names | pass the container member it ranges over |
 | `*p` or `p->` on a local `std::unique_ptr`, `std::shared_ptr` or `std::optional` that may be null, or a local `std::expected` that may hold an error (one from a call, `std::unexpected`, or an unchecked copy) | check it first (`if (e)`, `if (!e) return ...;`, `e.has_value()`), or `e.value()`, which throws on an error |
 | Mutable globals and statics, except a `thread_local` number or enum defined in the file; C varargs, coroutines, `std::exit` | a parameter, a variadic template, returning from `main` or `std::_Exit` |
+| Changing `argv`, `argc` or `argv[i]`, calling `main` | copy what you need into a `std::string` or a local variable |
+| A raw pointer and a length given to a library function (`read(fd, p, n)`), except `x.data(), x.size()` of one buffer (below) | a container's `data()` and `size()` in the same call |
+| `std::getenv` outside an `if` condition variable; `setenv`, `putenv`, `unsetenv` | `if (const char *v = std::getenv("NAME")) { ... }` |
+| A `std::filesystem::directory_iterator` other than as a range-for range | `for (const auto &e : std::filesystem::directory_iterator(dir))` |
 | A `std::function` or `std::any` holding a borrow | capture or store by value |
 | `iter_swap` or `iter_move` of our own; a `swap` whose parameters (and object, for a member) could name one object: two of one type, base and derived, a template, or any taken by value or const reference | the standard `std::swap`, or a swap of another type by non-const reference (`void Binary::swap(std::vector<char>& r)`) |
 | A parameter that is a non-const reference to a pointer, view or iterator. A forwarding reference (`OutputIt&& out`) deduced as one is allowed when the function only reads it: copies it, calls const methods, or passes it by value, by const reference or to another such parameter | return the new view or iterator |
@@ -88,6 +92,67 @@ An array of known bound, such as a parameter `const char (&s)[N]`, carries its s
 `std::span<const char, N>(s)` view all of it, and `std::string_view(s, n)` is allowed when `n` is a constant no larger
 than `N` (`N - 1` leaves out the terminator; in a template, the check is made for each `N`). A length known only at run
 time, a span built from a pointer and a count, or a plain pointer is refused.
+
+### Files, arguments, environment and networking
+
+**Arguments.** `main(int argc, char **argv)` reads its arguments as `argv[i]` (checked against `argc` when it runs),
+as `std::vector<std::string> args(argv, argv + argc);` (or `std::vector<std::string_view>`), or as a span,
+`std::span<char *> a(argv, argc);` or `std::span(argv, argc)`. The operands must be main's own `argv` and `argc`,
+and main must only read them: no assignment, no `++`, no non-const reference or address of either. `argv[i]` is
+only read, never assigned. A span of argv is read as `a[i]`, `a.size()`, `a.empty()` or in a range-for whose
+variable is a value or a const reference (`for (std::string_view s : std::span(argv, argc))`); its elements are C
+strings. Calling `main` is refused.
+
+**Environment.** `std::getenv` is allowed only as the initializer of an `if` condition variable that is only read,
+and used only in the first branch, where it is a C string:
+
+```cpp
+std::string home;
+if (const char *h = std::getenv("HOME"))
+  home = h;
+```
+
+`setenv`, `putenv` and `unsetenv` are refused, so the string lives as long as the program.
+
+**Files.** `std::ifstream`, `std::ofstream`, `std::fstream` and the string streams, built from a `std::string`, a C
+string or a `std::filesystem::path`; `is_open`, `close`, `good`, `fail`, `eof`, `<<`, `>>` and `std::getline` into a
+`std::string`. `rdbuf()` given to another stream is refused. A stream is owned by one thread: it may be moved into a
+`std::jthread`, not shared with one.
+
+```cpp
+std::ifstream in(args[1]);
+std::string line;
+while (std::getline(in, line)) ++lines;
+```
+
+**`std::filesystem`.** `path` (`/`, `string()`, `filename()`, `extension()`, `parent_path()`), `exists`,
+`is_directory`, `is_regular_file`, `file_size`, `create_directory`, `create_directories`, `remove`, `remove_all`,
+`rename`, `copy_file`, `temp_directory_path`, with or without a `std::error_code&`. A `directory_iterator` or
+`recursive_directory_iterator` is used only as a range-for range; anything else (`++it`, `*it`, a copy) is refused,
+since `++` overwrites the entry `*it` refers to and `*it` at the end is not checked. A view of an entry may not
+outlive its loop iteration.
+
+```cpp
+for (const auto &e : std::filesystem::directory_iterator(dir))
+  names.push_back(e.path().filename().string());
+```
+
+**Raw bytes.** A function that takes a pointer and a length (`read`, `write`, `recv`, `send`, a stream's `read`,
+`write`, `readsome`, `get`, `getline`) accepts exactly `x.data(), x.size()` of one `std::vector`, `std::array`,
+`std::string` or `std::span` variable `x` of bytes (`char`, `unsigned char`, `std::byte`), when no other argument has
+a side effect or names `x`. A different length, another buffer's `size()`, or a pointer kept from an earlier `data()`
+is refused.
+
+```cpp
+std::vector<char> buf(4096);
+ssize_t n = recv(fd, buf.data(), buf.size(), 0);
+```
+
+**Sockets.** `socket`, `listen`, `accept(fd, nullptr, nullptr)`, `close`, `shutdown`, `htons`, `htonl`, `ntohs`,
+`ntohl`, and three address shapes on a named variable: `setsockopt(fd, level, opt, &one, sizeof one)` with an integer
+`one`; `bind` or `connect` with `reinterpret_cast<sockaddr *>(&addr), sizeof addr` where `addr` is a `sockaddr_in`,
+`sockaddr_in6`, `sockaddr_un` or `sockaddr_storage`; and `inet_pton(AF_INET, s, &addr.sin_addr)` (AF_INET6 needs a
+16-byte destination). `FILE *` and `fopen` stay refused; use the streams.
 
 ### Const tables
 
