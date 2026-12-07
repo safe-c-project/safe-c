@@ -678,7 +678,7 @@ private:
   char m_fill{};
 };
 
-// std::any is not on the Safe C++ library list, so this is a small one: a
+// std::any is not on the -fsafe-cxx library list, so this is a small one: a
 // value of any copyable type, read back by its exact type. Values never
 // change once stored, so copies share them through shared_ptr<const ...>.
 class AnyValue {
@@ -717,7 +717,7 @@ public:
   };
 };
 
-// std::function is not on the Safe C++ library list, so this is a small one:
+// std::function is not on the -fsafe-cxx library list, so this is a small one:
 // a copyable callable taking the argument's text. Valued actions return the
 // value to store; void actions return an empty AnyValue.
 class Action {
@@ -871,7 +871,7 @@ public:
            ... args = std::decay_t<Args>(std::forward<Args>(bound_args))](
               std::string const &opt) mutable {
             // A plain call: std::invoke (which takes member pointers too) is not
-            // on the Safe C++ library list.
+            // on the -fsafe-cxx library list.
             return f(args..., opt);
           }));
     }
@@ -1734,7 +1734,7 @@ private:
 };
 
 namespace details {
-// std::exit is not on the Safe C++ library list (it runs static destructors
+// std::exit is not on the -fsafe-cxx library list (it runs static destructors
 // while other threads may still be using those objects). The help and
 // version arguments exit the way upstream argparse does, so this one call
 // is unchecked.
@@ -1861,7 +1861,7 @@ public:
   // Accepts a variadic number of ArgumentParser objects
   template <typename... Targs>
   ArgumentParser &add_parents(const Targs &... f_args) {
-    // std::ref is not on the Safe C++ library list: a fold expression
+    // std::ref is not on the -fsafe-cxx library list: a fold expression
     // visits each parent instead.
     (add_parent(f_args), ...);
     return *this;
@@ -2869,4 +2869,4 @@ protected:
 } // namespace argparse
 
 // The std::formatter specializations are gone: std::format_context is not
-// on the Safe C++ library list. Format with operator<< or help() instead.
+// on the -fsafe-cxx library list. Format with operator<< or help() instead.

@@ -74,14 +74,14 @@ iterator arithmetic, 24 for result structs holding a `string_view`):
 
 | Pattern | Diagnostic | Errors | Fix used |
 |---|---|---|---|
-| `std::stod(s, &idx)` | `taking the address of an object is not allowed in Safe C++; use a reference` and `raw pointer passed to unchecked library function 'stod'` | 4 | `__unsafe` helper around `strtod` |
-| a named lambda capturing `this` or a reference parameter, only called | `a lambda that borrows and may outlive the call is not allowed in Safe C++` and `a variable whose type holds a borrow inside a class is not allowed in Safe C++` | 13 | pass the parser as a lambda parameter; capture a local copy of `m_prefix_chars` |
+| `std::stod(s, &idx)` | `taking the address of an object is not allowed under -fsafe-cxx; use a reference` and `raw pointer passed to unchecked library function 'stod'` | 4 | `__unsafe` helper around `strtod` |
+| a named lambda capturing `this` or a reference parameter, only called | `a lambda that borrows and may outlive the call is not allowed under -fsafe-cxx` and `a variable whose type holds a borrow inside a class is not allowed under -fsafe-cxx` | 13 | pass the parser as a lambda parameter; capture a local copy of `m_prefix_chars` |
 | a view class reused after changing an element it returned (`group.add_argument("--a").flag(); group.add_argument("--b")`) | `local variable 'program' is later invalidated` | 1 | callers set flags through `program.at(name)` afterwards |
-| an RAII guard holding `std::ostream &` with a destructor that restores the flags | `a destructor in a view class is not allowed in Safe C++` (also `an assignment operator in a view class` for a deleted `operator=`) | 9 | the guard keeps only the saved flags; callers restore by hand, also in a `catch (...)` |
-| `std::sort(m_names.begin(), m_names.end())` on a member container | `an iterator range that is not X.begin(), X.end() is not allowed in Safe C++` | 13 | `std::ranges` algorithms or loops |
+| an RAII guard holding `std::ostream &` with a destructor that restores the flags | `a destructor in a view class is not allowed under -fsafe-cxx` (also `an assignment operator in a view class` for a deleted `operator=`) | 9 | the guard keeps only the saved flags; callers restore by hand, also in a `catch (...)` |
+| `std::sort(m_names.begin(), m_names.end())` on a member container | `an iterator range that is not X.begin(), X.end() is not allowed under -fsafe-cxx` | 13 | `std::ranges` algorithms or loops |
 | `s.find("> <")`, `s.find_first_of("eE")` | `raw pointer passed to unchecked library function 'find'; ... and not with a length` | 6 | `std::string_view{"..."}` |
 | `std::begin(v)` on a non-const vector | `variable 'arguments' is later invalidated` | 6 | indices (`v.begin()` is accepted) |
-| `std::any`, `std::function`, `std::invoke`, `std::get`, `std::bind`, `operator""sv`, `std::formatter` | `'any_cast' is not allowed in Safe C++; it is not on the Safe C++ library list yet` (and the same for each name) | 108 | `details::AnyValue` and `details::Action` (about 90 lines of type erasure with `virtual` and `shared_ptr<const T>` / `unique_ptr`); plain calls; `std::string_view{}`; `std::formatter` support removed |
+| `std::any`, `std::function`, `std::invoke`, `std::get`, `std::bind`, `operator""sv`, `std::formatter` | `'any_cast' is not allowed under -fsafe-cxx; it is not on the -fsafe-cxx library list yet` (and the same for each name) | 108 | `details::AnyValue` and `details::Action` (about 90 lines of type erasure with `virtual` and `shared_ptr<const T>` / `unique_ptr`); plain calls; `std::string_view{}`; `std::formatter` support removed |
 
 The checker also warns (not an error) that `return sd.substr(i)` in `is_decimal_literal` returns stack memory of the
 `string_view` parameter `sd`; the result points into the viewed string, not into `sd`.

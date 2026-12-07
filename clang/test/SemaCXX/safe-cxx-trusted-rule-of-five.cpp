@@ -4,7 +4,7 @@
 // writes copies the pointer, and both destructors then free it.
 // RUN: %clang_cc1 -std=c++20 -fsyntax-only -fsafe-cxx -verify %s
 
-class __unsafe NoneDeclared { // expected-error {{an __unsafe class with a raw pointer field and its own destructor that does not declare its copy constructor, copy assignment, move constructor, move assignment is not allowed in Safe C++}}
+class __unsafe NoneDeclared { // expected-error {{an __unsafe class with a raw pointer field and its own destructor that does not declare its copy constructor, copy assignment, move constructor, move assignment is not allowed under -fsafe-cxx}}
   int *d;
 public:
   __unsafe NoneDeclared() : d(new int(7)) {}

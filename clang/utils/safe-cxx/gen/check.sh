@@ -13,7 +13,7 @@ for f in "$@"; do b=$(basename "$f")
   if "$C" -fsafe-cxx "${F[@]}" "$f" 2>"$t/e"; then echo "PASS $b"; continue; fi
   if grep -qE "$CRASHRE" "$t/e"; then echo "CRASH $b"; continue; fi
   first=$(grep -m1 'error:' "$t/e")
-  if ! grep -qE 'Safe C\+\+|lifetime-safety' <<<"$first"; then
+  if ! grep -qE 'Safe C\+\+|-fsafe-cxx|lifetime-safety' <<<"$first"; then
     if ! "$C" "${F[@]}" "$f" 2>"$t/p"; then
       grep -qE "$CRASHRE" "$t/p" && echo "CRASH $b: plain build" || echo "INVALID $b"
       continue

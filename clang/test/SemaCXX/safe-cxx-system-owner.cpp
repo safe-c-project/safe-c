@@ -61,6 +61,6 @@ int across_push(vec<int> &v) { // expected-error {{'r' points into 'v', which a 
 }
 
 int raw(vec<int> &v) {
-  int n = *v.end();      // expected-error {{a raw pointer from a [[gsl::Owner]] class's method is not allowed in Safe C++}}
-  return n + *first_ptr(v); // expected-error {{'first_ptr' is not allowed in Safe C++}}
+  int n = *v.end();      // expected-error {{a raw pointer from a [[gsl::Owner]] class's method is not allowed under -fsafe-cxx}}
+  return n + *first_ptr(v); // expected-error {{'first_ptr' is not allowed under -fsafe-cxx}}
 }

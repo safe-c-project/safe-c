@@ -11202,7 +11202,7 @@ def warn_dangling_reference_captured_by_unknown : Warning<
 // Diagnostics based on the Lifetime safety analysis.
 // Safe C++ (-fsafe-cxx)
 def err_safe_cxx_banned : Error<
-  "%0 is not allowed in Safe C++; %1">;
+  "%0 is not allowed under -fsafe-cxx; %1">;
 def err_safe_cxx_use_after_move : Error<
   "'%0' is used after it was moved from; assign it a new value first">;
 def note_safe_cxx_moved_here : Note<"moved from here">;
@@ -11388,7 +11388,7 @@ def warn_lifetime_safety_cross_tu_this_suggestion
 def note_lifetime_safety_suggestion_returned_here : Note<"param returned here">;
 def note_safe_cxx_make_internal_to_infer : Note<
   "or make the function static (or put it in an anonymous namespace); "
-  "Safe C++ then takes what its result borrows from its body">;
+  "-fsafe-cxx then takes what its result borrows from its body">;
 
 def warn_lifetime_safety_noescape_escapes
     : Warning<"parameter is marked [[clang::noescape]] but escapes">,

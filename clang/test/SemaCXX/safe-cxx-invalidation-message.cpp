@@ -22,7 +22,7 @@ int f() {
 struct [[gsl::Pointer]] Ref {
   Ref(const int &x [[clang::lifetimebound]]);
 };
-void put(std::vector<Ref> &v, // expected-error {{the borrows 'v' holds are not followed across a call that changes 'v'; a function may not add a view to a container it takes by reference}} expected-error {{a parameter that is a non-const reference to a reference, pointer, view or iterator is not allowed in Safe C++}}
+void put(std::vector<Ref> &v, // expected-error {{the borrows 'v' holds are not followed across a call that changes 'v'; a function may not add a view to a container it takes by reference}} expected-error {{a parameter that is a non-const reference to a reference, pointer, view or iterator is not allowed under -fsafe-cxx}}
          const int &x) {
   v.push_back(x); // expected-note {{this call may move or free what 'v' holds}} expected-note {{'v' is used here; return the new view and add it in the caller}}
 }

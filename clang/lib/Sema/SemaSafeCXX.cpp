@@ -1545,7 +1545,7 @@ static bool isRawLifetimeFunction(const FunctionDecl *FD) {
 }
 
 // ---- The allowlist -------------------------------------------------------
-// Safe C++ accepts only what is listed here: statements, expressions, casts,
+// -fsafe-cxx accepts only what is listed here: statements, expressions, casts,
 // library types and library functions the checker understands. Everything
 // else is an error until it is audited and added. A missing entry is a false
 // positive; a construct the checker does not understand would be a hole.
@@ -2075,14 +2075,14 @@ public:
     if (!isAllowedStmt(St->getStmtClass()))
       ban(S, St->getBeginLoc(),
           ("'" + std::string(St->getStmtClassName()) + "'").c_str(),
-          "Safe C++ accepts only the constructs it can check");
+          "-fsafe-cxx accepts only the constructs it can check");
     return true;
   }
   bool VisitCastExpr(CastExpr *E) {
     if (!isAllowedCast(E->getCastKind()))
       ban(S, E->getBeginLoc(),
           ("the " + std::string(E->getCastKindName()) + " conversion").c_str(),
-          "Safe C++ accepts only the conversions it can check");
+          "-fsafe-cxx accepts only the conversions it can check");
     return true;
   }
 
@@ -2700,7 +2700,7 @@ public:
   }
   bool VisitCoroutineBodyStmt(CoroutineBodyStmt *C) {
     ban(S, C->getBeginLoc(), "a coroutine",
-        "Safe C++ does not check borrows held across a suspension yet");
+        "-fsafe-cxx does not check borrows held across a suspension yet");
     return true;
   }
 
@@ -2859,7 +2859,7 @@ public:
         }
     if (StringRef Bad = disallowedStdType(VD->getType()); !Bad.empty())
       ban(S, VD->getLocation(), ("std::" + Bad.str()).c_str(),
-          "it is not on the Safe C++ library list yet");
+          "it is not on the -fsafe-cxx library list yet");
     if (isa<DecompositionDecl>(VD) &&
         lifetimes::isSafeCXXOwnerClass(
             VD->getType().getNonReferenceType()->getAsCXXRecordDecl()))
@@ -3937,8 +3937,8 @@ public:
       return;
     if (!isAllowedLibraryCall(FD)) {
       ban(S, Loc, ("'" + FD->getNameAsString() + "'").c_str(),
-          "it is not on the Safe C++ library list yet; use a listed "
-          "alternative, or call it from a file that is not Safe C++");
+          "it is not on the -fsafe-cxx library list yet; use a listed "
+          "alternative, or call it from a file not compiled with -fsafe-cxx");
       return;
     }
     if (isRawLifetimeFunction(FD))
@@ -5534,10 +5534,10 @@ void clang::SafeCXXCheckFunction(Sema &S, const Decl *D,
     for (const ParmVarDecl *P : FD->parameters())
       if (StringRef Bad = disallowedStdType(P->getType()); !Bad.empty())
         ban(S, P->getLocation(), ("std::" + Bad.str()).c_str(),
-            "it is not on the Safe C++ library list yet");
+            "it is not on the -fsafe-cxx library list yet");
     if (StringRef Bad = disallowedStdType(FD->getReturnType()); !Bad.empty())
       ban(S, FD->getLocation(), ("std::" + Bad.str()).c_str(),
-          "it is not on the Safe C++ library list yet");
+          "it is not on the -fsafe-cxx library list yet");
     QualType R = FD->getReturnType();
     if (containsBorrow(R) && !isTrackedBorrow(R))
       ban(S, FD->getLocation(),
@@ -5772,7 +5772,7 @@ void clang::SafeCXXCheckRecord(Sema &S, const CXXRecordDecl *RD) {
             "give it one, as in bool flag = false; or int n{};");
       if (StringRef Bad = disallowedStdType(T); !Bad.empty())
         ban(S, F->getLocation(), ("std::" + Bad.str()).c_str(),
-            "it is not on the Safe C++ library list yet");
+            "it is not on the -fsafe-cxx library list yet");
     }
     return;
   }
@@ -5867,7 +5867,7 @@ void clang::SafeCXXCheckRecord(Sema &S, const CXXRecordDecl *RD) {
           "const methods must not change the object");
     if (StringRef Bad = disallowedStdType(T); !Bad.empty())
       ban(S, F->getLocation(), ("std::" + Bad.str()).c_str(),
-          "it is not on the Safe C++ library list yet");
+          "it is not on the -fsafe-cxx library list yet");
     // A view class holds a view by value: a reference to a view can be a
     // reference to a temporary view.
     if (lifetimes::isSafeCXXViewClass(RD) && T->isReferenceType() &&

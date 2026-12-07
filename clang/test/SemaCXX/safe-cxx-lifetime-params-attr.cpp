@@ -8,7 +8,7 @@ struct [[clang::lifetime_params(a, b)]] Two {
   [[clang::lifetime(a)]] const int &x;
   [[clang::lifetime(b)]] const int *y = nullptr;
   [[clang::lifetime(c)]] const int *z = nullptr; // both-error {{'c' is not a lifetime parameter of 'Two'}} safe-error {{without [[clang::lifetime(p)]]}}
-  const int *w = nullptr; // safe-error {{a field holding a reference, pointer, view or iterator without [[clang::lifetime(p)]] in a class with lifetime parameters is not allowed in Safe C++}}
+  const int *w = nullptr; // safe-error {{a field holding a reference, pointer, view or iterator without [[clang::lifetime(p)]] in a class with lifetime parameters is not allowed under -fsafe-cxx}}
   int n = 0;
   [[clang::lifetimes(a = p, b = q)]] Two(const int &p, const int *q) : x(p), y(q) {}
   [[clang::lifetimes(return = a)]] const int &first() const { return x; }
@@ -20,7 +20,7 @@ struct [[clang::lifetime_params(a, a)]] Dup { // both-error {{duplicate lifetime
 };
 
 struct Plain {
-  [[clang::lifetime(a)]] int *p = nullptr; // both-error {{'lifetime' on a field of 'Plain', which has no 'lifetime_params'}} safe-error {{a field holding a raw pointer, reference or view is not allowed in Safe C++}}
+  [[clang::lifetime(a)]] int *p = nullptr; // both-error {{'lifetime' on a field of 'Plain', which has no 'lifetime_params'}} safe-error {{a field holding a raw pointer, reference or view is not allowed under -fsafe-cxx}}
 };
 
 [[clang::lifetimes(a = x, b = y)]] Two make(const int &x, const int *y);

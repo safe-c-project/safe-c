@@ -423,7 +423,7 @@ def remark_pp_safe_c_legacy_header : Remark<
   "legacy header: Safe C trusts its declarations and does not check its code">,
   InGroup<SafeCUnsafe>;
 def err_safe_cxx_pragma_diagnostic : Error<
-  "'#pragma clang diagnostic' may not lower a diagnostic in Safe C++">;
+  "'#pragma clang diagnostic' may not lower a diagnostic under -fsafe-cxx">;
 def err_safe_c_self_declared_system_header : Error<
   "%select{'#pragma clang system_header'|a line marker with the system-header "
   "flag}0 is not allowed under -fsafe-c: Safe C checks are lifted only by "
