@@ -7,6 +7,10 @@
 class __unsafe Tee {
  public:
   explicit Tee(std::string& s) { Init(s); }
+  Tee(const Tee&) = default;
+  Tee& operator=(const Tee&) = default;
+  Tee(Tee&&) = default;
+  Tee& operator=(Tee&&) = default;
   ~Tee() { Flush(); }
 
  private:

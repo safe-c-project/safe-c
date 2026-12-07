@@ -6,6 +6,8 @@ class __unsafe Handle {
   explicit Handle(std::string v) { Make(std::move(v)); }
   Handle(const Handle& o) { Share(o); }
   Handle& operator=(const Handle&) = delete;
+  Handle(Handle&&) = delete;
+  Handle& operator=(Handle&&) = delete;
   ~Handle() { Release(); }
   const std::string& Value() const { return Get(); }
   int Refs() const { return Count(); }

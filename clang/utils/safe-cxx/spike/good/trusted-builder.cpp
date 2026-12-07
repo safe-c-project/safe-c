@@ -8,6 +8,8 @@ class __unsafe Builder {
   Builder() { Alloc(16); }
   Builder(const Builder&) = delete;
   Builder& operator=(const Builder&) = delete;
+  Builder(Builder&&) = delete;
+  Builder& operator=(Builder&&) = delete;
   ~Builder() { Free(); }
   void Add(char c) {
     if (Size() == Cap())

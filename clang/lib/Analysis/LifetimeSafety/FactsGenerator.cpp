@@ -329,18 +329,23 @@ void FactsGenerator::VisitDeclStmt(const DeclStmt *DS) {
       }
 }
 
-// The variable X when E is X.begin(), X.end() (or c-, r- forms) or
-// std::begin(X) / std::end(X), possibly copied.
-static const VarDecl *rangeBaseVar(const Expr *E) {
+// X for X.begin(), X.end(), std::begin(X) (and c-, r-, cr- forms).
+static const Expr *rangeBaseExpr(const Expr *E) {
   E = E->IgnoreImplicit();
   if (const auto *CE = dyn_cast<CXXConstructExpr>(E);
       CE && CE->getNumArgs() == 1)
     E = CE->getArg(0)->IgnoreImplicit();
-  const Expr *Base = nullptr;
   if (const auto *MC = dyn_cast<CXXMemberCallExpr>(E))
-    Base = MC->getImplicitObjectArgument();
-  else if (const auto *C = dyn_cast<CallExpr>(E); C && C->getNumArgs() == 1)
-    Base = C->getArg(0);
+    return MC->getImplicitObjectArgument();
+  if (const auto *C = dyn_cast<CallExpr>(E); C && C->getNumArgs() == 1)
+    return C->getArg(0);
+  return nullptr;
+}
+
+// The variable X when E is X.begin(), X.end() (or c-, r- forms) or
+// std::begin(X) / std::end(X), possibly copied.
+static const VarDecl *rangeBaseVar(const Expr *E) {
+  const Expr *Base = rangeBaseExpr(E);
   if (!Base)
     return nullptr;
   // up->begin(), (*up).begin(): the object behind a smart pointer variable.
@@ -2721,6 +2726,38 @@ void FactsGenerator::handleSafeCXXViewContainerCall(
       // ones, that copy is stale, so the reference ends here.
       if (CurrentBlockFacts.size() != Before)
         invalidateViewContainer(Args[I], Call);
+    }
+    // for_each(X.begin(), X.end(), f) hands f each element of X as
+    // ranges::for_each(X, f) does: if f may take one by non-const reference,
+    // X's elements borrow what f lends. Sema allows such a call only on a
+    // container variable X (no span, no reference), which the begin() names.
+    if (!libraryAlgorithmName(FD).empty() && algorithmWritesInputs(FD, Args)) {
+      llvm::SmallVector<LibraryParam, 8> Roles = getLibraryParamRoles(FD);
+      for (unsigned I = 0; I < Args.size(); ++I) {
+        const ParmVarDecl *P = getParamForArg(*FD, I);
+        if (!P || P->getFunctionScopeIndex() >= Roles.size() ||
+            Roles[P->getFunctionScopeIndex()].Role !=
+                LibraryParamRole::RangeBegin)
+          continue;
+        const Expr *X = rangeBaseExpr(Args[I]);
+        for (const auto *ICE = dyn_cast_or_null<ImplicitCastExpr>(X);
+             ICE && ICE->getCastKind() == CK_NoOp;
+             ICE = dyn_cast<ImplicitCastExpr>(X))
+          X = ICE->getSubExpr();
+        if (!X || !IsContainer(X) || !X->isGLValue())
+          continue;
+        OriginList *Dst = getOriginsList(*X);
+        Dst = Dst ? viewLevels(Dst, ELen) : nullptr;
+        if (!Dst)
+          continue;
+        size_t Before = CurrentBlockFacts.size();
+        for (unsigned J = 0; J < Args.size(); ++J)
+          if (getParamForArg(*FD, J) &&
+              callableMayWriteArgs(Args[J]->getType()))
+            FlowFrom(Dst, J);
+        if (CurrentBlockFacts.size() != Before)
+          invalidateViewContainer(X, Call);
+      }
     }
     // After every flow of the call, so its own uses of the elements are fine.
     for (const ParmVarDecl *P : CopiedCallables)

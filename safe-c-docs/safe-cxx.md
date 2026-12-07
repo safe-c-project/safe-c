@@ -313,7 +313,9 @@ a trusted class is proven like any other function.
 Promises that are easy to break by accident, for class authors:
 
 - An owning raw pointer with a written destructor but no written copy gets an implicit copy that copies the pointer,
-  and both objects free it. Write the copy and move (or `= delete` them) whenever the destructor frees a raw field.
+  and both objects free it. This is now enforced: a trusted class with a raw pointer field and a written destructor
+  must declare its copy constructor, copy assignment, move constructor and move assignment (written, `= default` for
+  a pointer that does not own, or `= delete`).
 - A raw field that points into another field (`p_ = d_.data()`) is invalidated by any member that changes that
   field, checked members included: a checked `add()` that resizes `d_` leaves `p_` dangling for the next `__unsafe`
   read. The audit then covers every member that writes a field a raw field points into; prefer an index to a

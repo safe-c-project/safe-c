@@ -904,6 +904,20 @@ static bool runsUserDestructor(QualType T, unsigned Depth = 0) {
   return false;
 }
 
+// X itself (not X's variable) for X.begin() / std::begin(X), as rangeEndOf
+// reads it.
+static const Expr *rangeBaseOf(const Expr *E) {
+  E = E->IgnoreImplicit();
+  if (const auto *CE = dyn_cast<CXXConstructExpr>(E);
+      CE && CE->getNumArgs() == 1)
+    E = CE->getArg(0)->IgnoreImplicit();
+  if (const auto *MC = dyn_cast<CXXMemberCallExpr>(E))
+    return MC->getImplicitObjectArgument();
+  if (const auto *C = dyn_cast<CallExpr>(E); C && C->getNumArgs() == 1)
+    return C->getArg(0);
+  return nullptr;
+}
+
 // For X.begin() / X.end() / std::begin(X) (and c-, r-, cr- forms): the
 // variable X and the method's name.
 static const ValueDecl *rangeEndOf(const Expr *E, StringRef &Name) {
@@ -2735,6 +2749,53 @@ public:
     }
   }
 
+  // A callable that may take elements by non-const reference and lends
+  // borrows can give them to each __unsafe class element an algorithm hands
+  // it. The checker adds those borrows to the container variable the range
+  // names (ranges::for_each(v, f), for_each(v.begin(), v.end(), f)); a span,
+  // a reference or another iterator would take them alone.
+  void checkTrustedElementCallbacks(
+      const FunctionDecl *FD, ArrayRef<const Expr *> Args, unsigned Shift,
+      llvm::function_ref<lifetimes::LibraryParam(unsigned)> RoleOf) {
+    using lifetimes::LibraryParamRole;
+    if (!inStd(FD))
+      return;
+    bool Lends = false;
+    for (unsigned I = Shift; I < Args.size(); ++I) {
+      QualType T = Args[I]->getType().getNonReferenceType();
+      Lends |= lifetimes::callableMayWriteArgs(T) && containsBorrow(T);
+    }
+    if (!Lends)
+      return;
+    for (unsigned I = Shift; I < Args.size(); ++I) {
+      QualType E = lifetimes::getSafeCXXViewSource(
+          Args[I]->getType().getNonReferenceType());
+      if (E.isNull() || E.isConstQualified() ||
+          !isTrustedClass(E->getAsCXXRecordDecl()))
+        continue;
+      LibraryParamRole Role = RoleOf(I).Role;
+      if (Role == LibraryParamRole::RangeEnd ||
+          Role == LibraryParamRole::Output)
+        continue;
+      const Expr *X = Args[I];
+      if (Role == LibraryParamRole::RangeBegin) {
+        StringRef N;
+        X = rangeEndOf(X, N) ? rangeBaseOf(X) : nullptr;
+      }
+      if (X &&
+          lifetimes::isSafeCXXViewContainer(
+              X->IgnoreParenImpCasts()->getType()) &&
+          namesContainerVariable(X))
+        continue;
+      ban(S, Args[I]->getBeginLoc(),
+          "a callable that may give borrows to the __unsafe class elements "
+          "of a span, a reference or an iterator range other than "
+          "X.begin(), X.end() on a container variable",
+          "pass the container's variable, or its begin() and end()");
+      return;
+    }
+  }
+
   // A way to write the elements of a container of views other than the
   // container itself: an iterator or span whose elements are not const.
   static bool isMutableViewChannel(QualType T) {
@@ -3114,6 +3175,7 @@ public:
       return I >= Shift && I - Shift < Roles.size() ? Roles[I - Shift]
                                                     : lifetimes::LibraryParam();
     };
+    checkTrustedElementCallbacks(FD, Args, Shift, RoleOf);
     for (unsigned I = 0; I < Args.size(); ++I) {
       const Expr *Arg = Args[I];
       const ParmVarDecl *P = I >= Shift && I - Shift < FD->getNumParams()
@@ -4796,6 +4858,48 @@ void clang::SafeCXXCheckRecord(Sema &S, const CXXRecordDecl *RD) {
             "a base of an __unsafe class that is not __unsafe",
             "an __unsafe class may only derive from __unsafe classes; mark the "
             "base __unsafe or hold it as a field");
+    // The compiler's copy or move of a raw pointer leaves two objects whose
+    // destructors both free it. Requiring all four to be declared (written,
+    // = default or = delete) makes the author decide each one. A template is
+    // checked through its instantiations.
+    const CXXDestructorDecl *Dtor = RD->getDestructor();
+    if (Dtor && Dtor->isUserProvided() &&
+        llvm::any_of(RD->fields(), [](const FieldDecl *F) {
+          return F->getType()->isPointerType() &&
+                 !F->getType()->isFunctionPointerType();
+        })) {
+      bool CopyCtor = false, MoveCtor = false, CopyAssign = false,
+           MoveAssign = false;
+      for (const Decl *D : RD->decls()) {
+        const auto *M = dyn_cast<CXXMethodDecl>(D);
+        if (const auto *FTD = dyn_cast<FunctionTemplateDecl>(D))
+          M = dyn_cast<CXXMethodDecl>(FTD->getTemplatedDecl());
+        if (!M || M->isImplicit())
+          continue;
+        if (const auto *C = dyn_cast<CXXConstructorDecl>(M)) {
+          CopyCtor |= C->isCopyConstructor();
+          MoveCtor |= C->isMoveConstructor();
+        }
+        CopyAssign |= M->isCopyAssignmentOperator();
+        MoveAssign |= M->isMoveAssignmentOperator();
+      }
+      std::string Missing;
+      for (auto [Has, Name] : {std::pair{CopyCtor, "copy constructor"},
+                               std::pair{CopyAssign, "copy assignment"},
+                               std::pair{MoveCtor, "move constructor"},
+                               std::pair{MoveAssign, "move assignment"}})
+        if (!Has)
+          Missing += (Missing.empty() ? "" : ", ") + std::string(Name);
+      if (!Missing.empty())
+        ban(S, RD->getLocation(),
+            ("an __unsafe class with a raw pointer field and its own "
+             "destructor that does not declare its " +
+             Missing)
+                .c_str(),
+            "a copy or move the compiler writes copies the pointer, and both "
+            "destructors free it (a double free); write each one, or "
+            "= delete it, or = default it if the pointer does not own");
+    }
     for (const FieldDecl *F : RD->fields()) {
       if (isRawTrustedField(F))
         continue;
