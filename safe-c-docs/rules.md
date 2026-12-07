@@ -137,7 +137,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 
 **Type attributes** (24): `PtrBidiIndexable`, `PtrIndexable`, `PtrSingle`, `PtrUnsafeIndexable`, `PtrTerminatedBy`, `PtrEndedBy`, `CountedBy`, `CountedByOrNull`, `SizedBy`, `SizedByOrNull`, `TypeNonNull`, `TypeNullable`, `TypeNullableResult`, `TypeNullUnspecified`, `AnnotateType`, `LifetimeBound`, `NoEscape`, `VectorSize`, `ExtVectorType`, `NoReturn`, `MayAlias`, `Mode`, `CDecl`, `NoThrow`
 
-**Errors** (113; the bounds, null and lifetime errors of Clang itself are not listed):
+**Errors** (114; the bounds, null and lifetime errors of Clang itself are not listed):
 
 | Rule | Message |
 |---|---|
@@ -229,6 +229,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `tag-unpaired` | after this the tag %0 says one member is live while the union still holds another's bytes; assign a constant tag, and make the very next statement write the member it selects, in the same object |
 | `tagged-member-address` | a pointer to %0 would outlive a change of the tag '%1', after which these bytes may be another member's (one that holds pointers); use the member by name, or copy its value out ('x = s.%2;') |
 | `tagged-pointers` | a tag is not checked for a union that holds pointers; use a struct with one field per member and leave the others null |
+| `take-count-expr` | '_Take' of this field would lose its bounds: its count is an expression the result cannot carry; count it with one field of the same struct, as in '__counted_by(n)' |
 | `take-nonnull` | '_Take' leaves null behind, so '%0' must be declared '_Nullable' |
 | `take-not-pointer` | '_Take' needs a pointer, not %0 |
 | `take-operand` | '_Take' moves a pointer out of a field or global and leaves null behind, so it needs a pointer that can be assigned, such as '_Take(n->next)' |
