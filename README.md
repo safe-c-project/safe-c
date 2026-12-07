@@ -322,10 +322,18 @@ Run-time bounds checks need a Safe C build (`safecc`), or libc++ for Safe C++. C
 `__counted_by`, `_Guarded_by`, `_Noescape`) keep working in any Clang; only Safe C's (`_Owned`, `_Take`, `_View`, ...)
 depend on this project. [Which annotations are which](safe-c-docs/status.md#which-annotations-mean-something-without-safe-c).
 
-**Lifetimes.** Safe C++ checks lifetimes with Clang's lifetime analysis, and most are never written, as in Rust when
-every lifetime is elided: a method's result borrows from the object, a free function's from its parameters, and a
-function defined in the same file borrows only what its body actually returns. Where that is wrong, attributes say so
-instead of new syntax:
+**Lifetimes.** Most lifetimes are never written, like Rust's elided ones: a function's result borrows from its
+parameters, and a method's from its object.
+
+```cpp
+std::string_view first_word(const std::string& s);
+
+std::string_view w = first_word(std::string("hello world"));
+// error: temporary object does not live long enough
+```
+
+A struct that stores borrows needs its lifetimes written out, so the compiler can check every use, as with
+`struct S<'a>` in Rust:
 
 ```cpp
 struct [[clang::lifetime_params(key, val)]] Entry {  // borrows with two lifetimes
