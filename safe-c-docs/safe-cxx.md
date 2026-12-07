@@ -323,8 +323,14 @@ Safe C++ builds with libc++'s bounded iterators, which carry the range they belo
 the program instead of reading past the end. That makes a standard iterator larger than in a plain libc++ build.
 Functions that take or return iterators are named differently, so a mismatch is a link error. A struct holding an
 iterator, from a header shared by a Safe C++ file and a plain file, has a different size in each, with no error: build
-code that passes such structs between the two with the same libc++ settings. Containers, `std::string` and other
-types without iterator members are unaffected.
+code that passes such structs between the two with the same bounded-iterator settings (`_LIBCPP_ABI_BOUNDED_ITERATORS`
+and its `_IN_OPTIONAL`, `_IN_STD_ARRAY`, `_IN_STRING` and `_IN_VECTOR` forms, which `-fsafe-cxx` defines). Containers,
+`std::string` and other types without iterator members are unaffected.
+
+Plain files do not need libc++'s hardening mode. libc++ puts the mode in the names of its inline functions, so a plain
+file's unchecked copy of `vector::operator[]` never replaces the checked one a Safe C++ file calls. Turning hardening on
+in plain files only adds checks to code that is not checked anyway: in the RE2 port it made the unchecked NFA 1.47
+times slower than upstream; without it, 1.04.
 
 ## Escape hatch
 
