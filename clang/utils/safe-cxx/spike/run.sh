@@ -46,7 +46,9 @@ for f in "$here"/bad/*.cpp "$here"/good/*.cpp "$here"/trap/*.cpp; do
     trap/*) ok=0
             if "$CXX" "${flags[@]}" -O1 "$f" -o "$out/a" >"$out/log" 2>&1; then
               "$out/a" >"$out/run" 2>&1; rc=$?
-              [ $rc -ge 128 ] && ok=1
+              # A check stops the program: SIGILL or SIGTRAP from a trap, SIGABRT from
+              # libc++'s abort. SIGSEGV or SIGBUS means the bad access happened.
+              case $rc in 132|133|134) ok=1 ;; esac
               echo "exit $rc" >>"$out/log"; cat "$out/run" >>"$out/log"
             fi ;;
   esac
