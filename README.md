@@ -56,7 +56,7 @@ checked at run time, as in Rust.
 | | Safe C (`safecc`, `-fsafe-c`) | Safe C++ (`safec++`, `-fsafe-cxx`) |
 |---|---|---|
 | Ownership | new annotations: `_Owned`, `_Take`, `struct _View`, ... | C++'s own: `std::unique_ptr`, containers, `std::move` |
-| What makes it strict | a borrow checker (on ClangIR) and null checks on `_Nullable` | an allowlist of language features and library calls, and Clang's lifetime analysis (from Google) in a strict mode |
+| What makes it strict | a borrow checker (on ClangIR) and null checks on `_Nullable` | a borrow checker: Clang's lifetime analysis (from Google) in a strict mode, extended with invalidation, overlap and thread rules and lifetime attributes for stored borrows; plus an allowlist of language features and library calls |
 | Bounds | Apple's `-fbounds-safety`: proven at compile time, or checked at run time | mostly by construction at compile time: no pointer arithmetic or C arrays, and a range is one container's `begin()`/`end()`; then libc++'s bounded iterators and hardening check what is left at run time |
 | What you change | add annotations | keep the file inside the allowed subset (no `new`, pointer arithmetic, unions, ...) |
 | Escape hatch | `__unsafe` | `__unsafe` |
