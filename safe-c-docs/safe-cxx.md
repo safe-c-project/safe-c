@@ -18,6 +18,19 @@ Safe C++ needs libc++: its bounds checks are libc++'s hardening, which libstdc++
 includes another standard library is refused. `safec++` uses libc++ (the macOS default; bundled in the Linux packages);
 with plain `clang++ -fsafe-cxx`, add `-stdlib=libc++`.
 
+For x64 Windows, use the `safecxx-windows-x64` artifact from the **Safe C++ Windows** workflow.
+Extract it, then run `bin\safec++.cmd foo.cpp` from an x64 Visual Studio developer shell
+with the Windows SDK installed. This package performs syntax-only checks against the included
+libc++ headers. Use your normal compiler and standard library for the application build.
+To build the checker package locally from the same shell, install CMake, Ninja and Python, then run:
+
+```powershell
+pwsh -NoProfile -File clang/utils/safe-cxx/package-windows.ps1 -BuildRoot C:\path\to\build
+```
+
+Use a short build path. The script runs two smoke checks and leaves the staged files in the build
+root's `package` directory.
+
 Safe C++ works file by file. A Safe C++ file can include ordinary headers and link with ordinary C++; only the file
 compiled with `-fsafe-cxx` is held to the rules. Headers marked as system headers are trusted, the way Rust trusts its
 standard library.
