@@ -1179,15 +1179,34 @@ static bool isMonitorClass(const CXXRecordDecl *RD) {
   });
 }
 
-static bool isAtomicScalar(QualType T) {
-  const auto *CTSD = dyn_cast_or_null<ClassTemplateSpecializationDecl>(
-      T->getAsCXXRecordDecl());
-  if (!CTSD || stdRecordName(T) != "atomic" ||
-      CTSD->getTemplateArgs().size() == 0 ||
-      CTSD->getTemplateArgs()[0].getKind() != TemplateArgument::Type)
-    return false;
-  QualType A = CTSD->getTemplateArgs()[0].getAsType();
-  return A->isIntegralOrEnumerationType() || A->isRealFloatingType();
+// What threads may do with a library class whose fields do not say it (a
+// std::function erases what it holds; a shared_ptr shares its object). It
+// comes from safecxx-std.apinotes (or another library's API notes), which
+// attach the attribute implicitly; one written in source is ignored until a
+// trusted class may state it. A specialization takes it from its template.
+static std::optional<SafeCXXThreadAttr::ThreadKind>
+libraryThreadKind(const CXXRecordDecl *RD) {
+  auto From = [](const Decl *D) -> std::optional<SafeCXXThreadAttr::ThreadKind> {
+    if (const auto *A = D ? D->getAttr<SafeCXXThreadAttr>() : nullptr;
+        A && A->isImplicit())
+      return A->getKind();
+    return std::nullopt;
+  };
+  if (!RD)
+    return std::nullopt;
+  if (auto K = From(RD))
+    return K;
+  if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD))
+    for (const CXXRecordDecl *P =
+             CTSD->getSpecializedTemplate()->getTemplatedDecl();
+         P; P = P->getPreviousDecl())
+      if (auto K = From(P))
+        return K;
+  for (const CXXRecordDecl *P = RD->getPreviousDecl(); P;
+       P = P->getPreviousDecl())
+    if (auto K = From(P))
+      return K;
+  return std::nullopt;
 }
 
 using SendSeen = llvm::SmallPtrSetImpl<const void *>;
@@ -1224,10 +1243,31 @@ static bool containsJThread(QualType T, SendSeen &Seen) {
 }
 
 static bool isSendType(QualType T, SendSeen &Seen, bool UnderConst);
+static bool allTypeArgs(ArrayRef<TemplateArgument> Args,
+                        llvm::function_ref<bool(QualType)> F);
+
+// A library class marked sync (std::atomic): several threads may use one at
+// once, and each value it takes or hands back moves between threads, so every
+// type argument must be Send (atomic<int>, not atomic<int *>).
+static bool isLibrarySyncType(QualType T, SendSeen &Seen) {
+  const auto *RD = T->getAsCXXRecordDecl();
+  if (libraryThreadKind(RD) != SafeCXXThreadAttr::Sync)
+    return false;
+  const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD);
+  return !CTSD ||
+         allTypeArgs(CTSD->getTemplateArgs().asArray(), [&](QualType A) {
+           return isSendType(A, Seen, /*UnderConst=*/false);
+         });
+}
+
+static bool isLibrarySyncType(QualType T) {
+  llvm::SmallPtrSet<const void *, 8> Seen;
+  return isLibrarySyncType(T, Seen);
+}
 
 // Several threads may reach it at once.
 static bool isSyncType(QualType T, SendSeen &Seen) {
-  if (isAtomicScalar(T) || isMonitorClass(T->getAsCXXRecordDecl()))
+  if (isLibrarySyncType(T, Seen) || isMonitorClass(T->getAsCXXRecordDecl()))
     return true;
   // Read-only all the way down: what it reaches must also be Sync.
   return T.isConstQualified() &&
@@ -1267,14 +1307,16 @@ static bool isSendType(QualType T, SendSeen &Seen, bool UnderConst) {
            .second)
     return true;
   StringRef N = stdRecordName(T);
+  const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD);
+  std::optional<SafeCXXThreadAttr::ThreadKind> Kind = libraryThreadKind(RD);
   // What a std::function or std::any holds is erased: it may share mutable
   // state (a shared_ptr<T>) with this thread.
-  if (N == "function" || N == "any")
+  if (Kind == SafeCXXThreadAttr::NotSend)
     return false;
-  const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD);
+  // A shared owner (shared_ptr, weak_ptr) is Send if what it shares is Sync.
   // A thread that holds shared ownership of its own jthread is never
   // joined: it runs on past main while statics are destroyed.
-  if (N == "shared_ptr" || N == "weak_ptr")
+  if (Kind == SafeCXXThreadAttr::SharedOwner)
     return CTSD && CTSD->getTemplateArgs().size() &&
            CTSD->getTemplateArgs()[0].getKind() == TemplateArgument::Type &&
            [&] {
@@ -1283,11 +1325,18 @@ static bool isSendType(QualType T, SendSeen &Seen, bool UnderConst) {
                                      JSeen);
            }() &&
            isSyncType(CTSD->getTemplateArgs()[0].getAsType(), Seen);
-  if (isAtomicScalar(T) || isMonitorClass(RD))
+  if (isMonitorClass(RD))
     return true;
   // What an __unsafe class shares, and with whom, is not checked.
   if (lifetimes::isSafeCXXTrustedClass(RD))
     return false;
+  // Marked Send or Sync: what its fields hold does not matter, but values of
+  // its type arguments still move with it.
+  if (Kind == SafeCXXThreadAttr::Send || Kind == SafeCXXThreadAttr::Sync)
+    return !CTSD ||
+           allTypeArgs(CTSD->getTemplateArgs().asArray(), [&](QualType A) {
+             return isSendType(A, Seen, UnderConst);
+           });
   if (inStd(RD)) {
     // Library types own what their type arguments say they hold.
     if (containsBorrow(T))
@@ -2860,7 +2909,7 @@ public:
       return;
     QualType T = CTSD->getTemplateArgs()[0].getAsType();
     // A monitor locks every access; an atomic is one indivisible value.
-    if (isAtomicScalar(T) || isMonitorClass(T->getAsCXXRecordDecl()))
+    if (isLibrarySyncType(T) || isMonitorClass(T->getAsCXXRecordDecl()))
       return;
     if (!T.isConstQualified() && !T->isScalarType())
       ban(S, Loc, "changing an object shared through std::shared_ptr",
@@ -3491,7 +3540,21 @@ public:
   // A member of an allowed type, an operator, or a listed function. The
   // type of the object (not the class that declares the member, which may be
   // an internal base) decides.
+  // A system header is trusted only as far as someone vouched for it: the
+  // standard library (hardened libc++), a listed C function at global scope,
+  // or a class its author marked [[gsl::Owner]]. Being under -isystem is not
+  // enough: any directory can be named there.
+  static bool isVouchedLibraryDecl(const FunctionDecl *FD) {
+    if (inStd(FD) || isOwnerLibraryFunction(FD))
+      return true;
+    if (const auto *MD = dyn_cast<CXXMethodDecl>(FD))
+      return lifetimes::isSafeCXXSystemOwnerClass(MD->getParent());
+    return FD->getDeclContext()->getRedeclContext()->isTranslationUnit();
+  }
+
   bool isAllowedLibraryCall(const FunctionDecl *FD) {
+    if (!isVouchedLibraryDecl(FD))
+      return false;
     if (FD->isOverloadedOperator() || isa<CXXConversionDecl>(FD))
       return true;
     // "abc"sv, "abc"s, 10ms: a value built from a literal. Called by name,
@@ -3521,7 +3584,8 @@ public:
         for (const DeclContext *DC = MD->getParent()->getParent(); DC;
              DC = DC->getParent())
           if (const auto *NS = dyn_cast<NamespaceDecl>(DC);
-              NS && NS->getIdentifier() && NS->getName() == "ranges") {
+              NS && NS->getIdentifier() && NS->getName() == "ranges" &&
+              inStd(NS)) {
             StringRef Alg = calledName(MD);
             return !Alg.empty() && isAllowedLibraryFunctionName(Alg);
           }

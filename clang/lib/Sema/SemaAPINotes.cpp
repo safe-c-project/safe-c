@@ -868,6 +868,9 @@ static void ProcessAPINotes(Sema &S, TagDecl *D, const api_notes::TagInfo &Info,
     addSwiftAttrIfAbsent(S, D, "release:" + ReleaseOp.value());
   if (auto DestroyOp = Info.SwiftDestroyOp)
     addSwiftAttrIfAbsent(S, D, "destroy:" + DestroyOp.value());
+  if (auto Thread = Info.SafeCXXThread; Thread && !D->hasAttr<SafeCXXThreadAttr>())
+    D->addAttr(SafeCXXThreadAttr::CreateImplicit(
+        S.Context, static_cast<SafeCXXThreadAttr::ThreadKind>(*Thread)));
   if (auto DefaultOwnership = Info.SwiftDefaultOwnership)
     addSwiftAttrIfAbsent(
         S, D, "returned_as_" + DefaultOwnership.value() + "_by_default");

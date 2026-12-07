@@ -19,8 +19,10 @@ includes another standard library is refused. `safec++` uses libc++ (the macOS d
 with plain `clang++ -fsafe-cxx`, add `-stdlib=libc++`.
 
 Safe C++ works file by file. A Safe C++ file can include ordinary headers and link with ordinary C++; only the file
-compiled with `-fsafe-cxx` is held to the rules. Headers marked as system headers are trusted, the way Rust trusts its
-standard library.
+compiled with `-fsafe-cxx` is held to the rules. Code in system headers is not checked, the way Rust trusts the `unsafe` inside its
+standard library, but checked code may call into it only where someone vouched for the API: the standard library
+(hardened libc++), a listed C function at global scope, or a class its author marked `[[gsl::Owner]]`. Including a
+header through `-isystem` does not by itself make its classes or functions callable.
 
 ## The model
 
@@ -259,12 +261,19 @@ its bounds.
 Threads are `std::jthread`, which needs libc++ 20 or later (Xcode 16's libc++ has none). A thread receives only what it owns. To share data between threads, use one of these:
 
 - `std::shared_ptr<const T>`.
-- An atomic scalar.
+- A `std::atomic<T>` whose `T` may itself move between threads (`atomic<int>`, not `atomic<int *>`).
 - A **monitor class**:
   - It has a `std::mutex` field, and all its other fields are private.
   - Every method that touches a field starts with `std::scoped_lock` (or `lock_guard` or `unique_lock`) on that mutex.
   - It reaches fields only through `this`.
   - A condition variable wait may appear only at the start of a locked method.
+
+Which library classes threads may share is not written into the compiler: it comes from `safecxx-std.apinotes`, an
+[API notes](https://clang.llvm.org/docs/APINotes.html) file installed next to the compiler's headers and loaded under
+`-fsafe-cxx`. Its `SafeCXXThread` key marks `std::function` and `std::any` as never moving between threads,
+`std::shared_ptr` and `std::weak_ptr` as Send only when what they share is Sync, and `std::atomic` as Sync. Each entry is
+trusted input, reviewed like an `__unsafe` member. Another library can state the same for its classes in its own API
+notes; writing `[[clang::safe_cxx_thread]]` in checked code is refused.
 
 ## ABI
 

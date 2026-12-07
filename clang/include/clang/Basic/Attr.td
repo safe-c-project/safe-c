@@ -3450,6 +3450,18 @@ def SwiftAsyncName : InheritableAttr {
   let Documentation = [SwiftAsyncNameDocs];
 }
 
+// Safe C++: what threads may do with an object of this class, stated where it
+// cannot be computed from the fields: on an __unsafe class (audited, like
+// Rust's unsafe impl Send/Sync), or for a library type through API notes.
+def SafeCXXThread : InheritableAttr {
+  let Spellings = [Clang<"safe_cxx_thread">];
+  let Subjects = SubjectList<[Record]>;
+  let Args = [EnumArgument<"Kind", "ThreadKind", /*is_string=*/false,
+                           ["not_send", "shared_owner", "send", "sync"],
+                           ["NotSend", "SharedOwner", "Send", "Sync"]>];
+  let Documentation = [Undocumented];
+}
+
 def SwiftAttr : DeclOrTypeAttr {
   let Spellings = [GNU<"swift_attr">];
   let Args = [StringArgument<"Attribute">];
