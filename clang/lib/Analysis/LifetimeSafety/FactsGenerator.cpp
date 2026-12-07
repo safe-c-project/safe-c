@@ -1987,6 +1987,15 @@ void FactsGenerator::handleLifetimeEnds(const CFGLifetimeEnds &LifetimeEnds) {
   // A cleanup callback or a non-trivial destructor (other than an owner's) run
   // at scope exit may read the borrows the variable holds.
   bool HasCleanup = LifetimeEndsVD->hasAttr<CleanupAttr>();
+  // Safe C++: an exception leaving the function destroys the locals in
+  // reverse order without the cleanup the normal path does first (w.reset()),
+  // so such a variable may only ever borrow what is declared before it. The
+  // checker holds every origin of it to that, at every point.
+  if (AC.getASTContext().getLangOpts().SafeCXX &&
+      (HasCleanup || destructorMayUseBorrows(LifetimeEndsVD->getType())))
+    for (OriginList *L = getOriginsList(*LifetimeEndsVD); L;
+         L = L->peelOuterOrigin())
+      FactMgr.addDropCheckOrigin(LifetimeEndsVD, L->getOuterOriginID());
   if (HasCleanup || destructorMayUseBorrows(LifetimeEndsVD->getType()))
     if (OriginList *List = getOriginsList(*LifetimeEndsVD))
       CurrentBlockFacts.push_back(FactMgr.createFact<UseFact>(

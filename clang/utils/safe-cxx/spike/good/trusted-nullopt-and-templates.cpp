@@ -39,12 +39,11 @@ template <class T> class Box {
 };
 template <class T> int Box<T>::g(T x) { return (int)x; }
 int main() {
-  std::optional<Tee> o;
-  {
-    std::string s(50, 'x');
-    o.emplace(s);
-    o = std::nullopt;
-  }
+  std::string s(50, 'x');
+  std::optional<Tee> o;  // declared after s: the drop check (T14)
+  o.emplace(s);
+  o = std::nullopt;
+  s.append(1000, 'y');  // the borrow ended at nullopt
   std::string a(50, 'a'), b(50, 'b');
   Cursor c(a);
   Setter x(c, b, 1);

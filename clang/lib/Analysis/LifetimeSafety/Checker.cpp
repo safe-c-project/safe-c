@@ -202,6 +202,10 @@ public:
           checkSafeCXXCall(SCF);
         else if (const auto *OEF = F->getAs<OriginEscapesFact>())
           checkAnnotations(OEF);
+    if (!FactMgr.getDropCheckOrigins().empty())
+      for (const CFGBlock *B : *ADC.getAnalysis<PostOrderCFGView>())
+        for (const Fact *F : FactMgr.getFacts(B))
+          checkDropOrder(F);
     issuePendingWarnings();
     if (ViewSelfReturn && SemaHelper)
       SemaHelper->reportSafeCXXCall(ViewSelfReturn, 4);
@@ -523,6 +527,31 @@ public:
   /// if `x` expires, loans to `x`, `x.field`, and `x.field.*` all expire.
   /// This method examines all live origins and reports warnings for loans they
   /// hold that are prefixed by the expired path.
+  /// Safe C++ drop check: a local whose destructor may read what it borrows
+  /// is destroyed after every local declared later, on any exit, an
+  /// exception's included. Holding a borrow of one at any point is refused,
+  /// as Rust's drop check refuses it.
+  llvm::SmallPtrSet<const VarDecl *, 4> DropOrderReported;
+  void checkDropOrder(const Fact *F) {
+    const SourceManager &SM = AST.getSourceManager();
+    for (auto [W, OID] : FactMgr.getDropCheckOrigins()) {
+      if (DropOrderReported.contains(W))
+        continue;
+      for (LoanID LID : LoanPropagation.getLoans(OID, F)) {
+        const auto *S = dyn_cast_or_null<VarDecl>(
+            FactMgr.getLoanMgr().getLoan(LID)->getAccessPath().getAsValueDecl());
+        if (!S || S == W || isa<ParmVarDecl>(S) || S->hasGlobalStorage() ||
+            S->getDeclContext() != W->getDeclContext() ||
+            !SM.isBeforeInTranslationUnit(W->getLocation(), S->getLocation()))
+          continue;
+        DropOrderReported.insert(W);
+        if (SemaHelper)
+          SemaHelper->reportSafeCXXAt(W->getLocation(), 9);
+        break;
+      }
+    }
+  }
+
   void checkExpiry(const ExpireFact *EF) {
     const AccessPath &ExpiredPath = EF->getAccessPath();
     LiveOriginSet Origins = LiveOrigins.getLiveOriginsAt(EF);

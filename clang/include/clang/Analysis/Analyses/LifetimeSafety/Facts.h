@@ -588,7 +588,19 @@ public:
   }
   void setThisCapturedByLambda() { IsThisCapturedByLambda = true; }
 
+  /// Safe C++ drop check: each origin of a local whose destructor may read
+  /// the borrows it holds.
+  void addDropCheckOrigin(const VarDecl *VD, OriginID OID) {
+    DropCheckOrigins.push_back({VD, OID});
+  }
+  llvm::ArrayRef<std::pair<const VarDecl *, OriginID>>
+  getDropCheckOrigins() const {
+    return DropCheckOrigins;
+  }
+
 private:
+  llvm::SmallVector<std::pair<const VarDecl *, OriginID>, 4> DropCheckOrigins;
+
   /// Classifies every origin as persistent or block-local. Called by
   /// `FactsGenerator` once all facts and origins have been created.
   void computePersistentOrigins(const CFG &Cfg);

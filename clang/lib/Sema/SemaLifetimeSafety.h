@@ -244,7 +244,11 @@ public:
          "bind to the result there",
          "name where it comes from in the contract, as in "
          "[[clang::lifetimes(return = arg)]] or (p = arg) for lifetime "
-         "parameter p of the result"}};
+         "parameter p of the result"},
+        {"a variable whose destructor may read what it borrows, holding a "
+         "borrow of a variable declared after it",
+         "on every exit from the scope, an exception's included, the later "
+         "variable is destroyed first; declare what it borrows before it"}};
     S.Diag(Loc, diag::err_safe_cxx_banned) << What[Which][0] << What[Which][1];
   }
 

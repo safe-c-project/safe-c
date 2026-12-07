@@ -385,6 +385,9 @@ uses it as an opaque view of everything it was built from. The rules below are n
 - T14. Its destructor may use and change what it borrows (T10): the object, and any container or `std::unique_ptr`
   holding it, may not outlive those borrows. A virtual destructor counts as written even when it is `= default`:
   through `std::unique_ptr<Base>` it may be a derived class's destructor that runs.
+  A local that holds one (directly or in such a container) may only borrow variables declared before it, even if
+  the normal path ends the borrow first (`w.reset()`): an exception leaving the scope destroys the locals in reverse
+  order and skips that cleanup. This is Rust's drop check.
 - T15. No raw pointer to it in checked code (`p.get()`, a member returning one, `delete`). Hold it by value, by
   reference, in `std::unique_ptr` or `std::shared_ptr`, or in a container; `p->f()` on a smart pointer is allowed.
   The container is one of the containers of views (`vector`, `deque`, `array`, `optional`): a `std::map` of it, or a
