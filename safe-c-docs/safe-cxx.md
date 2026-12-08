@@ -377,7 +377,10 @@ uses it as an opaque view of everything it was built from. The rules below are n
   `mutable` field, a union member, or a static member that is not a constant of plain type. Reading, writing,
   passing, comparing it, and setting it in a checked constructor's initializer list are refused. Other fields
   (`std::string`, `std::vector<int>`, `int`, owners) are used freely, under the usual field rules (a scalar field
-  needs a default).
+  needs a default). So is a `std::unique_ptr<T>` or `std::vector<T>` of a trusted class `T` (with the library's
+  deleter or allocator), through `this` only, as a local of that type would be: what its objects are given must
+  outlive the object, and must not point into it. A `std::vector` of trusted objects that may store a borrow and
+  have a destructor (T14) stays raw; mark the element class `[[gsl::Owner]]` if it stores none.
 - T5. Inside a checked member, a call on `*this` or passing `*this` follows T8 to T12 like any outside call: what a
   member gives the object must outlive it, so a local may not escape into `*this`.
 - T6. What the author vouches for, and the only code to audit, is the `__unsafe` members and the copy, move,

@@ -286,6 +286,30 @@ QualType getSafeCXXContainedView(QualType T) {
   return E.getCanonicalType().getUnqualifiedType();
 }
 
+bool isSafeCXXTrustedOwnerType(QualType T) {
+  T = T.getCanonicalType();
+  const auto *CTSD = dyn_cast_or_null<ClassTemplateSpecializationDecl>(
+      T->getAsCXXRecordDecl());
+  if (!CTSD || !CTSD->getIdentifier() || !isInStlNamespace(CTSD))
+    return false;
+  StringRef N = CTSD->getName();
+  if (N != "unique_ptr" && N != "vector")
+    return false;
+  const TemplateArgumentList &Args = CTSD->getTemplateArgs();
+  if (Args.size() != 2 || Args[0].getKind() != TemplateArgument::Type ||
+      Args[1].getKind() != TemplateArgument::Type)
+    return false;
+  // Only the library's own deleter or allocator: one of ours could keep a
+  // raw pointer to the elements.
+  const auto *Policy = Args[1].getAsType()->getAsCXXRecordDecl();
+  if (!Policy || !Policy->getIdentifier() || !isInStlNamespace(Policy) ||
+      Policy->getName() != (N == "vector" ? "allocator" : "default_delete"))
+    return false;
+  QualType E = Args[0].getAsType();
+  return !E.isVolatileQualified() && !E->isArrayType() &&
+         isSafeCXXTrustedClass(E->getAsCXXRecordDecl());
+}
+
 bool isSafeCXXViewContainer(QualType T) {
   return !getSafeCXXContainedView(T).isNull() && !isGslPointerType(T);
 }

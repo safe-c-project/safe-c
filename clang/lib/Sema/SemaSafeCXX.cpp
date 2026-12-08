@@ -1021,16 +1021,32 @@ static bool holdsSeveralDestructingTrusted(QualType T, unsigned Depth = 0) {
   return false;
 }
 
+// A std::unique_ptr or std::vector of __unsafe class objects, held as a field
+// of an __unsafe class. containsBorrow counts the objects as views (checked
+// code takes them as borrowing everything they were built from), but the
+// field owns them: the checker follows it as it follows a local of that type,
+// and its checked members name it the way outside code names such a local.
+// What the objects borrow came from the class's own members, so the class
+// borrows it too. A vector of objects whose destructors may read a borrow
+// stays raw (T14: one element's destructor may run while another borrows what
+// it frees), as does anything holding a raw borrow besides the objects.
+static bool isTrustedOwnerField(QualType T) {
+  return lifetimes::isSafeCXXTrustedOwnerType(T) &&
+         !holdsSeveralDestructingTrusted(T);
+}
+
 // A field of an __unsafe class that only its __unsafe members may name: one
 // a checked class could not have (a raw pointer, reference, view or iterator,
 // a mutable field, a union member, a library type not on the Safe C++ list),
 // or one marked __unsafe (say, a buffer left uninitialized for speed). Its
 // other fields hold values the checker follows, and its checked members use
 // them freely.
+static bool isTrustedOwnerField(QualType T);
 static bool isRawTrustedField(const FieldDecl *F) {
   const auto *RD = dyn_cast<CXXRecordDecl>(F->getParent());
   return isTrustedClass(RD) &&
-         (RD->isUnion() || F->isMutable() || containsBorrow(F->getType()) ||
+         (RD->isUnion() || F->isMutable() ||
+          (containsBorrow(F->getType()) && !isTrustedOwnerField(F->getType())) ||
           !disallowedStdType(F->getType(), 0).empty() ||
           llvm::any_of(F->attrs(),
                        [](const Attr *A) { return isSuppressed(A); }));
@@ -3200,6 +3216,19 @@ public:
   // p->m through a const unique_ptr: a const method or nothing.
   bool VisitMemberExpr(MemberExpr *ME) {
     checkTrustedMember(ME->getMemberDecl(), ME->getMemberLoc());
+    // The borrow checker keeps what such a field's objects borrow in the
+    // field's own origin only for this->f, and checks there that nothing
+    // local escapes into it. Through another object (o.f) a borrow given to
+    // the objects would not be recorded on o.
+    if (const auto *F = dyn_cast<FieldDecl>(ME->getMemberDecl());
+        F && isTrustedClass(dyn_cast<CXXRecordDecl>(F->getParent())) &&
+        isTrustedOwnerField(F->getType()) &&
+        !isa<CXXThisExpr>(ME->getBase()->IgnoreParenImpCasts()))
+      ban(S, ME->getMemberLoc(),
+          "a std::unique_ptr or std::vector field of __unsafe objects named "
+          "through an object other than this in a checked member",
+          "call a member on that object, or move this use into a member "
+          "marked __unsafe");
     if (ME->isArrow())
       for (const Expr *B = ME->getBase();;) {
         ArrowBases.insert(B);
@@ -3312,6 +3341,13 @@ public:
     E = E->IgnoreParenImpCasts();
     if (isa<MaterializeTemporaryExpr>(E) || E->isPRValue())
       return true;
+    // this->f for a std::unique_ptr or std::vector field of __unsafe objects:
+    // the field has its own origin, as a variable does (isTrustedOwnerField).
+    if (const auto *ME = dyn_cast<MemberExpr>(E))
+      if (const auto *F = dyn_cast<FieldDecl>(ME->getMemberDecl()))
+        return isa<CXXThisExpr>(ME->getBase()->IgnoreParenImpCasts()) &&
+               isTrustedClass(dyn_cast<CXXRecordDecl>(F->getParent())) &&
+               isTrustedOwnerField(F->getType());
     const auto *DRE = dyn_cast<DeclRefExpr>(E);
     const auto *VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
     return VD && !VD->getType()->isReferenceType();

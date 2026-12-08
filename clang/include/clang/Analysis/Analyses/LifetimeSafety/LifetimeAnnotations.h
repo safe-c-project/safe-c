@@ -244,6 +244,11 @@ const CXXRecordDecl *getSafeCXXTrustedClassOf(const FunctionDecl *FD);
 // element's.
 QualType getSafeCXXContainedView(QualType T);
 
+// Safe C++: std::unique_ptr<T> or std::vector<T> of an __unsafe class T, with
+// the library's own deleter or allocator. As a field of an __unsafe class,
+// its checked members use it as they would a local of that type.
+bool isSafeCXXTrustedOwnerType(QualType T);
+
 // Safe C++: a std container of views that owns its elements (not a
 // std::span, which views them).
 bool isSafeCXXViewContainer(QualType T);
