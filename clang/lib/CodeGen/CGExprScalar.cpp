@@ -1782,9 +1782,11 @@ Value *ScalarExprEmitter::EmitScalarCast(Value *Src, QualType SrcType,
     // compiling with non-standard FP semantics.
     // Safe C saturates, as Rust's 'as' does: an out-of-range value is
     // undefined in C, so LLVM may assume (unsigned short)1e9f fits and drop
-    // the bounds checks that depend on it.
+    // the bounds checks that depend on it. Safe C++ too: libc++ converts in
+    // its own headers (chrono::floor of a duration<double>), out of reach of
+    // any rule of the checker.
     if (!CGF.CGM.getCodeGenOpts().StrictFloatCastOverflow ||
-        CGF.getLangOpts().SafeC) {
+        CGF.getLangOpts().SafeC || CGF.getLangOpts().SafeCXX) {
       llvm::Intrinsic::ID IID =
           IsSigned ? llvm::Intrinsic::fptosi_sat : llvm::Intrinsic::fptoui_sat;
       return Builder.CreateCall(CGF.CGM.getIntrinsic(IID, {DstTy, SrcTy}), Src);

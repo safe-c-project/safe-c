@@ -23,7 +23,7 @@ for f in "$@"; do b=$(basename "$f")
  if /usr/bin/clang++ "${REF[@]}" -fsanitize=thread "$f" -o $t/t 2>$t/e2; then
    k=$(perl -e 'alarm 20; exec @ARGV' $t/t 2>&1 </dev/null | grep -am1 -oE "^WARNING: ThreadSanitizer: (data race|heap-use-after-free|use-after-free)" | sed "s/^WARNING: //")
  else echo "NOTSAN $b: $(grep -m1 error: $t/e2 | cut -c1-120)"; rm -rf $t; continue; fi
- if [ -z "$k" ] && /usr/bin/clang++ "${REF[@]}" -fsanitize=address,undefined -fno-sanitize=signed-integer-overflow "$f" -o $t/a 2>/dev/null; then
+ if [ -z "$k" ] && /usr/bin/clang++ "${REF[@]}" -fsanitize=address,undefined -fno-sanitize=signed-integer-overflow,float-cast-overflow "$f" -o $t/a 2>/dev/null; then
    k=$(perl -e 'alarm 20; exec @ARGV' $t/a 2>&1 </dev/null | grep -am1 -oE "AddressSanitizer: [a-zA-Z-]+|runtime error: [a-z A-Z0-9.+-]+")
  fi
  tr() { [ "$1" = 133 ] || [ "$1" = 132 ]; }
