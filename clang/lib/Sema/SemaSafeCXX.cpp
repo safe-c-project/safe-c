@@ -4466,6 +4466,20 @@ public:
         isa_and_nonnull<CXXMemberCallExpr>(CurCall))
       ban(S, Loc, "calling a destructor by hand",
           "let the object go out of scope");
+    // A builtin (__builtin_memcpy, __builtin_clz) is declared where it is
+    // first called, so it looks like checked code; it is a library function,
+    // and only the listed ones are allowed. Safe C++ compiles a false
+    // __builtin_assume and a reached __builtin_unreachable to a trap.
+    if (FD->getBuiltinID() && !isTrusted(S, FD->getLocation())) {
+      if (!FD->getIdentifier() ||
+          !(isAllowedLibraryFunctionName(FD->getName()) ||
+            FD->getName() == "__builtin_assume" ||
+            FD->getName() == "__builtin_unreachable"))
+        ban(S, Loc, ("'" + FD->getNameAsString() + "'").c_str(),
+            "it is not on the Safe C++ library list yet; use a listed "
+            "alternative (std::countl_zero, a container)");
+      return;
+    }
     if (!isTrusted(S, FD->getLocation()))
       return;
     if (!isAllowedLibraryCall(FD)) {
