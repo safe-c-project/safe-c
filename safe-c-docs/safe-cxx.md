@@ -300,6 +300,7 @@ Mark each container `[[gsl::Owner]]`; nothing else changes in the library. Its o
   element. A range-for loop over the container is allowed even when `begin()` returns `T*`, since the loop stops at
   `end()` and the container cannot change during it. Use range-for, an index, or a method that returns a reference.
 - Fields, private bases and member pointers stay out of reach, and an explicit specialization of a member is refused.
+  A private base's method that the container re-exports with `using Base::m;` is the container's own method.
 - A free function of the library that takes a raw pointer (`sort(a.begin(), b.end())`) stays refused.
 - Such a container is not given to a thread: the library may share an allocator between threads.
 
