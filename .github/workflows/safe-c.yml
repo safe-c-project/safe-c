@@ -15,10 +15,11 @@ on:
     types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
 
-# Only the newest push is worth a multi-hour build.
+# A newer push cancels a pull request's run, but not main's: each main run publishes the nightly packages, and a
+# run cancelled on every quick merge would never publish. Main runs queue instead (GitHub keeps only the newest waiting).
 concurrency:
   group: safe-c-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: write
