@@ -40,6 +40,8 @@ GATES=(
   "cxx|CXX=$B/bin/clang++ bash clang/utils/safe-cxx/spike/run.sh"
   # Safe C++ across files: disagreeing declarations fail to link or stop at startup.
   "cxxlink|CXX=$B/bin/clang++ bash clang/utils/safe-cxx/link/check.sh"
+  # The Safe C++ hole judges still call a known race and a known UBSan error a HOLE (plain clang++ as the checker).
+  "cxxjudge|bash clang/utils/safe-cxx/holes/selftest.sh"
 )
 
 want=" $* "
