@@ -71,7 +71,8 @@ int main() {
   sockaddr_in peer{};
   socklen_t len = sizeof peer;
   // The raw accept shape stays tested here; checked code cannot close its
-  // result (safe::accept returns a unique_fd), so conn stays open until exit.
+  // result (safe::accept returns a unique_fd and the peer address), so conn
+  // stays open until exit.
   int conn = accept(server.get(), reinterpret_cast<sockaddr *>(&peer), &len);
   if (conn < 0)
     return 6;

@@ -32,7 +32,7 @@ int main() {
   auto accepted = safe::accept(server);
   if (!accepted)
     return 5;
-  safe::unique_fd conn = std::move(accepted.value());
+  safe::unique_fd conn = std::move(accepted.value().first);
   std::string msg = "ping";
   if (send(client.get(), msg.data(), msg.size(), 0) != 4)
     return 6;
