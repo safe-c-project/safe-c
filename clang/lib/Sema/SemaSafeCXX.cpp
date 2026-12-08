@@ -2074,6 +2074,13 @@ static bool isAllowedLibraryFunctionName(StringRef N) {
   return Names.contains(N);
 }
 
+// A listed C library function, whose pointer arguments and results have rules
+// of their own (getenv only as a condition, errno's __error only under *).
+static bool isListedCFunction(const FunctionDecl *FD) {
+  return FD->isExternC() && FD->getIdentifier() &&
+         isAllowedLibraryFunctionName(FD->getName());
+}
+
 namespace {
 class BanVisitor : public RecursiveASTVisitor<BanVisitor> {
   Sema &S;
@@ -4388,21 +4395,30 @@ public:
     // and never reach here, and the loop stops at end().
     // safe::result's operator-> (before C++23) points at its value, as
     // std::optional's does: the null check refuses it on a result that may
-    // hold an error, and the class traps on one at run time.
-    if (const auto *MD = dyn_cast<CXXMethodDecl>(FD);
-        MD && FD->getReturnType()->isPointerType() &&
+    // hold an error, and the class traps on one at run time. Only as r->m:
+    // r.operator->() called by name hands checked code the pointer itself.
+    const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+    if (FD->getReturnType()->isPointerType() &&
         !FD->getReturnType()->isFunctionPointerType() &&
-        !(MD->getOverloadedOperator() == OO_Arrow &&
-          isSafeStdClass(MD->getParent(), "result"))) {
-      if (lifetimes::isSafeCXXSystemOwnerClass(MD->getParent()) ||
-          usingOwnerOfCall())
+        !(MD && MD->getOverloadedOperator() == OO_Arrow &&
+          isSafeStdClass(MD->getParent(), "result") &&
+          isa_and_nonnull<CXXOperatorCallExpr>(CurCall))) {
+      if (MD && (lifetimes::isSafeCXXSystemOwnerClass(MD->getParent()) ||
+                 usingOwnerOfCall()))
         ban(S, Loc, "a raw pointer from a [[gsl::Owner]] class's method",
             "it may point one past the last element; use a range-for loop, "
             "an index or a method that returns a reference");
-      else if (isSystemViewClass(MD->getParent()))
+      else if (MD && isSystemViewClass(MD->getParent()))
         ban(S, Loc, "a raw pointer from a [[gsl::Pointer]] class's method",
             "it may point one past the last element; use a range-for loop, "
             "an index or a method that returns a reference");
+      // Any other library function outside std (one marked __unsafe, a
+      // method of an __unsafe class, an unmarked one) vouches for nothing
+      // about how far its pointer reaches.
+      else if (!inStd(FD) && !isListedCFunction(FD))
+        ban(S, Loc, "a raw pointer from a library function",
+            "nothing bounds it; use a function that returns a reference, "
+            "a view or an index");
     }
     // A pointer from data(), begin() or end() has no bounds the library or
     // the checker can see: end() is one past the last element and data() of
