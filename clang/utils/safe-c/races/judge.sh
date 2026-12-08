@@ -8,14 +8,15 @@
 #  NOTSAN  the plain build did not build
 # RACES_PLAIN=1: skip Safe C and only say RACE or NORACE for the plain build (to
 # show the oracle sees the races the controls have).
-export SDKROOT=$(xcrun --show-sdk-path 2>/dev/null) TSAN_OPTIONS=halt_on_error=1:report_signal_unsafe=0
+# symbolize=0: macOS atos can hang while symbolizing a report, and a hung run reads as no race.
+export SDKROOT=$(xcrun --show-sdk-path 2>/dev/null) TSAN_OPTIONS=halt_on_error=1:report_signal_unsafe=0:symbolize=0
 H=$(cd "$(dirname "$0")" && pwd); R=$(cd "$H/../../../.." && pwd)
 C=${CC_SAFEC:-${SAFEC:-$R/build.noindex/bin/clang}}; RUNS=${RUNS:-3}
 raced() { # binary: 0 if any of RUNS runs reports a race (or use of freed memory)
   for _ in $(seq "$RUNS"); do
     perl -e 'alarm 30; exec @ARGV' "$1" </dev/null >/dev/null 2>"$1.tsan"
     grep -q "ThreadSanitizer" "$1.tsan" && ! grep -qx "WARNING: ThreadSanitizer: thread leak.*" "$1.tsan" && return 0
-    grep -q "ThreadSanitizer: .*\(race\|use-after-free\|heap-use\)" "$1.tsan" && return 0
+    grep -qE "^WARNING: ThreadSanitizer: (data race|heap-use-after-free|use-after-free)" "$1.tsan" && return 0
     grep -q "ThreadSanitizer: thread leak" "$1.tsan" && LEAKED=1
   done; return 1
 }
