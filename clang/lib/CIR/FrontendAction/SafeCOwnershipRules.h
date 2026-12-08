@@ -764,7 +764,13 @@ public:
             (C->getType()->getPointeeType()->isArithmeticType() ||
              C->getType()->isVoidPointerType()))
           return true;
-        if (C->getType()->isPointerType() && !Invalid && *P == '(' &&
+        // A made-up cast covers exactly its operand, so when the operand is
+        // parenthesized it also starts at a '('; a written cast starts before it.
+        bool Written =
+            !Invalid && *P == '(' &&
+            R.Ctx.getSourceManager().getSpellingLoc(
+                C->getSubExpr()->getBeginLoc()) != L;
+        if (C->getType()->isPointerType() && Written &&
             !C->getSubExpr()->isNullPointerConstant(
                 R.Ctx, Expr::NPC_ValueDependentIsNotNull))
           R.error(C->getExprLoc(),
