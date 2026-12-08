@@ -1968,6 +1968,8 @@ static bool isAllowedLibraryFunctionName(StringRef N) {
       "sort", "stable_sort", "partial_sort", "nth_element", "find", "find_if",
       "find_if_not", "count", "count_if", "any_of", "all_of", "none_of",
       "for_each", "transform", "copy", "copy_if", "fill", "generate", "reverse",
+      // swaps two elements through iterators the library bounds-checks
+      "iter_swap",
       "rotate", "unique", "remove", "remove_if", "replace", "replace_if",
       "accumulate", "reduce", "iota", "min_element", "max_element",
       "minmax_element", "lower_bound", "upper_bound", "equal_range",
