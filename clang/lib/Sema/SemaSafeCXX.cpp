@@ -4021,6 +4021,44 @@ public:
 
   // Arguments the library keeps, owns or builds from, which its own checks
   // cannot see.
+  // pair<string, string>{"a", "b"}, optional<string>{"a"}, v.emplace_back("a"),
+  // m.try_emplace(k, "b"): a string literal that is the only argument for
+  // one std::string element, which copies it. Two arguments for one element
+  // would be string(first, last) over two unrelated arrays.
+  static bool isLiteralForStringElement(const FunctionDecl *FD,
+                                        ArrayRef<const Expr *> Args,
+                                        unsigned I, unsigned Shift) {
+    const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+    const auto *CTSD = MD ? dyn_cast<ClassTemplateSpecializationDecl>(
+                                MD->getParent())
+                          : nullptr;
+    if (!CTSD || !isa<StringLiteral>(Args[I]->IgnoreParenImpCasts()))
+      return false;
+    StringRef R = stdRecordName(CTSD);
+    StringRef Name = calledName(FD);
+    unsigned N = Args.size() - Shift, Pos = I - Shift;
+    bool Sequence = R == "vector" || R == "deque" || R == "list";
+    std::optional<unsigned> Elt;
+    if (isa<CXXConstructorDecl>(MD)) {
+      if (R == "pair" && N == 2)
+        Elt = Pos;
+      else if (R == "optional" && N == 1)
+        Elt = 0;
+    } else if (Sequence && (Name == "emplace_back" || Name == "emplace_front") &&
+               N == 1) {
+      Elt = 0;
+    } else if (Sequence && Name == "emplace" && N == 2 && Pos == 1) {
+      Elt = 0;
+    } else if ((R == "map" || R == "unordered_map") && Name == "try_emplace" &&
+               N == 2 && Pos == 1) {
+      Elt = 1;
+    }
+    ArrayRef<TemplateArgument> TA = CTSD->getTemplateArgs().asArray();
+    return Elt && *Elt < TA.size() &&
+           TA[*Elt].getKind() == TemplateArgument::Type &&
+           stdRecordName(TA[*Elt].getAsType()) == "basic_string";
+  }
+
   void checkLibraryPointerArgs(const FunctionDecl *FD,
                                ArrayRef<const Expr *> Args, unsigned Shift) {
     // A thread is given only what it owns: its function and arguments are
@@ -4141,6 +4179,8 @@ public:
         QualType T = Args[I]->getType();
         if (FormatPack && isTerminatedString(Args[I]))
           continue;
+        if (isLiteralForStringElement(FD, Args, I, Shift))
+          continue;
         if (T->isArrayType() || T->isPointerType() ||
             lifetimes::isLibraryIteratorType(T))
           ban(S, Args[I]->getBeginLoc(),
@@ -4169,6 +4209,8 @@ public:
       if (!CString)
         for (unsigned I = Shift; I < Args.size(); ++I) {
           QualType T = Args[I]->getType();
+          if (isLiteralForStringElement(FD, Args, I, Shift))
+            continue;
           // p.reset() passes the library's default, a null pointer().
           if (isa<CXXDefaultArgExpr>(Args[I]) ||
               Args[I]->isNullPointerConstant(S.Context,

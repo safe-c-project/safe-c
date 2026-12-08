@@ -114,6 +114,10 @@ local) is a C string when named directly; a view of a local one may not outlive 
 `file_name()` and `function_name()` are C strings too. Refused: a pointer that is not itself const (`const char* k`
 can be set to anything later), a pointer variable a local array decayed to, an array that is not const or was built
 from a braced list (it may have no terminator), and any other initializer (`static const char* const k = s.c_str();`).
+A string literal may also go through the library to one `std::string` element when it is that element's only
+argument: `std::pair<std::string, std::string>{"a", "b"}`, `std::optional<std::string>{"a"}`, `v.emplace_back("a")`,
+`v.emplace(pos, "a")` and `m.try_emplace(k, "b")`. Two literals for one element (`v.emplace_back("a", "b")`) stay
+refused: that is `std::string(first, last)` over two unrelated arrays.
 
 An array of known bound, such as a parameter `const char (&s)[N]`, carries its size in its type. `std::span(s)` and
 `std::span<const char, N>(s)` view all of it, and `std::string_view(s, n)` is allowed when `n` is a constant no larger
