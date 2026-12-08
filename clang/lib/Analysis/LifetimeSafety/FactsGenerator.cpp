@@ -2357,19 +2357,15 @@ void FactsGenerator::handleInvalidatingCall(const Expr *Call,
     // or is given (clear, reset, o = nullopt, reallocation, a copy of the
     // container, push_back(t)). For an __unsafe class that runs its own code,
     // which may change what each element borrows, as a non-const call on
-    // each element would. Only members that hand out elements, read, or
-    // exchange the buffers of two containers run none.
+    // each element would. Only members that hand out elements or read run
+    // none. (A swap of two containers' buffers runs none either, but is
+    // taken as running them: no program needed that exemption.)
     if (isInStlNamespace(FD)) {
       bool ObjectArg = hasImplicitObjectArg(*FD);
       bool Keeps = false;
       if (MD && ObjectArg)
         Keeps = MD->isConst() || isSafeCXXElementAccessor(*MD) ||
-                RangeForAccessorCalls.contains(Call) ||
-                (MD->getIdentifier() && MD->getName() == "swap" &&
-                 MD->getParent()->getIdentifier() &&
-                 llvm::is_contained({"vector", "deque", "unique_ptr",
-                                     "shared_ptr", "basic_string"},
-                                    MD->getParent()->getName()));
+                RangeForAccessorCalls.contains(Call);
       for (unsigned I = 0; I < Args.size(); ++I) {
         if (I == 0 && ObjectArg && Keeps)
           continue;
