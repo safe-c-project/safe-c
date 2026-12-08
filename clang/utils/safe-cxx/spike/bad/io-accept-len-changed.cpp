@@ -1,4 +1,4 @@
-// expect: raw pointer passed to unchecked library function 'accept'
+// expect: raw pointer passed to 'accept' is not allowed in Safe C++
 // len is set larger than the address object before the call.
 #include <netinet/in.h>
 #include <sys/socket.h>

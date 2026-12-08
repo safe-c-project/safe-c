@@ -1,4 +1,4 @@
-// expect: raw pointer passed to unchecked library function 'read'; only a string literal o
+// expect: raw pointer passed to 'read' is not allowed in Safe C++
 // A constant length is not checked against the buffer.
 #include <unistd.h>
 #include <array>

@@ -1,4 +1,4 @@
-// expect: raw pointer passed to unchecked library function 'setsockopt'
+// expect: raw pointer passed to 'setsockopt' is not allowed in Safe C++
 // The length is not the timeval's.
 #include <sys/socket.h>
 #include <sys/time.h>

@@ -1,4 +1,4 @@
-// expect: raw pointer passed to unchecked library function 'getpeername'
+// expect: raw pointer passed to 'getpeername' is not allowed in Safe C++
 // len is the size of a larger object than the one written.
 #include <netinet/in.h>
 #include <sys/socket.h>

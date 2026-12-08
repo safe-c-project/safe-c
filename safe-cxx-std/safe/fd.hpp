@@ -60,11 +60,10 @@ public:
   }
   ~unique_fd() { reset_to(-1); }
 
-  // The number, for a C call no wrapper below covers. A reference, so that
-  // the borrow checker ties it to this object; the number copied out of it
-  // is just a number, and closing it is refused. Pure: it has no side
-  // effects, so send(fd.get(), b.data(), b.size(), 0) keeps the buffer shape
-  // Safe C++ checks (no other argument may change b).
+  // The number, for a C call no wrapper below covers, such as shutdown.
+  // A reference, so that the borrow checker ties it to this
+  // object; the number copied out of it is just a number, and closing it is
+  // refused.
   [[gnu::pure]] const int &get() const SAFE_CXX_LIFETIMEBOUND { return fd_; }
   bool valid() const { return fd_ >= 0; }
   explicit operator bool() const { return fd_ >= 0; }
@@ -253,6 +252,18 @@ SAFE_CXX_VOUCHED inline result<void> set_reuse_address(const unique_fd &fd,
   int v = on ? 1 : 0;
   return detail::ok_or_error(
       ::setsockopt(fd.get(), SOL_SOCKET, SO_REUSEADDR, &v, sizeof v));
+}
+
+// SO_ERROR: the error a nonblocking connect finished with, once poll says
+// the socket is writable. Reading it clears it.
+SAFE_CXX_VOUCHED inline result<void> socket_error(const unique_fd &fd) {
+  int err = 0;
+  socklen_t len = sizeof err;
+  if (::getsockopt(fd.get(), SOL_SOCKET, SO_ERROR, &err, &len) != 0)
+    return detail::last_error();
+  if (err != 0)
+    return fail(std::error_code(err, std::system_category()));
+  return {};
 }
 
 // A write to a socket whose peer has gone raises SIGPIPE, which kills the

@@ -1,4 +1,4 @@
-// expect: raw pointer passed to unchecked library function 'inet_ntop'
+// expect: raw pointer passed to 'inet_ntop' is not allowed in Safe C++
 // AF_INET6 reads 16 bytes from a 4-byte in_addr.
 #include <arpa/inet.h>
 #include <netinet/in.h>

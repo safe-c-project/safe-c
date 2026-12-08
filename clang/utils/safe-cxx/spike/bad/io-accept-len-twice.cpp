@@ -1,4 +1,4 @@
-// expect: raw pointer passed to unchecked library function 'accept'
+// expect: raw pointer passed to 'accept' is not allowed in Safe C++
 // The second accept gets the length the first one stored, which may be more
 // than sizeof peer.
 #include <netinet/in.h>

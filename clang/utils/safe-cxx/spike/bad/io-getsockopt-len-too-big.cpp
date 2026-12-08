@@ -1,4 +1,4 @@
-// expect: raw pointer passed to unchecked library function 'getsockopt'
+// expect: raw pointer passed to 'getsockopt' is not allowed in Safe C++
 // The kernel writes up to len bytes into a 4-byte int.
 #include <sys/socket.h>
 int main() {

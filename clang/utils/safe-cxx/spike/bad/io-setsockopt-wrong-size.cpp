@@ -1,4 +1,4 @@
-// expect: raw pointer passed to unchecked library function 'setsockopt'; only a string lit
+// expect: raw pointer passed to 'setsockopt' is not allowed in Safe C++
 // The option length is larger than the option object.
 #include <sys/socket.h>
 int main() {

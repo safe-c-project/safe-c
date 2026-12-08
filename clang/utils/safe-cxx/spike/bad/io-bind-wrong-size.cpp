@@ -1,4 +1,4 @@
-// expect: raw pointer passed to unchecked library function 'bind'; only a string literal o
+// expect: raw pointer passed to 'bind' is not allowed in Safe C++
 // The length is of a larger type than the address object.
 #include <netinet/in.h>
 #include <sys/socket.h>

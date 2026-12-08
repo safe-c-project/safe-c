@@ -42,6 +42,7 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/StringSet.h"
+#include "llvm/ADT/StringSwitch.h"
 #include <variant>
 
 using namespace clang;
@@ -81,6 +82,7 @@ static const unsigned SafeCXXFindings[] = {
 bool clang::isSafeCXXDiag(unsigned ID) {
   return ID == diag::err_safe_cxx_banned ||
          ID == diag::err_safe_cxx_unchecked_pointer_arg ||
+         ID == diag::err_safe_cxx_posix_pointer_arg ||
          ID == diag::err_safe_cxx_use_after_move ||
          llvm::is_contained(SafeCXXFindings, ID);
 }
@@ -865,19 +867,6 @@ static bool viewPointsAtConst(QualType T) {
 // caller's variable is read, not rebound to a shorter borrow.
 static bool isForwardingRefParam(const FunctionDecl *FD, unsigned I);
 
-// Whether \p Use, a use of a forwarding reference parameter, only reads it:
-// copied, read as a value, a const method or operator called on it, or passed
-// by value, by const reference, or on to another forwarding reference (which
-// is checked where that template is instantiated). Anything else may change it.
-// A C struct of the system headers (pollfd, timeval): plain data, no
-// invariant a kernel write could break.
-static bool isSystemRecord(Sema &S, QualType T, StringRef Name) {
-  const RecordDecl *RD = T->getAsRecordDecl();
-  return RD && RD->getIdentifier() && RD->getName() == Name &&
-         RD->getDeclContext()->getRedeclContext()->isTranslationUnit() &&
-         S.getSourceManager().isInSystemHeader(RD->getLocation());
-}
-
 // stdout and stderr (Darwin: __stdoutp, __stderrp): FILE objects libc owns
 // for the whole run and locks on every call.
 static bool isStdStream(Sema &S, const Expr *E) {
@@ -893,6 +882,10 @@ static bool isStdStream(Sema &S, const Expr *E) {
                             VD->getName());
 }
 
+// Whether \p Use, a use of a forwarding reference parameter, only reads it:
+// copied, read as a value, a const method or operator called on it, or passed
+// by value, by const reference, or on to another forwarding reference (which
+// is checked where that template is instantiated). Anything else may change it.
 static bool onlyReads(Sema &S, const ParentMap &PM, const Expr *Use) {
   const Stmt *Cur = Use;
   const Stmt *Up = PM.getParent(Cur);
@@ -2041,8 +2034,8 @@ static bool isAllowedLibraryFunctionName(StringRef N) {
       // only as an if condition variable (checked separately)
       "getenv",
       // POSIX sockets and file descriptors: a descriptor is a number, and a
-      // pointer argument is held to the pointer and length shapes
-      // (isSizedBufferArg, isSocketAddressArg)
+      // pointer argument is refused and names the safe-cxx-std replacement
+      // (posixReplacement)
       "socket", "setsockopt", "bind", "connect", "listen", "accept", "close",
       "shutdown", "htons", "htonl", "ntohs", "ntohl", "inet_pton", "send",
       "recv", "read", "write", "getsockopt", "getpeername", "getsockname",
@@ -2367,8 +2360,6 @@ public:
     return true;
   }
   bool VisitCXXReinterpretCastExpr(CXXReinterpretCastExpr *E) {
-    if (SocketAddrOf.contains(E))
-      return true;
     ban(S, E->getBeginLoc(), "reinterpret_cast", "use std::bit_cast on values");
     return true;
   }
@@ -2437,8 +2428,7 @@ public:
           "use std::span, a container or an index");
     // A raw pointer to an object has no length and no lifetime the library
     // can see; Safe C++ code borrows with references instead.
-    if (E->getOpcode() == UO_AddrOf && E->getType()->isPointerType() &&
-        !SocketAddrOf.contains(E))
+    if (E->getOpcode() == UO_AddrOf && E->getType()->isPointerType())
       ban(S, E->getOperatorLoc(), "taking the address of an object",
           "use a reference");
     return true;
@@ -2651,12 +2641,12 @@ public:
       GetenvConds.insert(CE);
   }
 
-  // A pointer and a length the callee trusts, written as the data() and
-  // size() of one buffer variable: recv(fd, v.data(), v.size(), 0),
-  // in.read(s.data(), s.size()). The other arguments have no side effects and
-  // do not name the buffer, so it is unchanged between the two calls and the
-  // callee's write or read stays inside it. Elements are bytes, so size() is
-  // the length in bytes.
+  // A pointer and a length a std stream method trusts, written as the data()
+  // and size() of one buffer variable: in.read(s.data(), s.size()). The other
+  // arguments have no side effects and do not name the buffer, so it is
+  // unchanged between the two calls and the method's write or read stays
+  // inside it. Elements are bytes, so size() is the length in bytes. POSIX
+  // calls (recv, send, ...) get no such form: safe-cxx-std wraps them.
   llvm::SmallPtrSet<const Expr *, 4> SizedBufferData;
   static const VarDecl *bufferCallVar(const Expr *E, StringRef Method) {
     const auto *MC = dyn_cast<CXXMemberCallExpr>(E->IgnoreParenImpCasts());
@@ -2673,25 +2663,16 @@ public:
   }
   bool isSizedBufferArg(const FunctionDecl *FD, ArrayRef<const Expr *> Args,
                         unsigned I, unsigned Shift) {
-    if (!FD->getIdentifier() || I < Shift || I + 1 >= Args.size() ||
+    const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+    if (!MD || !FD->getIdentifier() || I < Shift || I + 1 >= Args.size() ||
         I + 1 - Shift >= FD->getNumParams() ||
-        !FD->getParamDecl(I + 1 - Shift)->getType()->isIntegerType())
+        !FD->getParamDecl(I + 1 - Shift)->getType()->isIntegerType() ||
+        !stdRecordName(MD->getParent()).contains("stream") ||
+        !llvm::is_contained({StringRef("read"), StringRef("readsome"),
+                             StringRef("write"), StringRef("get"),
+                             StringRef("getline")},
+                            FD->getName()))
       return false;
-    StringRef N = FD->getName();
-    if (const auto *MD = dyn_cast<CXXMethodDecl>(FD)) {
-      if (!stdRecordName(MD->getParent()).contains("stream") ||
-          !llvm::is_contained({StringRef("read"), StringRef("readsome"),
-                               StringRef("write"), StringRef("get"),
-                               StringRef("getline")},
-                              N))
-        return false;
-    } else if (!FD->getDeclContext()->getRedeclContext()->isTranslationUnit() ||
-               !llvm::is_contained({StringRef("read"), StringRef("write"),
-                                    StringRef("recv"), StringRef("send"),
-                                    StringRef("inet_ntop"), StringRef("poll")},
-                                   N)) {
-      return false;
-    }
     const VarDecl *Buf = bufferCallVar(Args[I], "data");
     if (!Buf || bufferCallVar(Args[I + 1], "size") != Buf)
       return false;
@@ -2703,9 +2684,7 @@ public:
                  Elt->getAsTagDecl()->getIdentifier() &&
                  Elt->getAsTagDecl()->getName() == "byte" &&
                  inStd(Elt->getAsTagDecl()));
-    // poll(fds.data(), fds.size(), ms): size() counts pollfd records, as
-    // poll's count does; every other function takes bytes.
-    if (N == "poll" ? !isSystemRecord(S, Elt, "pollfd") : !Byte)
+    if (!Byte)
       return false;
     for (unsigned J = 0; J < Args.size(); ++J)
       if (J != I && J != I + 1 &&
@@ -2715,75 +2694,32 @@ public:
     return true;
   }
 
-  // Socket calls that take an object's address and size: setsockopt's option
-  // (&one, sizeof one), bind's and connect's address
-  // (reinterpret_cast<sockaddr *>(&addr), sizeof addr), and inet_pton's
-  // destination (&addr.sin_addr). The kernel reads or writes at most that
-  // many bytes of the named local object during the call.
-  llvm::SmallPtrSet<const Expr *, 4> SocketAddrOf;
-  static const VarDecl *addressedVar(const Expr *E, const UnaryOperator *&AO) {
-    AO = dyn_cast<UnaryOperator>(E->IgnoreParenImpCasts());
-    if (!AO || AO->getOpcode() != UO_AddrOf)
-      return nullptr;
-    const auto *DRE = dyn_cast<DeclRefExpr>(AO->getSubExpr()->IgnoreParens());
-    const auto *VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
-    return VD && !VD->getType()->isReferenceType() ? VD : nullptr;
-  }
-  static bool isSizeofVar(const Expr *E, const VarDecl *VD) {
-    const auto *U = dyn_cast<UnaryExprOrTypeTraitExpr>(E->IgnoreParenImpCasts());
-    if (!U || U->getKind() != UETT_SizeOf)
-      return false;
-    if (U->isArgumentType())
-      return U->getArgumentType().getCanonicalType().getUnqualifiedType() ==
-             VD->getType().getCanonicalType().getUnqualifiedType();
-    const auto *DRE =
-        dyn_cast<DeclRefExpr>(U->getArgumentExpr()->IgnoreParens());
-    return DRE && DRE->getDecl() == VD;
-  }
-  // &len for a call that writes at most len bytes into Obj (accept's peer
-  // address, getsockopt's value) and then stores the full length in len,
-  // which may exceed sizeof Obj when the result was cut short. So len must
-  // hold sizeof Obj every time the call runs: a socklen_t local initialized
-  // to it, declared in a block that makes the call with no loop or lambda
-  // between them (each run of the call follows a run of the declaration),
-  // and only read anywhere else.
-  bool isFreshLengthOf(const Expr *LenArg, const VarDecl *Obj) {
-    const UnaryOperator *AO = nullptr;
-    const VarDecl *Len = addressedVar(LenArg, AO);
-    const auto *TT = Len ? Len->getType()->getAs<TypedefType>() : nullptr;
-    if (!TT || TT->getDecl()->getName() != "socklen_t" || !Fn ||
-        !Fn->getBody() || !CurCall || !Len->hasLocalStorage() ||
-        isa<ParmVarDecl>(Len) || !Len->getInit() ||
-        !isSizeofVar(Len->getInit(), Obj))
-      return false;
-    std::function<const DeclStmt *(const Stmt *)> FindDecl =
-        [&](const Stmt *St) -> const DeclStmt * {
-      if (!St)
-        return nullptr;
-      if (const auto *DS = dyn_cast<DeclStmt>(St))
-        if (llvm::is_contained(DS->decls(), Len))
-          return DS;
-      for (const Stmt *C : St->children())
-        if (const DeclStmt *D = FindDecl(C))
-          return D;
-      return nullptr;
-    };
-    const ParentMap &PM = parents();
-    const DeclStmt *DS = FindDecl(Fn->getBody());
-    const Stmt *Block = DS ? PM.getParent(DS) : nullptr;
-    if (!isa_and_nonnull<CompoundStmt>(Block))
-      return false;
-    const Stmt *P = PM.getParent(CurCall);
-    for (; P && P != Block; P = PM.getParent(P))
-      if (isa<WhileStmt, DoStmt, ForStmt, CXXForRangeStmt, LambdaExpr>(P))
-        return false;
-    if (!P)
-      return false;
-    for (const DeclRefExpr *U : usesOf(Len, Fn->getBody()))
-      if (U != AO->getSubExpr()->IgnoreParens() && !onlyReads(S, PM, U))
-        return false;
-    SocketAddrOf.insert(AO);
-    return true;
+  // The safe-cxx-std function (and its header) that does what a POSIX call
+  // does with a pointer argument, for the error that refuses the pointer.
+  static std::optional<std::pair<StringRef, StringRef>>
+  posixReplacement(const FunctionDecl *FD) {
+    if (!FD->getIdentifier() || isa<CXXMethodDecl>(FD) ||
+        !FD->getDeclContext()->getRedeclContext()->isTranslationUnit())
+      return std::nullopt;
+    return llvm::StringSwitch<std::optional<std::pair<StringRef, StringRef>>>(
+               FD->getName())
+        .Case("send", {{"safe::send", "safe/fd.hpp"}})
+        .Case("recv", {{"safe::recv", "safe/fd.hpp"}})
+        .Case("read", {{"safe::read", "safe/fd.hpp"}})
+        .Case("write", {{"safe::write", "safe/fd.hpp"}})
+        .Case("poll", {{"safe::poll with safe::pollfd_entry", "safe/fd.hpp"}})
+        .Case("bind", {{"safe::bind with a safe::address", "safe/fd.hpp"}})
+        .Case("connect",
+              {{"safe::connect with a safe::address", "safe/fd.hpp"}})
+        .Case("accept", {{"safe::accept", "safe/fd.hpp"}})
+        .Case("setsockopt",
+              {{"safe::set_reuse_address or safe::set_timeout", "safe/fd.hpp"}})
+        .Case("getsockopt", {{"safe::socket_error (SO_ERROR)", "safe/fd.hpp"}})
+        .Case("getpeername", {{"safe::peer_address", "safe/fd.hpp"}})
+        .Case("getsockname", {{"safe::local_address", "safe/fd.hpp"}})
+        .Case("inet_pton", {{"safe::address::parse", "safe/address.hpp"}})
+        .Case("inet_ntop", {{"safe::address::to_string", "safe/address.hpp"}})
+        .Default(std::nullopt);
   }
 
   // C library calls Safe C++ takes in one fixed form only.
@@ -2873,84 +2809,6 @@ public:
         ban(S, Loc, ("'" + N + "' other than through errno").str().c_str(),
             "read or set errno");
     }
-  }
-
-  bool isSocketObjectArg(const FunctionDecl *FD, ArrayRef<const Expr *> Args,
-                         unsigned I) {
-    if (!FD->getIdentifier() || isa<CXXMethodDecl>(FD) ||
-        !FD->getDeclContext()->getRedeclContext()->isTranslationUnit())
-      return false;
-    StringRef N = FD->getName();
-    const UnaryOperator *AO = nullptr;
-    bool AddrOut = N == "accept" || N == "getpeername" || N == "getsockname";
-    // The length argument of an out-parameter call, checked with its object
-    // (I - 1) and marked there.
-    if ((AddrOut && I == 2 && Args.size() == 3) ||
-        (N == "getsockopt" && I == 4 && Args.size() == 5))
-      return SocketAddrOf.contains(Args[I]->IgnoreParenImpCasts());
-    if ((N == "setsockopt" || N == "getsockopt") && I == 3 &&
-        Args.size() == 5) {
-      // An int, or a timeval for SO_RCVTIMEO and SO_SNDTIMEO.
-      const VarDecl *VD = addressedVar(Args[3], AO);
-      if (!VD || !(VD->getType()->isIntegerType() ||
-                   isSystemRecord(S, VD->getType(), "timeval")))
-        return false;
-      if (N == "setsockopt" ? !isSizeofVar(Args[4], VD)
-                            : !isFreshLengthOf(Args[4], VD))
-        return false;
-    } else if ((N == "bind" || N == "connect" || AddrOut) && I == 1 &&
-               Args.size() == 3) {
-      const auto *RC =
-          dyn_cast<CXXReinterpretCastExpr>(Args[1]->IgnoreParenImpCasts());
-      if (!RC || !RC->getType()->isPointerType() ||
-          !RC->getType()->getPointeeType()->getAsRecordDecl() ||
-          !RC->getType()->getPointeeType()->getAsRecordDecl()->getIdentifier() ||
-          RC->getType()->getPointeeType()->getAsRecordDecl()->getName() !=
-              "sockaddr")
-        return false;
-      const VarDecl *VD = addressedVar(RC->getSubExpr(), AO);
-      const RecordDecl *RD = VD ? VD->getType()->getAsRecordDecl() : nullptr;
-      if (!RD || !RD->getIdentifier() ||
-          !llvm::is_contained(
-              {StringRef("sockaddr_in"), StringRef("sockaddr_in6"),
-               StringRef("sockaddr_un"), StringRef("sockaddr_storage")},
-              RD->getName()) ||
-          (AddrOut ? !isFreshLengthOf(Args[2], VD) : !isSizeofVar(Args[2], VD)))
-        return false;
-      SocketAddrOf.insert(RC);
-    } else if ((N == "inet_pton" && I == 2 && Args.size() == 3) ||
-               (N == "inet_ntop" && I == 1 && Args.size() == 4)) {
-      // AF_INET reads or writes 4 bytes, AF_INET6 16, any other family none.
-      AO = dyn_cast<UnaryOperator>(Args[I]->IgnoreParenImpCasts());
-      const auto *ME = AO && AO->getOpcode() == UO_AddrOf
-                           ? dyn_cast<MemberExpr>(AO->getSubExpr()->IgnoreParens())
-                           : nullptr;
-      if (!ME || ME->isArrow() ||
-          !isa<DeclRefExpr>(ME->getBase()->IgnoreParenImpCasts()) ||
-          ME->getType()->isIncompleteType())
-        return false;
-      // The bytes land as raw data: only an address struct may take them,
-      // never a field with an invariant (a std::string's pointer, a
-      // unique_ptr) that the write would break.
-      QualType FT = ME->getType().getCanonicalType();
-      const RecordDecl *FR = FT->getAsRecordDecl();
-      bool AddrStruct =
-          FR && FR->getIdentifier() &&
-          (FR->getName() == "in_addr" || FR->getName() == "in6_addr") &&
-          FR->getDeclContext()->getRedeclContext()->isTranslationUnit() &&
-          S.getSourceManager().isInSystemHeader(FR->getLocation());
-      if (!AddrStruct)
-        return false;
-      uint64_t Size = S.Context.getTypeSizeInChars(ME->getType()).getQuantity();
-      std::optional<llvm::APSInt> AF =
-          Args[0]->getIntegerConstantExpr(S.Context);
-      if (Size < 16 && !(Size >= 4 && AF && *AF == 2))
-        return false;
-    } else {
-      return false;
-    }
-    SocketAddrOf.insert(AO);
-    return true;
   }
 
   // Two handlers can name one thrown object (throw; caught again), so a
@@ -4971,8 +4829,14 @@ public:
         continue;
       if (isStdStream(S, Arg))
         continue;
-      if (isSizedBufferArg(FD, Args, I, Shift) || isSocketObjectArg(FD, Args, I))
+      if (isSizedBufferArg(FD, Args, I, Shift))
         continue;
+      if (std::optional<std::pair<StringRef, StringRef>> R =
+              posixReplacement(FD)) {
+        S.Diag(Arg->getBeginLoc(), diag::err_safe_cxx_posix_pointer_arg)
+            << FD << R->first << R->second;
+        continue;
+      }
       S.Diag(Arg->getBeginLoc(), diag::err_safe_cxx_unchecked_pointer_arg)
           << FD << HasLength;
     }
