@@ -1,4 +1,4 @@
-// expect: std::exception_ptr
+// expect: catching by non-const reference
 #include <exception>
 #include <vector>
 int main() {

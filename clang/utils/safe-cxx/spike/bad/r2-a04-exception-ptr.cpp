@@ -1,4 +1,4 @@
-// expect: std::exception_ptr
+// expect: 'make_exception_ptr' is not allowed in Safe C++
 #include <exception>
 #include <string>
 #include <string_view>

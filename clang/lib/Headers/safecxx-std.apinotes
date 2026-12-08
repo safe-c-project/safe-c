@@ -18,6 +18,9 @@ Namespaces:
         SafeCXXThread: not-send
       - Name: any
         SafeCXXThread: not-send
+      # Shares the thrown object, which a catch (T&) may change.
+      - Name: exception_ptr
+        SafeCXXThread: not-send
       - Name: shared_ptr
         SafeCXXThread: shared-owner
       - Name: weak_ptr

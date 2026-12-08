@@ -1942,6 +1942,12 @@ static bool isAllowedStdType(StringRef N) {
                                           "bad_alloc",
                                           "bad_variant_access",
                                           "bad_optional_access",
+                                          "bad_cast",
+                                          // std::ios_base::failure
+                                          "failure",
+                                          // shares the thrown object: not-send in
+                                          // safecxx-std.apinotes
+                                          "exception_ptr",
                                           "basic_ostream",
                                           "basic_istream",
                                           "basic_iostream",
@@ -2066,8 +2072,11 @@ static bool isAllowedLibraryFunctionName(StringRef N) {
       "getline", "size", "ssize", "empty", "begin", "end", "cbegin", "cend",
       "rbegin", "rend", "hash", "gcd", "lcm", "midpoint", "cmp_less",
       "cmp_equal", "in_range",
+      // RTTI-checked: an empty shared_ptr on a mismatch, keeps const. Not
+      // static_, const_ or reinterpret_pointer_cast.
+      "dynamic_pointer_cast",
       // <thread>: std::this_thread
-      "sleep_for", "sleep_until", "yield",
+      "sleep_for", "sleep_until", "yield", "get_id",
       // <format>, <print>: the format string is checked against the arguments
       // at compile time, and print formats into a buffer, then writes it with
       // the FILE locked, as printf does (std::cout's << shares unlocked state).
@@ -2083,6 +2092,9 @@ static bool isAllowedLibraryFunctionName(StringRef N) {
       "minmax_element", "lower_bound", "upper_bound", "equal_range",
       "binary_search", "is_sorted", "erase", "erase_if", "equal", "mismatch",
       "contains", "fold_left",
+      // one whole range: read it, or permute it in place
+      "adjacent_find", "is_sorted_until", "is_partitioned", "partition_point",
+      "partition", "stable_partition",
       // read their input, write only through the output iterator
       "rotate_copy", "reverse_copy", "remove_copy", "remove_copy_if",
       "replace_copy", "replace_copy_if", "unique_copy", "merge", "set_union",
@@ -2114,6 +2126,8 @@ static bool isAllowedLibraryFunctionName(StringRef N) {
       "exists", "is_directory", "is_regular_file", "file_size",
       "create_directory", "create_directories", "remove_all", "rename",
       "temp_directory_path", "copy_file", "is_empty", "absolute",
+      "status", "symlink_status", "is_symlink", "last_write_time", "read_symlink",
+      "canonical", "weakly_canonical", "relative",
       // only as an if condition variable (checked separately)
       "getenv",
       // POSIX sockets and file descriptors: a descriptor is a number, and a
