@@ -5908,6 +5908,22 @@ public:
             "dangle; wait right after the lock: while (!ready_) cv_.wait(l);");
       for (const Expr *A : CE->arguments())
         MutexUses.insert(A->IgnoreParenImpCasts());
+      // wait_until and wait_for take the time by reference and read it again
+      // after each wakeup, while the monitor was unlocked and after the
+      // predicate ran: either may have freed what *d_ or a field names.
+      for (unsigned I = 1; I < CE->getNumArgs(); ++I) {
+        const Expr *A = CE->getArg(I)->IgnoreParens();
+        const auto *DRE = dyn_cast<DeclRefExpr>(A->IgnoreParenImpCasts());
+        const auto *VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+        if (A->isPRValue() || isa<MaterializeTemporaryExpr>(A) ||
+            (VD && VD->hasLocalStorage() && !VD->getType()->isReferenceType()))
+          continue;
+        ban(S, A->getBeginLoc(),
+            "a condition variable wait's time that is not a local or a "
+            "temporary",
+            "the wait reads it again after unlocking the monitor; copy it "
+            "into a local first");
+      }
     }
     const auto *MD = CE->getMethodDecl();
     const Expr *Obj = CE->getImplicitObjectArgument();

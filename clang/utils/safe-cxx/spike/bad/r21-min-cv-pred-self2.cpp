@@ -1,0 +1,22 @@
+// expect: a condition variable wait's time that is not a local or a temporary
+// r21: wait_until reads its deadline by reference after the wait unlocked the monitor (or after the predicate ran),
+// and the deadline lived in a unique_ptr another call freed.
+#include <condition_variable>
+#include <memory>
+using namespace std::chrono;
+// The predicate frees the field that wait_until's deadline argument borrows;
+// wait_until then reads the deadline through the dangling reference.
+class Q {
+  std::mutex m_;
+  std::condition_variable cv_;
+  std::unique_ptr<steady_clock::time_point> d_ = std::make_unique<steady_clock::time_point>();
+public:
+  bool take() {
+    std::unique_lock<std::mutex> l(m_);
+    return cv_.wait_until(l, *d_, [this] { d_.reset(); return false; });
+  }
+};
+int main() {
+  Q q;
+  return q.take();
+}
