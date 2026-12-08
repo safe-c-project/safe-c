@@ -180,6 +180,30 @@ ssize_t n = recv(fd, buf.data(), buf.size(), 0);
 `sockaddr_in6`, `sockaddr_un` or `sockaddr_storage`; and `inet_pton(AF_INET, s, &addr.sin_addr)` (AF_INET6 needs a
 16-byte destination). `FILE *` and `fopen` stay refused; use the streams.
 
+For timeouts and peers, also:
+
+- `poll(fds.data(), fds.size(), ms)` on a `std::vector`, `std::array` or `std::span` of `pollfd`, the same shape as `read`.
+- `fcntl(fd, F_GETFL)` and `fcntl(fd, F_SETFL, flags)` only.
+- `setsockopt` with a `timeval` (`SO_RCVTIMEO`, `SO_SNDTIMEO`) as `&tv, sizeof tv`.
+- `getsockopt(fd, level, opt, &v, &len)` into an integer or `timeval` `v`.
+- `accept`, `getpeername` and `getsockname` with `reinterpret_cast<sockaddr *>(&addr), &len`.
+- `inet_ntop(AF_INET, &addr.sin_addr, ip.data(), ip.size())` (the source as for `inet_pton`, the destination as for `read`).
+
+The kernel writes at most `len` bytes and then stores the full length in `len`, which can be more than the object
+holds. So `len` must be a `socklen_t` local declared as `socklen_t len = sizeof addr;` in the block that makes the
+call, with no loop between the declaration and the call, and only read anywhere else: every run of the call then sees
+`sizeof addr`. Refused: a `len` declared outside the accept loop, set again, or used by two calls.
+
+`signal(SIGPIPE, SIG_IGN);` as a statement, and no other `signal` (a handler runs in the middle of any code).
+`errno` may be read and set, and `std::generic_category().message(e)` or `std::system_category().message(e)` gives its
+text (`std::strerror` stays refused: it may return a buffer other threads overwrite). `std::print` and `std::println`
+take `stdout` or `stderr` first, and `fflush` takes only those two. `getaddrinfo` is not listed: its result is a linked
+list of raw pointers. Walk it in an `__unsafe` function that returns owned values:
+
+```cpp
+__unsafe std::vector<sockaddr_storage> resolve(const std::string &host);
+```
+
 ### Const tables
 
 A const array of numbers with static storage and a known bound may be read by index, named directly:
@@ -291,7 +315,9 @@ Threads are `std::jthread`, which needs libc++ 20 or later (Xcode 16's libc++ ha
   - It has a `std::mutex` field, and all its other fields are private.
   - Every method that touches a field starts with `std::scoped_lock` (or `lock_guard` or `unique_lock`) on that mutex.
   - It reaches fields only through `this`.
-  - A condition variable wait may appear only at the start of a locked method.
+  - A condition variable wait (`std::condition_variable` or `std::condition_variable_any`) may appear only at the
+    start of a locked method: as statements (`while (!ready_) cv_.wait(l);`), as `bool b = cv_.wait_for(...);`, or
+    last as `return cv_.wait_for(...);` or `if (cv_.wait_for(...))`.
 
 Which library classes threads may share is not written into the compiler: it comes from `safecxx-std.apinotes`, an
 [API notes](https://clang.llvm.org/docs/APINotes.html) file installed next to the compiler's headers and loaded under
