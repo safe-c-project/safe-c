@@ -595,6 +595,38 @@ static bool isOwnerPrivateBase(const CXXRecordDecl *RD,
          (B.getAccessSpecifier() == AS_protected && RD->hasAttr<FinalAttr>());
 }
 
+// Whether T holds an object of a class with lifetime parameters (safe::guard):
+// such a class borrows under its parameters even when it is an owner, so a
+// field holding one stores a borrow, as a std::unique_lock field does.
+static bool
+holdsLifetimeParamsClass(QualType T,
+                         llvm::SmallPtrSetImpl<const CXXRecordDecl *> &Seen) {
+  T = T.getCanonicalType();
+  if (const auto *AT = dyn_cast<ArrayType>(T.getTypePtr()))
+    return holdsLifetimeParamsClass(AT->getElementType(), Seen);
+  const auto *RD = T->getAsCXXRecordDecl();
+  // A type that contains itself (a list node's unique_ptr<Node>) is looked
+  // at once.
+  if (!RD || !Seen.insert(RD->getCanonicalDecl()).second)
+    return false;
+  if (lifetimes::getLifetimeParams(RD))
+    return true;
+  if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD))
+    for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray())
+      if (A.getKind() == TemplateArgument::Type &&
+          holdsLifetimeParamsClass(A.getAsType(), Seen))
+        return true;
+  if (stdRecordName(T).empty() && RD->hasDefinition()) {
+    for (const FieldDecl *F : RD->fields())
+      if (holdsLifetimeParamsClass(F->getType(), Seen))
+        return true;
+    for (const CXXBaseSpecifier &B : RD->bases())
+      if (holdsLifetimeParamsClass(B.getType(), Seen))
+        return true;
+  }
+  return false;
+}
+
 // A raw pointer field of an owner class, or a field of its storage union.
 static bool isOwnerStorageField(const FieldDecl *F) {
   const auto *RD = dyn_cast<CXXRecordDecl>(F->getParent());
@@ -6483,8 +6515,9 @@ void clang::SafeCXXCheckRecord(Sema &S, const CXXRecordDecl *RD) {
           "[[clang::lifetime(p)]] in a class with lifetime parameters",
           "say which lifetime parameter it borrows under, as in "
           "[[clang::lifetime(a)]]");
-    if (containsBorrow(T) && !lifetimes::isSafeCXXViewClass(RD) &&
-        !isOwnerStorageField(F))
+    llvm::SmallPtrSet<const CXXRecordDecl *, 8> Seen;
+    if ((containsBorrow(T) || holdsLifetimeParamsClass(T, Seen)) &&
+        !lifetimes::isSafeCXXViewClass(RD) && !isOwnerStorageField(F))
       // A borrow stored in an object outlives anything the analysis can
       // follow. Owning types and indices can be stored.
       ban(S, F->getLocation(),
