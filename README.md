@@ -17,7 +17,7 @@ checked pointers. Safe C does it at compile time, with no runtime. Fil-C's creat
 > **Prior work.** Sean Baxter and Christian Mazakas's [Safe C++ proposal (P3390)](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2024/p3390r0.html),
 > built in the [Circle](https://www.circle-lang.org/) compiler, showed that a borrow checker for C++ can work and set the
 > bar this project measures its C++ side against. `-fsafe-cxx` takes a different route: plain C++, stock libc++, no new
-> syntax. [How the two compare](https://github.com/safe-c-project/safecpp-comparison), including on Circle's own examples.
+> syntax. [How the two compare](https://github.com/safe-c-project/p3390-vs-fsafe-cxx), including on Circle's own examples.
 
 - **[Two compilers, one guarantee](#two-compilers-one-guarantee)**
 - **[Write this, not that](#write-this-not-that)**: common memory bugs in C and C++, the error each one gets, and the fix.
@@ -372,7 +372,7 @@ maintain: the mistakes are reported where you write them, with no collector or r
   [safecpp.org](https://safecpp.org/), implemented in [Circle](https://www.circle-lang.org/)) came first and owns the
   name. It makes C++ safe by adding to it: borrows (`T^`), lifetime parameters, relocation, `choice`/`match` and a new
   standard library. `-fsafe-cxx` goes the other way: plain C++ only, rejecting what it cannot check.
-  [Addition by addition](https://github.com/safe-c-project/safecpp-comparison).
+  [Addition by addition](https://github.com/safe-c-project/p3390-vs-fsafe-cxx).
 - **Profiles** (Stroustrup, Sutter) keep all of C++ and warn where they can. `-fsafe-cxx` keeps a subset and
   guarantees it.
 - **Clang's lifetime analysis** (Google) is the engine under the Safe C++ borrow checker; Safe C++ runs it in a strict
@@ -497,7 +497,7 @@ is closed and kept as a test. Now we are asking you to try: [report a memory saf
 | Rules proved sound in Lean | 46 of 46, and each model's "not modeled" list audited against the compiler |
 | Real C libraries ported | 11 (zlib, lz4, stb_image, parson, cJSON, inih, jsmn, heatshrink, lwrb, minmea, puff) pass their own tests with bounds checks on; ownership checking is not turned on for them yet |
 | Real C++ libraries ported | json11 (4.3% of lines changed) passes its own tests; argparse (25% changed, 4 `__unsafe` functions) gives identical output, and the port found 172 real hazards in it |
-| Safe C++ proposal (P3390) | 173 examples from the proposal, *Why Safety Profiles Failed* and the std2 tests: no memory error accepted ([comparison](https://github.com/safe-c-project/safecpp-comparison)) |
+| Safe C++ proposal (P3390) | 173 examples from the proposal, *Why Safety Profiles Failed* and the std2 tests: no memory error accepted ([comparison](https://github.com/safe-c-project/p3390-vs-fsafe-cxx)) |
 
 Safe C++: the core borrow rules are proved in Lean ([safe-c-lean/SafeCxx](safe-c-lean/SafeCxx)), and every hole found by its rounds and by the API generator is closed and kept as a test (see [Safe C++](#safe-c) above).
 
@@ -555,7 +555,7 @@ Safe C:
 Safe C++:
 
 - [Safe C++ guide](safe-c-docs/safe-cxx.md): the model, what is refused and what to write instead, and how to report a memory safety bug
-- [Safe C++ and Circle](https://github.com/safe-c-project/safecpp-comparison): each addition in Sean Baxter's Safe C++ proposal, what `-fsafe-cxx`
+- [Safe C++ and Circle](https://github.com/safe-c-project/p3390-vs-fsafe-cxx): each addition in Sean Baxter's Safe C++ proposal, what `-fsafe-cxx`
   does instead, and every example from his work run under both
 - Ports: [json11](clang/utils/safe-cxx/ports/json11), [argparse](clang/utils/safe-cxx/ports/argparse)
 

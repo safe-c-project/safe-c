@@ -14,4 +14,4 @@ Safe C++ gets trusted classes (`class __unsafe`) for the few types that need raw
 - Fixed a compiler crash on an `__ended_by` local initialized from a call.
 - Windows x64 Safe C++ checker package.
 
-**Docs:** a "Write this, not that" section in the README with common C and C++ memory bugs, the error each gets, and the fix. The Circle comparison lives in [safecpp-comparison](https://github.com/safe-c-project/safecpp-comparison).
+**Docs:** a "Write this, not that" section in the README with common C and C++ memory bugs, the error each gets, and the fix. The Circle comparison lives in [p3390-vs-fsafe-cxx](https://github.com/safe-c-project/p3390-vs-fsafe-cxx).
