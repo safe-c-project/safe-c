@@ -1333,6 +1333,12 @@ static bool isMonitorClass(const CXXRecordDecl *RD) {
   if (!RD || inStd(RD) || RD->isLambda() ||
       lifetimes::isSafeCXXTrustedClass(RD))
     return false;
+  // The monitor rules are checked only on checked code: a class in a system
+  // header with a mutex field (safe::guarded) states what threads may do
+  // with it in API notes, like any library class.
+  if (RD->getASTContext().getSourceManager().isInSystemHeader(
+          RD->getLocation()))
+    return false;
   return llvm::any_of(RD->fields(), [](const FieldDecl *F) {
     return stdRecordName(F->getType()) == "mutex";
   });
@@ -2798,6 +2804,13 @@ public:
         }
       }
     }
+    // A descriptor is a number anyone may copy: closing one copy leaves the
+    // others naming whatever open() or accept() reuses the number for next.
+    // safe::unique_fd owns it and closes it once.
+    if (N == "close")
+      ban(S, Loc, "close() on a raw descriptor",
+          "hold it in a safe::unique_fd (<safe/fd.hpp>), which closes it once "
+          "when destroyed; call reset() to close it early");
     if (N == "fflush" && !(Args.size() == 1 && isStdStream(S, Args[0])))
       ban(S, Loc, "fflush other than fflush(stdout) and fflush(stderr)",
           "flush a stream through its own object");

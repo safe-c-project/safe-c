@@ -180,11 +180,14 @@ std::vector<char> buf(4096);
 ssize_t n = recv(fd, buf.data(), buf.size(), 0);
 ```
 
-**Sockets.** `socket`, `listen`, `accept(fd, nullptr, nullptr)`, `close`, `shutdown`, `htons`, `htonl`, `ntohs`,
+**Sockets.** `socket`, `listen`, `accept(fd, nullptr, nullptr)`, `shutdown`, `htons`, `htonl`, `ntohs`,
 `ntohl`, and three address shapes on a named variable: `setsockopt(fd, level, opt, &one, sizeof one)` with an integer
 `one`; `bind` or `connect` with `reinterpret_cast<sockaddr *>(&addr), sizeof addr` where `addr` is a `sockaddr_in`,
 `sockaddr_in6`, `sockaddr_un` or `sockaddr_storage`; and `inet_pton(AF_INET, s, &addr.sin_addr)` (AF_INET6 needs a
-16-byte destination). `FILE *` and `fopen` stay refused; use the streams.
+16-byte destination). `FILE *` and `fopen` stay refused; use the streams. `close(int)` is refused: a descriptor is a
+number any copy keeps, and after a close it names whatever `open` or `accept` reuses it for. Hold descriptors in
+`safe::unique_fd` ([safe-cxx-std](#support-headers-safe-cxx-std)), which closes once; one from a raw `socket` or `accept`
+stays open until the program exits.
 
 For timeouts and peers, also:
 
@@ -204,11 +207,8 @@ call, with no loop between the declaration and the call, and only read anywhere 
 `errno` may be read and set, and `std::generic_category().message(e)` or `std::system_category().message(e)` gives its
 text (`std::strerror` stays refused: it may return a buffer other threads overwrite). `std::print` and `std::println`
 take `stdout` or `stderr` first, and `fflush` takes only those two. `getaddrinfo` is not listed: its result is a linked
-list of raw pointers. Walk it in an `__unsafe` function that returns owned values:
-
-```cpp
-__unsafe std::vector<sockaddr_storage> resolve(const std::string &host);
-```
+list of raw pointers. `safe::resolve` ([safe-cxx-std](#support-headers-safe-cxx-std)) walks it and returns the
+addresses by value; or walk it in an `__unsafe` function of your own that returns owned values.
 
 ### Const tables
 
@@ -350,6 +350,45 @@ Namespaces:
       - Name: Vec
         SafeCXXKind: owner
 ```
+
+## Support headers: safe-cxx-std
+
+For a few things real programs need, the standard library offers only a raw int or a raw pointer. The headers in
+[safe-cxx-std](../safe-cxx-std) wrap them, so the code that uses them stays checked. They are plain C++23 (they build
+with any clang++ or g++), and `safec++` passes their directory as `-isystem`, so their bodies are trusted like the
+standard library's and need review like an `__unsafe` member. Checked code may call only what they vouch for: a method
+of a `[[gsl::Owner]]` class, and a function marked `__unsafe` where it is declared (an `__unsafe` declaration in a
+system header counts as vouched, as it does in a checked file). Pass `-std=c++23`: they return `std::expected`.
+
+| Header | What | Why |
+|---|---|---|
+| `<safe/fd.hpp>` (POSIX) | `safe::unique_fd`: owns a descriptor, move-only, closes it once in its destructor; `get()` returns `const int &` that borrows the object (a reference kept across a move, `reset()` or the end of the object is refused), `reset()`, `release()`. Made only by `safe::socket`, `safe::open` and `safe::accept(listener)` or `accept(listener, addr, len)`, which return `std::expected<unique_fd, std::error_code>`; `safe::bind` and `safe::connect` take a `sockaddr_storage` | `close(int)` is refused: a descriptor number outlives its close in every copy, and the next `open` reuses it. A `unique_fd` may move to another thread |
+| `<safe/net.hpp>` (POSIX) | `safe::resolve(host, port)` returns `std::expected<std::vector<sockaddr_storage>, std::error_code>` | `getaddrinfo` hands back a linked list of raw pointers to free with `freeaddrinfo`; the header walks it |
+| `<safe/parse.hpp>` | `safe::parse<T>(std::string_view)` for integers and floating point returns `std::expected<T, std::errc>`; `"12abc"`, `" 1"` and `""` are `invalid_argument`, too big is `result_out_of_range` | `std::stoi` throws and stops at the first bad character (`"12abc"` is 12); `std::from_chars` takes a pointer range checked code cannot form |
+| `<safe/guarded.hpp>` | `safe::guarded<T>`: a mutex that owns its data (Rust's `Mutex<T>`). `lock()` returns a `safe::guard<T>`; `get()` or `*` on the guard gives the `T &` | A monitor class has to be written per type; this one holds any `T` |
+
+`guarded<T>` is checked with the lifetime machinery already described, and no callback is needed:
+
+- A guard has a lifetime parameter bound to the guarded (`lock()` is lifetimebound), so it may not outlive it:
+  destroying the guarded, or returning a guard of a local one, is refused.
+- The guard is also an owner class: a reference from `get()` borrows the guard only, so it may not be used after the
+  guard is gone and the lock released. A write through it ends the other references from that guard (as for a
+  container), not the guard's own borrow.
+- A guard cannot be copied or moved, and it holds a pointer, so it never reaches another thread.
+- `safecxx-std.apinotes` marks `guarded` sync, which holds only when `T` may move between threads: share it as
+  `std::shared_ptr<safe::guarded<T>>` (`lock()` is const). `guarded<std::function<...>>` cannot be shared.
+- A thread that locks a guarded it already holds stops (a `std::mutex` locked twice by one thread is undefined).
+
+```cpp
+auto total = std::make_shared<safe::guarded<long>>(0L);
+std::jthread t([total] {
+  auto l = total->lock();
+  l.get() += 1;
+});
+```
+
+A class in a system header is a monitor only if it says so in API notes: a `std::mutex` field there is not checked
+against the monitor rules.
 
 ## ABI
 

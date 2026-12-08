@@ -669,8 +669,14 @@ static bool viewHasPlainFields(const CXXRecordDecl *RD) {
 
 static bool isSafeCXXElementStep(const FunctionDecl *FD,
                                  bool IsGslConstruction) {
-  if (!isInStlNamespace(FD))
-    return false;
+  // A [[gsl::Owner]] class of our own vouches for its element accessors as
+  // the library does for its own (isSafeCXXElementAccessor): v[0] is one
+  // step in, so a write to a field of the element keeps the reference.
+  if (!isInStlNamespace(FD)) {
+    const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+    return MD && isSafeCXXOwnerClass(MD->getParent()) &&
+           isSafeCXXElementAccessor(*MD);
+  }
   if (IsGslConstruction)
     return true;
   if (const auto *MD = dyn_cast<CXXMethodDecl>(FD))
