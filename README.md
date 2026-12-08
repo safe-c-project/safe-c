@@ -1,6 +1,19 @@
+<p align="center">
+  <img src="safe-c-docs/assets/logo-c.svg" alt="Safe C" width="96">
+  <img src="safe-c-docs/assets/logo-cxx.svg" alt="Safe C++" width="96">
+</p>
+
 # Safe C and Safe C++
 
 **C and C++ with compile-time memory safety guarantees as strong as Rust.**
+
+[![Release](https://img.shields.io/github/v/release/safe-c-project/safe-c?include_prereleases&label=release)](https://github.com/safe-c-project/safe-c/releases)
+[![Homebrew](https://img.shields.io/badge/homebrew-safe--c--project%2Ftap-orange)](#install)
+[![Stars](https://img.shields.io/github/stars/safe-c-project/safe-c?style=flat)](https://github.com/safe-c-project/safe-c/stargazers)
+[![Real CVEs blocked](https://img.shields.io/badge/real%20CVEs%20blocked-21%20of%2021-brightgreen)](#evidence)
+[![NIST Juliet](https://img.shields.io/badge/NIST%20Juliet-8%2C330%20cases%2C%200%20missed-brightgreen)](#evidence)
+[![Lean](https://img.shields.io/badge/rules%20proved%20in%20Lean-46%20of%2046-blue)](#evidence)
+[![P3390](https://img.shields.io/badge/P3390%20examples-0%20memory%20errors%20accepted-brightgreen)](https://github.com/safe-c-project/p3390-vs-fsafe-cxx)
 
 *[Try it in the online playground](https://safe-c-project.github.io/), nothing to install.*
 
@@ -11,8 +24,22 @@ out-of-bounds access, null dereference or data race. It runs, or it stops with a
 ([status](safe-c-docs/status.md)).
 
 **Not Fil-C.** [Fil-C](https://fil-c.org) makes C and C++ memory safe at run time, with a garbage collector and
-checked pointers. Safe C does it at compile time, with no runtime. Fil-C's creator, Filip Pizło, called it
-["Super cool"](https://x.com/filpizlo/status/2128330301906796618). [How they differ](#compared-to-fil-c).
+checked pointers. Safe C does it at compile time, with no runtime. [How they differ](#compared-to-fil-c).
+
+**What people say**
+
+> "I think this is very very promising and I found some problems in our code! … for our codebase [Fil-C] wasn't
+> really an option."
+>
+> "We already run clang-tidy, Coverity, SonarQube and ASan/TSan/UBSan etc across our C++ codebase. … safec++ adds
+> [a]nother layer that we can use without changing our shipping builds. … I've added it opt-in file by file, so new
+> code can get strong compile-time safety guarantees without rewriting legacy code or introducing a second language."
+>
+> [martinwebrant](https://github.com/safe-c-project/safe-c/issues/79#issuecomment-7514944132), running `safec++` on their team's C++ codebase
+
+> "Super cool"
+>
+> Filip Pizło, creator of Fil-C, on Safe C ([post](https://x.com/filpizlo/status/2128330301906796618))
 
 > **Prior work.** Sean Baxter and Christian Mazakas's [Safe C++ proposal (P3390)](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2024/p3390r0.html),
 > built in the [Circle](https://www.circle-lang.org/) compiler, showed that a borrow checker for C++ can work and set the
