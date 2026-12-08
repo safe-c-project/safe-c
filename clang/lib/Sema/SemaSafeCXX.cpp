@@ -4411,6 +4411,20 @@ public:
           "argument",
           "it may refer to a static every caller and thread shares; mark "
           "what it borrows from [[clang::lifetimebound]], or return a value");
+    if (!Instance || MD->isConst())
+      return;
+    for (const ParmVarDecl *P : FD->parameters()) {
+      QualType T = P->getType();
+      if (isSystemViewClass(RD) &&
+          (T->isReferenceType() || T->isPointerType() || containsBorrow(T))) {
+        ban(S, Loc,
+            "a method of a [[gsl::Pointer]] class that takes a reference or "
+            "view",
+            "it may re-point the view at the argument, and nothing tracks "
+            "that borrow; build a new view instead");
+        return;
+      }
+    }
   }
 
   void checkArgsRest(const FunctionDecl *FD, ArrayRef<const Expr *> Args,
