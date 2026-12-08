@@ -1077,7 +1077,16 @@ static bool isMutableBorrowRef(QualType T) {
   return !R.isConstQualified() && containsBorrow(R);
 }
 
-static StringRef disallowedStdType(QualType T, unsigned Depth);
+// A library type Safe C++ refuses, found inside a declared type: either a
+// library name (shown as std::Name) or a description of what is wrong.
+struct DisallowedStd {
+  StringRef Text;
+  bool IsName = false;
+  StringRef Fix = "it is not on the Safe C++ library list yet";
+  explicit operator bool() const { return !Text.empty(); }
+};
+
+static DisallowedStd disallowedStdType(QualType T);
 
 static bool isTrustedClass(const CXXRecordDecl *RD) {
   return lifetimes::isSafeCXXTrustedClass(RD);
@@ -1194,7 +1203,7 @@ static bool isRawTrustedField(const FieldDecl *F) {
   return isTrustedClass(RD) &&
          (RD->isUnion() || F->isMutable() ||
           (containsBorrow(F->getType()) && !isTrustedOwnerField(F->getType())) ||
-          !disallowedStdType(F->getType(), 0).empty() ||
+          disallowedStdType(F->getType()) ||
           llvm::any_of(F->attrs(),
                        [](const Attr *A) { return isSuppressed(A); }));
 }
@@ -2015,21 +2024,32 @@ static bool isAllowedStdType(StringRef N) {
   return Names.contains(N) || N.contains("iter") || isReservedName(N);
 }
 
+static void banStdType(Sema &S, SourceLocation Loc, const DisallowedStd &D) {
+  ban(S, Loc, D.IsName ? ("std::" + D.Text).str() : D.Text.str(), D.Fix);
+}
+
 // The first library type in T (through pointers, references, arrays and
-// template arguments) that is not on the list.
-static StringRef disallowedStdType(QualType T, unsigned Depth = 0) {
-  if (Depth > 8)
-    return "a type nested too deeply to check";
+// template arguments) that is not on the list. Checked records go in Ok:
+// each container repeats its element type in its allocator (and a map its
+// key in its comparator), so without it the walk is exponential in the
+// nesting, and the depth bound would count those repeats.
+static DisallowedStd disallowedStdType(QualType T, unsigned Depth,
+                                       llvm::SmallPtrSetImpl<const Type *> &Ok) {
   T = T.getCanonicalType().getNonReferenceType();
   while (T->isPointerType() || T->isArrayType())
     T = T->isPointerType() ? T->getPointeeType()
                            : QualType(T->getArrayElementTypeNoTypeQual(), 0);
   const auto *RD = T->getAsCXXRecordDecl();
-  if (!RD)
+  if (!RD || Ok.contains(T.getTypePtr()))
     return {};
+  // A template argument list is finite, so the walk ends anyway; the bound
+  // keeps a type built by template recursion from exhausting the stack.
+  if (Depth > 64)
+    return {"a type nested too deeply to check", false,
+            "name an inner level with a struct of your own"};
   StringRef N = stdRecordName(RD);
   if (!N.empty() && !isAllowedStdType(N))
-    return N;
+    return {N, true};
   // A call through a std::function ties its result to the function object
   // alone, not to the arguments it was given.
   if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD);
@@ -2038,7 +2058,7 @@ static StringRef disallowedStdType(QualType T, unsigned Depth = 0) {
     if (const auto *FPT =
             CTSD->getTemplateArgs()[0].getAsType()->getAs<FunctionProtoType>();
         FPT && containsBorrow(FPT->getReturnType()))
-      return "function returning a reference, pointer or view";
+      return {"std::function returning a reference, pointer or view"};
   if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD)) {
     // A string, view or stream takes its traits and allocator from us only
     // if they are the library's own.
@@ -2047,17 +2067,24 @@ static StringRef disallowedStdType(QualType T, unsigned Depth = 0) {
     unsigned Pos = 0;
     for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray()) {
       if (A.getKind() == TemplateArgument::Type) {
-        if (StringRef Bad = disallowedStdType(A.getAsType(), Depth + 1);
-            !Bad.empty())
+        if (DisallowedStd Bad =
+                disallowedStdType(A.getAsType(), Depth + 1, Ok))
           return Bad;
         if (TraitsUser && Pos > 0 && A.getAsType()->getAsCXXRecordDecl() &&
             stdRecordName(A.getAsType()).empty())
-          return "traits of our own";
+          return {"std::char_traits or std::allocator of our own", false,
+                  "use the library's own"};
       }
       ++Pos;
     }
   }
+  Ok.insert(T.getTypePtr());
   return {};
+}
+
+static DisallowedStd disallowedStdType(QualType T) {
+  llvm::SmallPtrSet<const Type *, 16> Ok;
+  return disallowedStdType(T, 0, Ok);
 }
 
 // Library functions that may be called (by name; members of allowed types
@@ -3172,9 +3199,8 @@ public:
                 "bind an aggregate's fields, or a std::pair or std::tuple");
           break;
         }
-    if (StringRef Bad = disallowedStdType(VD->getType()); !Bad.empty())
-      ban(S, VD->getLocation(), ("std::" + Bad.str()).c_str(),
-          "it is not on the Safe C++ library list yet");
+    if (DisallowedStd Bad = disallowedStdType(VD->getType()))
+      banStdType(S, VD->getLocation(), Bad);
     if (isa<DecompositionDecl>(VD) &&
         lifetimes::isSafeCXXOwnerClass(
             VD->getType().getNonReferenceType()->getAsCXXRecordDecl()))
@@ -6179,12 +6205,10 @@ void clang::SafeCXXCheckFunction(Sema &S, const Decl *D,
             "the temporary is gone when the call returns; take an owning "
             "value, or default to a string literal");
     for (const ParmVarDecl *P : FD->parameters())
-      if (StringRef Bad = disallowedStdType(P->getType()); !Bad.empty())
-        ban(S, P->getLocation(), ("std::" + Bad.str()).c_str(),
-            "it is not on the Safe C++ library list yet");
-    if (StringRef Bad = disallowedStdType(FD->getReturnType()); !Bad.empty())
-      ban(S, FD->getLocation(), ("std::" + Bad.str()).c_str(),
-          "it is not on the Safe C++ library list yet");
+      if (DisallowedStd Bad = disallowedStdType(P->getType()))
+        banStdType(S, P->getLocation(), Bad);
+    if (DisallowedStd Bad = disallowedStdType(FD->getReturnType()))
+      banStdType(S, FD->getLocation(), Bad);
     QualType R = FD->getReturnType();
     if (containsBorrow(R) && !isTrackedBorrow(R))
       ban(S, FD->getLocation(),
@@ -6417,9 +6441,8 @@ void clang::SafeCXXCheckRecord(Sema &S, const CXXRecordDecl *RD) {
             ("a field without a default value ('" + F->getName().str() + "')")
                 .c_str(),
             "give it one, as in bool flag = false; or int n{};");
-      if (StringRef Bad = disallowedStdType(T); !Bad.empty())
-        ban(S, F->getLocation(), ("std::" + Bad.str()).c_str(),
-            "it is not on the Safe C++ library list yet");
+      if (DisallowedStd Bad = disallowedStdType(T))
+        banStdType(S, F->getLocation(), Bad);
     }
     return;
   }
@@ -6506,9 +6529,8 @@ void clang::SafeCXXCheckRecord(Sema &S, const CXXRecordDecl *RD) {
     if (F->isMutable())
       ban(S, F->getLocation(), "a 'mutable' field",
           "const methods must not change the object");
-    if (StringRef Bad = disallowedStdType(T); !Bad.empty())
-      ban(S, F->getLocation(), ("std::" + Bad.str()).c_str(),
-          "it is not on the Safe C++ library list yet");
+    if (DisallowedStd Bad = disallowedStdType(T))
+      banStdType(S, F->getLocation(), Bad);
     // A view class holds a view by value: a reference to a view can be a
     // reference to a temporary view.
     if (lifetimes::isSafeCXXViewClass(RD) && T->isReferenceType() &&
