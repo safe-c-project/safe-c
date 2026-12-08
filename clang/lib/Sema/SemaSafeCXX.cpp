@@ -727,6 +727,57 @@ static bool isImmutableStatic(const VarDecl *VD, bool AllowReference) {
 static bool constBorrowsAreStatic(const APValue &V, QualType T, ASTContext &Ctx,
                                   llvm::SmallPtrSetImpl<const VarDecl *> &Seen);
 
+// Whether a library global's type holds anything checked code could follow
+// to an object nothing tracks: a raw pointer (function pointers too),
+// reference, view, iterator or type-erased callable, anywhere in a library
+// class's fields and bases or a std class's template arguments. Being const
+// does not help: a const pointer still points at a mutable object that any
+// library function may resize or free.
+static bool
+libraryGlobalHoldsBorrow(QualType T,
+                         llvm::SmallPtrSetImpl<const CXXRecordDecl *> &Seen,
+                         unsigned Depth = 0) {
+  if (Depth > 64)
+    return true;
+  T = T.getCanonicalType();
+  if (T->isReferenceType() || T->isPointerType() || T->isMemberPointerType())
+    return true;
+  if (const auto *AT = dyn_cast<ArrayType>(T.getTypePtr()))
+    return libraryGlobalHoldsBorrow(AT->getElementType(), Seen, Depth + 1);
+  const auto *RD = T->getAsCXXRecordDecl();
+  if (!RD)
+    return false;
+  if (!Seen.insert(RD->getCanonicalDecl()).second)
+    return false;
+  if (!RD->hasDefinition() || containsBorrow(T))
+    return true;
+  StringRef N = stdRecordName(T);
+  if (!N.empty()) {
+    if (N == "function" || N == "move_only_function" ||
+        N == "copyable_function" || N == "function_ref")
+      return true;
+    if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD))
+      for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray()) {
+        if (A.getKind() == TemplateArgument::Type &&
+            libraryGlobalHoldsBorrow(A.getAsType(), Seen, Depth + 1))
+          return true;
+        if (A.getKind() == TemplateArgument::Pack)
+          for (const TemplateArgument &P : A.pack_elements())
+            if (P.getKind() == TemplateArgument::Type &&
+                libraryGlobalHoldsBorrow(P.getAsType(), Seen, Depth + 1))
+              return true;
+      }
+    return false;
+  }
+  for (const FieldDecl *F : RD->fields())
+    if (libraryGlobalHoldsBorrow(F->getType(), Seen, Depth + 1))
+      return true;
+  for (const CXXBaseSpecifier &B : RD->bases())
+    if (libraryGlobalHoldsBorrow(B.getType(), Seen, Depth + 1))
+      return true;
+  return false;
+}
+
 // A static const table: an immutable static built at compile time whose
 // pointers and references each are null or point into a string literal or
 // another such table (Rust's 'static' items holding '&'static' borrows).
@@ -2338,15 +2389,34 @@ public:
     // every thread with no lock, and a reference into it is tracked by
     // nothing (any function may resize it). Only constants; stdout and stderr
     // are FILE objects libc locks on every call.
-    if (const auto *VD = dyn_cast<VarDecl>(E->getDecl());
-        VD && VD->hasGlobalStorage() && !inStd(VD) &&
-        S.getSourceManager().isInSystemHeader(
-            S.getSourceManager().getExpansionLoc(VD->getLocation())) &&
-        !isImmutableStatic(VD, /*AllowReference=*/false) && !isStdStream(S, E))
-      ban(S, E->getBeginLoc(), "a library variable that is not a constant",
+    if (const auto *VD = dyn_cast<VarDecl>(E->getDecl()))
+      checkLibraryVariable(VD, E->getBeginLoc(), E);
+    return true;
+  }
+
+  void checkLibraryVariable(const VarDecl *VD, SourceLocation Loc,
+                            const Expr *E) {
+    if (!VD->hasGlobalStorage() || inStd(VD) ||
+        !S.getSourceManager().isInSystemHeader(
+            S.getSourceManager().getExpansionLoc(VD->getLocation())) ||
+        isStdStream(S, E))
+      return;
+    if (!isImmutableStatic(VD, /*AllowReference=*/false)) {
+      ban(S, Loc, "a library variable that is not a constant",
           "every thread shares it unlocked, and nothing tracks a reference "
           "into it; keep the state in a local and pass it by reference");
-    return true;
+      return;
+    }
+    // A constant may still lead to mutable state checked code cannot track.
+    llvm::SmallPtrSet<const CXXRecordDecl *, 8> Seen;
+    if (libraryGlobalHoldsBorrow(VD->getType(), Seen))
+      ban(S, Loc,
+          ("library variable '" + VD->getName() +
+           "', which holds a raw pointer, reference, view, iterator or "
+           "std::function,")
+              .str(),
+          "nothing tracks what it points at, which any library function may "
+          "change or free; take the object as a parameter instead");
   }
 
   bool VisitCXXNewExpr(CXXNewExpr *E) {
@@ -3417,6 +3487,9 @@ public:
 
   // p->m through a const unique_ptr: a const method or nothing.
   bool VisitMemberExpr(MemberExpr *ME) {
+    // A static data member named through an object (o.p).
+    if (const auto *VD = dyn_cast<VarDecl>(ME->getMemberDecl()))
+      checkLibraryVariable(VD, ME->getMemberLoc(), ME);
     // o.size() where the owner says 'using Base::size;': the conversion to
     // the private base is the compiler's own, as in a forwarding method.
     if (const CXXRecordDecl *RD = usingOwnerClass(ME))
