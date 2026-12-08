@@ -7,10 +7,10 @@
 H=$(cd "$(dirname "$0")" && pwd); R=$(cd "$H/../../../.." && pwd)
 export CC_SAFEC=${SC:-${SAFEC:-$R/build.noindex/bin/clang}}
 T=$(mktemp -d); cd "$T" || exit 1
-# The judges only see a memory error ASan reports; check the reference flags still report one.
+# The judges only see a memory error ASan reports; check the reference flags still report one. (symbolize=0: macOS atos can hang after the report, as the judges already avoid.)
 read -ra REF <<< "$(grep -v '^#' "$H/../ref-flags")"
 for o in -O0 -O1; do
-  /usr/bin/clang "${REF[@]}" $o "$H/ref-selftest.c" -o ref 2>/dev/null && ./ref 2>&1 | grep -q "ERROR: AddressSanitizer: [a-z-]*-buffer-overflow" ||
+  /usr/bin/clang "${REF[@]}" $o "$H/ref-selftest.c" -o ref 2>/dev/null && ASAN_OPTIONS=symbolize=0 ./ref 2>&1 | grep -q "ERROR: AddressSanitizer: [a-z-]*-buffer-overflow" ||
     { echo "ref-flags at $o: no ASan report on ref-selftest.c"; exit 1; }
 done
 # And the judge: a double free that Safe C did not stop must be a HOLE, not STOPPED.

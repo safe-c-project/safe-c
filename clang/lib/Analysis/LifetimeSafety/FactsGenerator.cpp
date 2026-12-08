@@ -3845,6 +3845,16 @@ void FactsGenerator::issueFieldPlaceholderLoans(
       OriginList *FieldList = getOriginsList(*Field);
       if (!FieldList)
         continue;
+      // Safe C++: the origin of a std::unique_ptr or std::vector field of
+      // __unsafe objects is what those objects borrow, not storage the field
+      // points into. Before the call that is only what *this borrows, outside
+      // the object, which the caller keeps alive and from the arguments (T13).
+      // So the field starts empty, as a local of its type does; a placeholder
+      // on the field would make every non-const call through it end a borrow
+      // of the field's own storage.
+      if (isSafeCXXTrustedClass(RD) &&
+          isSafeCXXTrustedOwnerType(Field->getType()))
+        continue;
       const Loan *L = FactMgr.getLoanMgr().createPlaceholderLoan(Field);
       Facts.push_back(FactMgr.createFact<IssueFact>(
           L->getID(), FieldList->getOuterOriginID()));
