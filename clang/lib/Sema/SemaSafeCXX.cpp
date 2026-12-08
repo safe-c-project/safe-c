@@ -431,6 +431,25 @@ static StringRef stdRecordName(QualType T) {
   return stdRecordName(T.getNonReferenceType()->getAsCXXRecordDecl());
 }
 
+static bool hasIntegerDurationRep(QualType T) {
+  const auto *CTSD = dyn_cast_or_null<ClassTemplateSpecializationDecl>(
+      T.getNonReferenceType()->getAsCXXRecordDecl());
+  if (!CTSD || stdRecordName(CTSD) != "duration" ||
+      CTSD->getTemplateArgs().size() == 0 ||
+      CTSD->getTemplateArgs()[0].getKind() != TemplateArgument::Type)
+    return false;
+  QualType Rep = CTSD->getTemplateArgs()[0].getAsType();
+  return Rep->isIntegerType() && !Rep->isBooleanType();
+}
+
+// duration_cast<seconds>(ms): integer to integer truncates toward zero. A
+// floating-point count out of the integer's range would be undefined.
+static bool isIntegerDurationCast(const FunctionDecl *FD) {
+  return FD->getNumParams() == 1 &&
+         hasIntegerDurationRep(FD->getReturnType()) &&
+         hasIntegerDurationRep(FD->getParamDecl(0)->getType());
+}
+
 // A class whose range protocol is one standard container field's, as in
 // 'auto begin() { return v_.begin(); }': every member begin, end, size, data
 // (and their c/r/s forms) it has is checked code returning the same-named
@@ -1845,6 +1864,15 @@ static bool isAllowedStdType(StringRef N) {
                                           "locale",
                                           "duration",
                                           "time_point",
+                                          // <chrono> calendar values: an invalid
+                                          // date gives an unspecified sys_days,
+                                          // and ok() tells
+                                          "year",
+                                          "month",
+                                          "day",
+                                          "year_month",
+                                          "month_day",
+                                          "year_month_day",
                                           "steady_clock",
                                           "system_clock",
                                           "high_resolution_clock",
@@ -3958,6 +3986,8 @@ public:
     }
     if (isOwnerLibraryFunction(FD))
       return true;
+    if (inStd(FD) && calledName(FD) == "duration_cast")
+      return isIntegerDurationCast(FD);
     return FD->getIdentifier() && isAllowedLibraryFunctionName(FD->getName());
   }
 
