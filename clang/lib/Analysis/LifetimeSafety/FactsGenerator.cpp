@@ -2158,23 +2158,18 @@ void FactsGenerator::handleExitBlock() {
     }
 }
 
-// Safe C++: a class with begin(), end() or data() of its own or a base's (a
-// class deriving from std::vector, a user range over a member container).
-static bool isSafeCXXRangeClass(QualType T) {
-  const auto *RD = T.getNonReferenceType()->getAsCXXRecordDecl();
-  if (!RD || !RD->hasDefinition())
-    return false;
-  bool Found = false;
-  auto HasRangeMember = [&](const CXXRecordDecl *R) {
-    for (const CXXMethodDecl *MD : R->methods())
-      if (MD->getIdentifier() &&
-          llvm::is_contained({"begin", "end", "data"}, MD->getName()))
-        Found = true;
-    return !Found;
+// Safe C++: whether Ctor builds a standard lock (lock_guard, scoped_lock,
+// unique_lock, shared_lock) and Arg is a standard mutex.
+static bool isStdLockOfMutex(const CXXConstructorDecl *Ctor, QualType Arg) {
+  auto Named = [](const CXXRecordDecl *RD, std::initializer_list<StringRef> N) {
+    return RD && isInStlNamespace(RD) && RD->getIdentifier() &&
+           llvm::is_contained(N, RD->getName());
   };
-  if (HasRangeMember(RD) && RD->getNumBases())
-    RD->forallBases(HasRangeMember);
-  return Found;
+  return Named(Ctor->getParent(),
+               {"lock_guard", "scoped_lock", "unique_lock", "shared_lock"}) &&
+         Named(Arg.getNonReferenceType()->getAsCXXRecordDecl(),
+               {"mutex", "recursive_mutex", "timed_mutex",
+                "recursive_timed_mutex", "shared_mutex", "shared_timed_mutex"});
 }
 
 void FactsGenerator::handleGSLPointerConstruction(const CXXConstructExpr *CCE) {
@@ -3319,18 +3314,16 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
         // destination origin lists may have different lengths.
         // FIXME: Handle origin-shape mismatches gracefully so we can also flow
         // inner origins.
-        // Safe C++: a library view built from a plain object by reference (a
-        // lock from its mutex) refers to the object itself, not into it: a
-        // call that changes the object (cv.wait(mu)) leaves the view valid;
-        // ending or moving the object still ends it.
-        // A range (a class deriving from a container, or one whose begin()
-        // returns a member's iterators) is not such an object: a view of it
-        // points into its buffer, which a non-const call may reallocate.
+        // Safe C++: a standard lock built from a standard mutex refers to the
+        // mutex itself, not into it: a call that changes the mutex
+        // (cv.wait(mu)) leaves the lock valid; ending or moving the mutex
+        // still ends it. Only locks and mutexes: this once covered any
+        // library view of a plain object, and a range class slipped through
+        // (round 19).
         bool WholeObject = SafeCXX && isa<CXXConstructorDecl>(FD) &&
-                           isInStlNamespace(FD) && Args[I]->isGLValue() &&
-                           !isPointerLikeType(Args[I]->getType()) &&
-                           !isGslOwnerType(Args[I]->getType()) &&
-                           !isSafeCXXRangeClass(Args[I]->getType());
+                           isStdLockOfMutex(cast<CXXConstructorDecl>(FD),
+                                            Args[I]->getType()) &&
+                           Args[I]->isGLValue();
         CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
             CallList->getOuterOriginID(), ArgList->getOuterOriginID(), KillSrc,
             InteriorFrom(Args[I]) && !WholeObject, nullptr,
