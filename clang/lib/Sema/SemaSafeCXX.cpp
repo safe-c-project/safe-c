@@ -2341,6 +2341,18 @@ public:
             "every thread shares its formatting state unlocked; use "
             "std::println, std::printf or std::puts");
     }
+    // A variable with static storage in a library outside std is shared by
+    // every thread with no lock, and a reference into it is tracked by
+    // nothing (any function may resize it). Only constants; stdout and stderr
+    // are FILE objects libc locks on every call.
+    if (const auto *VD = dyn_cast<VarDecl>(E->getDecl());
+        VD && VD->hasGlobalStorage() && !inStd(VD) &&
+        S.getSourceManager().isInSystemHeader(
+            S.getSourceManager().getExpansionLoc(VD->getLocation())) &&
+        !isImmutableStatic(VD, /*AllowReference=*/false) && !isStdStream(S, E))
+      ban(S, E->getBeginLoc(), "a library variable that is not a constant",
+          "every thread shares it unlocked, and nothing tracks a reference "
+          "into it; keep the state in a local and pass it by reference");
     return true;
   }
 
@@ -4373,6 +4385,34 @@ public:
           "std::back_inserter, or insert in a loop");
   }
 
+  // A library function outside std is checked by its signature only: what its
+  // body does with a borrow is not seen, so a borrow it could keep or hand out
+  // must be tied to an argument by [[clang::lifetimebound]] (or to the object,
+  // for a method of an owner or view class), or the call is refused.
+  void checkLibraryBorrows(const FunctionDecl *FD, SourceLocation Loc) {
+    const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+    const CXXRecordDecl *RD = MD ? MD->getParent() : nullptr;
+    bool Instance = MD && MD->isInstance() &&
+                    !isa<CXXConstructorDecl, CXXDestructorDecl>(MD) &&
+                    !MD->isCopyAssignmentOperator() &&
+                    !MD->isMoveAssignmentOperator();
+    auto Bound = [](const ParmVarDecl *P) {
+      return lifetimes::paramIsLifetimeBound(*P);
+    };
+    QualType R = FD->getReturnType();
+    if ((R->isReferenceType() || containsBorrow(R)) &&
+        !(MD &&
+          (MD->isCopyAssignmentOperator() || MD->isMoveAssignmentOperator())) &&
+        !llvm::any_of(FD->parameters(), Bound) &&
+        !(Instance && (lifetimes::implicitObjectParamIsLifetimeBound(FD) ||
+                       isSystemVouchedClass(RD))))
+      ban(S, Loc,
+          "a library function that returns a reference or view tied to no "
+          "argument",
+          "it may refer to a static every caller and thread shares; mark "
+          "what it borrows from [[clang::lifetimebound]], or return a value");
+  }
+
   void checkArgsRest(const FunctionDecl *FD, ArrayRef<const Expr *> Args,
                      unsigned Shift, SourceLocation Loc) {
     checkViewContainerTargets(FD, Args, Shift);
@@ -4453,6 +4493,8 @@ public:
             "nothing bounds it; use a function that returns a reference, "
             "a view or an index");
     }
+    if (!inStd(FD) && !isListedCFunction(FD))
+      checkLibraryBorrows(FD, Loc);
     // A pointer from data(), begin() or end() has no bounds the library or
     // the checker can see: end() is one past the last element and data() of
     // an empty container may point at spare capacity.
