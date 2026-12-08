@@ -4424,6 +4424,15 @@ public:
             "that borrow; build a new view instead");
         return;
       }
+      T = T.getNonReferenceType();
+      if (lifetimes::isSafeCXXSystemOwnerClass(RD) && !Bound(P) &&
+          (T->isPointerType() || containsBorrow(T))) {
+        ban(S, Loc,
+            "a method of a [[gsl::Owner]] class that takes a view or pointer",
+            "the class may keep it, and nothing tracks that borrow; pass an "
+            "owned value, or mark the parameter [[clang::lifetimebound]]");
+        return;
+      }
     }
   }
 
