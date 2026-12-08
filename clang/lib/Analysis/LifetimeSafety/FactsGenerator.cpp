@@ -2712,6 +2712,12 @@ static bool ctorMayKeepScalar(QualType E, unsigned Depth = 0) {
       if (T->isDependentType() ||
           (T->isReferenceType() && !T.getNonReferenceType()->isRecordType()))
         return true;
+      // A class parameter, by value or by reference, is built from the
+      // scalar by an implicit conversion (W(IntRef) from an int, through
+      // IntRef(const int &)): that conversion may keep its address.
+      if (T.getNonReferenceType()->isRecordType() &&
+          ctorMayKeepScalar(T.getNonReferenceType(), Depth + 1))
+        return true;
     }
   }
   for (const CXXBaseSpecifier &B : RD->bases())
