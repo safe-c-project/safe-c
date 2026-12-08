@@ -1,10 +1,10 @@
-// Macros the safe-cxx-std headers share. The headers are plain C++23: under
+// Macros the safe-cxx-std headers share. The headers are plain C++17: under
 // -fsafe-cxx (safec++) they are system headers whose code is trusted, and
 // these macros carry what the checker needs; any other compiler sees nothing.
 #pragma once
 
-#if __cplusplus < 202302L
-#error "safe-cxx-std needs C++23 (-std=c++23): it returns std::expected"
+#if __cplusplus < 201703L
+#error "safe-cxx-std needs C++17 or later"
 #endif
 
 // SAFE_CXX_VOUCHED marks a function or class whose body is trusted and that

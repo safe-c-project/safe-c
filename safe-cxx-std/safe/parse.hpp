@@ -7,9 +7,9 @@
 // was used.
 #pragma once
 #include "config.hpp"
+#include "result.hpp"
 
 #include <charconv>
-#include <expected>
 #include <string_view>
 #include <system_error>
 #include <type_traits>
@@ -17,18 +17,20 @@
 namespace safe {
 
 // Integers in base 10 (an optional '-', no '+', no spaces), and floating
-// point in std::chars_format::general. Errors: std::errc::invalid_argument
-// (not a number, or text after it), std::errc::result_out_of_range.
-template <class T>
-  requires(std::is_arithmetic_v<T> && !std::is_same_v<T, bool>)
-SAFE_CXX_VOUCHED std::expected<T, std::errc> parse(std::string_view s) {
+// point in std::chars_format::general. Errors, compared with error():
+// std::errc::invalid_argument (not a number, or text after it),
+// std::errc::result_out_of_range.
+template <class T, std::enable_if_t<std::is_arithmetic_v<T> &&
+                                        !std::is_same_v<T, bool>,
+                                    int> = 0>
+SAFE_CXX_VOUCHED result<T> parse(std::string_view s) {
   T v{};
   const char *end = s.data() + s.size();
   auto [p, ec] = std::from_chars(s.data(), end, v);
   if (ec != std::errc())
-    return std::unexpected(ec);
+    return fail(ec);
   if (p != end)
-    return std::unexpected(std::errc::invalid_argument);
+    return fail(std::errc::invalid_argument);
   return v;
 }
 

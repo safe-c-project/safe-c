@@ -61,9 +61,9 @@ private:
 
 template <class T> class SAFE_CXX_OWNER guarded {
 public:
-  guarded()
-    requires std::is_default_constructible_v<T>
-  = default;
+  template <class U = T,
+            std::enable_if_t<std::is_default_constructible_v<U>, int> = 0>
+  guarded() : value_() {}
   explicit guarded(T v) : value_(std::move(v)) {}
   guarded(const guarded &) = delete;
   guarded &operator=(const guarded &) = delete;

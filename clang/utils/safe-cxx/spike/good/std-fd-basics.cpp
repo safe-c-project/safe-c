@@ -1,10 +1,9 @@
 // safe::unique_fd (safe-cxx-std): opened by safe::open and safe::socket,
-// read through get(), closed once by reset() or the destructor, moved but
+// read with safe::read, closed once by reset() or the destructor, moved but
 // never copied.
 // run:
 #include <fcntl.h>
 #include <sys/socket.h>
-#include <unistd.h>
 #include <safe/fd.hpp>
 #include <optional>
 #include <string>
@@ -23,12 +22,13 @@ int main() {
     return 1;
   safe::unique_fd fd = std::move(zero.value());
   std::vector<char> buf(8, 'x');
-  if (read(fd.get(), buf.data(), buf.size()) != 8 || buf[3] != '\0')
+  auto n = safe::read(fd, buf);
+  if (!n || *n != 8 || buf[3] != '\0')
     return 2;
 
   // After the move only other closes; fd may not be used until reassigned.
   safe::unique_fd other = std::move(fd);
-  if (!other || other.get() < 0)
+  if (!other || !other.valid())
     return 3;
   other.reset();
   if (other.valid())

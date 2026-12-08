@@ -242,8 +242,8 @@ jobs:
           $D/bin/safec++ clang/utils/safe-cxx/spike/trap/t01-index.cpp -o t01
           set +e; ./t01 2>/dev/null; rc=$?; set -e
           [ $rc = 133 ] || [ $rc = 132 ] || { echo "t01-index.cpp exited $rc, not a bounds trap"; exit 1; }
-          # safe-cxx-std ships and safec++ finds it: a TCP echo with safe::unique_fd and safe::resolve.
-          $D/bin/safec++ -std=c++23 clang/utils/safe-cxx/spike/good/std-tcp-echo.cpp -o echo_cpp && [ "$(./echo_cpp)" = "ping" ] ||
+          # safe-cxx-std ships and safec++ finds it: a TCP echo with safe::unique_fd and safe::address, at its default -std.
+          $D/bin/safec++ clang/utils/safe-cxx/spike/good/std-tcp-echo.cpp -o echo_cpp && [ "$(./echo_cpp)" = "ping" ] ||
             { echo 'safec++ did not build and run a safe-cxx-std program'; exit 1; }
 
       # A machine with only the C library's dev files: no gcc, no binutils, no libstdc++. safecc and safec++

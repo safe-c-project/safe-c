@@ -36,21 +36,23 @@ for f in "$here"/bad/*.cpp "$here"/good/*.cpp "$here"/trap/*.cpp; do
   n=$(basename "$(dirname "$f")")/$(basename "$f" .cpp)
   [ -n "$1" ] && [[ $n != *$1* ]] && continue
   [ $jthread = 0 ] && grep -q jthread "$f" && { skip=$((skip+1)); continue; }
+  # "// flags: ARGS" adds compiler flags for this program (a later -std wins).
+  extra=($(sed -n "s|^// flags: ||p" "$f" | head -1))
   case $n in
     # A bad/ program must be refused for the reason its "// expect:" line names, not just any
     # error: otherwise a rule could disappear behind another one and the test would still pass.
     bad/*)  want=$(sed -n "s|^// expect: ||p" "$f" | head -1)
             if [ -z "$want" ]; then ok=0; echo "no // expect: line" >"$out/log"
-            elif "$CXX" "${flags[@]}" -fsyntax-only "$f" >"$out/log" 2>&1; then ok=0
+            elif "$CXX" "${flags[@]}" "${extra[@]}" -fsyntax-only "$f" >"$out/log" 2>&1; then ok=0
             else grep -q "error:" "$out/log" && grep -qF -- "$want" "$out/log" &&
                  ! grep -qE "fatal error:|frontend command failed|PLEASE submit" "$out/log" && ok=1 || ok=0; fi ;;
     good/*) if grep -q "^// run:" "$f"; then
               # A program marked "// run: ARGS" must also build and exit 0 ({} is its own path).
               args=$(sed -n "s|^// run:||p" "$f" | head -1); args=${args//\{\}/$f}
-              "$CXX" "${flags[@]}" -O1 "$f" -o "$out/g" >"$out/log" 2>&1 && "$out/g" $args >>"$out/log" 2>&1 && ok=1 || ok=0
-            else "$CXX" "${flags[@]}" -fsyntax-only "$f" >"$out/log" 2>&1 && ok=1 || ok=0; fi ;;
+              "$CXX" "${flags[@]}" "${extra[@]}" -O1 "$f" -o "$out/g" >"$out/log" 2>&1 && "$out/g" $args >>"$out/log" 2>&1 && ok=1 || ok=0
+            else "$CXX" "${flags[@]}" "${extra[@]}" -fsyntax-only "$f" >"$out/log" 2>&1 && ok=1 || ok=0; fi ;;
     trap/*) ok=0
-            if "$CXX" "${flags[@]}" -O1 "$f" -o "$out/a" >"$out/log" 2>&1; then
+            if "$CXX" "${flags[@]}" "${extra[@]}" -O1 "$f" -o "$out/a" >"$out/log" 2>&1; then
               "$out/a" >"$out/run" 2>&1; rc=$?
               # A check stops the program: SIGILL or SIGTRAP from a trap, SIGABRT from
               # libc++'s abort. SIGSEGV or SIGBUS means the bad access happened.
@@ -73,7 +75,7 @@ for d in "$here"/../ports/*/; do
 done
 for f in $notcxx; do fail=$((fail+1)); echo "FAIL bad/$(basename "$f" .cpp): not valid C++ without -fsafe-cxx"; done
 # A glob that stops matching checks nothing: with no filter, expect at least as many programs as exist today.
-n=$((pass + fail + skip)); [ -z "$1" ] && [ $n -lt 2365 ] && { fail=$((fail+1)); echo "FAIL only $n programs found, expected 2365"; }
+n=$((pass + fail + skip)); [ -z "$1" ] && [ $n -lt 2378 ] && { fail=$((fail+1)); echo "FAIL only $n programs found, expected 2378"; }
 for n in "${failed[@]}"; do echo "FAIL $n"; done
 echo "safe-cxx spike: $pass passed, $fail failed$([ $skip = 0 ] || echo ", $skip skipped (no std::jthread)")"
 [ $fail = 0 ]

@@ -2,14 +2,16 @@
 //
 // getaddrinfo returns a linked list of raw pointers that must be freed with
 // freeaddrinfo; checked code can walk neither. resolve walks it here and
-// returns the addresses by value, ready for safe::connect or safe::bind.
+// returns safe::address values, ready for safe::connect or safe::bind.
 #pragma once
 #include "config.hpp"
-#include "fd.hpp"
+#include "address.hpp"
+#include "result.hpp"
+
+#if __has_include(<netdb.h>)
 
 #include <cstdint>
 #include <cstring>
-#include <expected>
 #include <memory>
 #include <string>
 #include <system_error>
@@ -37,8 +39,7 @@ inline const std::error_category &gai_category() {
 
 // Every address of host (a name, or a numeric IPv4 or IPv6 address) for a
 // TCP socket (or socktype) on port, in getaddrinfo's order.
-SAFE_CXX_VOUCHED inline std::expected<std::vector<sockaddr_storage>,
-                                      std::error_code>
+SAFE_CXX_VOUCHED inline result<std::vector<address>>
 resolve(const std::string &host, std::uint16_t port,
         int socktype = SOCK_STREAM) {
   addrinfo hints{};
@@ -49,20 +50,22 @@ resolve(const std::string &host, std::uint16_t port,
   std::string service = std::to_string(port);
   if (int rc = ::getaddrinfo(host.c_str(), service.c_str(), &hints, &res)) {
     if (rc == EAI_SYSTEM)
-      return std::unexpected(std::error_code(errno, std::system_category()));
-    return std::unexpected(std::error_code(rc, detail::gai_category()));
+      return detail::last_error();
+    return fail(std::error_code(rc, detail::gai_category()));
   }
   // Freed on every way out, a throwing push_back included.
   std::unique_ptr<addrinfo, void (*)(addrinfo *)> list(res, ::freeaddrinfo);
-  std::vector<sockaddr_storage> out;
+  std::vector<address> out;
   for (const addrinfo *p = list.get(); p; p = p->ai_next) {
-    if (p->ai_addrlen > sizeof(sockaddr_storage))
+    if (p->ai_addrlen > sizeof(sockaddr_storage) ||
+        (p->ai_family != AF_INET && p->ai_family != AF_INET6))
       continue;
     sockaddr_storage ss{};
     std::memcpy(&ss, p->ai_addr, p->ai_addrlen);
-    out.push_back(ss);
+    out.push_back(detail::address_access::from(ss, p->ai_addrlen));
   }
   return out;
 }
 
 } // namespace safe
+#endif

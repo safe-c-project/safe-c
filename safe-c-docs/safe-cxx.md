@@ -88,7 +88,7 @@ in an `__unsafe` function they stay warnings.
 | Stepping a map, set, list or deque iterator by hand | `at()`, `contains()`, range-for, a standard algorithm |
 | An iterator range other than `X.begin(), X.end()` | the `std::ranges` form with the whole container, or `std::span(v).subspan(i, n)` |
 | A class of our own given to a library function (`std::ranges::sort(s)`), unless each of its `begin`, `end`, `size`, `data` (and `c`, `r`, `s` forms, `empty`) is `return v_.begin();` on one standard container field, with no base, friend or free function of those names | pass the container member it ranges over |
-| `*p` or `p->` on a local `std::unique_ptr`, `std::shared_ptr` or `std::optional` that may be null, or a local `std::expected` that may hold an error (one from a call, `std::unexpected`, or an unchecked copy) | check it first (`if (e)`, `if (!e) return ...;`, `e.has_value()`), or `e.value()`, which throws on an error |
+| `*p` or `p->` on a local `std::unique_ptr`, `std::shared_ptr` or `std::optional` that may be null, or a local `std::expected` or `safe::result` that may hold an error (one from a call, `std::unexpected` or `safe::fail`, or an unchecked copy) | check it first (`if (e)`, `if (!e) return ...;`, `e.has_value()`), or `e.value()`, which throws on an error |
 | Mutable globals and statics, except a `thread_local` number or enum defined in the file; C varargs, coroutines, `std::exit` | a parameter, a variadic template, returning from `main` or `std::_Exit` |
 | Changing `argv`, `argc` or `argv[i]`, calling `main` | copy what you need into a `std::string` or a local variable |
 | A raw pointer and a length given to a library function (`read(fd, p, n)`), except `x.data(), x.size()` of one buffer (below) | a container's `data()` and `size()` in the same call |
@@ -168,6 +168,11 @@ outlive its loop iteration.
 for (const auto &e : std::filesystem::directory_iterator(dir))
   names.push_back(e.path().filename().string());
 ```
+
+The C shapes in this section are accepted so existing code ports as it is. In new code prefer the
+[safe-cxx-std](#support-headers-safe-cxx-std) wrappers (`safe::send(fd, buf)`, `safe::bind(fd, addr)`,
+`safe::poll(entries, timeout)` ...): they take a `safe::unique_fd`, a buffer and a `safe::address`, so no
+descriptor number, pointer or length appears in checked code.
 
 **Raw bytes.** A function that takes a pointer and a length (`read`, `write`, `recv`, `send`, a stream's `read`,
 `write`, `readsome`, `get`, `getline`) accepts exactly `x.data(), x.size()` of one `std::vector`, `std::array`,
@@ -354,18 +359,40 @@ Namespaces:
 ## Support headers: safe-cxx-std
 
 For a few things real programs need, the standard library offers only a raw int or a raw pointer. The headers in
-[safe-cxx-std](../safe-cxx-std) wrap them, so the code that uses them stays checked. They are plain C++23 (they build
-with any clang++ or g++), and `safec++` passes their directory as `-isystem`, so their bodies are trusted like the
+[safe-cxx-std](../safe-cxx-std) wrap them, so the code that uses them stays checked. They are plain C++17 (they build
+with any clang++ or g++ at C++17, 20 or 23), and `safec++` passes their directory as `-isystem`, so their bodies are trusted like the
 standard library's and need review like an `__unsafe` member. Checked code may call only what they vouch for: a method
 of a `[[gsl::Owner]]` class, and a function marked `__unsafe` where it is declared (an `__unsafe` declaration in a
-system header counts as vouched, as it does in a checked file). Pass `-std=c++23`: they return `std::expected`.
+system header counts as vouched, as it does in a checked file). Results are `safe::result<T>`: under C++23 an alias of
+`std::expected<T, std::error_code>`, before it a class with the same subset of its API, so the same code builds at
+every standard. `-fsafe-cxx` accepts `-std=c++17` and later.
 
 | Header | What | Why |
 |---|---|---|
-| `<safe/fd.hpp>` (POSIX) | `safe::unique_fd`: owns a descriptor, move-only, closes it once in its destructor; `get()` returns `const int &` that borrows the object (a reference kept across a move, `reset()` or the end of the object is refused), `reset()`, `release()`. Made only by `safe::socket`, `safe::open` and `safe::accept(listener)` or `accept(listener, addr, len)`, which return `std::expected<unique_fd, std::error_code>`; `safe::bind` and `safe::connect` take a `sockaddr_storage` | `close(int)` is refused: a descriptor number outlives its close in every copy, and the next `open` reuses it. A `unique_fd` may move to another thread |
-| `<safe/net.hpp>` (POSIX) | `safe::resolve(host, port)` returns `std::expected<std::vector<sockaddr_storage>, std::error_code>` | `getaddrinfo` hands back a linked list of raw pointers to free with `freeaddrinfo`; the header walks it |
-| `<safe/parse.hpp>` | `safe::parse<T>(std::string_view)` for integers and floating point returns `std::expected<T, std::errc>`; `"12abc"`, `" 1"` and `""` are `invalid_argument`, too big is `result_out_of_range` | `std::stoi` throws and stops at the first bad character (`"12abc"` is 12); `std::from_chars` takes a pointer range checked code cannot form |
+| `<safe/result.hpp>` | `safe::result<T>`: `explicit operator bool`, `has_value()`, `*r`, `r->`, `value()` (throws `std::system_error`), `error()` (a `std::error_code`), `value_or(v)`; made from a `T` or from `safe::fail(ec)` / `safe::fail(std::errc)`. `result<void>` for calls that return nothing | `std::expected` is C++23 only. `*r` and `r->` on a local that may hold an error are refused as for `std::expected`; before C++23 they also stop the program on an error (an unchecked temporary), as hardened libc++ does |
+| `<safe/address.hpp>` (POSIX) | `safe::address`: a `sockaddr_storage` and its length, by value. `address::parse(ip, port)` for numeric IPv4 and IPv6 (anything else is `invalid_argument`), `to_string()` (`"127.0.0.1:80"`, `"[::1]:80"`), `family()`, `port()`, `==` | The socket calls take a `sockaddr *` and a length that must agree; the address keeps them together and only the headers pass them to the kernel |
+| `<safe/fd.hpp>` (POSIX) | `safe::unique_fd`: owns a descriptor, move-only, closes it once in its destructor; `reset()`, `release()`, and `get()` for a C call no wrapper covers (a `const int &` that borrows the object). Made only by `safe::socket(domain, type)`, `safe::open(path, flags)` and `safe::accept(listener)`, which returns `result<std::pair<unique_fd, address>>`. On a `unique_fd`: `bind(fd, addr)`, `connect(fd, addr)`, `listen(fd, backlog)`, `peer_address(fd)`, `local_address(fd)`, `set_nonblocking(fd, on)`, `set_timeout(fd, recv, send)` (`std::chrono::milliseconds`), `set_reuse_address(fd, on)`; `send` and `write` take a `std::string_view`, `std::string`, `std::vector<char>` or a string literal, `recv` and `read` a `std::string &` or `std::vector<char> &` (from C++20 also a `std::span`), all returning `result<std::size_t>` and retrying on `EINTR` (a nonblocking call with nothing to do is `resource_unavailable_try_again`). `safe::poll(entries, timeout)` takes a `std::vector` or `std::array` (or `std::span`) of `safe::pollfd_entry(fd, events)` and returns each entry's `revents`; `safe::ignore_sigpipe()` | `close(int)` is refused: a descriptor number outlives its close in every copy, and the next `open` reuses it. A `pollfd_entry` borrows its `unique_fd`, so moving or ending the descriptor while an entry is still polled is refused. A `unique_fd` may move to another thread |
+| `<safe/net.hpp>` (POSIX) | `safe::resolve(host, port)` returns `result<std::vector<safe::address>>` | `getaddrinfo` hands back a linked list of raw pointers to free with `freeaddrinfo`; the header walks it |
+| `<safe/parse.hpp>` | `safe::parse<T>(std::string_view)` for integers and floating point returns `result<T>`; `"12abc"`, `" 1"` and `""` are `invalid_argument`, too big is `result_out_of_range` (compare `error()` with a `std::errc`) | `std::stoi` throws and stops at the first bad character (`"12abc"` is 12); `std::from_chars` takes a pointer range checked code cannot form |
 | `<safe/guarded.hpp>` | `safe::guarded<T>`: a mutex that owns its data (Rust's `Mutex<T>`). `lock()` returns a `safe::guard<T>`; `get()` or `*` on the guard gives the `T &` | A monitor class has to be written per type; this one holds any `T` |
+
+A TCP echo with no descriptor number, pointer or length in it:
+
+```cpp
+auto server = safe::socket(AF_INET, SOCK_STREAM).value();
+safe::bind(server, safe::address::parse("127.0.0.1", 0).value()).value();
+safe::listen(server).value();
+auto [conn, peer] = safe::accept(server).value();
+std::vector<char> buf(4096);
+if (auto n = safe::recv(conn, buf); n && *n > 0) {
+  buf.resize(*n);
+  safe::send(conn, buf).value();
+}
+```
+
+`poll` takes the entries by const reference and returns their `revents`: a container of entries that borrow their
+descriptors may not be passed to be changed.
+
 
 `guarded<T>` is checked with the lifetime machinery already described, and no callback is needed:
 

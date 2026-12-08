@@ -21,7 +21,7 @@ root=$(cd "$(dirname "$self")/.." && pwd)
 
 # safe-cxx-std (<safe/fd.hpp> ...): a system header set, so its __unsafe
 # internals are trusted like the standard library and checked code may call
-# what it vouches for. Its headers need -std=c++23 (std::expected).
+# what it vouches for. Its headers need C++17 or later.
 std=
 [ -d "$root/share/safe-cxx-std" ] && std="-isystem $root/share/safe-cxx-std"
 
