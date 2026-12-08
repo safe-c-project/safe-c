@@ -11,23 +11,21 @@
 
 **Status:** alpha, ready for testing
 
+*Note: This project is very different from [Fil-C](https://fil-c.org). [Learn more](#compared-to-fil-c).*
+
 <p align="center">
   <img src="safe-c-docs/assets/error-c.svg" alt="safecc rejects reading score after free(score); clang -Wall -Wextra gives no warning" width="640">
   <br>
   <img src="safe-c-docs/assets/error-cxx.svg" alt="safec++ rejects using a reference into a vector after push_back; clang++ -Wall -Wextra gives no warning" width="640">
 </p>
 
-**Not Fil-C.** [Fil-C](https://fil-c.org) makes C and C++ memory safe at run time, with a garbage collector and
-performance overhead. Safe C/C++ does it at compile time, with no garbage collector: only bounds are checked at run
-time, as in Rust.
-
 **Features**
-* ✅ Guaranteed safety
-* ✅ Incremental adoption
-* ✅ Static analysis only mode, so you can use your same toolchain
-* ✅ ABI compatible with existing C and C++ code (for C++, with the same libc++ settings)
-* ✅ Zero runtime overhead for ownership, lifetimes, null and data races; bounds are checked at run time, and a hot
-  function can opt out
+* ✅ Memory safety guaranteed at compile time, on by default
+* ✅ Unsafe code is marked and searchable (`__unsafe`)
+* ✅ Incremental adoption, one file at a time
+* ✅ Static analysis only mode, so you can use your existing toolchain
+* ✅ ABI compatible with existing C and C++ code ([details](#adopting))
+* ✅ No runtime cost for ownership, lifetimes, null or data races; bounds are checked at run time, as in Rust
 
 **User Feedback**
 
