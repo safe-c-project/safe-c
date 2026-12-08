@@ -1126,8 +1126,9 @@ static bool isRawTrustedStatic(const VarDecl *VD) {
 // not the standard library's), which at exit may read statics already
 // destroyed.
 // What a static may hold: a trivially destructible value, or a string or
-// library container of those. Anything else (a smart pointer, tuple,
-// variant, deleter, a class of our own) can run user code when statics are
+// library container of those, or a class with a compiler-written destructor
+// made of those. Anything else (a smart pointer, tuple, variant, deleter, a
+// class with a destructor of its own) can run user code when statics are
 // destroyed, through dispatch the checker cannot follow.
 static bool isPlainStaticType(QualType T, unsigned Depth = 0) {
   if (Depth > 8)
@@ -1144,7 +1145,23 @@ static bool isPlainStaticType(QualType T, unsigned Depth = 0) {
       "pair",          "allocator", "char_traits", "less",
       "greater",       "hash",      "equal_to"};
   StringRef N = stdRecordName(T);
-  if (N.empty() || !Containers.contains(N))
+  // A class of our own whose destructor the compiler writes and that has no
+  // virtual dispatch only destroys its bases and fields, so it runs user code
+  // exactly when one of those does (#145).
+  if (N.empty()) {
+    const auto *RD = T->getAsCXXRecordDecl();
+    if (!RD || !RD->hasDefinition() || inStd(RD) || RD->isPolymorphic() ||
+        RD->isUnion() || RD->hasUserDeclaredDestructor())
+      return false;
+    for (const CXXBaseSpecifier &B : RD->bases())
+      if (B.isVirtual() || !isPlainStaticType(B.getType(), Depth + 1))
+        return false;
+    for (const FieldDecl *F : RD->fields())
+      if (!isPlainStaticType(F->getType(), Depth + 1))
+        return false;
+    return true;
+  }
+  if (!Containers.contains(N))
     return false;
   if (const auto *CTSD =
           dyn_cast<ClassTemplateSpecializationDecl>(T->getAsCXXRecordDecl()))
