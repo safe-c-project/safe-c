@@ -1955,9 +1955,18 @@ static bool isAllowedLibraryFunctionName(StringRef N) {
       "log", "log2", "log10", "sin", "cos", "tan", "asin", "acos", "atan",
       "atan2", "sinh", "cosh", "tanh", "hypot", "floor", "ceil", "round",
       "lround", "llround", "trunc", "fmod", "remainder", "fmin", "fmax",
-      "copysign", "isnan", "isinf", "isfinite", "signbit", "isalpha", "isdigit",
+      "copysign", "nextafter", "nexttoward", "fma", "ldexp", "isnan", "isinf",
+      "isfinite", "signbit", "isalpha", "isdigit",
       "isalnum", "isspace", "isupper", "islower", "isxdigit", "ispunct",
       "isprint", "iscntrl", "toupper", "tolower",
+      // <complex>: values in, values out. Not polar: it is undefined for a
+      // negative or NaN radius.
+      "conj", "arg", "norm", "proj",
+      // <bit> on unsigned integers, defined for every value. Not bit_ceil
+      // (undefined when the result does not fit) or bit_cast (it can make an
+      // invalid bool, enum or pointer).
+      "has_single_bit", "popcount", "countl_zero", "countr_zero", "countl_one",
+      "countr_one", "bit_width", "bit_floor", "rotl", "rotr",
       // C library, on c_str() and literals only (checked separately)
       "printf", "fprintf", "puts", "putchar", "fputs", "strlen", "strcmp",
       "strtol", "strtoll", "strtoul", "strtoull", "strtod", "strtof", "atoi",
