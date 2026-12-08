@@ -61,7 +61,7 @@ void wrong_maker(void) {
 //--- body.c
 #include <frame.h>
 // The checker does not yet prove a body leaves '*p' null.
-void mine(struct frame *_Owned _Nullable *_Empties p) {} // expected-error {{an '_Empties' owner out parameter is not yet checked in a function body}}
+void mine(struct frame *_Owned _Nullable *_Empties p) {} // expected-error {{an '_Empties' owner out parameter is not checked in a function body}}
 
 //--- wide.c
 #include "contract.h"

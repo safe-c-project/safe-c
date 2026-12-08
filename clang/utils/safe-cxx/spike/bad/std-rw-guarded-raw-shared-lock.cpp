@@ -1,7 +1,6 @@
 // expect: std::shared_mutex is not allowed in Safe C++
-// A reader lock does not stop a method from writing a field under it, and
-// other readers hold it at the same time: a data race (#180). Share data
-// behind one exclusive lock instead (safe::guarded<T> or a monitor class).
+// A raw reader lock does not stop a method from writing a field under it
+// (#180): safe::rw_guarded<T> hands readers only const T&.
 #include <mutex>
 #include <shared_mutex>
 

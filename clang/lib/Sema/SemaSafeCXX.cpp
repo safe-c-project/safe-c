@@ -1082,7 +1082,7 @@ static bool isMutableBorrowRef(QualType T) {
 struct DisallowedStd {
   StringRef Text;
   bool IsName = false;
-  StringRef Fix = "it is not on the Safe C++ library list yet";
+  StringRef Fix = "it is not on the Safe C++ library list";
   explicit operator bool() const { return !Text.empty(); }
 };
 
@@ -2025,6 +2025,16 @@ static bool isAllowedStdType(StringRef N) {
 }
 
 static void banStdType(Sema &S, SourceLocation Loc, const DisallowedStd &D) {
+  // A reader lock does not stop a method from writing what other readers
+  // read; safe::rw_guarded hands readers only a const reference.
+  if (D.IsName && (D.Text == "shared_mutex" || D.Text == "shared_lock" ||
+                   D.Text == "shared_timed_mutex")) {
+    ban(S, Loc, ("std::" + D.Text).str(),
+        "a method holding a reader lock could still write what other readers "
+        "read; use safe::rw_guarded<T> from <safe/rw_guarded.hpp> (or "
+        "safe::guarded<T>)");
+    return;
+  }
   ban(S, Loc, D.IsName ? ("std::" + D.Text).str() : D.Text.str(), D.Fix);
 }
 
@@ -4482,15 +4492,28 @@ public:
             FD->getName() == "__builtin_assume" ||
             FD->getName() == "__builtin_unreachable"))
         ban(S, Loc, ("'" + FD->getNameAsString() + "'").c_str(),
-            "it is not on the Safe C++ library list yet; use a listed "
+            "it is not on the Safe C++ library list; use a listed "
             "alternative (std::countl_zero, a container)");
       return;
     }
     if (!isTrusted(S, FD->getLocation()))
       return;
     if (!isAllowedLibraryCall(FD)) {
+      // A constructor has no identifier: name it by its class.
+      const auto *Ctor = dyn_cast<CXXConstructorDecl>(FD);
+      const NamedDecl *Named = Ctor ? cast<NamedDecl>(Ctor->getParent()) : FD;
+      if (Named->getIdentifier() &&
+          llvm::is_contained({"shared_lock", "shared_mutex", "lock_shared",
+                              "shared_timed_mutex"},
+                             Named->getName())) {
+        ban(S, Loc, ("'" + FD->getNameAsString() + "'").c_str(),
+            "a method holding a reader lock could still write what other "
+            "readers read; use safe::rw_guarded<T> from <safe/rw_guarded.hpp> "
+            "(or safe::guarded<T>)");
+        return;
+      }
       ban(S, Loc, ("'" + FD->getNameAsString() + "'").c_str(),
-          "it is not on the Safe C++ library list yet; use a listed "
+          "it is not on the Safe C++ library list; use a listed "
           "alternative, or call it from a file that is not Safe C++");
       return;
     }
