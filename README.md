@@ -17,7 +17,7 @@ checked pointers. Safe C does it at compile time, with no runtime. Fil-C's creat
 > **Prior work.** Sean Baxter and Christian Mazakas's [Safe C++ proposal (P3390)](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2024/p3390r0.html),
 > built in the [Circle](https://www.circle-lang.org/) compiler, showed that a borrow checker for C++ can work and set the
 > bar this project measures its C++ side against. `-fsafe-cxx` takes a different route: plain C++, stock libc++, no new
-> syntax. [How the two compare](safe-c-docs/vs-circle.md), including on Circle's own examples.
+> syntax. [How the two compare](https://github.com/safe-c-project/safecpp-comparison), including on Circle's own examples.
 
 - **[Two compilers, one guarantee](#two-compilers-one-guarantee)**
 - **[Write this, not that](#write-this-not-that)**: common memory bugs in C and C++, the error each one gets, and the fix.
@@ -372,7 +372,7 @@ maintain: the mistakes are reported where you write them, with no collector or r
   [safecpp.org](https://safecpp.org/), implemented in [Circle](https://www.circle-lang.org/)) came first and owns the
   name. It makes C++ safe by adding to it: borrows (`T^`), lifetime parameters, relocation, `choice`/`match` and a new
   standard library. `-fsafe-cxx` goes the other way: plain C++ only, rejecting what it cannot check.
-  [Addition by addition](safe-c-docs/vs-circle.md).
+  [Addition by addition](https://github.com/safe-c-project/safecpp-comparison).
 - **Profiles** (Stroustrup, Sutter) keep all of C++ and warn where they can. `-fsafe-cxx` keeps a subset and
   guarantees it.
 - **Clang's lifetime analysis** (Google) is the engine under the Safe C++ borrow checker; Safe C++ runs it in a strict
@@ -555,7 +555,7 @@ Safe C:
 Safe C++:
 
 - [Safe C++ guide](safe-c-docs/safe-cxx.md): the model, what is refused and what to write instead, and how to report a memory safety bug
-- [Safe C++ and Circle](safe-c-docs/vs-circle.md): each addition in Sean Baxter's Safe C++ proposal, what `-fsafe-cxx`
+- [Safe C++ and Circle](https://github.com/safe-c-project/safecpp-comparison): each addition in Sean Baxter's Safe C++ proposal, what `-fsafe-cxx`
   does instead, and every example from his work run under both
 - Ports: [json11](clang/utils/safe-cxx/ports/json11), [argparse](clang/utils/safe-cxx/ports/argparse)
 
