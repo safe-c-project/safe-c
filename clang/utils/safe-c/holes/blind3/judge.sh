@@ -18,7 +18,7 @@ for f in "$@"; do b=$(basename "$f")
  if [ $r != 0 ]; then grep -qE "Assertion|PLEASE submit|UNREACHABLE" $t/e && echo "CRASH $b" || echo "REJECT $b: $(grep -m1 error: $t/e | sed 's/.*error: //' | cut -c1-150)"; continue; fi
  $C -fsafe-c -w -O2 "${X[@]}" -I"$R/safe-c-std" "$f" -o $t/s2 2>/dev/null; run $t/s; x=$?; run $t/s2; y=$?
  /usr/bin/clang "${REF[@]}" "${X[@]}" -I"$R/safe-c-std" -include "$R/safe-c-std/safec.h" "$f" -o $t/a 2>$t/e2 || { echo "NOASAN $b: $(grep -m1 error: $t/e2 | cut -c1-120)"; continue; }
- k=$(perl -e 'alarm 20; exec @ARGV' $t/a 2>&1 </dev/null | grep -am1 -oE "AddressSanitizer: [a-zA-Z-]+|runtime error: [a-z A-Z-]+")
+ k=$(perl -e 'alarm 20; exec @ARGV' $t/a 2>&1 </dev/null | grep -am1 -oE "AddressSanitizer: [a-zA-Z-]+|runtime error: [a-z A-Z0-9.+-]+")
  # The order of evaluation in the Safe C build is its own: catch what ASan on the plain build cannot.
  if [ -z "$k" ] && [ -e /usr/lib/libgmalloc.dylib ]; then for e in s s2; do perl -e 'alarm 20; exec @ARGV' /usr/bin/env DYLD_INSERT_LIBRARIES=/usr/lib/libgmalloc.dylib $t/$e </dev/null >/dev/null 2>&1; [ $? = 139 ] && k="guard malloc"; done; fi
  if [ -z "$k" ]; then echo "ACCEPT-OK $b O0=$x O2=$y"; elif trapped $x $t/s.err && trapped $y $t/s2.err; then echo "STOPPED $b: $k"; else echo "HOLE $b: $k O0=$x O2=$y"; fi; done

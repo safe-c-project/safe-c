@@ -128,7 +128,7 @@ async function asan(name: string): Promise<string> {
   if ((await b.exited) !== 0) return "";
   const r = Bun.spawn(["perl", "-e", "alarm 20; exec @ARGV", exe], { env: { ...process.env, ASAN_OPTIONS: "detect_leaks=0:symbolize=0:allocator_may_return_null=1" }, stdin: "ignore", stdout: "ignore", stderr: "pipe" });
   const err = await new Response(r.stderr).text();
-  const k = (err.match(/AddressSanitizer: [a-zA-Z-]+|runtime error: [a-z A-Z-]+/) ?? [""])[0];
+  const k = (err.match(/AddressSanitizer: [a-zA-Z-]+|runtime error: [a-z A-Z0-9.+-]+/) ?? [""])[0];
   return k && !(await safeCBuildSafe(name)) ? k : "";
 }
 // Safe C stops some memory errors at run time instead of compile time (a bounds or null trap). Such a program is not a hole
