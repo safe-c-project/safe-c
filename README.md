@@ -1,6 +1,6 @@
 <p align="center">
   <img src="safe-c-docs/assets/logo-c.svg" alt="Safe C" width="96">
-  <img src="safe-c-docs/assets/logo-cxx.svg" alt="Safe C++" width="144">
+  <img src="safe-c-docs/assets/logo-cxx.svg" alt="Safe C++" width="96">
 </p>
 
 # Safe C and Safe C++
@@ -20,8 +20,7 @@
 **Goal:** if `safecc` or `safec++` compiles it, it is as safe as safe Rust: no use after free, double free,
 out-of-bounds access, null dereference or data race. It runs, or it stops with a panic message before memory goes wrong.
 
-**Status:** alpha software, ready for testing. `safecc` and `safec++` ship in the release packages and in Homebrew
-([status](safe-c-docs/status.md)).
+**Status:** alpha, ready for testing
 
 **Not Fil-C.** [Fil-C](https://fil-c.org) makes C and C++ memory safe at run time, with a garbage collector and
 checked pointers. Safe C does it at compile time, with no runtime. [How they differ](#compared-to-fil-c).
