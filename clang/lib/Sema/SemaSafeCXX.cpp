@@ -2081,6 +2081,25 @@ static bool isListedCFunction(const FunctionDecl *FD) {
          isAllowedLibraryFunctionName(FD->getName());
 }
 
+// C functions a C++ header may declare at global scope without C linkage:
+// libc++'s <math.h> and <stdlib.h> overloads (::abs(long), ::sqrt(float)) and
+// the inline byte swaps htons expands to.
+static bool isCNumericOverloadName(StringRef N) {
+  // clang-format off
+  static const llvm::StringSet<> Names = {
+      "abs", "labs", "llabs", "fabs", "sqrt", "cbrt", "pow", "exp", "exp2",
+      "log", "log2", "log10", "sin", "cos", "tan", "asin", "acos", "atan",
+      "atan2", "sinh", "cosh", "tanh", "hypot", "floor", "ceil", "round",
+      "lround", "llround", "trunc", "fmod", "remainder", "fmin", "fmax",
+      "copysign", "nextafter", "nexttoward", "fma", "ldexp", "isnan", "isinf",
+      "isfinite", "signbit", "isalpha", "isdigit", "isalnum", "isspace",
+      "isupper", "islower", "isxdigit", "ispunct", "isprint", "iscntrl",
+      "toupper", "tolower", "_OSSwapInt16", "_OSSwapInt32", "__bswap_16",
+      "__bswap_32", "__uint16_identity", "__uint32_identity"};
+  // clang-format on
+  return Names.contains(N) && isAllowedLibraryFunctionName(N);
+}
+
 namespace {
 class BanVisitor : public RecursiveASTVisitor<BanVisitor> {
   Sema &S;
@@ -3986,7 +4005,21 @@ public:
     if (const auto *MD = dyn_cast<CXXMethodDecl>(FD))
       return isSystemVouchedClass(MD->getParent()) ||
              lifetimes::isSafeCXXTrustedClass(MD->getParent());
-    return FD->getDeclContext()->getRedeclContext()->isTranslationUnit();
+    // At global scope only the C library: a function with C linkage, or one
+    // of libc++'s numeric overloads of a C function (::abs(long)), numbers in
+    // and out. Any header can declare a global 'get' or operator~.
+    if (!FD->getDeclContext()->getRedeclContext()->isTranslationUnit())
+      return false;
+    if (FD->isExternC())
+      return true;
+    auto Number = [](QualType T) {
+      return T->isArithmeticType() && !T->isEnumeralType();
+    };
+    return FD->getIdentifier() && isCNumericOverloadName(FD->getName()) &&
+           Number(FD->getReturnType()) &&
+           llvm::all_of(FD->parameters(), [&](const ParmVarDecl *P) {
+             return Number(P->getType());
+           });
   }
 
   bool isAllowedLibraryCall(const FunctionDecl *FD) {
