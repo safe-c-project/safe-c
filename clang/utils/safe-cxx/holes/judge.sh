@@ -11,8 +11,9 @@ H=$(cd "$(dirname "$0")" && pwd); R=$(cd "$H/../../../.." && pwd); C=${CXX_SAFEC
 # from the environment, not the program, since a program could use them to hide its code in a system header).
 read -ra X <<< "${JUDGE_FLAGS:-}"
 F=(-std=c++20 -w -isysroot "$SDKROOT" -isystem "$SDKROOT/usr/include/c++/v1" "${X[@]}")
-# Signed overflow wraps in Safe C++ (-fwrapv, as in Safe C and Rust release builds), so the reference does not report it.
-REF=(-std=c++20 -w -g -O0 -fsanitize=address,undefined -fno-sanitize=signed-integer-overflow -fno-sanitize-recover=all "${X[@]}")
+# Signed overflow wraps in Safe C++ (-fwrapv, as in Safe C and Rust release builds), and a float to integer conversion
+# saturates (fptosi.sat, as Rust's `as`) at every optimization level, so the reference reports neither.
+REF=(-std=c++20 -w -g -O0 -fsanitize=address,undefined -fno-sanitize=signed-integer-overflow,float-cast-overflow -fno-sanitize-recover=all "${X[@]}")
 run() { ( perl -e 'alarm 10; exec @ARGV' "$1" </dev/null >/dev/null 2>"$1.err" ) 2>/dev/null; }
 for f in "$@"; do b=$(basename "$f")
  # signal(SIGPIPE, SIG_IGN); is allowed (#147): a write to a closed socket returns EPIPE instead of killing the program.
