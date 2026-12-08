@@ -1,4 +1,4 @@
-// expect: raw pointer passed to unchecked library function 'inet_pton'; only a string lite
+// expect: raw pointer passed to 'inet_pton' is not allowed in Safe C++
 // inet_pton writes 4 raw bytes over a unique_ptr field, which is then freed.
 #include <arpa/inet.h>
 #include <memory>

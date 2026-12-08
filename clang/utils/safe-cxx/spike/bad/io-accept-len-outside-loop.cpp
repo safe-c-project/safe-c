@@ -1,4 +1,4 @@
-// expect: raw pointer passed to unchecked library function 'accept'
+// expect: raw pointer passed to 'accept' is not allowed in Safe C++
 // accept stores the peer's full address length in len; an IPv6 peer's (28) is
 // more than a sockaddr_in holds, and the next accept writes that many bytes.
 #include <netinet/in.h>

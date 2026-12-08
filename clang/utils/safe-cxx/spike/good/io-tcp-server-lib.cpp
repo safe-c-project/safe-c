@@ -1,17 +1,12 @@
 // What a server needs beyond a round trip: a non-blocking connect finished with
-// poll and SO_ERROR, read timeouts, the peer's address, errno and its message,
-// stderr and flushing, and SIGPIPE ignored.
+// poll and SO_ERROR, read timeouts, the peer's address, error codes and their messages,
+// stderr and flushing, and SIGPIPE ignored, all through the safe:: calls.
 // run:
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <netinet/in.h>
 #include <poll.h>
-#include <signal.h>
 #include <sys/socket.h>
-#include <sys/time.h>
-#include <unistd.h>
 #include <array>
 #include <cerrno>
+#include <chrono>
 #include <cstdio>
 #include <print>
 #include <string>
@@ -19,83 +14,74 @@
 #include <vector>
 #include <safe/fd.hpp>
 
-std::string peer_ip(int fd) {
-  sockaddr_in peer{};
-  socklen_t len = sizeof peer;
-  if (getpeername(fd, reinterpret_cast<sockaddr *>(&peer), &len) != 0)
+std::string peer_ip(const safe::unique_fd &fd) {
+  auto peer = safe::peer_address(fd);
+  if (!peer)
     return "?";
-  std::string ip(INET_ADDRSTRLEN, '\0');
-  if (inet_ntop(AF_INET, &peer.sin_addr, ip.data(), ip.size()) == nullptr)
-    return "?";
-  ip.resize(ip.find('\0'));
-  return ip;
+  std::string s = peer->to_string();
+  return s.substr(0, s.rfind(':'));
 }
 
 int main() {
-  signal(SIGPIPE, SIG_IGN);
+  safe::ignore_sigpipe();
   safe::unique_fd server = safe::socket(AF_INET, SOCK_STREAM, 0).value();
-  int one = 1;
-  setsockopt(server.get(), SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-  sockaddr_in addr{};
-  addr.sin_family = AF_INET;
-  inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+  if (!safe::set_reuse_address(server, true))
+    return 1;
+  safe::address addr;
   bool bound = false;
   for (int port = 41100; port < 41200 && !bound; ++port) {
-    addr.sin_port = htons(port);
-    bound = bind(server.get(), reinterpret_cast<sockaddr *>(&addr), sizeof addr) == 0;
+    addr = safe::address::parse("127.0.0.1", port).value();
+    bound = safe::bind(server, addr).has_value();
   }
-  if (!bound || listen(server.get(), 1) != 0)
+  if (!bound || !safe::listen(server, 1))
     return 1;
 
   // Connect without blocking, then wait for it with a deadline.
   safe::unique_fd client = safe::socket(AF_INET, SOCK_STREAM, 0).value();
-  int flags = fcntl(client.get(), F_GETFL);
-  if (fcntl(client.get(), F_SETFL, flags | O_NONBLOCK) != 0)
+  if (!safe::set_nonblocking(client, true))
     return 2;
-  if (connect(client.get(), reinterpret_cast<const sockaddr *>(&addr), sizeof addr) != 0 &&
-      errno != EINPROGRESS) {
-    std::println(stderr, "connect: {}", std::generic_category().message(errno));
+  if (auto c = safe::connect(client, addr);
+      !c && c.error() != std::errc::operation_in_progress) {
+    std::println(stderr, "connect: {}", c.error().message());
     return 3;
   }
-  std::array<pollfd, 1> fds{};
-  fds[0].fd = client.get();
-  fds[0].events = POLLOUT;
-  if (poll(fds.data(), fds.size(), 2000) != 1)
+  std::array<safe::pollfd_entry, 1> fds{safe::pollfd_entry(client, POLLOUT)};
+  auto out = safe::poll(fds, std::chrono::milliseconds(2000));
+  if (!out || (*out)[0] == 0)
     return 4;
-  int err = 0;
-  socklen_t errlen = sizeof err;
-  if (getsockopt(client.get(), SOL_SOCKET, SO_ERROR, &err, &errlen) != 0 || err != 0)
+  if (!safe::socket_error(client))
     return 5;
-  fcntl(client.get(), F_SETFL, flags);
+  if (!safe::set_nonblocking(client, false))
+    return 2;
 
-  sockaddr_in peer{};
-  socklen_t len = sizeof peer;
-  // The raw accept shape stays tested here; checked code cannot close its
-  // result (safe::accept returns a unique_fd and the peer address), so conn
-  // stays open until exit.
-  int conn = accept(server.get(), reinterpret_cast<sockaddr *>(&peer), &len);
-  if (conn < 0)
+  auto accepted = safe::accept(server);
+  if (!accepted)
     return 6;
-  std::string ip(INET_ADDRSTRLEN, '\0');
-  inet_ntop(AF_INET, &peer.sin_addr, ip.data(), ip.size());
+  safe::unique_fd conn = std::move(accepted->first);
+  std::string ip = accepted->second.to_string();
+  ip = ip.substr(0, ip.rfind(':'));
 
-  // A read that times out sets errno to EAGAIN.
-  timeval tv{0, 100000};
-  setsockopt(conn, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+  // A read that times out fails with resource_unavailable_try_again (EAGAIN).
+  if (!safe::set_timeout(conn, std::chrono::milliseconds(100),
+                         std::chrono::milliseconds(0)))
+    return 8;
   std::vector<char> buf(16);
-  errno = 0;
-  ssize_t n = recv(conn, buf.data(), buf.size(), 0);
-  bool timed_out = n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
-  std::vector<pollfd> many(1);
-  many[0].fd = conn;
-  many[0].events = POLLIN;
-  int ready = poll(many.data(), many.size(), 0);
+  auto n = safe::recv(conn, buf);
+  bool timed_out =
+      !n && n.error() == std::errc::resource_unavailable_try_again;
+  std::vector<safe::pollfd_entry> many;
+  many.push_back(safe::pollfd_entry(conn, POLLIN));
+  auto revents = safe::poll(many, std::chrono::milliseconds(0));
+  int ready = 0;
+  if (revents)
+    for (short r : *revents)
+      ready += r != 0;
 
   std::println("peer {} via getpeername {}, timed out {}, ready {}",
-               peer_ip(client.get()) == "127.0.0.1" ? "ok" : "bad", peer_ip(conn),
+               peer_ip(client) == "127.0.0.1" ? "ok" : "bad", peer_ip(conn),
                timed_out, ready);
   std::fflush(stdout);
   std::print(stderr, "{}\n", "done");
   std::fflush(stderr);
-  return timed_out && ready == 0 ? 0 : 7;
+  return timed_out && ready == 0 && ip == "127.0.0.1" ? 0 : 7;
 }

@@ -1,4 +1,4 @@
-// expect: raw pointer passed to unchecked library function 'poll'
+// expect: raw pointer passed to 'poll' is not allowed in Safe C++
 // One pollfd more than the vector holds.
 #include <poll.h>
 #include <vector>

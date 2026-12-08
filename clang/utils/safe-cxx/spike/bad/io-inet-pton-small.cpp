@@ -1,4 +1,4 @@
-// expect: raw pointer passed to unchecked library function 'inet_pton'; only a string lite
+// expect: raw pointer passed to 'inet_pton' is not allowed in Safe C++
 // AF_INET6 writes 16 bytes into a 4-byte in_addr.
 #include <arpa/inet.h>
 #include <netinet/in.h>

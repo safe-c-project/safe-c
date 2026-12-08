@@ -91,7 +91,7 @@ in an `__unsafe` function they stay warnings.
 | `*p` or `p->` on a local `std::unique_ptr`, `std::shared_ptr` or `std::optional` that may be null, or a local `std::expected` or `safe::result` that may hold an error (one from a call, `std::unexpected` or `safe::fail`, or an unchecked copy) | check it first (`if (e)`, `if (!e) return ...;`, `e.has_value()`), or `e.value()`, which throws on an error |
 | Mutable globals and statics, except a `thread_local` number or enum defined in the file; C varargs, coroutines, `std::exit` | a parameter, a variadic template, returning from `main` or `std::_Exit` |
 | Changing `argv`, `argc` or `argv[i]`, calling `main` | copy what you need into a `std::string` or a local variable |
-| A raw pointer and a length given to a library function (`read(fd, p, n)`), except `x.data(), x.size()` of one buffer (below) | a container's `data()` and `size()` in the same call |
+| A raw pointer and a length given to a library function (`read(fd, p, n)`), except `x.data(), x.size()` of one buffer given to a std stream method (below); any pointer given to POSIX I/O (`send`, `recv`, `bind`, `poll` ...) | the `safe::` wrappers in `<safe/fd.hpp>`: `safe::recv(fd, buf)`; a container's `data()` and `size()` in one stream call |
 | `std::getenv` outside an `if` condition variable; `setenv`, `putenv`, `unsetenv` | `if (const char *v = std::getenv("NAME")) { ... }` |
 | A `std::filesystem::directory_iterator` other than as a range-for range | `for (const auto &e : std::filesystem::directory_iterator(dir))` |
 | A `std::function` or `std::any` holding a borrow | capture or store by value |
@@ -169,44 +169,36 @@ for (const auto &e : std::filesystem::directory_iterator(dir))
   names.push_back(e.path().filename().string());
 ```
 
-The C shapes in this section are accepted so existing code ports as it is. In new code prefer the
+**Sockets and descriptors.** POSIX I/O takes no raw pointer in checked code. Use the
 [safe-cxx-std](#support-headers-safe-cxx-std) wrappers (`safe::send(fd, buf)`, `safe::bind(fd, addr)`,
 `safe::poll(entries, timeout)` ...): they take a `safe::unique_fd`, a buffer and a `safe::address`, so no
-descriptor number, pointer or length appears in checked code.
-
-**Raw bytes.** A function that takes a pointer and a length (`read`, `write`, `recv`, `send`, a stream's `read`,
-`write`, `readsome`, `get`, `getline`) accepts exactly `x.data(), x.size()` of one `std::vector`, `std::array`,
-`std::string` or `std::span` variable `x` of bytes (`char`, `unsigned char`, `std::byte`), when no other argument has
-a side effect or names `x`. A different length, another buffer's `size()`, or a pointer kept from an earlier `data()`
-is refused.
+pointer or length appears in checked code. A pointer given to `send`, `recv`, `read`, `write`, `poll`, `bind`,
+`connect`, `accept`, `setsockopt`, `getsockopt`, `getpeername`, `getsockname`, `inet_pton` or `inet_ntop` is refused,
+and the error names the wrapper:
 
 ```cpp
 std::vector<char> buf(4096);
 ssize_t n = recv(fd, buf.data(), buf.size(), 0);
+// error: raw pointer passed to 'recv' is not allowed in Safe C++; use safe::recv from <safe/fd.hpp> instead
+auto m = safe::recv(conn, buf); // safe::result<std::size_t>
 ```
 
-**Sockets.** `socket`, `listen`, `accept(fd, nullptr, nullptr)`, `shutdown`, `htons`, `htonl`, `ntohs`,
-`ntohl`, and three address shapes on a named variable: `setsockopt(fd, level, opt, &one, sizeof one)` with an integer
-`one`; `bind` or `connect` with `reinterpret_cast<sockaddr *>(&addr), sizeof addr` where `addr` is a `sockaddr_in`,
-`sockaddr_in6`, `sockaddr_un` or `sockaddr_storage`; and `inet_pton(AF_INET, s, &addr.sin_addr)` (AF_INET6 needs a
-16-byte destination). `FILE *` and `fopen` stay refused; use the streams. `close(int)` is refused: a descriptor is a
-number any copy keeps, and after a close it names whatever `open` or `accept` reuses it for. Hold descriptors in
-`safe::unique_fd` ([safe-cxx-std](#support-headers-safe-cxx-std)), which closes once; one from a raw `socket` or `accept`
-stays open until the program exits.
+**Raw bytes.** A std stream method that takes a pointer and a length (`read`, `write`, `readsome`, `get`,
+`getline`) accepts exactly `x.data(), x.size()` of one `std::vector`, `std::array`, `std::string` or `std::span`
+variable `x` of bytes (`char`, `unsigned char`, `std::byte`), when no other argument has a side effect or names `x`.
+A different length, another buffer's `size()`, or a pointer kept from an earlier `data()` is refused.
 
-For timeouts and peers, also:
+```cpp
+std::string s(n, '\0');
+in.read(s.data(), s.size());
+```
 
-- `poll(fds.data(), fds.size(), ms)` on a `std::vector`, `std::array` or `std::span` of `pollfd`, the same shape as `read`.
-- `fcntl(fd, F_GETFL)` and `fcntl(fd, F_SETFL, flags)` only.
-- `setsockopt` with a `timeval` (`SO_RCVTIMEO`, `SO_SNDTIMEO`) as `&tv, sizeof tv`.
-- `getsockopt(fd, level, opt, &v, &len)` into an integer or `timeval` `v`.
-- `accept`, `getpeername` and `getsockname` with `reinterpret_cast<sockaddr *>(&addr), &len`.
-- `inet_ntop(AF_INET, &addr.sin_addr, ip.data(), ip.size())` (the source as for `inet_pton`, the destination as for `read`).
-
-The kernel writes at most `len` bytes and then stores the full length in `len`, which can be more than the object
-holds. So `len` must be a `socklen_t` local declared as `socklen_t len = sizeof addr;` in the block that makes the
-call, with no loop between the declaration and the call, and only read anywhere else: every run of the call then sees
-`sizeof addr`. Refused: a `len` declared outside the accept loop, set again, or used by two calls.
+**Without pointers.** `socket`, `listen`, `accept(fd, nullptr, nullptr)`, `shutdown`, `htons`, `htonl`, `ntohs`,
+`ntohl`, `fcntl(fd, F_GETFL)` and `fcntl(fd, F_SETFL, flags)` stay allowed. `FILE *` and `fopen` stay refused; use
+the streams. `close(int)` is refused: a descriptor is a number any copy keeps, and after a close it names whatever
+`open` or `accept` reuses it for. Hold descriptors in `safe::unique_fd`
+([safe-cxx-std](#support-headers-safe-cxx-std)), which closes once; one from a raw `socket` stays open until the
+program exits.
 
 `signal(SIGPIPE, SIG_IGN);` as a statement, and no other `signal` (a handler runs in the middle of any code).
 `errno` may be read and set, and `std::generic_category().message(e)` or `std::system_category().message(e)` gives its
@@ -371,7 +363,7 @@ every standard. `-fsafe-cxx` accepts `-std=c++17` and later.
 |---|---|---|
 | `<safe/result.hpp>` | `safe::result<T>`: `explicit operator bool`, `has_value()`, `*r`, `r->`, `value()` (throws `std::system_error`), `error()` (a `std::error_code`), `value_or(v)`; made from a `T` or from `safe::fail(ec)` / `safe::fail(std::errc)`. `result<void>` for calls that return nothing | `std::expected` is C++23 only. `*r` and `r->` on a local that may hold an error are refused as for `std::expected`; before C++23 they also stop the program on an error (an unchecked temporary), as hardened libc++ does |
 | `<safe/address.hpp>` (POSIX) | `safe::address`: a `sockaddr_storage` and its length, by value. `address::parse(ip, port)` for numeric IPv4 and IPv6 (anything else is `invalid_argument`), `to_string()` (`"127.0.0.1:80"`, `"[::1]:80"`), `family()`, `port()`, `==` | The socket calls take a `sockaddr *` and a length that must agree; the address keeps them together and only the headers pass them to the kernel |
-| `<safe/fd.hpp>` (POSIX) | `safe::unique_fd`: owns a descriptor, move-only, closes it once in its destructor; `reset()`, `release()`, and `get()` for a C call no wrapper covers (a `const int &` that borrows the object). Made only by `safe::socket(domain, type)`, `safe::open(path, flags)` and `safe::accept(listener)`, which returns `result<std::pair<unique_fd, address>>`. On a `unique_fd`: `bind(fd, addr)`, `connect(fd, addr)`, `listen(fd, backlog)`, `peer_address(fd)`, `local_address(fd)`, `set_nonblocking(fd, on)`, `set_timeout(fd, recv, send)` (`std::chrono::milliseconds`), `set_reuse_address(fd, on)`; `send` and `write` take a `std::string_view`, `std::string`, `std::vector<char>` or a string literal, `recv` and `read` a `std::string &` or `std::vector<char> &` (from C++20 also a `std::span`), all returning `result<std::size_t>` and retrying on `EINTR` (a nonblocking call with nothing to do is `resource_unavailable_try_again`). `safe::poll(entries, timeout)` takes a `std::vector` or `std::array` (or `std::span`) of `safe::pollfd_entry(fd, events)` and returns each entry's `revents`; `safe::ignore_sigpipe()` | `close(int)` is refused: a descriptor number outlives its close in every copy, and the next `open` reuses it. A `pollfd_entry` borrows its `unique_fd`, so moving or ending the descriptor while an entry is still polled is refused. A `unique_fd` may move to another thread |
+| `<safe/fd.hpp>` (POSIX) | `safe::unique_fd`: owns a descriptor, move-only, closes it once in its destructor; `reset()`, `release()`, and `get()` for a C call no wrapper covers (a `const int &` that borrows the object). Made only by `safe::socket(domain, type)`, `safe::open(path, flags)` and `safe::accept(listener)`, which returns `result<std::pair<unique_fd, address>>`. On a `unique_fd`: `bind(fd, addr)`, `connect(fd, addr)`, `listen(fd, backlog)`, `peer_address(fd)`, `local_address(fd)`, `set_nonblocking(fd, on)`, `set_timeout(fd, recv, send)` (`std::chrono::milliseconds`), `set_reuse_address(fd, on)`, `socket_error(fd)` (`SO_ERROR`, for a nonblocking connect); `send` and `write` take a `std::string_view`, `std::string`, `std::vector<char>` or a string literal, `recv` and `read` a `std::string &` or `std::vector<char> &` (from C++20 also a `std::span`), all returning `result<std::size_t>` and retrying on `EINTR` (a nonblocking call with nothing to do is `resource_unavailable_try_again`). `safe::poll(entries, timeout)` takes a `std::vector` or `std::array` (or `std::span`) of `safe::pollfd_entry(fd, events)` and returns each entry's `revents`; `safe::ignore_sigpipe()` | `close(int)` is refused: a descriptor number outlives its close in every copy, and the next `open` reuses it. A `pollfd_entry` borrows its `unique_fd`, so moving or ending the descriptor while an entry is still polled is refused. A `unique_fd` may move to another thread |
 | `<safe/net.hpp>` (POSIX) | `safe::resolve(host, port)` returns `result<std::vector<safe::address>>` | `getaddrinfo` hands back a linked list of raw pointers to free with `freeaddrinfo`; the header walks it |
 | `<safe/parse.hpp>` | `safe::parse<T>(std::string_view)` for integers and floating point returns `result<T>`; `"12abc"`, `" 1"` and `""` are `invalid_argument`, too big is `result_out_of_range` (compare `error()` with a `std::errc`) | `std::stoi` throws and stops at the first bad character (`"12abc"` is 12); `std::from_chars` takes a pointer range checked code cannot form |
 | `<safe/guarded.hpp>` | `safe::guarded<T>`: a mutex that owns its data (Rust's `Mutex<T>`). `lock()` returns a `safe::guard<T>`; `get()` or `*` on the guard gives the `T &` | A monitor class has to be written per type; this one holds any `T` |

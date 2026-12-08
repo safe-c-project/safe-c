@@ -1,4 +1,4 @@
-// expect: raw pointer passed to unchecked library function 'poll'
+// expect: raw pointer passed to 'poll' is not allowed in Safe C++
 // The count is another array's: poll reads past the one it is given.
 #include <poll.h>
 #include <array>

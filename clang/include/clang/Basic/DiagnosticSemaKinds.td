@@ -11210,6 +11210,9 @@ def err_safe_cxx_unchecked_pointer_arg : Error<
   "raw pointer passed to unchecked library function %0; only a string literal "
   "or a std::string's c_str() can be passed%select{|, and not with a length; "
   "a byte buffer goes as x.data(), x.size() of one variable x}1">;
+def err_safe_cxx_posix_pointer_arg : Error<
+  "raw pointer passed to %0 is not allowed in Safe C++; use %1 from <%2> "
+  "instead">;
 def err_lifetime_params_duplicate : Error<
   "duplicate lifetime parameter %0">;
 def err_lifetime_field_no_params : Error<

@@ -1,4 +1,4 @@
-// expect: raw pointer passed to unchecked library function 'inet_ntop'
+// expect: raw pointer passed to 'inet_ntop' is not allowed in Safe C++
 // The length is another string's: inet_ntop writes past ip.
 #include <arpa/inet.h>
 #include <netinet/in.h>

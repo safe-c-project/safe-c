@@ -1,4 +1,4 @@
-// expect: raw pointer passed to unchecked library function 'recv'; only a string literal o
+// expect: raw pointer passed to 'recv' is not allowed in Safe C++
 // recv's length is larger than the buffer it writes: only v.size() is trusted.
 #include <sys/socket.h>
 #include <vector>
