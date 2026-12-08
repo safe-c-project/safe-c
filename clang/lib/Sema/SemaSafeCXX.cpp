@@ -3236,6 +3236,24 @@ public:
   // s[i] read as a value is fine; any other use of a non-const s[i] can write
   // s[s.size()], the terminator c_str() relies on.
   llvm::SmallPtrSet<const Expr *, 8> ReadSubscripts;
+  // Conversions to a private base that only reach a member the owner class
+  // re-exports with a using-declaration.
+  llvm::SmallPtrSet<const Expr *, 8> UsingBaseCasts;
+  // The system [[gsl::Owner]] class whose 'using Base::m;' names the
+  // member, if any: that class vouches for it, not the base that declares it.
+  static const CXXRecordDecl *usingOwnerClass(const MemberExpr *ME) {
+    const auto *USD = dyn_cast<UsingShadowDecl>(ME->getFoundDecl().getDecl());
+    const auto *RD =
+        USD ? dyn_cast<CXXRecordDecl>(USD->getIntroducer()->getDeclContext())
+            : nullptr;
+    return lifetimes::isSafeCXXSystemOwnerClass(RD) ? RD : nullptr;
+  }
+  const CXXRecordDecl *usingOwnerOfCall() const {
+    const auto *MC = dyn_cast_or_null<CXXMemberCallExpr>(CurCall);
+    const auto *ME =
+        MC ? dyn_cast<MemberExpr>(MC->getCallee()->IgnoreParens()) : nullptr;
+    return ME ? usingOwnerClass(ME) : nullptr;
+  }
   // The owner class whose object a member expression reaches into.
   static const CXXRecordDecl *ownerOfObject(const MemberExpr *ME) {
     QualType T = ME->getBase()->getType();
@@ -3258,6 +3276,7 @@ public:
       const auto *RD = T->getAsCXXRecordDecl();
       // The path's first step is a base specifier of RD itself.
       if (RD && E->path_size() && !isMemberOf(RD) &&
+          !UsingBaseCasts.contains(E) &&
           isOwnerPrivateBase(RD, **E->path_begin()))
         ban(S, E->getExprLoc(),
             "converting a [[gsl::Owner]] class to its private base",
@@ -3424,6 +3443,18 @@ public:
 
   // p->m through a const unique_ptr: a const method or nothing.
   bool VisitMemberExpr(MemberExpr *ME) {
+    // o.size() where the owner says 'using Base::size;': the conversion to
+    // the private base is the compiler's own, as in a forwarding method.
+    if (const CXXRecordDecl *RD = usingOwnerClass(ME))
+      if (const auto *IC =
+              dyn_cast<ImplicitCastExpr>(ME->getBase()->IgnoreParens())) {
+        QualType T = IC->getSubExpr()->getType();
+        if (T->isPointerType())
+          T = T->getPointeeType();
+        if (const auto *Sub = T->getAsCXXRecordDecl();
+            Sub && Sub->getCanonicalDecl() == RD->getCanonicalDecl())
+          UsingBaseCasts.insert(IC);
+      }
     checkTrustedMember(ME->getMemberDecl(), ME->getMemberLoc());
     // The borrow checker keeps what such a field's objects borrow in the
     // field's own origin only for this->f, and checks there that nothing
@@ -3874,7 +3905,7 @@ public:
   }
 
   bool isAllowedLibraryCall(const FunctionDecl *FD) {
-    if (!isVouchedLibraryDecl(FD))
+    if (!isVouchedLibraryDecl(FD) && !usingOwnerOfCall())
       return false;
     // Its author vouches for exactly this function, as for an __unsafe
     // function in a checked file.
@@ -4236,7 +4267,8 @@ public:
     if (const auto *MD = dyn_cast<CXXMethodDecl>(FD);
         MD && FD->getReturnType()->isPointerType() &&
         !FD->getReturnType()->isFunctionPointerType()) {
-      if (lifetimes::isSafeCXXSystemOwnerClass(MD->getParent()))
+      if (lifetimes::isSafeCXXSystemOwnerClass(MD->getParent()) ||
+          usingOwnerOfCall())
         ban(S, Loc, "a raw pointer from a [[gsl::Owner]] class's method",
             "it may point one past the last element; use a range-for loop, "
             "an index or a method that returns a reference");
