@@ -65,7 +65,8 @@ The borrow checker follows every borrow to its owner:
 - A borrow into a container ends when anything changes that container. This includes `push_back`, `erase`, assignment,
   and any call that takes the container by non-const reference.
 - Two arguments to one call may not overlap if either can be written. `f(v, v[0])` with `v` taken by non-const reference is
-  refused.
+  refused, and so is `std::swap(v[i], v[j])` (two elements of one vector); swap them with
+  `std::iter_swap(v.begin() + i, v.begin() + j)`, whose iterators are bounds-checked.
 
 Bounds are checked at run time by hardened libc++, and a failed check stops the program at once. Signed integer
 overflow, division by zero and a shift by too much stop the program too; unsigned arithmetic wraps, as in standard C++.
