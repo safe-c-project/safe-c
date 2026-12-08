@@ -212,10 +212,11 @@ can go first, and a locale built from a facet pointer deletes the facet.
 
 An algorithm writes through its output iterator without a bounds check, so the output must be one that cannot run
 past the end: `std::back_inserter(out)` or a stream iterator. The one plain iterator allowed is an in-place unary
-transform, `std::ranges::transform(s, s.begin(), f)` or `std::transform(s.begin(), s.end(), s.begin(), f)` with the
-same `std::string`, `std::vector`, `std::array` or `std::deque` variable: each result goes over the element it was
-computed from. The transform still counts as assigning every element, so views into the elements end. Any other
-output (`s.begin() + 1`, another container, a binary transform) is refused.
+transform, `std::transform(s.begin(), s.end(), s.begin(), f)` with the same `std::string`, `std::vector`,
+`std::array` or `std::deque` variable: each result goes over the element it was computed from. The transform still
+counts as assigning every element, so views into the elements end. The ranges form,
+`std::ranges::transform(s, s.begin(), f)`, is refused (it hands `s` itself to the call along with an iterator into
+it); write the iterator form. Any other output (`s.begin() + 1`, another container, a binary transform) is refused.
 
 ### Lambdas
 
@@ -231,8 +232,8 @@ output (`s.begin() + 1`, another container, a binary transform) is refused.
 
 A class marked `[[gsl::Pointer]]` may hold references, views and iterators. The checker tracks it the way it tracks a
 `string_view`: the view may not outlive what it refers to, and changing that object ends the view. A view class has no
-destructor and no assignment operator, except `operator=` from a value that holds no borrow (an output iterator's
-`*it = c`), which is an ordinary method: it cannot change what the view borrows. It may hold another view class as a field (one without lifetime parameters); the
+destructor and no assignment operator of its own (so an output iterator that appends, `*it = c`, cannot be a view
+class: use `std::back_inserter`). It may hold another view class as a field (one without lifetime parameters); the
 outer view then borrows everything the inner one borrows, as one borrow.
 
 The class's own methods may read the fields of another object of the class (`other.p_`); the value read borrows what

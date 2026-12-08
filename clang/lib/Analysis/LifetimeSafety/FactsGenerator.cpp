@@ -1655,10 +1655,11 @@ bool FactsGenerator::handleAssignmentCall(const CallExpr *Call,
     handleFunctionCall(Call);
     return true;
   }
-  // Safe C++: a view class's operator= from a value that holds no borrow
-  // (an output iterator's `*it = c`) is a method writing through the view,
-  // not a rebinding; Sema refuses any other.
-  if (isSafeCXXViewMethodAssign(Call->getDirectCallee())) {
+  // A view class's own operator= other than a copy or move: Sema refuses it.
+  // Taken as a call, since its argument need not have the view's shape.
+  if (const auto *MD = dyn_cast_or_null<CXXMethodDecl>(Call->getDirectCallee());
+      MD && isSafeCXXViewClass(MD->getParent()) && MD->isUserProvided() &&
+      !MD->isCopyAssignmentOperator() && !MD->isMoveAssignmentOperator()) {
     handleFunctionCall(Call);
     return true;
   }
@@ -2157,23 +2158,18 @@ void FactsGenerator::handleExitBlock() {
     }
 }
 
-// Safe C++: a class with begin(), end() or data() of its own or a base's (a
-// class deriving from std::vector, a user range over a member container).
-static bool isSafeCXXRangeClass(QualType T) {
-  const auto *RD = T.getNonReferenceType()->getAsCXXRecordDecl();
-  if (!RD || !RD->hasDefinition())
-    return false;
-  bool Found = false;
-  auto HasRangeMember = [&](const CXXRecordDecl *R) {
-    for (const CXXMethodDecl *MD : R->methods())
-      if (MD->getIdentifier() &&
-          llvm::is_contained({"begin", "end", "data"}, MD->getName()))
-        Found = true;
-    return !Found;
+// Safe C++: whether Ctor builds a standard lock (lock_guard, scoped_lock,
+// unique_lock, shared_lock) and Arg is a standard mutex.
+static bool isStdLockOfMutex(const CXXConstructorDecl *Ctor, QualType Arg) {
+  auto Named = [](const CXXRecordDecl *RD, std::initializer_list<StringRef> N) {
+    return RD && isInStlNamespace(RD) && RD->getIdentifier() &&
+           llvm::is_contained(N, RD->getName());
   };
-  if (HasRangeMember(RD) && RD->getNumBases())
-    RD->forallBases(HasRangeMember);
-  return Found;
+  return Named(Ctor->getParent(),
+               {"lock_guard", "scoped_lock", "unique_lock", "shared_lock"}) &&
+         Named(Arg.getNonReferenceType()->getAsCXXRecordDecl(),
+               {"mutex", "recursive_mutex", "timed_mutex",
+                "recursive_timed_mutex", "shared_mutex", "shared_timed_mutex"});
 }
 
 void FactsGenerator::handleGSLPointerConstruction(const CXXConstructExpr *CCE) {
@@ -2294,47 +2290,6 @@ static void forwardedPosition(const FunctionDecl &FD,
     }
 }
 
-// v.emplace_back(s) where every constructor of the element that could take
-// s takes it as const std::string & (Logger(const std::string &)): the
-// library forwards s by non-const reference, but nothing it runs can change
-// s. A constructor template, a non-const reference, or a parameter of
-// another type (whose converting constructor could take s by non-const
-// reference) might.
-static bool buildsElementFromConstRef(const Expr *Call, const FunctionDecl *FD,
-                                      ArrayRef<const Expr *> Args, unsigned I) {
-  if (!isInStlNamespace(FD) || !isForwardingParam(*FD, getParamForArg(*FD, I)))
-    return false;
-  QualType E = getSafeCXXContainedView(Call->getType());
-  if (E.isNull() && hasImplicitObjectArg(*FD) && !Args.empty())
-    E = getSafeCXXContainedView(Args[0]->getType());
-  const auto *RD = E.isNull() ? nullptr : E->getAsCXXRecordDecl();
-  RD = RD ? RD->getDefinition() : nullptr;
-  if (!RD || isInStlNamespace(RD) || RD->getNumBases() || RD->isAggregate())
-    return false;
-  QualType A = Args[I]->getType().getCanonicalType().getUnqualifiedType();
-  if (A->getAsCXXRecordDecl() == RD)
-    return false;
-  unsigned K, N;
-  forwardedPosition(*FD, Args, I, K, N);
-  for (const Decl *D : RD->decls()) {
-    if (isa<FunctionTemplateDecl>(D) &&
-        isa<CXXConstructorDecl>(
-            cast<FunctionTemplateDecl>(D)->getTemplatedDecl()))
-      return false;
-    const auto *CD = dyn_cast<CXXConstructorDecl>(D);
-    if (!CD || CD->isCopyOrMoveConstructor() || K >= CD->getNumParams() ||
-        CD->getMinRequiredArguments() > N ||
-        (N > CD->getNumParams() && !CD->isVariadic()))
-      continue;
-    QualType P = CD->getParamDecl(K)->getType();
-    if (!P->isLValueReferenceType() ||
-        !P.getNonReferenceType().isConstQualified() ||
-        P.getNonReferenceType().getCanonicalType().getUnqualifiedType() != A)
-      return false;
-  }
-  return true;
-}
-
 void FactsGenerator::handleInvalidatingCall(const Expr *Call,
                                             const FunctionDecl *FD,
                                             ArrayRef<const Expr *> Args) {
@@ -2398,19 +2353,15 @@ void FactsGenerator::handleInvalidatingCall(const Expr *Call,
     // or is given (clear, reset, o = nullopt, reallocation, a copy of the
     // container, push_back(t)). For an __unsafe class that runs its own code,
     // which may change what each element borrows, as a non-const call on
-    // each element would. Only members that hand out elements, read, or
-    // exchange the buffers of two containers run none.
+    // each element would. Only members that hand out elements or read run
+    // none. (A swap of two containers' buffers runs none either, but is
+    // taken as running them: no program needed that exemption.)
     if (isInStlNamespace(FD)) {
       bool ObjectArg = hasImplicitObjectArg(*FD);
       bool Keeps = false;
       if (MD && ObjectArg)
         Keeps = MD->isConst() || isSafeCXXElementAccessor(*MD) ||
-                RangeForAccessorCalls.contains(Call) ||
-                (MD->getIdentifier() && MD->getName() == "swap" &&
-                 MD->getParent()->getIdentifier() &&
-                 llvm::is_contained({"vector", "deque", "unique_ptr",
-                                     "shared_ptr", "basic_string"},
-                                    MD->getParent()->getName()));
+                RangeForAccessorCalls.contains(Call);
       for (unsigned I = 0; I < Args.size(); ++I) {
         if (I == 0 && ObjectArg && Keeps)
           continue;
@@ -2443,10 +2394,6 @@ void FactsGenerator::handleInvalidatingCall(const Expr *Call,
                             "as_const"},
                            FD->getName()))
       return;
-    // ranges::transform(X, X.begin(), op) only assigns X's elements, through
-    // the output iterator, whose invalidation below covers them; X itself
-    // keeps its size, so iterators into it stay valid.
-    bool InPlace = isInPlaceTransformCall(FD, Args);
     for (unsigned I = 0; I < Args.size(); ++I) {
       const ParmVarDecl *PVD = getParamForArg(*FD, I);
       if (!PVD)
@@ -2498,9 +2445,7 @@ void FactsGenerator::handleInvalidatingCall(const Expr *Call,
       } else if ((T->isReferenceType() || T->isPointerType()) &&
                  !T->getPointeeType().isConstQualified() &&
                  !isSafeCXXReadOnlyFormatArg(*FD, *PVD) &&
-                 !buildsStdViewElement(Call, FD, Args, I) &&
-                 !buildsElementFromConstRef(Call, FD, Args, I) &&
-                 !(InPlace && PVD->getFunctionScopeIndex() == 0))
+                 !buildsStdViewElement(Call, FD, Args, I))
         Invalidate(Args[I]);
     }
     return;
@@ -2689,39 +2634,6 @@ static bool viewMayBorrowScalar(QualType E, unsigned Depth = 0) {
   }
   for (const CXXBaseSpecifier &B : RD->bases())
     if (viewMayBorrowScalar(B.getType(), Depth + 1))
-      return true;
-  return false;
-}
-
-// Whether a constructor of E (or of a base it may inherit constructors from)
-// can bind a scalar argument to a reference and keep its address. One taking
-// the scalar by value (Own(int)) copies it: the scalar lends nothing.
-static bool ctorMayKeepScalar(QualType E, unsigned Depth = 0) {
-  const auto *RD = E->getAsCXXRecordDecl();
-  RD = RD ? RD->getDefinition() : nullptr;
-  if (!RD || Depth > 4)
-    return RD == nullptr;
-  for (const Decl *D : RD->decls()) {
-    const auto *CD = dyn_cast<CXXConstructorDecl>(D);
-    if (const auto *FTD = dyn_cast<FunctionTemplateDecl>(D))
-      CD = dyn_cast<CXXConstructorDecl>(FTD->getTemplatedDecl());
-    if (!CD || CD->isCopyOrMoveConstructor())
-      continue;
-    for (const ParmVarDecl *P : CD->parameters()) {
-      QualType T = P->getType();
-      if (T->isDependentType() ||
-          (T->isReferenceType() && !T.getNonReferenceType()->isRecordType()))
-        return true;
-      // A class parameter, by value or by reference, is built from the
-      // scalar by an implicit conversion (W(IntRef) from an int, through
-      // IntRef(const int &)): that conversion may keep its address.
-      if (T.getNonReferenceType()->isRecordType() &&
-          ctorMayKeepScalar(T.getNonReferenceType(), Depth + 1))
-        return true;
-    }
-  }
-  for (const CXXBaseSpecifier &B : RD->bases())
-    if (ctorMayKeepScalar(B.getType(), Depth + 1))
       return true;
   return false;
 }
@@ -2993,8 +2905,11 @@ void FactsGenerator::handleSafeCXXViewContainerCall(
     if (libraryBuildConverts(E, *FD, Args, I))
       LendCallScoped(Dst, P, Args[I]);
     QualType T = Args[I]->getType().getNonReferenceType();
+    // A scalar lends its address to any element that may borrow a scalar.
+    // Which constructor the library picks, and whether it copies the scalar,
+    // is not worked out: doing so let conversions through (round 20).
     if (T->isScalarType() && !T->isPointerType() &&
-        !(viewMayBorrowScalar(E) && ctorMayKeepScalar(E)))
+        !viewMayBorrowScalar(E))
       return;
     // A view is copied into the element, which borrows what it points at,
     // never the view object itself (a view class may not refer to a view).
@@ -3399,18 +3314,16 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
         // destination origin lists may have different lengths.
         // FIXME: Handle origin-shape mismatches gracefully so we can also flow
         // inner origins.
-        // Safe C++: a library view built from a plain object by reference (a
-        // lock from its mutex) refers to the object itself, not into it: a
-        // call that changes the object (cv.wait(mu)) leaves the view valid;
-        // ending or moving the object still ends it.
-        // A range (a class deriving from a container, or one whose begin()
-        // returns a member's iterators) is not such an object: a view of it
-        // points into its buffer, which a non-const call may reallocate.
+        // Safe C++: a standard lock built from a standard mutex refers to the
+        // mutex itself, not into it: a call that changes the mutex
+        // (cv.wait(mu)) leaves the lock valid; ending or moving the mutex
+        // still ends it. Only locks and mutexes: this once covered any
+        // library view of a plain object, and a range class slipped through
+        // (round 19).
         bool WholeObject = SafeCXX && isa<CXXConstructorDecl>(FD) &&
-                           isInStlNamespace(FD) && Args[I]->isGLValue() &&
-                           !isPointerLikeType(Args[I]->getType()) &&
-                           !isGslOwnerType(Args[I]->getType()) &&
-                           !isSafeCXXRangeClass(Args[I]->getType());
+                           isStdLockOfMutex(cast<CXXConstructorDecl>(FD),
+                                            Args[I]->getType()) &&
+                           Args[I]->isGLValue();
         CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
             CallList->getOuterOriginID(), ArgList->getOuterOriginID(), KillSrc,
             InteriorFrom(Args[I]) && !WholeObject, nullptr,

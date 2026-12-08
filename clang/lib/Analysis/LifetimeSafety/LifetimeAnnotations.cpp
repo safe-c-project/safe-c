@@ -204,13 +204,6 @@ bool isSafeCXXViewClass(const CXXRecordDecl *RD) {
          RD->hasAttr<PointerAttr>() && !isInStlNamespace(RD);
 }
 
-bool isSafeCXXViewMethodAssign(const FunctionDecl *FD) {
-  const auto *MD = dyn_cast_or_null<CXXMethodDecl>(FD);
-  return MD && MD->getOverloadedOperator() == OO_Equal &&
-         isSafeCXXViewClass(MD->getParent()) && MD->isUserProvided() &&
-         !MD->isCopyAssignmentOperator() && !MD->isMoveAssignmentOperator();
-}
-
 static bool isSafeCXXSuppressAttr(const Attr *A);
 
 bool isSafeCXXTrustedClass(const CXXRecordDecl *RD) {
