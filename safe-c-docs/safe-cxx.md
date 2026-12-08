@@ -394,6 +394,8 @@ descriptors may not be passed to be changed.
 - The guard is also an owner class: a reference from `get()` borrows the guard only, so it may not be used after the
   guard is gone and the lock released. A write through it ends the other references from that guard (as for a
   container), not the guard's own borrow.
+- As for `std::unique_lock`, the guard's destructor counts as a use of its borrow (freeing the guarded while a guard
+  lives is refused), and a field holding a guard is refused.
 - A guard cannot be copied or moved, and it holds a pointer, so it never reaches another thread.
 - `safecxx-std.apinotes` marks `guarded` sync, which holds only when `T` may move between threads: share it as
   `std::shared_ptr<safe::guarded<T>>` (`lock()` is const). `guarded<std::function<...>>` cannot be shared.

@@ -2015,9 +2015,13 @@ bool FactsGenerator::destructorMayUseBorrows(QualType Ty) const {
                                      QualType::DK_none;
                         });
   };
+  // An owner with lifetime parameters (safe::guard) also borrows what its
+  // parameters name, and its destructor may use that borrow (the guard
+  // unlocks its guarded), as std::unique_lock's does.
+  const auto *BaseRD = Base->getAsCXXRecordDecl();
   return LSOpts.CheckDestructorUses &&
          Ty.isDestructedType() == QualType::DK_cxx_destructor &&
-         (!isGslOwnerType(Base) ||
+         (!isGslOwnerType(Base) || (BaseRD && getLifetimeParams(BaseRD)) ||
           (!Elem.isNull() && Elem.isDestructedType() != QualType::DK_none) ||
           UserOwnerOfTrusted());
 }
