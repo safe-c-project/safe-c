@@ -1,0 +1,9 @@
+// expect: a static or global whose destructor may run user code
+// Virtual dispatch: the checker cannot follow which destructor runs.
+#include <string>
+struct Shape {
+  std::string name;
+  virtual int sides() const { return 0; }
+};
+static const Shape kS{};
+int main() { return kS.sides(); }
