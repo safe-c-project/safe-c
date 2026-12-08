@@ -34,3 +34,11 @@ Namespaces:
         SafeCXXKind: view
       - Name: shared_lock
         SafeCXXKind: view
+  # safe-cxx-std (<safe/guarded.hpp>): a mutex that owns its data. Every
+  # access goes through a guard that holds the lock, so threads may share one
+  # when what it holds may move between threads (Rust: Mutex<T> is Sync when
+  # T is Send); sync checks exactly that of its type argument.
+  - Name: safe
+    Tags:
+      - Name: guarded
+        SafeCXXThread: sync

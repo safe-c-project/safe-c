@@ -17,6 +17,7 @@
 #include <string>
 #include <system_error>
 #include <vector>
+#include <safe/fd.hpp>
 
 std::string peer_ip(int fd) {
   sockaddr_in peer{};
@@ -32,44 +33,47 @@ std::string peer_ip(int fd) {
 
 int main() {
   signal(SIGPIPE, SIG_IGN);
-  int server = socket(AF_INET, SOCK_STREAM, 0);
+  safe::unique_fd server = safe::socket(AF_INET, SOCK_STREAM, 0).value();
   int one = 1;
-  setsockopt(server, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+  setsockopt(server.get(), SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
   sockaddr_in addr{};
   addr.sin_family = AF_INET;
   inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
   bool bound = false;
   for (int port = 41100; port < 41200 && !bound; ++port) {
     addr.sin_port = htons(port);
-    bound = bind(server, reinterpret_cast<sockaddr *>(&addr), sizeof addr) == 0;
+    bound = bind(server.get(), reinterpret_cast<sockaddr *>(&addr), sizeof addr) == 0;
   }
-  if (!bound || listen(server, 1) != 0)
+  if (!bound || listen(server.get(), 1) != 0)
     return 1;
 
   // Connect without blocking, then wait for it with a deadline.
-  int client = socket(AF_INET, SOCK_STREAM, 0);
-  int flags = fcntl(client, F_GETFL);
-  if (fcntl(client, F_SETFL, flags | O_NONBLOCK) != 0)
+  safe::unique_fd client = safe::socket(AF_INET, SOCK_STREAM, 0).value();
+  int flags = fcntl(client.get(), F_GETFL);
+  if (fcntl(client.get(), F_SETFL, flags | O_NONBLOCK) != 0)
     return 2;
-  if (connect(client, reinterpret_cast<const sockaddr *>(&addr), sizeof addr) != 0 &&
+  if (connect(client.get(), reinterpret_cast<const sockaddr *>(&addr), sizeof addr) != 0 &&
       errno != EINPROGRESS) {
     std::println(stderr, "connect: {}", std::generic_category().message(errno));
     return 3;
   }
   std::array<pollfd, 1> fds{};
-  fds[0].fd = client;
+  fds[0].fd = client.get();
   fds[0].events = POLLOUT;
   if (poll(fds.data(), fds.size(), 2000) != 1)
     return 4;
   int err = 0;
   socklen_t errlen = sizeof err;
-  if (getsockopt(client, SOL_SOCKET, SO_ERROR, &err, &errlen) != 0 || err != 0)
+  if (getsockopt(client.get(), SOL_SOCKET, SO_ERROR, &err, &errlen) != 0 || err != 0)
     return 5;
-  fcntl(client, F_SETFL, flags);
+  fcntl(client.get(), F_SETFL, flags);
 
   sockaddr_in peer{};
   socklen_t len = sizeof peer;
-  int conn = accept(server, reinterpret_cast<sockaddr *>(&peer), &len);
+  // The raw accept shape stays tested here; checked code cannot close its
+  // result (safe::accept returns a unique_fd and the peer address), so conn
+  // stays open until exit.
+  int conn = accept(server.get(), reinterpret_cast<sockaddr *>(&peer), &len);
   if (conn < 0)
     return 6;
   std::string ip(INET_ADDRSTRLEN, '\0');
@@ -88,13 +92,10 @@ int main() {
   int ready = poll(many.data(), many.size(), 0);
 
   std::println("peer {} via getpeername {}, timed out {}, ready {}",
-               peer_ip(client) == "127.0.0.1" ? "ok" : "bad", peer_ip(conn),
+               peer_ip(client.get()) == "127.0.0.1" ? "ok" : "bad", peer_ip(conn),
                timed_out, ready);
   std::fflush(stdout);
   std::print(stderr, "{}\n", "done");
   std::fflush(stderr);
-  close(client);
-  close(conn);
-  close(server);
   return timed_out && ready == 0 ? 0 : 7;
 }

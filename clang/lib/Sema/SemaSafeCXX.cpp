@@ -424,6 +424,15 @@ static bool isOwnerLibraryFunction(const FunctionDecl *FD) {
   return TakesOwner;
 }
 
+// A class of safe-cxx-std (namespace safe at global scope) named Name.
+static bool isSafeStdClass(const CXXRecordDecl *RD, StringRef Name) {
+  if (!RD || !RD->getIdentifier() || RD->getName() != Name)
+    return false;
+  const auto *NS = dyn_cast<NamespaceDecl>(RD->getDeclContext());
+  return NS && NS->getIdentifier() && NS->getName() == "safe" &&
+         NS->getDeclContext()->getRedeclContext()->isTranslationUnit();
+}
+
 static StringRef stdRecordName(const CXXRecordDecl *RD) {
   return RD && inStd(RD) && RD->getIdentifier() ? RD->getName() : StringRef();
 }
@@ -1332,6 +1341,12 @@ static bool isMonitorClass(const CXXRecordDecl *RD) {
   // An __unsafe class's methods may reach state the lock does not guard.
   if (!RD || inStd(RD) || RD->isLambda() ||
       lifetimes::isSafeCXXTrustedClass(RD))
+    return false;
+  // The monitor rules are checked only on checked code: a class in a system
+  // header with a mutex field (safe::guarded) states what threads may do
+  // with it in API notes, like any library class.
+  if (RD->getASTContext().getSourceManager().isInSystemHeader(
+          RD->getLocation()))
     return false;
   return llvm::any_of(RD->fields(), [](const FieldDecl *F) {
     return stdRecordName(F->getType()) == "mutex";
@@ -2798,6 +2813,13 @@ public:
         }
       }
     }
+    // A descriptor is a number anyone may copy: closing one copy leaves the
+    // others naming whatever open() or accept() reuses the number for next.
+    // safe::unique_fd owns it and closes it once.
+    if (N == "close")
+      ban(S, Loc, "close() on a raw descriptor",
+          "hold it in a safe::unique_fd (<safe/fd.hpp>), which closes it once "
+          "when destroyed; call reset() to close it early");
     if (N == "fflush" && !(Args.size() == 1 && isStdStream(S, Args[0])))
       ban(S, Loc, "fflush other than fflush(stdout) and fflush(stderr)",
           "flush a stream through its own object");
@@ -4364,9 +4386,14 @@ public:
     // (T* begin()), and any method of it may return end() or spare capacity.
     // A range-for over it is fine: its begin() and end() calls are implicit
     // and never reach here, and the loop stops at end().
+    // safe::result's operator-> (before C++23) points at its value, as
+    // std::optional's does: the null check refuses it on a result that may
+    // hold an error, and the class traps on one at run time.
     if (const auto *MD = dyn_cast<CXXMethodDecl>(FD);
         MD && FD->getReturnType()->isPointerType() &&
-        !FD->getReturnType()->isFunctionPointerType()) {
+        !FD->getReturnType()->isFunctionPointerType() &&
+        !(MD->getOverloadedOperator() == OO_Arrow &&
+          isSafeStdClass(MD->getParent(), "result"))) {
       if (lifetimes::isSafeCXXSystemOwnerClass(MD->getParent()) ||
           usingOwnerOfCall())
         ban(S, Loc, "a raw pointer from a [[gsl::Owner]] class's method",
@@ -4993,10 +5020,25 @@ class NullChecker {
   static bool isNullableType(QualType T) {
     StringRef N = stdRecordName(T);
     return N == "unique_ptr" || N == "shared_ptr" || N == "optional" ||
-           N == "expected";
+           N == "expected" || isSafeResult(T);
+  }
+  // safe::result is safe-cxx-std's std::expected<T, std::error_code> before
+  // C++23, and safe::failure (what safe::fail returns) its std::unexpected.
+  // From C++23 on they are aliases of the std types.
+  static bool isSafeStdRecord(QualType T, StringRef Name) {
+    return isSafeStdClass(T.getNonReferenceType()->getAsCXXRecordDecl(), Name);
+  }
+  static bool isSafeResult(QualType T) { return isSafeStdRecord(T, "result"); }
+  static bool isExpectedType(QualType T) {
+    return stdRecordName(T) == "expected" || isSafeResult(T);
+  }
+  static bool isUnexpectedType(QualType T) {
+    StringRef N = stdRecordName(T);
+    return N == "unexpected" || N == "unexpect_t" ||
+           isSafeStdRecord(T, "failure");
   }
   static bool isExpected(const VarDecl *VD) {
-    return stdRecordName(VD->getType()) == "expected";
+    return isExpectedType(VD->getType());
   }
   // Whether an expression of std::expected type may hold an error.
   std::variant<bool, unsigned> classifyExpected(const Expr *E,
@@ -5016,10 +5058,9 @@ class NullChecker {
       if (CE->getNumArgs() == 0)
         return false; // holds a value-initialized T
       const Expr *A = CE->getArg(0);
-      StringRef N = stdRecordName(A->getType());
-      if (N == "unexpected" || N == "unexpect_t")
+      if (isUnexpectedType(A->getType()))
         return true;
-      if (N == "expected")
+      if (isExpectedType(A->getType()))
         return classifyExpected(A, St);
       return false; // built from a value, or std::in_place
     }
@@ -5047,9 +5088,9 @@ class NullChecker {
                                         const llvm::BitVector &St) {
     if (!E)
       return true;
-    if (stdRecordName(E->getType()) == "expected")
+    if (isExpectedType(E->getType()))
       return classifyExpected(E, St);
-    if (stdRecordName(E->getType()) == "unexpected")
+    if (isUnexpectedType(E->getType()))
       return true;
     E = E->IgnoreImplicit();
     // reset() is reset(pointer = nullptr).
@@ -5187,6 +5228,43 @@ class NullChecker {
     return std::nullopt;
   }
 
+  // Whether block B computes E last, so its branch is on E's value.
+  static bool evaluatesLast(const CFGBlock &B, const Expr *E) {
+    for (auto It = B.rbegin(); It != B.rend(); ++It)
+      if (auto CS = It->getAs<CFGStmt>()) {
+        const auto *Last = dyn_cast<Expr>(CS->getStmt());
+        return Last && Last->IgnoreParenImpCasts() == E->IgnoreParenImpCasts();
+      }
+    return false;
+  }
+  // What taking the Value edge of block B, which branches on C, says about
+  // the tracked variables: (variable, non-null) pairs. On the edge where
+  // every operand of || (false) or && (true) agrees, each operand's facts
+  // hold, however the CFG splits the evaluation (a temporary in the
+  // condition puts its destructor branch between the operands and the if).
+  // On the other edge only the block that computed the right operand knows
+  // it decided.
+  void edgeFacts(const Expr *C, bool Value, const CFGBlock &B,
+                 SmallVectorImpl<std::pair<unsigned, bool>> &Facts) {
+    if (!C)
+      return;
+    C = C->IgnoreParenImpCasts();
+    if (const auto *U = dyn_cast<UnaryOperator>(C);
+        U && U->getOpcode() == UO_LNot)
+      return edgeFacts(U->getSubExpr(), !Value, B, Facts);
+    if (const auto *BO = dyn_cast<BinaryOperator>(C); BO && BO->isLogicalOp()) {
+      if (Value == (BO->getOpcode() == BO_LAnd)) {
+        edgeFacts(BO->getLHS(), Value, B, Facts);
+        edgeFacts(BO->getRHS(), Value, B, Facts);
+      } else if (evaluatesLast(B, BO->getRHS())) {
+        edgeFacts(BO->getRHS(), Value, B, Facts);
+      }
+      return;
+    }
+    if (auto T = test(C))
+      Facts.push_back({T->first, Value ? T->second : !T->second});
+  }
+
 public:
   NullChecker(Sema &S, AnalysisDeclContext &AC) : S(S), AC(AC) {}
   void run() {
@@ -5216,13 +5294,20 @@ public:
         if (!PB || !Seen[PB->getBlockID()])
           continue;
         llvm::BitVector From = Out[PB->getBlockID()];
-        // A tested variable is non-null on the branch that says so.
-        if (auto T = test(dyn_cast_or_null<Expr>(PB->getTerminatorCondition()));
-            T && PB->succ_size() == 2 && T->first < N) {
+        // A tested variable is non-null on the branch that says so. A branch
+        // on whether a temporary in the condition needs destroying names the
+        // same condition but tests nothing about its value.
+        if (PB->succ_size() == 2 &&
+            !PB->getTerminator().isTemporaryDtorsBranch()) {
           bool TrueEdge = *PB->succ_begin() == &B;
           bool FalseEdge = *(PB->succ_begin() + 1) == &B;
+          SmallVector<std::pair<unsigned, bool>, 2> Facts;
           if (TrueEdge != FalseEdge)
-            From[T->first] = TrueEdge ? !T->second : T->second;
+            edgeFacts(dyn_cast_or_null<Expr>(PB->getTerminatorCondition()),
+                      TrueEdge, *PB, Facts);
+          for (auto [I, NonNull] : Facts)
+            if (I < N)
+              From[I] = !NonNull;
         }
         St |= From;
       }

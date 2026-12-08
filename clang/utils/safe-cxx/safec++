@@ -19,6 +19,12 @@ while [ -L "$self" ]; do
 done
 root=$(cd "$(dirname "$self")/.." && pwd)
 
+# safe-cxx-std (<safe/fd.hpp> ...): a system header set, so its __unsafe
+# internals are trusted like the standard library and checked code may call
+# what it vouches for. Its headers need C++17 or later.
+std=
+[ -d "$root/share/safe-cxx-std" ] && std="-isystem $root/share/safe-cxx-std"
+
 # Say what this is before the compiler's own version lines.
 case " $* " in
   *" --version "*) echo "safec++: Safe C++" ;;
@@ -27,7 +33,7 @@ esac
 if [ "$(uname)" = Darwin ]; then
   [ -n "$SDKROOT" ] || SDKROOT=$(xcrun --show-sdk-path 2>/dev/null)
   export SDKROOT
-  exec "$root/bin/clang++" -fsafe-cxx -std=c++20 -isysroot "$SDKROOT" \
+  exec "$root/bin/clang++" -fsafe-cxx -std=c++20 $std -isysroot "$SDKROOT" \
     -isystem "$SDKROOT/usr/include/c++/v1" "$@"
 fi
 # Linux packages bring their own linker and runtimes (lld, compiler-rt, a static
@@ -44,11 +50,11 @@ fi
 # The package's own libc++ (hardened: its bounds checks are what a built
 # program runs), when it has one.
 if [ -d "$root/include/c++/v1" ]; then
-  exec "$root/bin/clang++" -fsafe-cxx -std=c++20 -stdlib=libc++ $link "$@"
+  exec "$root/bin/clang++" -fsafe-cxx -std=c++20 $std -stdlib=libc++ $link "$@"
 fi
 case " $* " in
   *" -stdlib=libc++ "* | *" -fsyntax-only "*) ;;
   *) echo "safec++: building needs libc++ (its run-time bounds checks are libc++'s); pass -stdlib=libc++, or check only with -fsyntax-only" >&2
      exit 2 ;;
 esac
-exec "$root/bin/clang++" -fsafe-cxx -std=c++20 "$@"
+exec "$root/bin/clang++" -fsafe-cxx -std=c++20 $std "$@"

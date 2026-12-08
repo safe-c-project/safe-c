@@ -186,6 +186,9 @@ jobs:
           cp clang/utils/safe-cxx/safec++ $D/bin/safec++
           mkdir -p $D/share/safe-c-std
           cp safe-c-std/*.h $D/share/safe-c-std/
+          # Safe C++ support headers (<safe/fd.hpp> ...), passed by safec++ as -isystem.
+          mkdir -p $D/share/safe-cxx-std
+          cp -R safe-cxx-std/safe $D/share/safe-cxx-std/
           mkdir -p $D/share/safe-c-types
           # Headers only, at their paths (libavutil/frame.h), not the tests.
           (cd safe-c-types && find . -name "*.h" -not -path "./tests/*" | tar cf - -T -) | (cd $D/share/safe-c-types && tar xf -)
@@ -239,6 +242,9 @@ jobs:
           $D/bin/safec++ clang/utils/safe-cxx/spike/trap/t01-index.cpp -o t01
           set +e; ./t01 2>/dev/null; rc=$?; set -e
           [ $rc = 133 ] || [ $rc = 132 ] || { echo "t01-index.cpp exited $rc, not a bounds trap"; exit 1; }
+          # safe-cxx-std ships and safec++ finds it: a TCP echo with safe::unique_fd and safe::address, at its default -std.
+          $D/bin/safec++ clang/utils/safe-cxx/spike/good/std-tcp-echo.cpp -o echo_cpp && [ "$(./echo_cpp)" = "ping" ] ||
+            { echo 'safec++ did not build and run a safe-cxx-std program'; exit 1; }
 
       # A machine with only the C library's dev files: no gcc, no binutils, no libstdc++. safecc and safec++
       # must still build and run programs, with the package's lld, compiler-rt and libc++.
