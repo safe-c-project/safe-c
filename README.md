@@ -1,6 +1,6 @@
 <p align="center">
   <img src="safe-c-docs/assets/logo-c.svg" alt="Safe C" width="96">
-  <img src="safe-c-docs/assets/logo-cxx.svg" alt="Safe C++" width="96">
+  <img src="safe-c-docs/assets/logo-cxx.svg" alt="Safe C++" width="144">
 </p>
 
 # Safe C and Safe C++
