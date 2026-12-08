@@ -2443,10 +2443,6 @@ void FactsGenerator::handleInvalidatingCall(const Expr *Call,
                             "as_const"},
                            FD->getName()))
       return;
-    // ranges::transform(X, X.begin(), op) only assigns X's elements, through
-    // the output iterator, whose invalidation below covers them; X itself
-    // keeps its size, so iterators into it stay valid.
-    bool InPlace = isInPlaceTransformCall(FD, Args);
     for (unsigned I = 0; I < Args.size(); ++I) {
       const ParmVarDecl *PVD = getParamForArg(*FD, I);
       if (!PVD)
@@ -2499,8 +2495,7 @@ void FactsGenerator::handleInvalidatingCall(const Expr *Call,
                  !T->getPointeeType().isConstQualified() &&
                  !isSafeCXXReadOnlyFormatArg(*FD, *PVD) &&
                  !buildsStdViewElement(Call, FD, Args, I) &&
-                 !buildsElementFromConstRef(Call, FD, Args, I) &&
-                 !(InPlace && PVD->getFunctionScopeIndex() == 0))
+                 !buildsElementFromConstRef(Call, FD, Args, I))
         Invalidate(Args[I]);
     }
     return;
