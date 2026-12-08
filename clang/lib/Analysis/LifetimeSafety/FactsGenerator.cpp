@@ -874,10 +874,11 @@ void FactsGenerator::handleSafeCXXCallArgs(const Expr *Call,
   }
   // The role of each argument in Out.
   llvm::SmallVector<LibraryParam, 4> Roles;
-  // condition_variable_any::wait(lock, pred): the predicate runs with the
+  // condition_variable(_any)::wait(lock, pred): the predicate runs with the
   // lock held, between the waits; it is no second name for the cv.
   bool CVWait = MD && Library && MD->getParent()->getIdentifier() &&
-                MD->getParent()->getName() == "condition_variable_any";
+                (MD->getParent()->getName() == "condition_variable_any" ||
+                 MD->getParent()->getName() == "condition_variable");
   int Object = -1;
   for (unsigned I = 0; I < Args.size(); ++I) {
     if (CVWait && isa<LambdaExpr>(Args[I]->IgnoreImplicit()))

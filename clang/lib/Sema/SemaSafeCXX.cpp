@@ -142,13 +142,20 @@ static StringRef calledName(const FunctionDecl *FD) {
   return lifetimes::getLibraryCallName(FD);
 }
 
+static StringRef stdRecordName(const CXXRecordDecl *RD);
+// std::condition_variable waits on a std::unique_lock<std::mutex>, _any on
+// any lock; the monitor rules hold the same for both.
+static bool isConditionVariable(const CXXRecordDecl *RD) {
+  StringRef N = stdRecordName(RD);
+  return N == "condition_variable" || N == "condition_variable_any";
+}
+
 // Library functions that call a by-reference lambda before they return.
 static bool callsArgumentSynchronously(const FunctionDecl *FD) {
   // A wait's predicate runs inside the wait, with the lock held.
   if (const auto *MD = dyn_cast_or_null<CXXMethodDecl>(FD);
       MD && MD->getParent()->isInStdNamespace() &&
-      MD->getParent()->getIdentifier() &&
-      MD->getParent()->getName() == "condition_variable_any")
+      MD->getParent()->getIdentifier() && isConditionVariable(MD->getParent()))
     return true;
   // std::ranges::count_if is a function object; its call operator runs the
   // lambda the same way.
@@ -822,6 +829,30 @@ static bool isForwardingRefParam(const FunctionDecl *FD, unsigned I);
 // copied, read as a value, a const method or operator called on it, or passed
 // by value, by const reference, or on to another forwarding reference (which
 // is checked where that template is instantiated). Anything else may change it.
+// A C struct of the system headers (pollfd, timeval): plain data, no
+// invariant a kernel write could break.
+static bool isSystemRecord(Sema &S, QualType T, StringRef Name) {
+  const RecordDecl *RD = T->getAsRecordDecl();
+  return RD && RD->getIdentifier() && RD->getName() == Name &&
+         RD->getDeclContext()->getRedeclContext()->isTranslationUnit() &&
+         S.getSourceManager().isInSystemHeader(RD->getLocation());
+}
+
+// stdout and stderr (Darwin: __stdoutp, __stderrp): FILE objects libc owns
+// for the whole run and locks on every call.
+static bool isStdStream(Sema &S, const Expr *E) {
+  const auto *DRE = dyn_cast<DeclRefExpr>(E->IgnoreParenImpCasts());
+  const auto *VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+  return VD && VD->getIdentifier() && VD->hasExternalStorage() &&
+         VD->getDeclContext()->getRedeclContext()->isTranslationUnit() &&
+         S.getSourceManager().isInSystemHeader(VD->getLocation()) &&
+         VD->getType()->isPointerType() &&
+         VD->getType()->getPointeeType()->isRecordType() &&
+         llvm::is_contained({StringRef("stdout"), StringRef("stderr"),
+                             StringRef("__stdoutp"), StringRef("__stderrp")},
+                            VD->getName());
+}
+
 static bool onlyReads(Sema &S, const ParentMap &PM, const Expr *Use) {
   const Stmt *Cur = Use;
   const Stmt *Up = PM.getParent(Cur);
@@ -1709,6 +1740,7 @@ static bool isAllowedStdType(StringRef N) {
                                           "lock_guard",
                                           "unique_lock",
                                           "atomic",
+                                          "condition_variable",
                                           "condition_variable_any",
                                           "basic_string",
                                           "basic_string_view",
@@ -1792,6 +1824,9 @@ static bool isAllowedStdType(StringRef N) {
                                           "filesystem_error",
                                           "error_code",
                                           "error_condition",
+                                          // generic_category().message(e) is a std::string made
+                                          // with strerror_r, safe across threads (strerror is not)
+                                          "error_category",
                                           "system_error",
                                           "basic_ios",
                                           "ios_base",
@@ -1927,7 +1962,16 @@ static bool isAllowedLibraryFunctionName(StringRef N) {
       // (isSizedBufferArg, isSocketAddressArg)
       "socket", "setsockopt", "bind", "connect", "listen", "accept", "close",
       "shutdown", "htons", "htonl", "ntohs", "ntohl", "inet_pton", "send",
-      "recv", "read", "write",
+      "recv", "read", "write", "getsockopt", "getpeername", "getsockname",
+      "inet_ntop", "poll",
+      // fcntl with F_GETFL or F_SETFL and integer arguments, signal with
+      // SIGPIPE and SIG_IGN, fflush of stdout or stderr (checkFixedFormCall)
+      "fcntl", "signal", "fflush",
+      // errno: a read or write of this thread's int (*__error()), only under
+      // the deref the errno macro writes (checkFixedFormCall)
+      "__error", "__errno_location",
+      // std::error_code's categories; message() goes through strerror_r
+      "generic_category", "system_category",
       // what htons and friends expand to (Darwin, glibc)
       "__builtin_constant_p", "_OSSwapInt16", "_OSSwapInt32", "__bswap_16",
       "__bswap_32", "__builtin_bswap16", "__builtin_bswap32",
@@ -2095,6 +2139,8 @@ public:
     return true;
   }
   bool VisitCastExpr(CastExpr *E) {
+    if (SigIgnCasts.contains(E))
+      return true;
     if (!isAllowedCast(E->getCastKind()))
       ban(S, E->getBeginLoc(),
           ("the " + std::string(E->getCastKindName()) + " conversion").c_str(),
@@ -2227,6 +2273,8 @@ public:
     return true;
   }
   bool checkCStyleCast(ExplicitCastExpr *E) {
+    if (SigIgnCasts.contains(E))
+      return true;
     QualType T = E->getTypeAsWritten();
     if ((T->isPointerType() || T->isReferenceType() ||
          T->isMemberPointerType()) &&
@@ -2518,7 +2566,8 @@ public:
         return false;
     } else if (!FD->getDeclContext()->getRedeclContext()->isTranslationUnit() ||
                !llvm::is_contained({StringRef("read"), StringRef("write"),
-                                    StringRef("recv"), StringRef("send")},
+                                    StringRef("recv"), StringRef("send"),
+                                    StringRef("inet_ntop"), StringRef("poll")},
                                    N)) {
       return false;
     }
@@ -2533,7 +2582,9 @@ public:
                  Elt->getAsTagDecl()->getIdentifier() &&
                  Elt->getAsTagDecl()->getName() == "byte" &&
                  inStd(Elt->getAsTagDecl()));
-    if (!Byte)
+    // poll(fds.data(), fds.size(), ms): size() counts pollfd records, as
+    // poll's count does; every other function takes bytes.
+    if (N == "poll" ? !isSystemRecord(S, Elt, "pollfd") : !Byte)
       return false;
     for (unsigned J = 0; J < Args.size(); ++J)
       if (J != I && J != I + 1 &&
@@ -2568,6 +2619,134 @@ public:
         dyn_cast<DeclRefExpr>(U->getArgumentExpr()->IgnoreParens());
     return DRE && DRE->getDecl() == VD;
   }
+  // &len for a call that writes at most len bytes into Obj (accept's peer
+  // address, getsockopt's value) and then stores the full length in len,
+  // which may exceed sizeof Obj when the result was cut short. So len must
+  // hold sizeof Obj every time the call runs: a socklen_t local initialized
+  // to it, declared in a block that makes the call with no loop or lambda
+  // between them (each run of the call follows a run of the declaration),
+  // and only read anywhere else.
+  bool isFreshLengthOf(const Expr *LenArg, const VarDecl *Obj) {
+    const UnaryOperator *AO = nullptr;
+    const VarDecl *Len = addressedVar(LenArg, AO);
+    const auto *TT = Len ? Len->getType()->getAs<TypedefType>() : nullptr;
+    if (!TT || TT->getDecl()->getName() != "socklen_t" || !Fn ||
+        !Fn->getBody() || !CurCall || !Len->hasLocalStorage() ||
+        isa<ParmVarDecl>(Len) || !Len->getInit() ||
+        !isSizeofVar(Len->getInit(), Obj))
+      return false;
+    std::function<const DeclStmt *(const Stmt *)> FindDecl =
+        [&](const Stmt *St) -> const DeclStmt * {
+      if (!St)
+        return nullptr;
+      if (const auto *DS = dyn_cast<DeclStmt>(St))
+        if (llvm::is_contained(DS->decls(), Len))
+          return DS;
+      for (const Stmt *C : St->children())
+        if (const DeclStmt *D = FindDecl(C))
+          return D;
+      return nullptr;
+    };
+    const ParentMap &PM = parents();
+    const DeclStmt *DS = FindDecl(Fn->getBody());
+    const Stmt *Block = DS ? PM.getParent(DS) : nullptr;
+    if (!isa_and_nonnull<CompoundStmt>(Block))
+      return false;
+    const Stmt *P = PM.getParent(CurCall);
+    for (; P && P != Block; P = PM.getParent(P))
+      if (isa<WhileStmt, DoStmt, ForStmt, CXXForRangeStmt, LambdaExpr>(P))
+        return false;
+    if (!P)
+      return false;
+    for (const DeclRefExpr *U : usesOf(Len, Fn->getBody()))
+      if (U != AO->getSubExpr()->IgnoreParens() && !onlyReads(S, PM, U))
+        return false;
+    SocketAddrOf.insert(AO);
+    return true;
+  }
+
+  // C library calls Safe C++ takes in one fixed form only.
+  llvm::SmallPtrSet<const Expr *, 2> SigIgnCasts;
+  static bool isMacroArg(const Expr *E, StringRef Macro, const Sema &S) {
+    SourceLocation L = E->getBeginLoc();
+    return L.isMacroID() &&
+           Lexer::getImmediateMacroName(L, S.getSourceManager(),
+                                        S.getLangOpts()) == Macro;
+  }
+  void checkFixedFormCall(const FunctionDecl *FD, ArrayRef<const Expr *> Args,
+                          SourceLocation Loc) {
+    if (!FD->getIdentifier() || isa<CXXMethodDecl>(FD) ||
+        !FD->getDeclContext()->getRedeclContext()->isTranslationUnit() ||
+        !isTrusted(S, FD->getLocation()))
+      return;
+    StringRef N = FD->getName();
+    auto Const = [&](const Expr *E) {
+      return E->getIntegerConstantExpr(S.Context);
+    };
+    // The int forms only: F_GETFL (3) and F_SETFL (4) on Linux, Darwin and
+    // the BSDs. Other commands take pointers (F_GETLK) or change what a
+    // descriptor number means (F_DUPFD).
+    if (N == "fcntl") {
+      std::optional<llvm::APSInt> Cmd =
+          Args.size() >= 2 ? Const(Args[1]) : std::nullopt;
+      bool Ok =
+          Cmd && ((*Cmd == 3 && Args.size() == 2) ||
+                  (*Cmd == 4 && Args.size() == 3 &&
+                   Args[2]->IgnoreParenImpCasts()->getType()->isIntegerType()));
+      if (!Ok)
+        ban(S, Loc,
+            "fcntl other than fcntl(fd, F_GETFL) and fcntl(fd, F_SETFL, flags)",
+            "set O_NONBLOCK with fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | "
+            "O_NONBLOCK)");
+    }
+    // signal(SIGPIPE, SIG_IGN) installs no handler; a handler would run in
+    // the middle of any code of this thread. SIGPIPE is 13 on Linux, Darwin
+    // and the BSDs. The old handler it returns is dropped, never called.
+    if (N == "signal") {
+      std::optional<llvm::APSInt> Sig =
+          Args.size() == 2 ? Const(Args[0]) : std::nullopt;
+      const Stmt *Up = Fn && Fn->getBody() && CurCall
+                           ? parents().getParentIgnoreParenImpCasts(
+                                 const_cast<Expr *>(CurCall))
+                           : nullptr;
+      if (isa_and_nonnull<ExprWithCleanups>(Up))
+        Up = parents().getParentIgnoreParenImpCasts(const_cast<Stmt *>(Up));
+      if (!Sig || *Sig != 13 || !isMacroArg(Args[1], "SIG_IGN", S) ||
+          !isa_and_nonnull<CompoundStmt>(Up)) {
+        ban(S, Loc, "signal other than the statement signal(SIGPIPE, SIG_IGN)",
+            "a handler interrupts any code at any point; ignore SIGPIPE and "
+            "check send's result for EPIPE");
+      } else {
+        // The casts inside SIG_IGN's expansion: (void (*)(int))1.
+        for (const Expr *E = Args[1]; E;) {
+          if (const auto *CE = dyn_cast<CastExpr>(E)) {
+            SigIgnCasts.insert(CE);
+            E = CE->getSubExpr();
+          } else if (const auto *PE = dyn_cast<ParenExpr>(E)) {
+            E = PE->getSubExpr();
+          } else {
+            E = nullptr;
+          }
+        }
+      }
+    }
+    if (N == "fflush" && !(Args.size() == 1 && isStdStream(S, Args[0])))
+      ban(S, Loc, "fflush other than fflush(stdout) and fflush(stderr)",
+          "flush a stream through its own object");
+    // errno is (*__error()) on Darwin and (*__errno_location()) on glibc: the
+    // pointer is only ever dereferenced, never kept.
+    if (N == "__error" || N == "__errno_location") {
+      const auto *U = Fn && Fn->getBody() && CurCall
+                          ? dyn_cast_or_null<UnaryOperator>(
+                                parents().getParentIgnoreParenImpCasts(
+                                    const_cast<Expr *>(CurCall)))
+                          : nullptr;
+      if (!U || U->getOpcode() != UO_Deref)
+        ban(S, Loc, ("'" + N + "' other than through errno").str().c_str(),
+            "read or set errno");
+    }
+  }
+
   bool isSocketObjectArg(const FunctionDecl *FD, ArrayRef<const Expr *> Args,
                          unsigned I) {
     if (!FD->getIdentifier() || isa<CXXMethodDecl>(FD) ||
@@ -2575,11 +2754,24 @@ public:
       return false;
     StringRef N = FD->getName();
     const UnaryOperator *AO = nullptr;
-    if (N == "setsockopt" && I == 3 && Args.size() == 5) {
+    bool AddrOut = N == "accept" || N == "getpeername" || N == "getsockname";
+    // The length argument of an out-parameter call, checked with its object
+    // (I - 1) and marked there.
+    if ((AddrOut && I == 2 && Args.size() == 3) ||
+        (N == "getsockopt" && I == 4 && Args.size() == 5))
+      return SocketAddrOf.contains(Args[I]->IgnoreParenImpCasts());
+    if ((N == "setsockopt" || N == "getsockopt") && I == 3 &&
+        Args.size() == 5) {
+      // An int, or a timeval for SO_RCVTIMEO and SO_SNDTIMEO.
       const VarDecl *VD = addressedVar(Args[3], AO);
-      if (!VD || !VD->getType()->isIntegerType() || !isSizeofVar(Args[4], VD))
+      if (!VD || !(VD->getType()->isIntegerType() ||
+                   isSystemRecord(S, VD->getType(), "timeval")))
         return false;
-    } else if ((N == "bind" || N == "connect") && I == 1 && Args.size() == 3) {
+      if (N == "setsockopt" ? !isSizeofVar(Args[4], VD)
+                            : !isFreshLengthOf(Args[4], VD))
+        return false;
+    } else if ((N == "bind" || N == "connect" || AddrOut) && I == 1 &&
+               Args.size() == 3) {
       const auto *RC =
           dyn_cast<CXXReinterpretCastExpr>(Args[1]->IgnoreParenImpCasts());
       if (!RC || !RC->getType()->isPointerType() ||
@@ -2591,17 +2783,17 @@ public:
       const VarDecl *VD = addressedVar(RC->getSubExpr(), AO);
       const RecordDecl *RD = VD ? VD->getType()->getAsRecordDecl() : nullptr;
       if (!RD || !RD->getIdentifier() ||
-          !llvm::is_contained({StringRef("sockaddr_in"),
-                               StringRef("sockaddr_in6"),
-                               StringRef("sockaddr_un"),
-                               StringRef("sockaddr_storage")},
-                              RD->getName()) ||
-          !isSizeofVar(Args[2], VD))
+          !llvm::is_contained(
+              {StringRef("sockaddr_in"), StringRef("sockaddr_in6"),
+               StringRef("sockaddr_un"), StringRef("sockaddr_storage")},
+              RD->getName()) ||
+          (AddrOut ? !isFreshLengthOf(Args[2], VD) : !isSizeofVar(Args[2], VD)))
         return false;
       SocketAddrOf.insert(RC);
-    } else if (N == "inet_pton" && I == 2 && Args.size() == 3) {
-      // AF_INET writes 4 bytes, AF_INET6 16, any other family none.
-      AO = dyn_cast<UnaryOperator>(Args[2]->IgnoreParenImpCasts());
+    } else if ((N == "inet_pton" && I == 2 && Args.size() == 3) ||
+               (N == "inet_ntop" && I == 1 && Args.size() == 4)) {
+      // AF_INET reads or writes 4 bytes, AF_INET6 16, any other family none.
+      AO = dyn_cast<UnaryOperator>(Args[I]->IgnoreParenImpCasts());
       const auto *ME = AO && AO->getOpcode() == UO_AddrOf
                            ? dyn_cast<MemberExpr>(AO->getSubExpr()->IgnoreParens())
                            : nullptr;
@@ -2753,10 +2945,15 @@ public:
     for (const LambdaCapture &C : LE->captures()) {
       SourceLocation Loc =
           C.getLocation().isValid() ? C.getLocation() : LE->getBeginLoc();
-      bool Borrows = C.getCaptureKind() == LCK_ByRef ||
-                     C.getCaptureKind() == LCK_This ||
-                     (C.capturesVariable() &&
-                      containsBorrow(C.getCapturedVar()->getType()));
+      // [x] of a reference x copies the object it refers to: the closure
+      // holds a T, which borrows only if T itself does.
+      bool Borrows =
+          C.getCaptureKind() == LCK_ByRef || C.getCaptureKind() == LCK_This ||
+          (C.capturesVariable() &&
+           containsBorrow(
+               C.getCaptureKind() == LCK_ByCopy
+                   ? C.getCapturedVar()->getType().getNonReferenceType()
+                   : C.getCapturedVar()->getType()));
       if (!Borrows)
         continue;
       if (!Allowed) {
@@ -3732,6 +3929,7 @@ public:
   void checkArgs(const FunctionDecl *FD, ArrayRef<const Expr *> Args,
                  unsigned Shift, SourceLocation Loc) {
     checkDirectoryIteratorUse(FD, Args, Loc);
+    checkFixedFormCall(FD, Args, Loc);
     if (inStd(FD))
       checkLibraryPointerArgs(FD, Args, Shift);
     checkArgsRest(FD, Args, Shift, Loc);
@@ -3823,7 +4021,7 @@ public:
     // A held lock is only waited on: std::move or swap would let it unlock
     // in the middle of a monitor method.
     if (const auto *MD = dyn_cast<CXXMethodDecl>(FD);
-        !MD || stdRecordName(MD->getParent()) != "condition_variable_any")
+        !MD || !isConditionVariable(MD->getParent()))
       for (const Expr *A : Args)
         if (stdRecordName(A->getType().getNonReferenceType()) ==
                 "unique_lock" &&
@@ -3881,8 +4079,18 @@ public:
           Pack = I;
           break;
         }
+      // std::format and std::print take their pack as format arguments, not
+      // constructor arguments: a C string there is read up to its NUL during
+      // the call, as printf's %s reads it.
+      bool FormatPack =
+          !isa<CXXMethodDecl>(FD) && inStd(FD) && FD->getIdentifier() &&
+          llvm::is_contained(
+              {StringRef("format"), StringRef("print"), StringRef("println")},
+              FD->getName());
       for (unsigned I = Shift + Pack; I < Args.size(); ++I) {
         QualType T = Args[I]->getType();
+        if (FormatPack && isTerminatedString(Args[I]))
+          continue;
         if (T->isArrayType() || T->isPointerType() ||
             lifetimes::isLibraryIteratorType(T))
           ban(S, Args[I]->getBeginLoc(),
@@ -3975,7 +4183,7 @@ public:
           AllowedLambdas.insert(LE);
           if (const auto *MD = dyn_cast<CXXMethodDecl>(FD);
               MD && MD->getParent()->getIdentifier() &&
-              MD->getParent()->getName() == "condition_variable_any")
+              isConditionVariable(MD->getParent()))
             CVPredicates.insert(LE);
         }
     }
@@ -4449,6 +4657,8 @@ public:
       if (!HasLength && isTerminatedString(Arg))
         continue;
       if (isArrayPrefixView(FD, Args, I))
+        continue;
+      if (isStdStream(S, Arg))
         continue;
       if (isSizedBufferArg(FD, Args, I, Shift) || isSocketObjectArg(FD, Args, I))
         continue;
@@ -5252,8 +5462,8 @@ class MonitorAccessVisitor : public RecursiveASTVisitor<MonitorAccessVisitor> {
 
   static bool isCVWait(const CXXMemberCallExpr *CE) {
     const CXXMethodDecl *MD = CE->getMethodDecl();
-    return MD && stdRecordName(MD->getParent()) == "condition_variable_any" &&
-           MD->getIdentifier() && MD->getName().starts_with("wait");
+    return MD && isConditionVariable(MD->getParent()) && MD->getIdentifier() &&
+           MD->getName().starts_with("wait");
   }
   static const CXXMemberCallExpr *asCVWait(const Stmt *St) {
     if (const auto *CS = dyn_cast_or_null<CompoundStmt>(St))
@@ -5271,12 +5481,32 @@ public:
     const auto *CS = dyn_cast_or_null<CompoundStmt>(Body);
     if (!Locked || !CS || CS->body_empty())
       return;
+    // Its result may be used too, as long as the wait still runs before
+    // anything else: return cv.wait_for(...); bool b = cv.wait_for(...);
+    // if (cv.wait_for(...)). A wait returns a bool or a cv_status, never a
+    // borrow, and what follows the return or the if ends the prologue.
     for (const Stmt *St : llvm::drop_begin(CS->body())) {
       const auto *W = dyn_cast<WhileStmt>(St);
       const CXXMemberCallExpr *CE = asCVWait(W ? W->getBody() : St);
+      bool Last = false;
+      if (!CE) {
+        if (const auto *R = dyn_cast<ReturnStmt>(St))
+          CE = asCVWait(R->getRetValue());
+        else if (const auto *If = dyn_cast<IfStmt>(St);
+                 If && !If->getInit() && !If->getConditionVariable())
+          CE = asCVWait(If->getCond());
+        else if (const auto *DS = dyn_cast<DeclStmt>(St);
+                 DS && DS->isSingleDecl())
+          if (const auto *VD = dyn_cast<VarDecl>(DS->getSingleDecl());
+              VD && VD->getInit() && !VD->getType()->isReferenceType())
+            CE = asCVWait(VD->getInit());
+        Last = !isa<DeclStmt>(St);
+      }
       if (!CE)
         break;
       PrologueWaits.insert(CE);
+      if (Last)
+        break;
     }
   }
   bool VisitCXXConstructExpr(CXXConstructExpr *CE) {
