@@ -36,8 +36,9 @@ root's `package` directory.
 Safe C++ works file by file. A Safe C++ file can include ordinary headers and link with ordinary C++; only the file
 compiled with `-fsafe-cxx` is held to the rules. Code in system headers is not checked, the way Rust trusts the `unsafe` inside its
 standard library, but checked code may call into it only where someone vouched for the API: the standard library
-(hardened libc++), a listed C function at global scope, or a class its author marked `[[gsl::Owner]]`. Including a
-header through `-isystem` does not by itself make its classes or functions callable.
+(hardened libc++), a listed C function at global scope, a class its author marked `[[gsl::Owner]]`, `[[gsl::Pointer]]`
+(or `SafeCXXKind` in API notes) or `class __unsafe`, or a function or method declared `__unsafe`. Including a header
+through `-isystem` does not by itself make its classes or functions callable.
 A checked file may use a function or variable defined in another file only if that definition was also compiled with
 `-fsafe-cxx` and declared the same way there, or its declaration is `__unsafe` (its author vouches for it). "The same
 way" covers the type (the return type and an array's bound included), the lifetime contract (`[[clang::lifetimebound]]`,
@@ -295,7 +296,7 @@ Mark each container `[[gsl::Owner]]`; nothing else changes in the library. Its o
 - A non-const call ends borrows into the container, except a method with a const twin of the same name and parameters
   (`operator[]`, `front`, `begin`), which only hands out what is inside. `begin()` and `end()` count as such
   methods without a twin: a range-for loop already relies on them not moving the elements. Two references from `v[0]` and `v[1]` are fine.
-- A raw pointer from any of its methods is refused (`*v.end()`, `v.find(x)`, `v.data()`): it may point one past the last
+- A raw pointer from any of its methods (or a `[[gsl::Pointer]]` class's) is refused (`*v.end()`, `v.find(x)`, `v.data()`): it may point one past the last
   element. A range-for loop over the container is allowed even when `begin()` returns `T*`, since the loop stops at
   `end()` and the container cannot change during it. Use range-for, an index, or a method that returns a reference.
 - Fields, private bases and member pointers stay out of reach, and an explicit specialization of a member is refused.
