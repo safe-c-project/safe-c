@@ -2778,8 +2778,10 @@ void clang::checkSafeCPointerKindsIn(Sema &S, Decl *GlobalVar) {
 static bool safeCTakeCountKnown(const Expr *Arg,
                                 const CountAttributedType *CAT) {
   const auto *ME = dyn_cast<MemberExpr>(Arg->IgnoreParens());
+  // Without a member access to anchor it, a count naming a field (as in
+  // *(&s.p)) has no struct codegen can read it from.
   if (!ME)
-    return true;
+    return !CAT->referencesFieldDecls();
   const Expr *Count = CAT->getCountExpr()->IgnoreParenImpCasts();
   if (isa<IntegerLiteral>(Count))
     return true;
