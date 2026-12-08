@@ -27,3 +27,23 @@ and the checker cannot see it.
   contract it breaks is our bug.
 - Trusted code you write or include: you, as with `unsafe` in Rust. Keep it small; `grep __unsafe` and
   the annotations above list all of it.
+
+## Requests
+
+The same rule decides what refused code we change the checker for, whoever asks: an outside report, our
+own ports, or our own ideas.
+
+**Yes, we fix it:**
+- **A bug:** a crash, a wrong or garbled error, a memory error the checker accepts, or two spellings of
+  the same code getting different verdicts (`memset((v), 0, n)` versus `memset(v, 0, n)`).
+- **A library entry:** a standard library function or type that returns or holds plain values, or
+  borrows in a way the existing rules already check (`std::filesystem::status`,
+  `std::dynamic_pointer_cast`, `std::this_thread::get_id`). Nothing new to trust, no new rule. It
+  lands with tests for the unsafe forms next to it, which must stay refused.
+
+**No, please rewrite:** anything that needs new trusted code (a new `safe::` wrapper, new `__unsafe`
+library code), a new checker rule or exemption, or a looser rule (more kinds of statics, reader locks,
+output that aliases input, borrows the checker would have to infer). These are not bugs: the checker
+refuses what it cannot prove, and each new rule is new attack surface, which is where blind rounds have
+found holes. The reply shows a rewrite that compiles today. A port that hits such a refusal records it
+as a cost of the rules, not as compiler work.
