@@ -5,27 +5,35 @@
 
 # Safe C and Safe C++
 
-**C and C++ with compile-time memory safety guarantees as strong as Rust.**
+**C and C++ with compile-time memory safety guarantees as strong as Rust.** *[Online playground](https://safe-c-project.github.io/)*
 
-[![Release](https://img.shields.io/github/v/release/safe-c-project/safe-c?include_prereleases&label=release)](https://github.com/safe-c-project/safe-c/releases)
-[![Homebrew](https://img.shields.io/badge/homebrew-safe--c--project%2Ftap-orange)](#install)
-[![Stars](https://img.shields.io/github/stars/safe-c-project/safe-c?style=flat)](https://github.com/safe-c-project/safe-c/stargazers)
-[![Real CVEs blocked](https://img.shields.io/badge/real%20CVEs%20blocked-21%20of%2021-brightgreen)](#evidence)
-[![NIST Juliet](https://img.shields.io/badge/NIST%20Juliet-8%2C330%20cases%2C%200%20missed-brightgreen)](#evidence)
-[![Lean](https://img.shields.io/badge/rules%20proved%20in%20Lean-46%20of%2046-blue)](#evidence)
-[![P3390](https://img.shields.io/badge/P3390%20examples-0%20memory%20errors%20accepted-brightgreen)](https://github.com/safe-c-project/p3390-vs-fsafe-cxx)
-
-*[Try it in the online playground](https://safe-c-project.github.io/), nothing to install.*
-
-**Goal:** if `safecc` or `safec++` compiles it, it is as safe as safe Rust: no use after free, double free,
-out-of-bounds access, null dereference or data race. It runs, or it stops with a panic message before memory goes wrong.
+**Goal:** if `safecc` or `safec++` compiles it, it is as safe as safe Rust.
 
 **Status:** alpha, ready for testing
 
-**Not Fil-C.** [Fil-C](https://fil-c.org) makes C and C++ memory safe at run time, with a garbage collector and
-checked pointers. Safe C does it at compile time, with no runtime. [How they differ](#compared-to-fil-c).
+<p align="center">
+  <img src="safe-c-docs/assets/error-c.svg" alt="safecc rejects reading score after free(score); clang -Wall -Wextra gives no warning" width="640">
+  <br>
+  <img src="safe-c-docs/assets/error-cxx.svg" alt="safec++ rejects using a reference into a vector after push_back; clang++ -Wall -Wextra gives no warning" width="640">
+</p>
 
-**What people say**
+**Not Fil-C.** [Fil-C](https://fil-c.org) makes C and C++ memory safe at run time, with a garbage collector and
+performance overhead. Safe C/C++ does it at compile time, with no garbage collector: only bounds are checked at run
+time, as in Rust.
+
+**Features**
+* ✅ Guaranteed safety
+* ✅ Incremental adoption
+* ✅ Static analysis only mode, so you can use your same toolchain
+* ✅ ABI compatible with existing C and C++ code (for C++, with the same libc++ settings)
+* ✅ Zero runtime overhead for ownership, lifetimes, null and data races; bounds are checked at run time, and a hot
+  function can opt out
+
+**User Feedback**
+
+> "Super cool"
+>
+> Filip Pizło, creator of Fil-C, on Safe C ([post](https://x.com/filpizlo/status/2128330301906796618))
 
 > "I think this is very very promising and I found some problems in our code! … for our codebase [Fil-C] wasn't
 > really an option."
@@ -36,33 +44,29 @@ checked pointers. Safe C does it at compile time, with no runtime. [How they dif
 >
 > [martinwebrant](https://github.com/safe-c-project/safe-c/issues/79#issuecomment-7514944132), running `safec++` on their team's C++ codebase
 
-> "Super cool"
->
-> Filip Pizło, creator of Fil-C, on Safe C ([post](https://x.com/filpizlo/status/2128330301906796618))
+## Table of contents
 
-> **Prior work.** Sean Baxter and Christian Mazakas's [Safe C++ proposal (P3390)](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2024/p3390r0.html),
-> built in the [Circle](https://www.circle-lang.org/) compiler, showed that a borrow checker for C++ can work and set the
-> bar this project measures its C++ side against. `-fsafe-cxx` takes a different route: plain C++, stock libc++, no new
-> syntax. [How the two compare](https://github.com/safe-c-project/p3390-vs-fsafe-cxx), including on Circle's own examples.
-
-- **[Two compilers, one guarantee](#two-compilers-one-guarantee)**
-- **[Write this, not that](#write-this-not-that)**: common memory bugs in C and C++, the error each one gets, and the fix.
+- **[Overview](#overview)**: why C and C++ need different fixes, and what each compiler adds.
+- **[How it works](#how-it-works)**: what is promised, what each compiler adds and what it refuses.
+- **[How to try it](#how-to-try-it)**: in the browser, Homebrew, a release package, or check only in CI.
+- **[Write this, not that](#write-this-not-that)**
 - **[Motivation](#motivation)**: Rust's safety without the cost and risk of a rewrite, and a codebase ready to port.
-- **[Safety guarantees](#safety-guarantees)**
 - **[Comparison](#comparison)**: Safe C and Safe C++ next to C, C++, Rust and Fil-C.
 - **[Adopting](#adopting)**: one file at a time, and the code still compiles with every other compiler.
 - **[Performance](#performance)**: run time and compile time, measured on real libraries.
 - **[Evidence](#evidence)**: real CVEs, NIST's Juliet suite, rounds of independent test programs, Lean proofs,
   ported libraries, and every example from the Safe C++ proposal.
-- **[Install](#install)**: Homebrew, a release package, or from source.
-- **[Playground](#playground)**: try Safe C and Safe C++ in the browser, nothing to install.
 - **[Report a memory safety bug](#report-a-memory-safety-bug)**: a program the compiler accepts that still breaks memory.
 - **[Docs](#docs)**: rules, annotations, library contracts, building.
 
-## Two compilers, one guarantee
+## Overview
 
 Safe C and Safe C++ are an opinionated fork of Clang: advanced dataflow analysis and Clang-specific attributes that
 enable compile-time checks as strong as Rust's.
+
+<p align="center">
+  <img src="safe-c-docs/assets/spectrum.svg" alt="C is too simple to say who owns memory, so Safe C adds ownership annotations; C++ is too complex to check, so Safe C++ outlaws the unsafe parts and adds lifetime attributes; both meet in the middle, where the compiler can check, with much stronger analysis than plain Clang" width="760">
+</p>
 
 C is not memory safe: it compiles use after free, double free, out-of-bounds access, null dereference and data races
 without complaint. Safe C adds compiler-specific attributes (such as `_Owned`, `_Take` and `_View`) that let the code
@@ -88,108 +92,7 @@ checked at run time, as in Rust.
 | What you change | add annotations | keep the file inside the allowed subset (no `new`, pointer arithmetic, unions, ...) |
 | Escape hatch | `__unsafe` | `__unsafe` |
 
-**You do not have to build with it.** `safecc -fsyntax-only file.c` and `safec++ -fsyntax-only file.cpp` check a file
-and write nothing: run them in CI and keep building with the compiler you use today. Every compile-time check runs
-this way; only the run-time bounds checks need a build with Safe C.
-
-## Write this, not that
-
-Safe C and Safe C++ guide you to correct, safe programs: doing something unsafe is hard, and doing the right thing is
-easy. Each refused example below is a real error from the compiler, and each fix compiles.
-
-### C
-
-**Use after free**
-```c
-#include <stdlib.h>
-int main(void) {
-  char *_Owned buf = malloc(16);
-  if (!buf) return 1;
-  free(buf);
-  buf[0] = 'x';
-  return 0;
-}
-```
-> error: 'buf' is used after it was freed on line 5
-
-Use it before you free it. An `_Owned` pointer cannot be used after `free`.
-
-**Reading past the end**
-```c
-int sum(int *xs, int n) { ... xs[i] ... }
-```
-> error: array subscript on single pointer 'xs' must use a constant index of 0 to be in bounds
-
-```c
-int sum(const int *__counted_by(n) xs, int n) { ... xs[i] ... }
-```
-Say how many elements the pointer has. An off-by-one (`i <= n`) then stops the program instead of reading past the end:
-> Bounds check failed: indexing above upper bound in 'xs[i]'
-
-**Unbounded string copy**
-```c
-strcpy(name, "a string that is too long");
-```
-> error: 'strcpy' is unavailable: unavailable with -fbounds-safety. Use strlcpy instead.
-
-```c
-snprintf(name, sizeof name, "%s", "a string that is too long");
-```
-
-### C++
-
-**Reference into a vector that grows**
-```cpp
-int &first = v[0];
-v.push_back(4);
-return first;
-```
-> error: 'first' points into 'v', which a later call may move or free before 'first' is used
-
-Take the reference after the `push_back`, or copy the value.
-
-**Returning a view of a local**
-```cpp
-std::string_view greeting(int n) {
-  std::string s = "hello " + std::to_string(n);
-  return s;
-}
-```
-> error: stack memory associated with local variable 's' is returned
-
-Return `std::string`.
-
-**Growing a container while looping over it**
-```cpp
-for (int x : v)
-  if (x % 2 == 0) v.push_back(x);
-```
-> error: the range-for loop's iterator points into 'v', which a later call may move or free before the range-for loop's
-> iterator is used
-
-Collect into a second vector, then `v.insert(v.end(), ...)` after the loop.
-
-**Using a moved-from object**
-```cpp
-auto q = std::move(p);
-return *p;
-```
-> error: 'p' is used after it was moved from; assign it a new value first
-
-## Motivation
-
-- **Avoid the cost and risk of a rewrite.** Rewriting working C or C++ in Rust takes years and brings new bugs.
-  Safe C gives the same guarantees to the code you have, a file at a time, and the file stays C (or C++). That
-  includes code that cannot move: an embedded target with no Rust toolchain, a codebase too large to port at once,
-  a team that knows C.
-- **Prepare for a move to Rust.** What a port has to work out (who frees this, how long is this buffer, can this
-  be null, which lock guards this) is written in the code as annotations and checked now, so the gap left for the
-  port is small.
-- **Document a binary interface.** `_Owned`, `__counted_by` and `_Nullable` on a header say what a C ABI actually
-  promises, and the compiler holds both sides to it. A Rust or Zig binding of a Safe C header has its ownership and
-  sizes already written down.
-
-## Safety guarantees
+## How it works
 
 Safe C and Safe C++ are one fork of Clang with a flag each: `-fsafe-c` (`safecc`) and `-fsafe-cxx` (`safec++`). Code it
 cannot prove safe does not compile, or stops at run time instead of corrupting memory. A program that gets past the compiler and still has one of the bugs above is a
@@ -299,6 +202,131 @@ a type holding pointers, `std::next`, `std::prev` and `std::advance` on unchecke
 return raw pointers, indexing `std::unique_ptr<T[]>`, and any C or library function given a raw pointer other than a string
 literal or `c_str()` (so `memcpy`, `strlen(&c)`, `std::fill_n(v.data(), ...)`).
 </details>
+
+## How to try it
+
+**In the browser.** [Try Safe C and Safe C++ in the browser](https://safe-c-project.github.io/): the compiler runs in the page (WebAssembly), and
+each example compiles with `-fsafe-c` (or `-fsafe-cxx`) and as plain C (or C++) side by side, with the exact command shown. Safe C++ is checked only, not run.
+
+**Install.** Homebrew (macOS arm64, Linux x86_64 and arm64):
+
+```sh
+brew install safe-c-project/tap/safe-c   # first time
+brew upgrade safe-c                      # newest release later
+safecc --version                         # first line: Safe C <version> (from 0.4.3)
+```
+
+Or a release package, without Homebrew: download `safe-c-<platform>.tar.gz` from
+[releases](https://github.com/safe-c-project/safe-c/releases) and run `bin/safecc`, or let the install script pick the newest one
+(it unpacks into `~/.safe-c` and links `safecc` and `safec++` into `~/.local/bin`; run it again to upgrade):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/safe-c-project/safe-c/main/clang/utils/safe-c/install.sh | sh
+```
+
+Either way you get `safecc file.c` (Safe C) and `safec++ file.cpp` (Safe C++). To build from source, and for what each flag
+turns on, see [building](safe-c-docs/building.md).
+
+**You do not have to build with it.** `safecc -fsyntax-only file.c` and `safec++ -fsyntax-only file.cpp` check a file
+and write nothing: run them in CI and keep building with the compiler you use today. Every compile-time check runs
+this way; only the run-time bounds checks need a build with Safe C.
+
+## Write this, not that
+
+Safe C and Safe C++ guide you to correct, safe programs: doing something unsafe is hard, and doing the right thing is
+easy. Each refused example below is a real error from the compiler, and each fix compiles.
+
+### C
+
+**Use after free**
+```c
+#include <stdlib.h>
+int main(void) {
+  char *_Owned buf = malloc(16);
+  if (!buf) return 1;
+  free(buf);
+  buf[0] = 'x';
+  return 0;
+}
+```
+> error: 'buf' is used after it was freed on line 5
+
+Use it before you free it. An `_Owned` pointer cannot be used after `free`.
+
+**Reading past the end**
+```c
+int sum(int *xs, int n) { ... xs[i] ... }
+```
+> error: array subscript on single pointer 'xs' must use a constant index of 0 to be in bounds
+
+```c
+int sum(const int *__counted_by(n) xs, int n) { ... xs[i] ... }
+```
+Say how many elements the pointer has. An off-by-one (`i <= n`) then stops the program instead of reading past the end:
+> Bounds check failed: indexing above upper bound in 'xs[i]'
+
+**Unbounded string copy**
+```c
+strcpy(name, "a string that is too long");
+```
+> error: 'strcpy' is unavailable: unavailable with -fbounds-safety. Use strlcpy instead.
+
+```c
+snprintf(name, sizeof name, "%s", "a string that is too long");
+```
+
+### C++
+
+**Reference into a vector that grows**
+```cpp
+int &first = v[0];
+v.push_back(4);
+return first;
+```
+> error: 'first' points into 'v', which a later call may move or free before 'first' is used
+
+Take the reference after the `push_back`, or copy the value.
+
+**Returning a view of a local**
+```cpp
+std::string_view greeting(int n) {
+  std::string s = "hello " + std::to_string(n);
+  return s;
+}
+```
+> error: stack memory associated with local variable 's' is returned
+
+Return `std::string`.
+
+**Growing a container while looping over it**
+```cpp
+for (int x : v)
+  if (x % 2 == 0) v.push_back(x);
+```
+> error: the range-for loop's iterator points into 'v', which a later call may move or free before the range-for loop's
+> iterator is used
+
+Collect into a second vector, then `v.insert(v.end(), ...)` after the loop.
+
+**Using a moved-from object**
+```cpp
+auto q = std::move(p);
+return *p;
+```
+> error: 'p' is used after it was moved from; assign it a new value first
+
+## Motivation
+
+- **Avoid the cost and risk of a rewrite.** Rewriting working C or C++ in Rust takes years and brings new bugs.
+  Safe C gives the same guarantees to the code you have, a file at a time, and the file stays C (or C++). That
+  includes code that cannot move: an embedded target with no Rust toolchain, a codebase too large to port at once,
+  a team that knows C.
+- **Prepare for a move to Rust.** What a port has to work out (who frees this, how long is this buffer, can this
+  be null, which lock guards this) is written in the code as annotations and checked now, so the gap left for the
+  port is small.
+- **Document a binary interface.** `_Owned`, `__counted_by` and `_Nullable` on a header say what a C ABI actually
+  promises, and the compiler holds both sides to it. A Rust or Zig binding of a Safe C header has its ownership and
+  sizes already written down.
 
 ## Comparison
 
@@ -526,34 +554,6 @@ is closed and kept as a test. Now we are asking you to try: [report a memory saf
 | Safe C++ proposal (P3390) | 173 examples from the proposal, *Why Safety Profiles Failed* and the std2 tests: no memory error accepted ([comparison](https://github.com/safe-c-project/p3390-vs-fsafe-cxx)) |
 
 Safe C++: the core borrow rules are proved in Lean ([safe-c-lean/SafeCxx](safe-c-lean/SafeCxx)), and every hole found by its rounds and by the API generator is closed and kept as a test (see [Safe C++](#safe-c) above).
-
-## Install
-
-Homebrew (macOS arm64, Linux x86_64 and arm64):
-
-```sh
-brew install safe-c-project/tap/safe-c   # first time
-brew upgrade safe-c                      # newest release later
-safecc --version                         # first line: Safe C <version> (from 0.4.3)
-```
-
-Or a release package, without Homebrew: download `safe-c-<platform>.tar.gz` from
-[releases](https://github.com/safe-c-project/safe-c/releases) and run `bin/safecc`, or let the install script pick the newest one
-(it unpacks into `~/.safe-c` and links `safecc` and `safec++` into `~/.local/bin`; run it again to upgrade):
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/safe-c-project/safe-c/main/clang/utils/safe-c/install.sh | sh
-```
-
-Either way you get `safecc file.c` (Safe C) and `safec++ file.cpp` (Safe C++). To build from source, and for what each flag
-turns on, see [building](safe-c-docs/building.md).
-
-## Playground
-
-[Try Safe C and Safe C++ in the browser](https://safe-c-project.github.io/): the compiler runs in the page (WebAssembly), and
-each example compiles with `-fsafe-c` (or `-fsafe-cxx`) and as plain C (or C++) side by side, with the exact command shown. Safe C++ is checked only, not run.
-
-To install it instead, see [Install](#install).
 
 ## Report a memory safety bug
 

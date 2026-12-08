@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 430" width="880" height="430" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <!-- C and C++ start at opposite ends of a spectrum and move to the same checkable middle -->
+  <defs>
+    <marker id="a-c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2559b8"/></marker>
+    <marker id="a-x" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#7b4ce0"/></marker>
+  </defs>
+  <rect width="880" height="430" rx="12" fill="#ffffff" stroke="#d0d7de"/>
+
+  <text x="440" y="34" text-anchor="middle" font-size="17" font-weight="600" fill="#1f2328">How much the language lets you say about memory</text>
+
+  <!-- the checkable zone -->
+  <rect x="330" y="58" width="220" height="196" rx="10" fill="#dafbe1" stroke="#4ac26b" stroke-dasharray="5 4"/>
+  <text x="440" y="80" text-anchor="middle" font-size="13" font-weight="600" fill="#1a7f37">checkable</text>
+  <text x="440" y="236" text-anchor="middle" font-size="11.5" fill="#1a7f37">enough to say who owns what</text>
+  <text x="440" y="250" text-anchor="middle" font-size="11.5" fill="#1a7f37">and how long a borrow lives</text>
+
+  <!-- axis -->
+  <line x1="40" y1="160" x2="840" y2="160" stroke="#8c959f" stroke-width="2"/>
+  <text x="40" y="282" font-size="12" fill="#656d76">too simple: ownership and</text>
+  <text x="40" y="297" font-size="12" fill="#656d76">lifetimes can't be written down</text>
+  <text x="840" y="282" text-anchor="end" font-size="12" fill="#656d76">too complex: too many ways for</text>
+  <text x="840" y="297" text-anchor="end" font-size="12" fill="#656d76">memory to go wrong to check</text>
+
+  <!-- C -->
+  <circle cx="100" cy="160" r="26" fill="#fff" stroke="#2559b8" stroke-width="3"/>
+  <text x="100" y="166" text-anchor="middle" font-size="18" font-weight="700" fill="#2559b8">C</text>
+  <path d="M 130 145 C 220 115, 300 115, 378 142" fill="none" stroke="#2559b8" stroke-width="2.5" marker-end="url(#a-c)"/>
+  <text x="235" y="80" text-anchor="middle" font-size="13" font-weight="600" fill="#2559b8">+ add ownership</text>
+  <text x="235" y="96" text-anchor="middle" font-size="12" fill="#2559b8">_Owned, _Take, _View</text>
+  <circle cx="395" cy="160" r="28" fill="#2559b8"/>
+  <text x="395" y="165" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">Safe C</text>
+
+  <!-- C++ -->
+  <circle cx="780" cy="160" r="26" fill="#fff" stroke="#7b4ce0" stroke-width="3"/>
+  <text x="780" y="166" text-anchor="middle" font-size="18" font-weight="700" fill="#7b4ce0">C++</text>
+  <path d="M 750 175 C 670 215, 580 215, 503 180" fill="none" stroke="#7b4ce0" stroke-width="2.5" marker-end="url(#a-x)"/>
+  <text x="685" y="230" text-anchor="middle" font-size="13" font-weight="600" fill="#7b4ce0">− outlaw the unsafe parts</text>
+  <text x="685" y="246" text-anchor="middle" font-size="12" fill="#7b4ce0">new, pointer arithmetic, unions, ...</text>
+  <text x="685" y="262" text-anchor="middle" font-size="13" font-weight="600" fill="#7b4ce0">+ lifetime attributes</text>
+  <circle cx="485" cy="160" r="30" fill="#7b4ce0"/>
+  <text x="485" y="165" text-anchor="middle" font-size="12.5" font-weight="700" fill="#fff">Safe C++</text>
+
+  <!-- Rust for reference -->
+  <text x="440" y="120" text-anchor="middle" font-size="12" fill="#656d76">Rust is here too</text>
+  <line x1="440" y1="126" x2="440" y2="140" stroke="#8c959f" stroke-width="1.5"/>
+
+  <!-- the compiler half -->
+  <line x1="40" y1="318" x2="840" y2="318" stroke="#d0d7de"/>
+  <text x="40" y="345" font-size="14" font-weight="600" fill="#1f2328">And in both, the compiler checks much more</text>
+  <text x="40" y="371" font-size="12.5" fill="#656d76">plain Clang</text>
+  <rect x="180" y="361" width="90" height="12" rx="6" fill="#d0d7de"/>
+  <text x="280" y="371" font-size="12" fill="#656d76">warnings, best effort</text>
+  <text x="40" y="393" font-size="12.5" fill="#2559b8">Safe C</text>
+  <rect x="180" y="383" width="260" height="12" rx="6" fill="#2559b8"/>
+  <text x="452" y="393" font-size="12" fill="#2559b8">borrow checker on ClangIR, null and bounds checks</text>
+  <text x="40" y="415" font-size="12.5" fill="#7b4ce0">Safe C++</text>
+  <rect x="180" y="405" width="260" height="12" rx="6" fill="#7b4ce0"/>
+  <text x="452" y="415" font-size="12" fill="#7b4ce0">strict lifetime analysis + invalidation, overlap, thread rules</text>
+</svg>
