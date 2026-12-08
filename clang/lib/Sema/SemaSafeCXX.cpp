@@ -395,6 +395,18 @@ static bool isStdUtilityThatIgnoresRanges(const FunctionDecl *FD) {
   return FD->getNumParams() == 2 && (N == "swap" || N == "exchange");
 }
 
+// A [[gsl::Pointer]] class (or API notes SafeCXXKind: view) declared in a
+// system header outside std: vouched for by its author like an owner class.
+static bool isSystemViewClass(const CXXRecordDecl *RD) {
+  return lifetimes::isSafeCXXViewClass(RD) &&
+         RD->getASTContext().getSourceManager().isInSystemHeader(
+             RD->getLocation());
+}
+
+static bool isSystemVouchedClass(const CXXRecordDecl *RD) {
+  return lifetimes::isSafeCXXSystemOwnerClass(RD) || isSystemViewClass(RD);
+}
+
 // A free function of a trusted container library (hxswap(a, b) on two
 // hxvectors): trusted like the class it works on. One taking a raw pointer
 // stays refused, as its range could be anything (hxsort(a.begin(), b.end())).
@@ -407,7 +419,7 @@ static bool isOwnerLibraryFunction(const FunctionDecl *FD) {
     QualType T = P->getType().getNonReferenceType();
     if (T->isPointerType() || T->isArrayType())
       return false;
-    TakesOwner |= lifetimes::isSafeCXXSystemOwnerClass(T->getAsCXXRecordDecl());
+    TakesOwner |= isSystemVouchedClass(T->getAsCXXRecordDecl());
   }
   return TakesOwner;
 }
@@ -3848,19 +3860,26 @@ public:
   // an internal base) decides.
   // A system header is trusted only as far as someone vouched for it: the
   // standard library (hardened libc++), a listed C function at global scope,
-  // or a class its author marked [[gsl::Owner]]. Being under -isystem is not
-  // enough: any directory can be named there.
+  // a class its author marked [[gsl::Owner]], [[gsl::Pointer]] or __unsafe,
+  // or a declaration marked __unsafe. Being under -isystem is not enough: any
+  // directory can be named there.
   static bool isVouchedLibraryDecl(const FunctionDecl *FD) {
-    if (inStd(FD) || isOwnerLibraryFunction(FD))
+    if (inStd(FD) || isOwnerLibraryFunction(FD) ||
+        lifetimes::isSafeCXXUnsafeDecl(FD))
       return true;
     if (const auto *MD = dyn_cast<CXXMethodDecl>(FD))
-      return lifetimes::isSafeCXXSystemOwnerClass(MD->getParent());
+      return isSystemVouchedClass(MD->getParent()) ||
+             lifetimes::isSafeCXXTrustedClass(MD->getParent());
     return FD->getDeclContext()->getRedeclContext()->isTranslationUnit();
   }
 
   bool isAllowedLibraryCall(const FunctionDecl *FD) {
     if (!isVouchedLibraryDecl(FD))
       return false;
+    // Its author vouches for exactly this function, as for an __unsafe
+    // function in a checked file.
+    if (lifetimes::isSafeCXXUnsafeDecl(FD))
+      return true;
     if (FD->isOverloadedOperator() || isa<CXXConversionDecl>(FD))
       return true;
     // "abc"sv, "abc"s, 10ms: a value built from a literal. Called by name,
@@ -4215,12 +4234,17 @@ public:
     // A range-for over it is fine: its begin() and end() calls are implicit
     // and never reach here, and the loop stops at end().
     if (const auto *MD = dyn_cast<CXXMethodDecl>(FD);
-        MD && lifetimes::isSafeCXXSystemOwnerClass(MD->getParent()) &&
-        FD->getReturnType()->isPointerType() &&
-        !FD->getReturnType()->isFunctionPointerType())
-      ban(S, Loc, "a raw pointer from a [[gsl::Owner]] class's method",
-          "it may point one past the last element; use a range-for loop, "
-          "an index or a method that returns a reference");
+        MD && FD->getReturnType()->isPointerType() &&
+        !FD->getReturnType()->isFunctionPointerType()) {
+      if (lifetimes::isSafeCXXSystemOwnerClass(MD->getParent()))
+        ban(S, Loc, "a raw pointer from a [[gsl::Owner]] class's method",
+            "it may point one past the last element; use a range-for loop, "
+            "an index or a method that returns a reference");
+      else if (isSystemViewClass(MD->getParent()))
+        ban(S, Loc, "a raw pointer from a [[gsl::Pointer]] class's method",
+            "it may point one past the last element; use a range-for loop, "
+            "an index or a method that returns a reference");
+    }
     // A pointer from data(), begin() or end() has no bounds the library or
     // the checker can see: end() is one past the last element and data() of
     // an empty container may point at spare capacity.
