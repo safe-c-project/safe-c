@@ -1,3 +1,8 @@
+// expect: does not live long enough
+// Safe, but refused on purpose: the exemption that let a scalar handed to a
+// library build (emplace, make_unique) lend nothing when every constructor
+// takes it by value was removed (exemption audit; round 20 found holes in it).
+// Build the object first: v.push_back(Own(4)).
 // Round 6 follow-up: a scalar handed to a library build of an __unsafe class whose constructors take it by value lends nothing.
 #include <memory>
 #include <optional>

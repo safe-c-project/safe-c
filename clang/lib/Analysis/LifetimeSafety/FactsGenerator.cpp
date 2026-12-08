@@ -2688,39 +2688,6 @@ static bool viewMayBorrowScalar(QualType E, unsigned Depth = 0) {
   return false;
 }
 
-// Whether a constructor of E (or of a base it may inherit constructors from)
-// can bind a scalar argument to a reference and keep its address. One taking
-// the scalar by value (Own(int)) copies it: the scalar lends nothing.
-static bool ctorMayKeepScalar(QualType E, unsigned Depth = 0) {
-  const auto *RD = E->getAsCXXRecordDecl();
-  RD = RD ? RD->getDefinition() : nullptr;
-  if (!RD || Depth > 4)
-    return RD == nullptr;
-  for (const Decl *D : RD->decls()) {
-    const auto *CD = dyn_cast<CXXConstructorDecl>(D);
-    if (const auto *FTD = dyn_cast<FunctionTemplateDecl>(D))
-      CD = dyn_cast<CXXConstructorDecl>(FTD->getTemplatedDecl());
-    if (!CD || CD->isCopyOrMoveConstructor())
-      continue;
-    for (const ParmVarDecl *P : CD->parameters()) {
-      QualType T = P->getType();
-      if (T->isDependentType() ||
-          (T->isReferenceType() && !T.getNonReferenceType()->isRecordType()))
-        return true;
-      // A class parameter, by value or by reference, is built from the
-      // scalar by an implicit conversion (W(IntRef) from an int, through
-      // IntRef(const int &)): that conversion may keep its address.
-      if (T.getNonReferenceType()->isRecordType() &&
-          ctorMayKeepScalar(T.getNonReferenceType(), Depth + 1))
-        return true;
-    }
-  }
-  for (const CXXBaseSpecifier &B : RD->bases())
-    if (ctorMayKeepScalar(B.getType(), Depth + 1))
-      return true;
-  return false;
-}
-
 // Whether a constructor of E taking N arguments (or, for an aggregate, the
 // field initialized from argument K) binds argument K, of type Src, to a
 // const or rvalue reference of another type. The library then converts Src
@@ -2988,8 +2955,11 @@ void FactsGenerator::handleSafeCXXViewContainerCall(
     if (libraryBuildConverts(E, *FD, Args, I))
       LendCallScoped(Dst, P, Args[I]);
     QualType T = Args[I]->getType().getNonReferenceType();
+    // A scalar lends its address to any element that may borrow a scalar.
+    // Which constructor the library picks, and whether it copies the scalar,
+    // is not worked out: doing so let conversions through (round 20).
     if (T->isScalarType() && !T->isPointerType() &&
-        !(viewMayBorrowScalar(E) && ctorMayKeepScalar(E)))
+        !viewMayBorrowScalar(E))
       return;
     // A view is copied into the element, which borrows what it points at,
     // never the view object itself (a view class may not refer to a view).
