@@ -40,9 +40,12 @@ own ports, or our own ideas.
   borrows in a way the existing rules already check (`std::filesystem::status`,
   `std::dynamic_pointer_cast`, `std::this_thread::get_id`). Nothing new to trust, no new rule. It
   lands with tests for the unsafe forms next to it, which must stay refused.
+- **A standard safe primitive in `safe::`:** a type safe Rust and Circle's std2 also ship (`guarded<T>` is
+  `Mutex<T>`, `rw_guarded<T>` is `RwLock<T>`), whose safety comes from its signatures alone, with no
+  new checker rule. It is trusted code we own, so it gets misuse tests and a blind round.
 
-**No, please rewrite:** anything that needs new trusted code (a new `safe::` wrapper, new `__unsafe`
-library code), a new checker rule or exemption, or a looser rule (more kinds of statics, reader locks,
+**No, please rewrite:** anything else that needs new trusted code (a `safe::` wrapper with no Rust or
+Circle counterpart, new `__unsafe` library code), a new checker rule or exemption, or a looser rule (more kinds of statics, raw reader locks,
 output that aliases input, borrows the checker would have to infer). These are not bugs: the checker
 refuses what it cannot prove, and each new rule is new attack surface, which is where blind rounds have
 found holes. The reply shows a rewrite that compiles today. A port that hits such a refusal records it

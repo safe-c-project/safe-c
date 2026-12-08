@@ -436,7 +436,7 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "two threads calling it race; use 'perror', or print 'errno' as a "
      "number"},
     {"atomic-bool", false,
-     "an '_Atomic _Bool' is not supported yet; use an '_Atomic int' holding 0 "
+     "an '_Atomic _Bool' is not supported; use an '_Atomic int' holding 0 "
      "or 1"},
     {"unchecked-copy", false,
      "%0 holds state its library or an '__unsafe' function manages (an "

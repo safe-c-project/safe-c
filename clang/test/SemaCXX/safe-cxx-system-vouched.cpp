@@ -130,8 +130,8 @@ int clear_using(OwnedRaw &o) { // expected-error {{'r' points into 'o', which a 
 }
 
 int unmarked(const lib::Unmarked &u, const lib::UnmarkedUsing &w) {
-  return lib::unmarked_fn(1) + // expected-error {{'unmarked_fn' is not allowed in Safe C++; it is not on the Safe C++ library list yet}}
-         u.get() +             // expected-error {{'get' is not allowed in Safe C++; it is not on the Safe C++ library list yet}}
-         lib::Unmarked::make() + // expected-error {{'make' is not allowed in Safe C++; it is not on the Safe C++ library list yet}}
-         w.get(); // expected-error {{'get' is not allowed in Safe C++; it is not on the Safe C++ library list yet}}
+  return lib::unmarked_fn(1) + // expected-error {{'unmarked_fn' is not allowed in Safe C++; it is not on the Safe C++ library list}}
+         u.get() +             // expected-error {{'get' is not allowed in Safe C++; it is not on the Safe C++ library list}}
+         lib::Unmarked::make() + // expected-error {{'make' is not allowed in Safe C++; it is not on the Safe C++ library list}}
+         w.get(); // expected-error {{'get' is not allowed in Safe C++; it is not on the Safe C++ library list}}
 }

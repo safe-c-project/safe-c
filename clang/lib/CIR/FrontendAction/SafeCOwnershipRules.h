@@ -587,7 +587,7 @@ public:
       if (ownerOut(T) && pointerKind(T) == "empties" && FD->hasBody() &&
           !trusted(FD))
         Bad(P->getLocation(),
-            "an '_Empties' owner out parameter is not yet checked in a "
+            "an '_Empties' owner out parameter is not checked in a "
             "function body; mark the function '__unsafe', or free '*" +
                 P->getName() + "' and set it to NULL in the caller");
       if (T->isFunctionPointerType()) {
