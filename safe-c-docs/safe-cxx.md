@@ -231,8 +231,8 @@ output (`s.begin() + 1`, another container, a binary transform) is refused.
 
 A class marked `[[gsl::Pointer]]` may hold references, views and iterators. The checker tracks it the way it tracks a
 `string_view`: the view may not outlive what it refers to, and changing that object ends the view. A view class has no
-destructor and no assignment operator, except `operator=` from a value that holds no borrow (an output iterator's
-`*it = c`), which is an ordinary method: it cannot change what the view borrows. It may hold another view class as a field (one without lifetime parameters); the
+destructor and no assignment operator of its own (so an output iterator that appends, `*it = c`, cannot be a view
+class: use `std::back_inserter`). It may hold another view class as a field (one without lifetime parameters); the
 outer view then borrows everything the inner one borrows, as one borrow.
 
 The class's own methods may read the fields of another object of the class (`other.p_`); the value read borrows what

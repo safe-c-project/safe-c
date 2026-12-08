@@ -1,3 +1,7 @@
+// expect: an assignment operator in a view class
+// Safe, but refused on purpose: the exemption that let a view class have
+// operator= from a value holding no borrow (an appending output iterator) was
+// removed (exemption audit). Use std::back_inserter.
 // A view class may have operator= from a value that holds no borrow: an output iterator's *it = c.
 #include <algorithm>
 #include <cstddef>

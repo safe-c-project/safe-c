@@ -1655,10 +1655,11 @@ bool FactsGenerator::handleAssignmentCall(const CallExpr *Call,
     handleFunctionCall(Call);
     return true;
   }
-  // Safe C++: a view class's operator= from a value that holds no borrow
-  // (an output iterator's `*it = c`) is a method writing through the view,
-  // not a rebinding; Sema refuses any other.
-  if (isSafeCXXViewMethodAssign(Call->getDirectCallee())) {
+  // A view class's own operator= other than a copy or move: Sema refuses it.
+  // Taken as a call, since its argument need not have the view's shape.
+  if (const auto *MD = dyn_cast_or_null<CXXMethodDecl>(Call->getDirectCallee());
+      MD && isSafeCXXViewClass(MD->getParent()) && MD->isUserProvided() &&
+      !MD->isCopyAssignmentOperator() && !MD->isMoveAssignmentOperator()) {
     handleFunctionCall(Call);
     return true;
   }

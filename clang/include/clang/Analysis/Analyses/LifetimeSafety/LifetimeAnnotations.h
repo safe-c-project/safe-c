@@ -224,10 +224,6 @@ inline bool bindsLifetimeParam(const LifetimeBinding &B, unsigned I) {
 // references and views and is tracked like a string_view.
 bool isSafeCXXViewClass(const CXXRecordDecl *RD);
 
-/// Safe C++: a view class's own operator= that is not a copy or move (an
-/// output iterator's `*it = c`): a method call, not a rebinding of the view.
-bool isSafeCXXViewMethodAssign(const FunctionDecl *FD);
-
 // Safe C++: a class marked __unsafe (or inside one, or made from an __unsafe
 // template). Its code is not checked; checked code sees it as a view class
 // whose fields it cannot reach, and calls its members as unchecked calls.
