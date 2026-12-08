@@ -42,8 +42,17 @@ jobs:
             /safe-c-lean/
             /clang/lib/Headers/safec.h
             /safe-c-std/safec.h
+            /safe-cxx-std/
       - name: safec.h copies match
         run: cmp clang/lib/Headers/safec.h safe-c-std/safec.h
+      # safe-cxx-std is plain C++17: a project that also builds without safec++ uses the same headers with any
+      # compiler, so every header must compile alone under g++ and clang++ from C++17 up.
+      - name: safe-cxx-std builds without safec++
+        run: |
+          for cxx in g++ clang++; do for std in 17 20 23; do for h in safe-cxx-std/safe/*.hpp; do
+            echo "#include \"$PWD/$h\"" | $cxx -std=c++$std -Wall -Werror -fsyntax-only -x c++ - ||
+              { echo "$h does not build with $cxx -std=c++$std"; exit 1; }
+          done; done; done
       - name: Lean model (if changed)
         run: |
           git diff --name-only HEAD^1 HEAD | grep -q '^safe-c-lean/' || { echo 'safe-c-lean unchanged'; exit 0; }
@@ -328,3 +337,6 @@ jobs:
               gh release view "$GITHUB_REF_NAME" >/dev/null
           fi
           gh release upload "$GITHUB_REF_NAME" safe-c-${{ matrix.name }}.tar.gz --clobber
+          # The safe:: headers alone, for builds that do not use safec++ (same file from every platform).
+          tar czf safe-cxx-std-headers.tar.gz safe-cxx-std
+          gh release upload "$GITHUB_REF_NAME" safe-cxx-std-headers.tar.gz --clobber
