@@ -2144,6 +2144,9 @@ static bool isAllowedLibraryFunctionName(StringRef N) {
       // invalid bool, enum or pointer).
       "has_single_bit", "popcount", "countl_zero", "countr_zero", "countl_one",
       "countr_one", "bit_width", "bit_floor", "rotl", "rotr",
+      // <span>: read-only bytes of plain elements (checked separately). Not
+      // as_writable_bytes.
+      "as_bytes",
       // C library, on c_str() and literals only (checked separately)
       "printf", "fprintf", "puts", "putchar", "fputs", "strlen", "strcmp",
       "strtol", "strtoll", "strtoul", "strtoull", "strtod", "strtof", "atoi",
@@ -4502,6 +4505,28 @@ public:
          })))
       ban(S, Loc, "std::bit_cast to or from a type with pointers",
           "bit cast only plain data");
+    // std::as_bytes reads the elements' bytes: every byte must be part of the
+    // value (no padding, which is indeterminate) and the value must not be a
+    // pointer. Not as_writable_bytes: it could write an invalid bool, enum or
+    // pointer.
+    if (inStd(FD) && FD->getIdentifier() && FD->getName() == "as_bytes")
+      if (const TemplateArgumentList *TA =
+              FD->getTemplateSpecializationArgs();
+          TA && TA->size() && TA->get(0).getKind() == TemplateArgument::Type) {
+        QualType E = TA->get(0).getAsType().getCanonicalType();
+        QualType U = E.getUnqualifiedType();
+        bool StdByte = U->isEnumeralType() &&
+                       U->getAsTagDecl()->isInStdNamespace() &&
+                       U->getAsTagDecl()->getName() == "byte";
+        bool Plain = !U->isEnumeralType() && !U->isBooleanType() &&
+                     S.Context.hasUniqueObjectRepresentations(U) &&
+                     !containsAnyPointer(U);
+        if (!E.isConstQualified() || !(StdByte || Plain))
+          ban(S, Loc, "std::as_bytes of a span that is not const, or of "
+                      "elements with padding, pointers, bools or enums",
+              "view the bytes of a std::span<const T> where T is a character, "
+              "std::byte, an integer, or a struct of those with no padding");
+      }
     // A trusted owner class of our own hands out raw pointers as iterators
     // (T* begin()), and any method of it may return end() or spare capacity.
     // A range-for over it is fine: its begin() and end() calls are implicit
