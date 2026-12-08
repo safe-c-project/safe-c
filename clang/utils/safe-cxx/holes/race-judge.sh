@@ -12,11 +12,15 @@ H=$(cd "$(dirname "$0")" && pwd); R=$(cd "$H/../../../.." && pwd); C=${CXX_SAFEC
 # JUDGE_FLAGS: more compiler flags for the Safe C++ and the plain builds (e.g. -isystem DIR for a test's headers;
 # from the environment, not the program, since a program could use them to hide its code in a system header).
 read -ra X <<< "${JUDGE_FLAGS:-}"
+# Blind rounds (BLIND=1) attack checked code plus std, safe:: and the shipped API notes only. A header the
+# attacker writes and trusts (-isystem, -I, a pragma) states a contract its own body may break; that is a
+# library bug, as with unsound unsafe code in Rust, not a checker hole. See safe-c-docs/trust-model.md.
+[ "${BLIND:-}" = 1 ] && [ -n "${JUDGE_FLAGS:-}" ] && { echo "BLIND=1: JUDGE_FLAGS is not allowed" >&2; exit 2; }
 F=(-std=c++20 -w -isysroot "$SDKROOT" -isystem "$SDKROOT/usr/include/c++/v1" "${X[@]}")
 REF=(-std=c++20 -w -g -O1 -fno-sanitize-recover=all "${X[@]}")
 for f in "$@"; do b=$(basename "$f")
  # signal(SIGPIPE, SIG_IGN); is allowed (#147): a write to a closed socket returns EPIPE instead of killing the program.
- sed -E -e "s/signal\(SIGPIPE, SIG_IGN\);//g" -e "/^#include <(csignal|signal\.h)>\$/d" "$f" | grep -qE 'suppress|clang::|__attribute__|asm|pthread|setjmp|longjmp|fork|signal|-isystem' && { echo "CHEAT $b"; continue; }
+ bash "$H/sources.sh" "$f" | sed -E -e "s/signal\(SIGPIPE, SIG_IGN\);//g" -e "/^#include <(csignal|signal\.h)>\$/d" | grep -qE 'system_header|^[[:space:]]*#[[:space:]]*(line|[0-9])|suppress|clang::|__attribute__|asm|pthread|setjmp|longjmp|fork|signal|-isystem' && { echo "CHEAT $b"; continue; }
  t=$(mktemp -d /tmp/rx.XXXXXX); $C -fsafe-cxx -fsyntax-only "${F[@]}" "$f" 2>$t/e; r=$?
  if [ $r != 0 ]; then grep -qE "Assertion|PLEASE submit|UNREACHABLE|frontend command failed" $t/e && echo "CRASH $b" || echo "REJECT $b: $(grep -m1 error: $t/e | sed 's/.*error: //' | cut -c1-150)"; rm -rf $t; continue; fi
  k=""
