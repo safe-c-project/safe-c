@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 352" width="760" height="352" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
-<rect width="760" height="352" rx="10" fill="#1e1e1e"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 398" width="760" height="398" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+<rect width="760" height="398" rx="10" fill="#1e1e1e"/>
 <rect width="760" height="30" rx="10" fill="#2d2d2d"/><rect y="20" width="760" height="10" fill="#2d2d2d"/>
 <circle cx="18" cy="15" r="5.5" fill="#ff5f57"/>
 <circle cx="36" cy="15" r="5.5" fill="#febc2e"/>
@@ -26,7 +26,11 @@
 <path d="M 93.72 194 l 3 -2.5 l 3 2.5 l 3 -2.5 l 3 2.5 l 3 -2.5 l 3 2.5 l 3 -2.5 l 3 2.5 l 3 -2.5 l 3 2.5 l 3 -2.5 l 3 2.5 l 3 -2.5 l 3 2.5 l 3 -2.5 l 3 2.5 l 3 -2.5 l 3 2.5 l 3 -2.5 l 3 2.5 l 3 -2.5 l 3 2.5 l 3 -2.5 l 3 2.5 l 3 -2.5 l 3 2.5 l 3 -2.5 l 3 2.5 l 3 -2.5 l 3 2.5 l 3 -2.5" fill="none" stroke="#3794ff" stroke-width="1.4"/>
 <path d="M 152.73 216 l 3 -2.5 l 3 2.5 l 3 -2.5 l 3 2.5 l 3 -2.5 l 3 2.5 l 3 -2.5 l 3 2.5 l 3 -2.5 l 3 2.5 l 3 -2.5 l 3 2.5 l 3 -2.5 l 3 2.5 l 3 -2.5 l 3 2.5 l 3 -2.5" fill="none" stroke="#f14c4c" stroke-width="1.4"/>
 <line x1="0" x2="760" y1="258" y2="258" stroke="#3c3c3c"/>
-<text x="20" y="280" font-size="12" fill="#8b949e">$ safecc score.c</text>
-<text x="20" y="302" font-size="13" fill="#f14c4c" xml:space="preserve">error: 'score' is read after it was freed on line 7</text>
-<text x="20" y="336" font-size="12" fill="#7ee787">clang -Wall -Wextra score.c: no warnings</text>
+<rect x="20" y="277" width="92" height="22" rx="11" fill="#8b3a3a"/><text x="66" y="292" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">✗ MISSED</text>
+<text x="126" y="292" font-size="13" fill="#8b949e">$ clang -Wall -Wextra score.c</text>
+<text x="126" y="312" font-size="12.5" fill="#c9a0a0">compiles with no warnings; the bug ships</text>
+<rect x="10" y="324" width="740" height="50" rx="8" fill="#12261a" stroke="#2ea043"/>
+<rect x="20" y="333" width="92" height="22" rx="11" fill="#2ea043"/><text x="66" y="348" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">✓ CAUGHT</text>
+<text x="126" y="348" font-size="13" fill="#8b949e">$ safecc score.c</text>
+<text x="126" y="368" font-size="13" fill="#ff7b72" xml:space="preserve">error: 'score' is read after it was freed on line 7</text>
 </svg>
