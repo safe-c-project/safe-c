@@ -2294,47 +2294,6 @@ static void forwardedPosition(const FunctionDecl &FD,
     }
 }
 
-// v.emplace_back(s) where every constructor of the element that could take
-// s takes it as const std::string & (Logger(const std::string &)): the
-// library forwards s by non-const reference, but nothing it runs can change
-// s. A constructor template, a non-const reference, or a parameter of
-// another type (whose converting constructor could take s by non-const
-// reference) might.
-static bool buildsElementFromConstRef(const Expr *Call, const FunctionDecl *FD,
-                                      ArrayRef<const Expr *> Args, unsigned I) {
-  if (!isInStlNamespace(FD) || !isForwardingParam(*FD, getParamForArg(*FD, I)))
-    return false;
-  QualType E = getSafeCXXContainedView(Call->getType());
-  if (E.isNull() && hasImplicitObjectArg(*FD) && !Args.empty())
-    E = getSafeCXXContainedView(Args[0]->getType());
-  const auto *RD = E.isNull() ? nullptr : E->getAsCXXRecordDecl();
-  RD = RD ? RD->getDefinition() : nullptr;
-  if (!RD || isInStlNamespace(RD) || RD->getNumBases() || RD->isAggregate())
-    return false;
-  QualType A = Args[I]->getType().getCanonicalType().getUnqualifiedType();
-  if (A->getAsCXXRecordDecl() == RD)
-    return false;
-  unsigned K, N;
-  forwardedPosition(*FD, Args, I, K, N);
-  for (const Decl *D : RD->decls()) {
-    if (isa<FunctionTemplateDecl>(D) &&
-        isa<CXXConstructorDecl>(
-            cast<FunctionTemplateDecl>(D)->getTemplatedDecl()))
-      return false;
-    const auto *CD = dyn_cast<CXXConstructorDecl>(D);
-    if (!CD || CD->isCopyOrMoveConstructor() || K >= CD->getNumParams() ||
-        CD->getMinRequiredArguments() > N ||
-        (N > CD->getNumParams() && !CD->isVariadic()))
-      continue;
-    QualType P = CD->getParamDecl(K)->getType();
-    if (!P->isLValueReferenceType() ||
-        !P.getNonReferenceType().isConstQualified() ||
-        P.getNonReferenceType().getCanonicalType().getUnqualifiedType() != A)
-      return false;
-  }
-  return true;
-}
-
 void FactsGenerator::handleInvalidatingCall(const Expr *Call,
                                             const FunctionDecl *FD,
                                             ArrayRef<const Expr *> Args) {
@@ -2494,8 +2453,7 @@ void FactsGenerator::handleInvalidatingCall(const Expr *Call,
       } else if ((T->isReferenceType() || T->isPointerType()) &&
                  !T->getPointeeType().isConstQualified() &&
                  !isSafeCXXReadOnlyFormatArg(*FD, *PVD) &&
-                 !buildsStdViewElement(Call, FD, Args, I) &&
-                 !buildsElementFromConstRef(Call, FD, Args, I))
+                 !buildsStdViewElement(Call, FD, Args, I))
         Invalidate(Args[I]);
     }
     return;
