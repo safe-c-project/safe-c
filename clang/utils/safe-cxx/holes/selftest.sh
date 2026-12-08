@@ -13,4 +13,10 @@ expect CHEAT "$(bash "$H/judge.sh" "$t/sigsegv.cpp")"
 mkdir "$t/inc" && echo 'inline int seven() { return 7; }' >"$t/inc/seven.h"
 printf '#include <seven.h>\nint main() { return seven() - 7; }\n' >"$t/inc-use.cpp"
 expect ACCEPT-OK "$(JUDGE_FLAGS="-isystem $t/inc" CXX_SAFECXX="$H/plain-cxx.sh" bash "$H/judge.sh" "$t/inc-use.cpp")"
+# A trusted header the attacker writes is CHEAT, whether it is a quoted include with the pragma or a line marker.
+expect CHEAT "$(bash "$H/judge.sh" "$H/selftest/hidden.cpp")"
+expect CHEAT "$(bash "$H/race-judge.sh" "$H/selftest/hidden.cpp")"
+expect CHEAT "$(bash "$H/judge.sh" "$H/selftest/linemarker.cpp")"
+# BLIND=1 refuses extra include directories.
+BLIND=1 JUDGE_FLAGS="-isystem $t/inc" bash "$H/judge.sh" "$t/inc-use.cpp" 2>/dev/null; [ $? = 2 ] && echo "ok   BLIND refuses JUDGE_FLAGS" || { echo "FAIL BLIND accepted JUDGE_FLAGS"; fail=1; }
 rm -rf "$t"; exit $fail
