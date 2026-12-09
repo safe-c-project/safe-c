@@ -2627,6 +2627,81 @@ public:
       PM = std::make_unique<ParentMap>(const_cast<Stmt *>(Fn->getBody()));
     return *PM;
   }
+  // Whether the lvalue E (*p on a const unique_ptr) is only used as a const
+  // object, the way p->f() with f const is: a const method called on it or
+  // a scalar field read, bound to a const reference (a variable, a
+  // parameter, the result), or cast to one. Nothing can change an object
+  // through a const lvalue in Safe C++ (no mutable, no const_cast), so the
+  // deep const of the owner holds.
+  bool usedOnlyAsConst(const Expr *E) {
+    if (!Fn || !Fn->getBody())
+      return false;
+    const ParentMap &P = parents();
+    const Stmt *Cur = E;
+    const Stmt *Up = P.getParent(Cur);
+    while (Up && (isa<ParenExpr>(Up) ||
+                  (isa<ImplicitCastExpr>(Up) &&
+                   cast<ImplicitCastExpr>(Up)->getCastKind() == CK_NoOp))) {
+      Cur = Up;
+      Up = P.getParent(Cur);
+    }
+    if (!Up)
+      return false;
+    auto IsConstRef = [](QualType T) {
+      return T->isLValueReferenceType() &&
+             T.getNonReferenceType().isConstQualified();
+    };
+    if (const auto *ICE = dyn_cast<ImplicitCastExpr>(Up))
+      return ICE->getCastKind() == CK_LValueToRValue;
+    if (const auto *ME = dyn_cast<MemberExpr>(Up)) {
+      if (ME->getBase() != Cur || ME->isArrow())
+        return false;
+      if (const auto *MD = dyn_cast<CXXMethodDecl>(ME->getMemberDecl()))
+        return MD->isConst();
+      if (const auto *F = dyn_cast<FieldDecl>(ME->getMemberDecl()))
+        return !F->getType()->isReferenceType() && usedOnlyAsConst(ME);
+      return false;
+    }
+    if (const auto *DS = dyn_cast<DeclStmt>(Up)) {
+      for (const Decl *D : DS->decls())
+        if (const auto *VD = dyn_cast<VarDecl>(D);
+            VD && VD->getInit() &&
+            VD->getInit()->IgnoreParenImpCasts() ==
+                cast<Expr>(Cur)->IgnoreParenImpCasts())
+          return IsConstRef(VD->getType());
+      return false;
+    }
+    if (isa<ReturnStmt>(Up))
+      return IsConstRef(Fn->getReturnType());
+    if (const auto *Cast = dyn_cast<ExplicitCastExpr>(Up))
+      return (isa<CXXDynamicCastExpr>(Cast) || isa<CXXStaticCastExpr>(Cast)) &&
+             IsConstRef(Cast->getTypeAsWritten());
+    auto ConstParam = [&](const FunctionDecl *FD, ArrayRef<const Expr *> Args,
+                          unsigned Shift) {
+      for (unsigned I = 0; I < Args.size(); ++I)
+        if (Args[I] == Cur)
+          return FD && I >= Shift && I - Shift < FD->getNumParams() &&
+                 IsConstRef(FD->getParamDecl(I - Shift)->getType());
+      return false;
+    };
+    if (const auto *CE = dyn_cast<CXXConstructExpr>(Up))
+      return ConstParam(CE->getConstructor(),
+                        ArrayRef(CE->getArgs(), CE->getNumArgs()), 0);
+    if (const auto *CE = dyn_cast<CallExpr>(Up)) {
+      const FunctionDecl *FD = CE->getDirectCallee();
+      unsigned Shift = isa<CXXOperatorCallExpr>(CE) &&
+                               isa_and_nonnull<CXXMethodDecl>(FD) &&
+                               cast<CXXMethodDecl>(FD)->isInstance()
+                           ? 1
+                           : 0;
+      // The object of an operator method: const if the method is.
+      if (Shift && CE->getArg(0) == Cur)
+        return cast<CXXMethodDecl>(FD)->isConst();
+      return ConstParam(FD, ArrayRef(CE->getArgs(), CE->getNumArgs()), Shift);
+    }
+    return false;
+  }
+
   llvm::SmallVector<const DeclRefExpr *, 8> usesOf(const VarDecl *VD,
                                                    const Stmt *Root) {
     struct V : RecursiveASTVisitor<V> {
@@ -4984,7 +5059,7 @@ public:
       // operator-> is checked where its member is used (VisitMemberExpr).
       QualType Written = OC->getArg(0)->IgnoreParenImpCasts()->getType();
       if (N == "unique_ptr" && Written.isConstQualified() &&
-          OC->getOperator() == OO_Star)
+          OC->getOperator() == OO_Star && !usedOnlyAsConst(OC))
         checkConstOwnerAccess(Written, Loc);
     }
     if (const auto *MC = dyn_cast_or_null<CXXMemberCallExpr>(CurCall))
