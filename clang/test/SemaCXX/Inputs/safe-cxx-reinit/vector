@@ -1,0 +1,43 @@
+// A small libc++ stand-in for the use-after-move reinitialization tests.
+// Like libc++, clear() is not marked [[clang::reinitializes]]. Found with
+// -isystem, so Safe C++ trusts it like the real library.
+#define _LIBCPP_VERSION 210000
+
+namespace std {
+inline namespace __1 {
+template <class T> struct remove_reference { using type = T; };
+template <class T> struct remove_reference<T &> { using type = T; };
+template <class T> struct remove_reference<T &&> { using type = T; };
+template <class T>
+constexpr typename remove_reference<T>::type &&move(T &&t) noexcept {
+  return static_cast<typename remove_reference<T>::type &&>(t);
+}
+
+template <class T> class vector {
+  unsigned n_ = 0;
+
+public:
+  vector() noexcept {}
+  vector(vector &&o) noexcept : n_(o.n_) { o.n_ = 0; }
+  vector &operator=(vector &&o) noexcept {
+    n_ = o.n_;
+    o.n_ = 0;
+    return *this;
+  }
+  void clear() noexcept { n_ = 0; }
+  void push_back(const T &) { ++n_; }
+  unsigned size() const noexcept { return n_; }
+};
+
+// clear(state) resets only the error state, not the stream's contents.
+class basic_ios {
+  int state_ = 0;
+
+public:
+  basic_ios() noexcept {}
+  basic_ios(basic_ios &&o) noexcept : state_(o.state_) {}
+  void clear(int state = 0) { state_ = state; }
+  int rdstate() const { return state_; }
+};
+} // namespace __1
+} // namespace std

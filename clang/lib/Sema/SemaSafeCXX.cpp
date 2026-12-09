@@ -7034,6 +7034,20 @@ class MoveChecker {
     return It->second;
   }
 
+  static bool reinitializes(const CXXMethodDecl *MD) {
+    if (!MD || MD->isStatic() || MD->isConst())
+      return false;
+    if (MD->hasAttr<ReinitializesAttr>())
+      return true;
+    // libc++ does not mark its containers' clear() [[clang::reinitializes]],
+    // and API notes have no key for it, so name it here: clear() with no
+    // parameters on a std class empties the object. basic_ios::clear and
+    // atomic_flag::clear take a parameter and do not match.
+    const auto *RD = MD->getParent();
+    return RD->isInStdNamespace() && MD->getIdentifier() &&
+           MD->getName() == "clear" && MD->getNumParams() == 0;
+  }
+
   void collect(const Stmt *St) {
     // A variable declared in a loop is a new object on each iteration.
     if (const auto *DS = dyn_cast<DeclStmt>(St)) {
@@ -7059,6 +7073,17 @@ class MoveChecker {
           Revives[St] = *I;
           AssignedRefs.insert(A->Obj->IgnoreParenImpCasts());
         }
+      // A call to a [[clang::reinitializes]] method acts like an assignment
+      // to the object it is called on. The object expression itself is
+      // allowed; the call's arguments are still uses.
+      if (const auto *MCE = dyn_cast<CXXMemberCallExpr>(CE))
+        if (const auto *ME = dyn_cast<MemberExpr>(MCE->getCallee()->IgnoreParens());
+            ME && !ME->isArrow() && reinitializes(MCE->getMethodDecl()))
+          if (auto I = tracked(MCE->getImplicitObjectArgument())) {
+            Revives[St] = *I;
+            AssignedRefs.insert(
+                MCE->getImplicitObjectArgument()->IgnoreParenImpCasts());
+          }
     } else if (const auto *BO = dyn_cast<BinaryOperator>(St);
                BO && BO->getOpcode() == BO_Assign) {
       if (auto I = tracked(BO->getLHS())) {
