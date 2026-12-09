@@ -7,7 +7,7 @@
 
 **C and C++ with compile-time memory safety guarantees as strong as Rust.** *[Online playground](https://safe-c-project.github.io/)*
 
-**Goal:** if `safecc` or `safec++` compiles it, it is as safe as safe Rust.
+**Goal:** if `safecc` or `safec++` compiles it, it is as safe Rust.
 
 **Status:** alpha, ready for testing
 
@@ -121,6 +121,14 @@ C has no words for who frees a pointer, how long a borrow lasts or which lock gu
 | `__unsafe` | a block or function where the rules are lifted, so it is what to audit |
 
 [Every annotation, with examples](safe-c-docs/annotations.md).
+
+<p align="center">
+  <img src="safe-c-docs/assets/safe-c-pieces.svg" alt="safecc (clang -fsafe-c), by kind of safety, with where each piece comes from. Lifetimes: ClangIR from upstream Clang, plus the fork's _Owned pointers and moves, borrows that end when their owner changes, and _Noescape, _Static and _View. Bounds: Apple's -fbounds-safety, locked on. Undefined behavior: UBSan trap mode and zero-initialized locals from upstream Clang, plus the fork's null checks and its rule that no pointer is made from bytes. Threads: Clang's thread safety analysis (_Guarded_by, _Requires) plus _Send. Across files: the fork's library contracts, 71 refused libc functions, a link check and __unsafe." width="900">
+</p>
+
+<p align="center">
+  <img src="safe-c-docs/assets/safe-c-pipeline.svg" alt="Safe C compilation flow. 1 parse plain C, the annotations are macros (Clang front end); 2 subset check, unsafe library calls and casts that make pointers are refused (new); 3 ownership check, use after free and double free caught by ownership and borrow rules (ClangIR plus new ownership rules); 4 flow checks for nulls, uninitialized reads and locks (Clang thread safety analysis plus new null checks). Steps 2 to 4 are where the new compile-time safety guarantees occur. Steps 5 to 7 are optional: check-only mode (-fsyntax-only) stops after step 4 and your own compiler builds the code. 5 hardened build, bounds checks and UB traps compiled in (Apple's -fbounds-safety and UBSan, which cannot be turned off). Link time: 6 link check, files agree on types and contracts (new). Run time: 7 a failed check stops the program at once." width="640">
+</p>
 
 ### Safe C++
 

@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 930 876" width="930" height="876" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
   <rect width="930" height="876" fill="#ffffff"/>
   <text x="40" y="56" font-size="26" font-weight="700" fill="#1f2328">Safe C++ compilation flow</text>
+  <text x="40" y="80" font-size="13" fill="#59636e">github.com/safe-c-project/safe-c</text>
   <text x="40" y="491" font-size="14" font-weight="600" fill="#1f2328">Optional</text><text x="110" y="491" font-size="14" fill="#59636e">check-only mode (<tspan font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">-fsyntax-only</tspan>) stops after step 4 and your own compiler builds the code</text>
   <path d="M40 549 V539 H236 V549" stroke="#afb8c1" stroke-width="1.5" fill="none"/><text x="138" y="529" font-size="12" font-weight="600" letter-spacing="1.2" text-anchor="middle" fill="#818b98">COMPILE TIME</text>
   <path d="M258 549 V539 H454 V549" stroke="#afb8c1" stroke-width="1.5" fill="none"/><text x="356" y="529" font-size="12" font-weight="600" letter-spacing="1.2" text-anchor="middle" fill="#818b98">LINK TIME</text>
