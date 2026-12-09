@@ -89,37 +89,12 @@ checked at run time, as in Rust.
 
 ## How it works
 
-Safe C and Safe C++ are one fork of Clang with a flag each: `-fsafe-c` (`safecc`) and `-fsafe-cxx` (`safec++`). Code it
-cannot prove safe does not compile, or stops at run time instead of corrupting memory. A program that gets past the compiler and still has one of the bugs above is a
-bug in Safe C, not in the program. We call it a hole, and closing it is the top priority. That is the same promise
-safe Rust makes; Rust has had far more years and far more people trying to break it, and Safe C is new.
+Safe C and Safe C++ are a fork of Clang with a flag to turn on strict safety: `-fsafe-c` (`safecc`) and `-fsafe-cxx` (`safec++`). 
 
-Code that calls a C library is only as safe as that library's contract: the types files in
-[safe-c-types](safe-c-types) say what each function frees, how big each buffer is and what a result points to, and the
-compiler believes them, the way Rust believes its `-sys` bindings. They are reviewed and tested like the compiler, but
-a wrong contract is a hole the compiler cannot see. How each class of bug is closed: [protection](safe-c-docs/protection.md).
+### Safe C
 
-### Safe C: what it adds
-
-C has no words for who frees a pointer, how long a borrow lasts or which lock guards data. Safe C adds them as keywords
-(macros for attributes, so the file is still C to any other compiler), and the compiler checks every use:
-
-| Keyword | What it says |
-|---|---|
-| `T *_Owned` | this pointer frees its target; it is moved, never copied |
-| `_Take(place)` | move an owner out of a field or global, leaving null |
-| `_Noescape` | on a parameter: the function does not keep the pointer past the call |
-| `T *_Static` | points only at string literals, globals or functions, so it never dangles |
-| `struct _View` | a struct holding borrows: lives in locals and parameters, and ends with what it borrows |
-| `_Until_next_call` | a result valid only until the next call into the library, as `getenv`'s is |
-| `T *_Nullable` | may be null, and is checked before use; every other pointer is never null |
-| `__counted_by(n)` | points to `n` elements, checked at every index |
-| `_Tagged_by(f)`, `_When(V)` | a union whose live member is named by field `f` |
-| `_Guarded_by(m)`, `_Requires(m)` | data used only while holding lock `m` |
-| `_Send` | an owner that can move to another thread, because it owns everything it reaches |
-| `__unsafe` | a block or function where the rules are lifted, so it is what to audit |
-
-[Every annotation, with examples](safe-c-docs/annotations.md).
+C has no way to express which call frees a pointer, how long a borrow lasts or which lock guards data. Safe C adds them as keywords
+(macros for attributes, so the file is still C to any other compiler), which the compiler enforces. [Learn more](safe-c-docs/annotations.md).
 
 <p align="center">
   <a href="safe-c-docs/assets/safe-c-pieces.svg"><img src="safe-c-docs/assets/safe-c-pieces.svg" alt="safecc (clang -fsafe-c), by kind of safety, with where each piece comes from. Lifetimes: ClangIR from upstream Clang, plus the fork's _Owned pointers and moves, borrows that end when their owner changes, and _Noescape, _Static and _View. Bounds: Apple's -fbounds-safety, locked on. Undefined behavior: UBSan trap mode and zero-initialized locals from upstream Clang, plus the fork's null checks and its rule that no pointer is made from bytes. Threads: Clang's thread safety analysis (_Guarded_by, _Requires) plus _Send. Across files: the fork's library contracts, 71 refused libc functions, a link check and __unsafe." width="900"></a>
@@ -131,18 +106,11 @@ C has no words for who frees a pointer, how long a borrow lasts or which lock gu
 
 ### Safe C++
 
-`safec++` (`clang++ -fsafe-cxx`) is the same promise for C++, as an opinionated subset: an allowlist of statements, library
-types and library functions, a borrow checker over references, views and iterators, and bounds checked at run time by libc++'s
-hardening. Ownership needs no new keywords in C++: `std::unique_ptr` and containers own, references, views and iterators
-borrow, `std::move` moves. It checks borrows into containers (a reference into a `std::vector` used after `push_back`, an
-iterator after `erase`), use after `std::move`, overlapping arguments, null smart pointers, initialization order and more.
+`safec++` (`clang++ -fsafe-cxx`) is an opinionated subset of C++, enforced by the compiler. It allows only verifiably safe things like allowlisted standard library functions, views and iterators, and enforces ownership with a borrow checker. 
 
-The core borrow rules are proven in Lean ([safe-c-lean/SafeCxx](safe-c-lean/SafeCxx)); thirteen blind
-attack rounds and an API generator that builds about 4,800 programs per run have found and closed every hole so far, and the
-attacks continue until rounds come back clean. [json11](clang/utils/safe-cxx/ports/json11), a C++ JSON parser, ports with 4.3% of
-its lines changed and passes its own tests; [argparse](clang/utils/safe-cxx/ports/argparse) ports with 25% changed, 4 `__unsafe`
-functions and identical output, and the port found 172 real hazards in it. To try it: [the Safe C++ guide](safe-c-docs/safe-cxx.md). Checking (`safec++ -fsyntax-only`) works anywhere; a built program's bounds checks are
-libc++'s, so building needs libc++ (the macOS default, or `-stdlib=libc++`).
+Ownership can be expressed in C++ with `std::unique_ptr`. It checks borrows into containers, use after `std::move`, overlapping arguments, null smart pointers, initialization order and more.
+
+The core borrow rules are proven in Lean ([safe-c-lean/SafeCxx](safe-c-lean/SafeCxx)).
 
 <p align="center">
   <a href="safe-c-docs/assets/safe-cxx-pieces.svg"><img src="safe-c-docs/assets/safe-cxx-pieces.svg" alt="safec++ (clang++ -fsafe-cxx), by kind of safety, with where each piece comes from. Lifetimes: Clang lifetime analysis (Google), lifetimebound and gsl::Owner/Pointer from LLVM, plus the fork's strict mode, invalidation and overlap rules, lifetime parameters and use-after-move checks. Bounds: libc++ hardening and bounded iterators, plus no raw addresses, whole-container ranges, locked on. Undefined behavior: UBSan trap mode and zero-initialized locals, plus refused C++ and checks before dereferencing. Threads: libc++ atomics and mutexes, plus owned thread arguments and rules for shared state. Across files: Apple's API notes, plus std annotations, safe:: headers, a link check, and __unsafe as the code to audit." width="900"></a>
@@ -153,17 +121,19 @@ libc++'s, so building needs libc++ (the macOS default, or `-stdlib=libc++`).
 </p>
 
 
-### What is refused
+### Verifiable safety means refusing some valid C/C++
 
-Each refusal is a compile error that says what to write instead. Refused language features and patterns (pointer
-arithmetic, casts, unions and the rest) are listed with their errors in [Safe C's rules](safe-c-docs/rules.md#lists)
-and [the Safe C++ guide](safe-c-docs/safe-cxx.md#what-is-refused-and-what-to-write-instead).
+C and C++ have evolved for decades from unsafe foundations, with backward compatiblity along the way. This necessarily means we will need to restrict use of parts of C/C++ to isolate the safe parts.
 
-**Safe C** refuses these C library functions ([why each, and what to use instead](safe-c-docs/library.md)):
+The following are refused.
+
+**Banned functions in Safe C**
 
 `gets`, `strcpy`, `stpcpy`, `strncpy`, `stpncpy`, `strcat`, `strncat`, `sprintf`, `vsprintf`, `wcscpy`, `strtok`, `strtok_r`, `strsep`, `realpath`, `getwd`, `tmpnam`, `tempnam`, `mktemp`, `asctime`, `ctime`, `localtime`, `setlocale`, `setlogmask`, `mbtowc`, `mblen`, `wctomb`, `rand`, `srand`, `random`, `srandom`, `sranddev`, `drand48`, `lrand48`, `mrand48`, `srand48`, `lgamma`, `lgammaf`, `lgammal`, `hcreate`, `hsearch`, `hdestroy`, `gmtime`, `asctime_r`, `ctime_r`, `putenv`, `setenv`, `unsetenv`, `strxfrm`, `setbuf`, `setvbuf`, `setbuffer`, `gethostbyname`, `gethostbyaddr`, `inet_ntoa`, `getlogin`, `ttyname`, `ptsname`, `swab`, `valloc`, `memccpy`, `vfork`, `brk`, `sbrk`, `freopen`, `localeconv`, `setjmp`, `longjmp`, `atoi`, `atol`, `atoll`
 
-**Safe C++** refuses these library functions and calls:
+[Learn more](safe-c-docs/library.md)
+
+**Banned functions and calls in Safe C++**:
 
 `std::destroy`, `std::destroy_at`, `std::destroy_n`, `std::construct_at`, `std::launder`, `std::addressof`, `std::to_address`,
 `std::start_lifetime_as`, `std::uninitialized_copy`, `std::uninitialized_fill`, `std::uninitialized_move` (and their `_n` and
@@ -184,202 +154,29 @@ brew install safe-c-project/tap/safe-c   # first time
 brew upgrade safe-c                      # newest release later
 safecc --version                         # first line: Safe C <version> (from 0.4.3)
 ```
-
-Or a release package, without Homebrew: download `safe-c-<platform>.tar.gz` from
-[releases](https://github.com/safe-c-project/safe-c/releases) and run `bin/safecc`, or let the install script pick the newest one
-(it unpacks into `~/.safe-c` and links `safecc` and `safec++` into `~/.local/bin`; run it again to upgrade):
+**Use the installer**
+It unpacks into `~/.safe-c` and links `safecc` and `safec++` into `~/.local/bin`; run it again to upgrade
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/safe-c-project/safe-c/main/clang/utils/safe-c/install.sh | sh
 ```
 
-Either way you get `safecc file.c` (Safe C) and `safec++ file.cpp` (Safe C++). To build from source, and for what each flag
-turns on, see [building](safe-c-docs/building.md).
+**Manually download a release**
+download `safe-c-<platform>.tar.gz` from
+[releases](https://github.com/safe-c-project/safe-c/releases) and run `bin/safecc`.
 
-**You do not have to build with it.** `safecc -fsyntax-only file.c` and `safec++ -fsyntax-only file.cpp` check a file
-and write nothing: run them in CI and keep building with the compiler you use today. Every compile-time check runs
-this way; only the run-time bounds checks need a build with Safe C.
+**Note: You can do analysis only and not compile object files.**  This allows you to keep your existing toolchain. 
 
-## Tutorial
-
-Ten minutes, one C program and one C++ program. Install first ([How to try it](#how-to-try-it)), or paste each step
-into the [playground](https://safe-c-project.github.io/).
-
-### C: who frees it
-
-C has no way to say who frees a pointer. Safe C adds one word, `_Owned`, from `safec.h`:
-
-```c
-#include <stdio.h>
-#include <stdlib.h>
-#include <safec.h>
-
-struct player {
-  int score;
-};
-
-struct player *_Owned new_player(void) {
-  struct player *_Owned p = malloc(sizeof *p);
-  if (!p) abort();
-  p->score = 0;
-  return p;
-}
-
-void retire(struct player *_Owned p) {
-  free(p);
-}
-
-int main(void) {
-  struct player *_Owned p = new_player();
-  p->score = 42;
-  retire(p);
-  printf("%d\n", p->score);
-  return 0;
-}
+For example
 ```
-
-`new_player` hands the memory to its caller, and `retire` takes it and frees it. `safecc player.c` follows the
-pointer across both calls:
-
+safecc -fsyntax-only file.c
 ```
-player.c:24:21: error: 'p' is used after it was passed to 'retire' on line 23
+or
 ```
-
-Swap the last two lines of `main`, so the score is printed before `retire`, and it compiles and prints `42`. Delete the
-`retire(p);` line instead and the leak is an error too:
-
+safec++ -fsyntax-only file.cpp
 ```
-player.c:24:3: error: 'p' still owns memory when the function returns; free it first, or give it away
-```
+You can run them in CI and keep building with your existing compiler.
 
-### C++: what was moved
-
-C++ already says who owns what (`std::vector`, `std::unique_ptr`, `std::move`), so Safe C++ adds no ownership words.
-It checks that the rules are kept:
-
-```cpp
-#include <cstdio>
-#include <string>
-#include <utility>
-#include <vector>
-
-int main() {
-  std::vector<std::string> names = {"ada", "grace"};
-  std::vector<std::string> team = std::move(names);
-  std::printf("%zu\n", names.size());
-}
-```
-
-`clang++ -Wall -Wextra` compiles it without a warning. `safec++ team.cpp`:
-
-```
-team.cpp:9:24: error: 'names' is used after it was moved from; assign it a new value first
-```
-
-Print `team.size()` instead and it compiles and prints `2`.
-
-### Next
-
-- [Write this, not that](#write-this-not-that): the common bugs, each error, and the fix.
-- [Adopting](#adopting): checking a real codebase one file at a time.
-- [Rules](safe-c-docs/rules.md): every annotation and what it promises.
-
-## Write this, not that
-
-Safe C and Safe C++ guide you to correct, safe programs: doing something unsafe is hard, and doing the right thing is
-easy. Each refused example below is a real error from the compiler, and each fix compiles.
-
-### C
-
-**Use after free**
-```c
-#include <stdlib.h>
-int main(void) {
-  char *_Owned buf = malloc(16);
-  if (!buf) return 1;
-  free(buf);
-  buf[0] = 'x';
-  return 0;
-}
-```
-> error: 'buf' is used after it was freed on line 5
-
-Use it before you free it. An `_Owned` pointer cannot be used after `free`.
-
-**Reading past the end**
-```c
-int sum(int *xs, int n) { ... xs[i] ... }
-```
-> error: array subscript on single pointer 'xs' must use a constant index of 0 to be in bounds
-
-```c
-int sum(const int *__counted_by(n) xs, int n) { ... xs[i] ... }
-```
-Say how many elements the pointer has. An off-by-one (`i <= n`) then stops the program instead of reading past the end:
-> Bounds check failed: indexing above upper bound in 'xs[i]'
-
-**Unbounded string copy**
-```c
-strcpy(name, "a string that is too long");
-```
-> error: 'strcpy' is unavailable: unavailable with -fbounds-safety. Use strlcpy instead.
-
-```c
-snprintf(name, sizeof name, "%s", "a string that is too long");
-```
-
-### C++
-
-**Reference into a vector that grows**
-```cpp
-int &first = v[0];
-v.push_back(4);
-return first;
-```
-> error: 'first' points into 'v', which a later call may move or free before 'first' is used
-
-Take the reference after the `push_back`, or copy the value.
-
-**Returning a view of a local**
-```cpp
-std::string_view greeting(int n) {
-  std::string s = "hello " + std::to_string(n);
-  return s;
-}
-```
-> error: stack memory associated with local variable 's' is returned
-
-Return `std::string`.
-
-**Growing a container while looping over it**
-```cpp
-for (int x : v)
-  if (x % 2 == 0) v.push_back(x);
-```
-> error: the range-for loop's iterator points into 'v', which a later call may move or free before the range-for loop's
-> iterator is used
-
-Collect into a second vector, then `v.insert(v.end(), ...)` after the loop.
-
-**Using a moved-from object**
-```cpp
-auto q = std::move(p);
-return *p;
-```
-> error: 'p' is used after it was moved from; assign it a new value first
-
-## Motivation
-
-- **Avoid the cost and risk of a rewrite.** Rewriting working C or C++ in Rust takes years and brings new bugs.
-  Safe C gives the same guarantees to the code you have, a file at a time, and the file stays C (or C++). That
-  includes code that cannot move: an embedded target with no Rust toolchain, a codebase too large to port at once,
-  a team that knows C.
-- **Prepare for a move to Rust.** What a port has to work out (who frees this, how long is this buffer, can this
-  be null, which lock guards this) is written in the code as annotations and checked now, so the gap left for the
-  port is small.
-- **Document a binary interface.** `_Owned`, `__counted_by` and `_Nullable` on a header say what a C ABI actually
-  promises, and the compiler holds both sides to it. A Rust or Zig binding of a Safe C header has its ownership and
-  sizes already written down.
 
 ## Google's definition of memory safety
 
