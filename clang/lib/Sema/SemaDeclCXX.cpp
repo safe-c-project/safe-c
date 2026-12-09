@@ -15041,6 +15041,8 @@ void Sema::DefineImplicitDefaultConstructor(SourceLocation CurrentLocation,
   // The synthesized body applies the class's NSDMIs and never reaches the
   // normal IssueWarnings path, so run lifetime safety on it here.
   AnalysisWarnings.IssueWarningsForImplicitFunction(Constructor);
+  if (getLangOpts().SafeCXX)
+    SafeCXXCheckImplicitCtor(*this, Constructor, CurrentLocation);
 }
 
 void Sema::ActOnFinishDelayedMemberInitializers(Decl *D) {
@@ -15226,6 +15228,8 @@ void Sema::DefineInheritingConstructor(SourceLocation CurrentLocation,
   // The synthesized body applies the class's NSDMIs and never reaches the
   // normal IssueWarnings path, so run lifetime safety on it here.
   AnalysisWarnings.IssueWarningsForImplicitFunction(Constructor);
+  if (getLangOpts().SafeCXX)
+    SafeCXXCheckImplicitCtor(*this, Constructor, CurrentLocation);
 }
 
 CXXDestructorDecl *Sema::DeclareImplicitDestructor(CXXRecordDecl *ClassDecl) {

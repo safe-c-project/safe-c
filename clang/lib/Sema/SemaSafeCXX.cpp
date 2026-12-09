@@ -5292,6 +5292,11 @@ class NullChecker {
     if (isUnexpectedType(E->getType()))
       return true;
     E = E->IgnoreImplicit();
+    // w.lock() is empty once the object is gone.
+    if (const auto *MC = dyn_cast<CXXMemberCallExpr>(E);
+        MC && isStdMethod(MC->getMethodDecl(), "lock") &&
+        stdRecordName(MC->getMethodDecl()->getParent()) == "weak_ptr")
+      return true;
     // reset() is reset(pointer = nullptr).
     if (const auto *DA = dyn_cast<CXXDefaultArgExpr>(E))
       return classify(DA->getExpr(), St);
@@ -5528,6 +5533,1239 @@ public:
     for (const CFGBlock *B : *Cfg) {
       llvm::BitVector St = In(*B);
       transfer(*B, St, /*Report=*/true);
+    }
+  }
+};
+
+// Non-null smart pointer members (std2::box in P3390). A std::unique_ptr or
+// std::shared_ptr field not declared _Nullable holds an object whenever code
+// can reach it: every constructor fills it with a value known to be non-null,
+// and nothing may empty it (reset(), release(), = nullptr, = {}, a move out, a
+// swap or std::exchange with something that may be null, a non-const
+// reference the holder could reset through). A _Nullable one must be checked
+// before it is dereferenced, and a call that may change it (anything but a
+// const method or a library function given no callback) forgets the check.
+//
+// The member is empty only in a moved-from object. Use after move stops reads
+// of a moved-from local; moving out of anything else that holds such a member
+// is refused, and the destructor, which runs on a moved-from object too,
+// treats the members as possibly empty. (The defaulted assignment operators
+// copy or move each member from a live source; hand-written ones are refused
+// already.) A move constructor may move out of its source's members, and an
+// &&-qualified method out of its own, since the caller has given the object
+// up; the rest of that function may not use the object again.
+//
+// What counts as non-null: std::make_unique / make_shared, new, a call to a
+// function whose return type is declared _Nonnull (its returns are checked),
+// another non-null member, or a local, parameter or _Nullable member this
+// function has checked. A _Nonnull smart pointer parameter is not trusted:
+// std::make_unique<T>(args...) and function pointers call it from code that
+// passes whatever it was given.
+static bool isSmartPtrValueType(QualType T) {
+  if (T.isNull() || T->isReferenceType())
+    return false;
+  StringRef N = stdRecordName(T);
+  return N == "unique_ptr" || N == "shared_ptr";
+}
+
+static bool isDeclaredNullable(QualType T) {
+  auto K = T.getNonReferenceType()->getNullability();
+  return K && (*K == NullabilityKind::Nullable ||
+               *K == NullabilityKind::NullableResult);
+}
+
+static bool isDeclaredNonnull(QualType T) {
+  auto K = T.getNonReferenceType()->getNullability();
+  return K && *K == NullabilityKind::NonNull;
+}
+
+enum class SmartField { None, Nonnull, Nullable };
+
+static SmartField smartFieldKind(const Decl *D) {
+  const auto *F = dyn_cast_or_null<FieldDecl>(D);
+  if (!F || !isSmartPtrValueType(F->getType()))
+    return SmartField::None;
+  const RecordDecl *RD = F->getParent();
+  // A lambda's captures are fields too; an __unsafe class vouches for itself.
+  if (RD->isLambda() || isTrustedClass(dyn_cast<CXXRecordDecl>(RD)) ||
+      F->getASTContext().getSourceManager().isInSystemHeader(F->getLocation()))
+    return SmartField::None;
+  return isDeclaredNullable(F->getType()) ? SmartField::Nullable
+                                          : SmartField::Nonnull;
+}
+
+static bool isNonnullField(const Decl *D) {
+  return smartFieldKind(D) == SmartField::Nonnull;
+}
+
+static std::string smartMaker(QualType T) {
+  return stdRecordName(T) == "shared_ptr" ? "std::make_shared"
+                                          : "std::make_unique";
+}
+
+// Whether a value of T holds a non-null smart pointer member that a move
+// would leave empty: T's own fields and bases, and what std::optional, pair,
+// tuple, array, variant and expected hold in place. A moved-from vector or
+// map is empty, so its elements need no care.
+static bool holdsNonnullMember(QualType T, unsigned Depth = 0) {
+  if (T.isNull() || Depth > 8)
+    return false;
+  T = T.getNonReferenceType().getCanonicalType();
+  while (const ArrayType *AT = T->getAsArrayTypeUnsafe())
+    T = AT->getElementType().getCanonicalType();
+  const auto *RD = T->getAsCXXRecordDecl();
+  if (!RD || !RD->hasDefinition())
+    return false;
+  if (inStd(RD)) {
+    StringRef N = stdRecordName(RD);
+    if (N != "optional" && N != "pair" && N != "tuple" && N != "array" &&
+        N != "variant" && N != "expected")
+      return false;
+    const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD);
+    if (!CTSD)
+      return false;
+    for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray()) {
+      if (A.getKind() == TemplateArgument::Type &&
+          holdsNonnullMember(A.getAsType(), Depth + 1))
+        return true;
+      if (A.getKind() == TemplateArgument::Pack)
+        for (const TemplateArgument &P : A.pack_elements())
+          if (P.getKind() == TemplateArgument::Type &&
+              holdsNonnullMember(P.getAsType(), Depth + 1))
+            return true;
+    }
+    return false;
+  }
+  for (const FieldDecl *F : RD->fields())
+    if (isNonnullField(F) || (!F->getType()->isReferenceType() &&
+                              holdsNonnullMember(F->getType(), Depth + 1)))
+      return true;
+  for (const CXXBaseSpecifier &B : RD->bases())
+    if (holdsNonnullMember(B.getType(), Depth + 1))
+      return true;
+  return false;
+}
+
+// Whether FD's return type is declared _Nonnull on any declaration or on a
+// method it overrides: callers trust it, so its returns are checked.
+static bool returnsDeclaredNonnull(const FunctionDecl *FD, unsigned Depth = 0) {
+  if (!FD || Depth > 8)
+    return false;
+  for (const FunctionDecl *R : FD->redecls())
+    if (isDeclaredNonnull(R->getReturnType()))
+      return true;
+  if (const auto *MD = dyn_cast<CXXMethodDecl>(FD))
+    for (const CXXMethodDecl *O : MD->overridden_methods())
+      if (returnsDeclaredNonnull(O, Depth + 1))
+        return true;
+  return false;
+}
+
+// The value type of an iterator or range type: a pointer's pointee, or the
+// class's value_type member.
+static QualType valueTypeOf(QualType T) {
+  T = T.getNonReferenceType();
+  if (const auto *PT = T->getAs<PointerType>())
+    return PT->getPointeeType();
+  const auto *RD = T->getAsCXXRecordDecl();
+  if (!RD || !RD->hasDefinition())
+    return QualType();
+  for (const NamedDecl *ND :
+       RD->lookup(&RD->getASTContext().Idents.get("value_type")))
+    if (const auto *TD = dyn_cast<TypedefNameDecl>(ND))
+      return TD->getUnderlyingType();
+  return QualType();
+}
+
+static const Expr *stripSmartValue(const Expr *E) {
+  while (true) {
+    E = E->IgnoreParenImpCasts();
+    if (const auto *M = dyn_cast<MaterializeTemporaryExpr>(E))
+      E = M->getSubExpr();
+    else if (const auto *B = dyn_cast<CXXBindTemporaryExpr>(E))
+      E = B->getSubExpr();
+    else if (const auto *W = dyn_cast<ExprWithCleanups>(E))
+      E = W->getSubExpr();
+    else if (const auto *D = dyn_cast<CXXDefaultArgExpr>(E))
+      E = D->getExpr();
+    else if (const auto *D = dyn_cast<CXXDefaultInitExpr>(E))
+      E = D->getExpr();
+    else if (const auto *F = dyn_cast<CXXFunctionalCastExpr>(E))
+      E = F->getSubExpr();
+    else
+      return E;
+  }
+}
+
+// The field E names (a.f, p->f, f, or a structured binding of one).
+static const FieldDecl *namedField(const Expr *E) {
+  E = E->IgnoreParenImpCasts();
+  if (const auto *DRE = dyn_cast<DeclRefExpr>(E)) {
+    if (const auto *BD = dyn_cast<BindingDecl>(DRE->getDecl()))
+      if (const Expr *B = BD->getBinding())
+        return namedField(B);
+    return dyn_cast<FieldDecl>(DRE->getDecl());
+  }
+  if (const auto *ME = dyn_cast<MemberExpr>(E))
+    return dyn_cast<FieldDecl>(ME->getMemberDecl());
+  return nullptr;
+}
+
+// Whether the smart pointer value E is known to be non-null. Place answers
+// for a variable or member the caller tracks, or for a std::move whose source
+// it saw (std::nullopt: not one it knows).
+static bool isNonnullSmartValue(
+    const Expr *E,
+    llvm::function_ref<std::optional<bool>(const Expr *)> Place) {
+  E = stripSmartValue(E);
+  if (std::optional<bool> V = Place(E))
+    return *V;
+  if (const auto *CO = dyn_cast<ConditionalOperator>(E))
+    return isNonnullSmartValue(CO->getTrueExpr(), Place) &&
+           isNonnullSmartValue(CO->getFalseExpr(), Place);
+  if (const auto *CE = dyn_cast<CXXConstructExpr>(E)) {
+    if (CE->getNumArgs() == 0)
+      return false;
+    const Expr *A = CE->getArg(0);
+    // shared_ptr(r, p) shares r's ownership but holds p.
+    if (CE->getNumArgs() > 1 && isSmartPtrValueType(A->getType()))
+      return false;
+    return isNonnullSmartValue(A, Place);
+  }
+  if (const auto *NE = dyn_cast<CXXNewExpr>(E))
+    return !NE->shouldNullCheckAllocation();
+  if (const auto *CE = dyn_cast<CallExpr>(E)) {
+    const FunctionDecl *FD = CE->getDirectCallee();
+    if (!FD)
+      return false;
+    if (inStd(FD) && FD->getIdentifier()) {
+      StringRef N = FD->getName();
+      if (N == "make_unique" || N == "make_shared" ||
+          N == "make_unique_for_overwrite" ||
+          N == "make_shared_for_overwrite" || N == "allocate_shared" ||
+          N == "shared_from_this")
+        return true;
+      if ((N == "static_pointer_cast" || N == "const_pointer_cast") &&
+          CE->getNumArgs() == 1)
+        return isNonnullSmartValue(CE->getArg(0), Place);
+    }
+    return isSmartPtrValueType(FD->getReturnType()) &&
+           returnsDeclaredNonnull(FD);
+  }
+  // A non-null member of any object: the object is live (use after move
+  // stops reads of a moved-from local, and nothing else can be moved from).
+  if (const FieldDecl *F = namedField(E))
+    return isNonnullField(F);
+  return false;
+}
+
+class SmartMemberChecker {
+  Sema &S;
+  AnalysisDeclContext &AC;
+  const FunctionDecl *Fn;
+  ParentMap &PM;
+  const CXXRecordDecl *Cls = nullptr;
+
+  // The object this function may move non-null members out of: a move
+  // constructor's source parameter, or *this in an &&-qualified method
+  // (MoveRootIsThis).
+  const VarDecl *MoveRoot = nullptr;
+  bool MoveRootIsThis = false;
+  // A destructor may run on a moved-from object.
+  bool InDtor = false;
+
+  // A place is a variable, or a chain of fields from a variable or from this
+  // (nullptr). Each tracked place has one bit: known non-null right now, or
+  // for MovedParam, not moved from yet.
+  using Key = SmallVector<const Decl *, 3>;
+  enum Kind {
+    NullableField, // a _Nullable member, reached from a variable or this
+    Local,         // a smart pointer local or by-value parameter
+    MovedOut,      // a non-null member this function may move out of
+    MaybeEmpty,    // a non-null member of *this in its destructor
+    MovedParam     // an rvalue reference parameter holding non-null members
+  };
+  std::map<Key, unsigned> Index;
+  SmallVector<Kind, 8> Kinds;
+  SmallVector<Key, 8> Keys;
+  // Handed out by non-const reference somewhere in the function: a check
+  // cannot be trusted.
+  llvm::SmallPtrSet<const Decl *, 4> EscapedFields, EscapedVars;
+  // Whether the source of each std::move was non-null before it moved.
+  llvm::DenseMap<const Expr *, bool> MoveValue;
+  llvm::DenseSet<SourceLocation> Reported;
+  bool Report = false;
+
+  void error(SourceLocation Loc, const Twine &What, StringRef Fix) {
+    if (Report && Loc.isValid() && Reported.insert(Loc).second)
+      ban(S, Loc, What.str(), Fix);
+  }
+
+  static bool isThis(const Expr *E) {
+    E = E->IgnoreParenImpCasts();
+    if (const auto *U = dyn_cast<UnaryOperator>(E);
+        U && U->getOpcode() == UO_Deref)
+      E = U->getSubExpr()->IgnoreParenImpCasts();
+    return isa<CXXThisExpr>(E);
+  }
+
+  std::optional<Key> keyOf(const Expr *E) const {
+    E = E->IgnoreParenImpCasts();
+    if (const auto *DRE = dyn_cast<DeclRefExpr>(E)) {
+      if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl()))
+        return Key{VD};
+      return std::nullopt;
+    }
+    const auto *ME = dyn_cast<MemberExpr>(E);
+    const auto *F = ME ? dyn_cast<FieldDecl>(ME->getMemberDecl()) : nullptr;
+    if (!F)
+      return std::nullopt;
+    Key K;
+    if (isThis(ME->getBase()))
+      K.push_back(nullptr);
+    else if (auto BK = keyOf(ME->getBase()))
+      K = *BK;
+    else
+      return std::nullopt;
+    K.push_back(F);
+    return K;
+  }
+
+  std::optional<Kind> kindOf(const Key &K) const {
+    if (K.size() == 1) {
+      const auto *VD = cast<VarDecl>(K[0]);
+      if (VD == MoveRoot && !MoveRootIsThis)
+        return MovedParam;
+      if (isa<ParmVarDecl>(VD) && VD->getType()->isRValueReferenceType() &&
+          holdsNonnullMember(VD->getType()))
+        return MovedParam;
+      if (VD->hasLocalStorage() && isSmartPtrValueType(VD->getType()))
+        return Local;
+      return std::nullopt;
+    }
+    const auto *F = cast<FieldDecl>(K.back());
+    SmartField SK = smartFieldKind(F);
+    if (SK == SmartField::Nullable)
+      return NullableField;
+    if (SK != SmartField::Nonnull || K.size() != 2 || F->getParent() != Cls)
+      return std::nullopt;
+    if ((MoveRootIsThis && K[0] == nullptr) ||
+        (MoveRoot && !MoveRootIsThis && K[0] == MoveRoot))
+      return MovedOut;
+    if (InDtor && K[0] == nullptr)
+      return MaybeEmpty;
+    return std::nullopt;
+  }
+
+  void track(const Key &K, Kind Kd) {
+    if (Index.try_emplace(K, Keys.size()).second) {
+      Keys.push_back(K);
+      Kinds.push_back(Kd);
+    }
+  }
+  std::optional<unsigned> slot(const Key &K) const {
+    auto It = Index.find(K);
+    if (It == Index.end())
+      return std::nullopt;
+    return It->second;
+  }
+  std::optional<unsigned> slot(const Expr *E) const {
+    if (auto K = keyOf(E))
+      return slot(*K);
+    return std::nullopt;
+  }
+  bool escaped(unsigned I) const {
+    if (Kinds[I] == NullableField)
+      return EscapedFields.contains(Keys[I].back());
+    if (Kinds[I] == Local)
+      return EscapedVars.contains(Keys[I][0]);
+    return false;
+  }
+  bool bit(const llvm::BitVector &St, unsigned I) const {
+    return St[I] && !escaped(I);
+  }
+
+  bool nonnull(const Expr *E, const llvm::BitVector &St) {
+    return isNonnullSmartValue(E, [&](const Expr *X) -> std::optional<bool> {
+      if (const auto *CE = dyn_cast<CallExpr>(X)) {
+        auto It = MoveValue.find(CE);
+        if (It != MoveValue.end())
+          return It->second;
+        return std::nullopt;
+      }
+      auto K = keyOf(X);
+      if (!K)
+        return std::nullopt;
+      if (auto I = slot(*K))
+        return Kinds[*I] != MovedParam && bit(St, *I);
+      // Untracked: a non-null member keeps its promise, anything else (a
+      // global, a reference, a member we do not follow) may be empty.
+      return K->size() > 1 && isNonnullField(K->back());
+    });
+  }
+
+  void killField(llvm::BitVector &St, const Decl *F) {
+    for (unsigned I = 0; I < Keys.size(); ++I)
+      if (Kinds[I] == NullableField && Keys[I].back() == F)
+        St[I] = false;
+  }
+  void killNullableFields(llvm::BitVector &St) {
+    for (unsigned I = 0; I < Keys.size(); ++I)
+      if (Kinds[I] == NullableField)
+        St[I] = false;
+  }
+
+  std::string memberName(const Expr *E) {
+    if (const FieldDecl *F = namedField(E))
+      return "non-null member '" + F->getName().str() + "'";
+    return "a non-null member";
+  }
+  static std::string refillFix(const Expr *E) {
+    return "assign a new value with " + smartMaker(E->getType()) +
+           ", or declare it _Nullable and check it before use";
+  }
+
+  // The place Place takes Value (known non-null or not). A non-null member
+  // may only take a non-null value, except where this function may empty it.
+  void store(const Expr *Place, bool Value, llvm::BitVector &St,
+             SourceLocation Loc, const Twine &What, StringRef Fix) {
+    if (std::optional<unsigned> I = slot(Place)) {
+      Kind K = Kinds[*I];
+      if (K == NullableField)
+        killField(St, Keys[*I].back());
+      if (K != MovedParam)
+        St[*I] = Value;
+      return;
+    }
+    if (isNonnullField(namedField(Place)) && !Value)
+      error(Loc, What, Fix);
+  }
+
+  // The parent of E past parens, implicit casts and temporaries; Child is
+  // the last node skipped (the parent's own operand).
+  const Stmt *parentOf(const Expr *E, const Expr *&Child) const {
+    const Stmt *Cur = E;
+    const Stmt *Up = PM.getParent(Cur);
+    while (Up && (isa<ParenExpr>(Up) || isa<ImplicitCastExpr>(Up) ||
+                  isa<MaterializeTemporaryExpr>(Up))) {
+      Cur = Up;
+      Up = PM.getParent(Cur);
+    }
+    Child = cast<Expr>(Cur);
+    return Up;
+  }
+
+  static bool isMoveCall(const CallExpr *CE) {
+    const FunctionDecl *FD = CE->getDirectCallee();
+    if (!FD || !inStd(FD) || !FD->getIdentifier() || CE->getNumArgs() != 1 ||
+        isa<CXXMethodDecl>(FD))
+      return false;
+    return FD->getName() == "move" ||
+           (FD->getName() == "forward" && CE->isXValue());
+  }
+  static bool isStdCall(const CallExpr *CE, StringRef Name) {
+    const FunctionDecl *FD = CE->getDirectCallee();
+    return FD && inStd(FD) && FD->getIdentifier() && FD->getName() == Name &&
+           !isa<CXXMethodDecl>(FD);
+  }
+
+  // Whether the smart pointer place E is used in a way this checker models
+  // (a smart pointer method or operator, std::move, std::swap,
+  // std::exchange) or only read. Anything else may change it unseen.
+  bool modeledOrRead(const Expr *E) const {
+    // Nothing can reset a const smart pointer.
+    if (E->getType().isConstQualified())
+      return true;
+    const Expr *Child;
+    const Stmt *Up = parentOf(E, Child);
+    if (!Up)
+      return false;
+    // p.reset(), p.get(): the ParentMap parent of a call's object is the
+    // callee MemberExpr. The methods that empty it are modeled in transfer.
+    if (const auto *ME = dyn_cast<MemberExpr>(Up);
+        ME && isa<CXXMethodDecl>(ME->getMemberDecl()))
+      return true;
+    if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(Up);
+        OC && OC->getNumArgs() > 0 && OC->getArg(0) == Child)
+      return true;
+    if (const auto *CE = dyn_cast<CallExpr>(Up);
+        CE &&
+        (isMoveCall(CE) || isStdCall(CE, "swap") || isStdCall(CE, "as_const") ||
+         (isStdCall(CE, "exchange") && CE->getArg(0) == Child)))
+      return true;
+    // q.swap(p): handled like std::swap.
+    if (const auto *MC = dyn_cast<CXXMemberCallExpr>(Up);
+        MC && MC->getNumArgs() == 1 && MC->getArg(0) == Child &&
+        isSmartPtrValueType(MC->getImplicitObjectArgument()->getType()) &&
+        MC->getMethodDecl() && MC->getMethodDecl()->getIdentifier() &&
+        MC->getMethodDecl()->getName() == "swap")
+      return true;
+    if (const auto *DS = dyn_cast<DeclStmt>(Up)) {
+      for (const Decl *D : DS->decls())
+        if (const auto *VD = dyn_cast<VarDecl>(D);
+            VD && VD->getType()->isReferenceType() &&
+            !VD->getType().getNonReferenceType().isConstQualified())
+          return false;
+      return true;
+    }
+    // A copy reads the source; return p; moves out of a local implicitly,
+    // and nothing runs after it.
+    if (const auto *CCE = dyn_cast<CXXConstructExpr>(Up);
+        CCE && CCE->getNumArgs() == 1 && CCE->getArg(0) == Child &&
+        isSmartPtrValueType(CCE->getType())) {
+      if (CCE->getConstructor()->isCopyConstructor())
+        return true;
+      const Expr *Ignored;
+      if (CCE->getConstructor()->isMoveConstructor() &&
+          isa_and_nonnull<ReturnStmt>(parentOf(CCE, Ignored)) &&
+          isa<DeclRefExpr>(E))
+        return true;
+    }
+    if (isa<ReturnStmt>(Up)) {
+      QualType R = Fn->getReturnType();
+      return !R->isReferenceType() ||
+             R.getNonReferenceType().isConstQualified();
+    }
+    return onlyReads(S, PM, E);
+  }
+
+  // Whether running St may change a _Nullable member checked earlier.
+  bool mayChangeMembers(const Stmt *St) const {
+    auto TakesCallback = [](ArrayRef<const Expr *> Args) {
+      for (const Expr *A : Args) {
+        QualType T = A->getType().getNonReferenceType();
+        if (T->isFunctionPointerType() || T->isFunctionType() ||
+            T->isMemberFunctionPointerType())
+          return true;
+        if (const auto *RD = T->getAsCXXRecordDecl();
+            RD && RD->hasDefinition() &&
+            (RD->isLambda() ||
+             !RD->lookup(RD->getASTContext()
+                             .DeclarationNames.getCXXOperatorName(OO_Call))
+                  .empty()))
+          return true;
+      }
+      return false;
+    };
+    auto LibraryOnly = [&](const FunctionDecl *FD,
+                           ArrayRef<const Expr *> Args) {
+      return FD && (FD->getBuiltinID() || isTrusted(S, FD->getLocation())) &&
+             !callsArgumentSynchronously(FD) && !TakesCallback(Args);
+    };
+    if (const auto *CE = dyn_cast<CallExpr>(St)) {
+      const FunctionDecl *FD = CE->getDirectCallee();
+      if (const auto *MD = dyn_cast_or_null<CXXMethodDecl>(FD);
+          MD && MD->isInstance() && MD->isConst())
+        return false;
+      SmallVector<const Expr *, 4> Args(CE->arguments());
+      return !LibraryOnly(FD, Args);
+    }
+    if (const auto *CE = dyn_cast<CXXConstructExpr>(St)) {
+      const CXXConstructorDecl *C = CE->getConstructor();
+      if (!C || C->isTrivial())
+        return false;
+      SmallVector<const Expr *, 4> Args(CE->arguments());
+      return !LibraryOnly(C, Args);
+    }
+    if (const auto *DE = dyn_cast<CXXDeleteExpr>(St))
+      return runsUserDestructor(DE->getDestroyedType());
+    return isa<CoroutineSuspendExpr>(St);
+  }
+
+  // The slot whose non-nullness E tests when converted to bool: p, p.get().
+  std::optional<unsigned> tested(const Expr *E) const {
+    E = E->IgnoreParenImpCasts();
+    if (const auto *MC = dyn_cast<CXXMemberCallExpr>(E)) {
+      const CXXMethodDecl *MD = MC->getMethodDecl();
+      if (MD &&
+          (isa<CXXConversionDecl>(MD) ||
+           (MD->getIdentifier() && MD->getName() == "get")) &&
+          isSmartPtrValueType(MC->getImplicitObjectArgument()->getType()))
+        return slot(MC->getImplicitObjectArgument());
+      return std::nullopt;
+    }
+    if (isSmartPtrValueType(E->getType()))
+      return slot(E);
+    return std::nullopt;
+  }
+  static bool evaluatesLast(const CFGBlock &B, const Expr *E) {
+    for (auto It = B.rbegin(); It != B.rend(); ++It)
+      if (auto CS = It->getAs<CFGStmt>()) {
+        const auto *Last = dyn_cast<Expr>(CS->getStmt());
+        return Last && Last->IgnoreParenImpCasts() == E->IgnoreParenImpCasts();
+      }
+    return false;
+  }
+  // What the Value edge of block B, which branches on C, says: (slot,
+  // non-null) facts.
+  void edgeFacts(const Expr *C, bool Value, const CFGBlock &B,
+                 SmallVectorImpl<std::pair<unsigned, bool>> &Facts) {
+    if (!C)
+      return;
+    C = C->IgnoreParenImpCasts();
+    if (const auto *U = dyn_cast<UnaryOperator>(C);
+        U && U->getOpcode() == UO_LNot)
+      return edgeFacts(U->getSubExpr(), !Value, B, Facts);
+    if (const auto *BO = dyn_cast<BinaryOperator>(C); BO && BO->isLogicalOp()) {
+      if (Value == (BO->getOpcode() == BO_LAnd)) {
+        edgeFacts(BO->getLHS(), Value, B, Facts);
+        edgeFacts(BO->getRHS(), Value, B, Facts);
+      } else if (evaluatesLast(B, BO->getRHS())) {
+        edgeFacts(BO->getRHS(), Value, B, Facts);
+      }
+      return;
+    }
+    // p == nullptr, p.get() != nullptr: either order, and through a
+    // rewritten C++20 operator.
+    BinaryOperatorKind Op = BO_Comma;
+    const Expr *L = nullptr, *R = nullptr;
+    if (const auto *RW = dyn_cast<CXXRewrittenBinaryOperator>(C)) {
+      auto D = RW->getDecomposedForm();
+      Op = D.Opcode;
+      L = D.LHS;
+      R = D.RHS;
+    } else if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(C);
+               OC && OC->getNumArgs() == 2 &&
+               (OC->getOperator() == OO_EqualEqual ||
+                OC->getOperator() == OO_ExclaimEqual)) {
+      Op = OC->getOperator() == OO_EqualEqual ? BO_EQ : BO_NE;
+      L = OC->getArg(0);
+      R = OC->getArg(1);
+    } else if (const auto *BO = dyn_cast<BinaryOperator>(C);
+               BO && BO->isEqualityOp()) {
+      Op = BO->getOpcode();
+      L = BO->getLHS();
+      R = BO->getRHS();
+    }
+    if (L && R && (Op == BO_EQ || Op == BO_NE)) {
+      auto IsNull = [](const Expr *E) {
+        return isa<CXXNullPtrLiteralExpr, GNUNullExpr>(
+            E->IgnoreParenImpCasts());
+      };
+      if (IsNull(L))
+        std::swap(L, R);
+      if (IsNull(R))
+        if (auto I = tested(L))
+          Facts.push_back({*I, Value != (Op == BO_EQ)});
+      return;
+    }
+    if (auto I = tested(C))
+      Facts.push_back({*I, Value});
+  }
+
+  // Obj, the smart pointer of a * or ->, may be empty?
+  void checkDeref(const Expr *Obj, SourceLocation Loc,
+                  const llvm::BitVector &St) {
+    const Expr *O = stripSmartValue(Obj);
+    if (const auto *MC = dyn_cast<CXXMemberCallExpr>(O)) {
+      const CXXMethodDecl *MD = MC->getMethodDecl();
+      if (isStdMethod(MD, "lock") &&
+          stdRecordName(MD->getParent()) == "weak_ptr")
+        error(Loc, "dereferencing the result of weak_ptr::lock() unchecked",
+              "it is empty once the object is gone; store it (auto sp = "
+              "w.lock();) and check it (if (sp))");
+      return;
+    }
+    if (const auto *CE = dyn_cast<CallExpr>(O)) {
+      const FunctionDecl *FD = CE->getDirectCallee();
+      if (FD && (isDeclaredNullable(FD->getReturnType()) ||
+                 (inStd(FD) && FD->getIdentifier() &&
+                  FD->getName() == "dynamic_pointer_cast")))
+        error(Loc, "dereferencing a smart pointer that may be empty",
+              "store it in a local and check it first (if (p))");
+      return;
+    }
+    const FieldDecl *F = namedField(O);
+    std::optional<unsigned> I = slot(O);
+    if (!I) {
+      // A _Nullable member reached through something no check can cover.
+      if (smartFieldKind(F) == SmartField::Nullable)
+        error(Loc,
+              "dereferencing _Nullable member '" + F->getName() +
+                  "' without checking it",
+              "check it through a variable or this (if (x.p)) right before "
+              "the use");
+      return;
+    }
+    if (bit(St, *I))
+      return;
+    switch (Kinds[*I]) {
+    case Local:
+      // Locals are NullChecker's; only a _Nullable parameter is checked here.
+      if (const auto *P = dyn_cast<ParmVarDecl>(Keys[*I][0]);
+          P && isDeclaredNullable(P->getType()))
+        error(Loc,
+              "dereferencing _Nullable parameter '" + P->getName() +
+                  "' without checking it",
+              "check it first (if (p))");
+      return;
+    case NullableField:
+      error(Loc,
+            "dereferencing _Nullable member '" + F->getName() +
+                "' without checking it",
+            escaped(*I)
+                ? "this function also hands it out by non-const reference, "
+                  "so a check cannot be trusted; do not hand it out"
+                : "check it first in this function (if (p)), with no call to "
+                  "a non-const method or user function in between (bind "
+                  "auto &x = *p; once it is checked)");
+      return;
+    case MovedOut:
+      error(Loc, "reading '" + F->getName() + "' after moving out of it",
+            "read it before the move");
+      return;
+    case MaybeEmpty:
+      error(Loc,
+            "dereferencing member '" + F->getName() +
+                "' in a destructor, where a move may have left it empty",
+            ("check it first (if (" + F->getName() + "))").str());
+      return;
+    case MovedParam:
+      return;
+    }
+  }
+
+  // Whether E is the base of a field access (E.f, E->f, (*E).f).
+  bool isFieldBase(const Expr *E) const {
+    const Expr *Child;
+    const Stmt *Up = parentOf(E, Child);
+    if (const auto *U = dyn_cast_or_null<UnaryOperator>(Up);
+        U && U->getOpcode() == UO_Deref)
+      Up = parentOf(U, Child);
+    const auto *ME = dyn_cast_or_null<MemberExpr>(Up);
+    return ME && isa<FieldDecl>(ME->getMemberDecl());
+  }
+  const FieldDecl *accessedField(const Expr *E) const {
+    const Expr *Child;
+    const Stmt *Up = parentOf(E, Child);
+    if (const auto *U = dyn_cast_or_null<UnaryOperator>(Up);
+        U && U->getOpcode() == UO_Deref)
+      Up = parentOf(U, Child);
+    const auto *ME = dyn_cast_or_null<MemberExpr>(Up);
+    return ME ? dyn_cast<FieldDecl>(ME->getMemberDecl()) : nullptr;
+  }
+  bool isAssignedTo(const Expr *E) const {
+    const Expr *Child;
+    const auto *OC = dyn_cast_or_null<CXXOperatorCallExpr>(parentOf(E, Child));
+    return OC && OC->getOperator() == OO_Equal && OC->getArg(0) == Child;
+  }
+
+  // A use of an object some of whose non-null members may be empty here:
+  // a moved rvalue reference parameter, the source of a move after a member
+  // moved out, *this in an &&-method after a member moved out, or *this or
+  // one of its subobjects in a destructor.
+  void checkObjectUse(const Expr *E, const llvm::BitVector &St) {
+    const Decl *Root;
+    if (const auto *DRE = dyn_cast<DeclRefExpr>(E)) {
+      Root = dyn_cast<VarDecl>(DRE->getDecl());
+      if (!Root)
+        return;
+    } else if (isa<CXXThisExpr>(E)) {
+      Root = nullptr;
+    } else {
+      checkSubobjectUse(E);
+      return;
+    }
+    if (!isFieldBase(E)) {
+      for (unsigned I = 0; I < Keys.size(); ++I)
+        if (Kinds[I] == MovedOut && Keys[I][0] == Root && !St[I]) {
+          error(E->getExprLoc(),
+                "using the object after moving out of its non-null member '" +
+                    cast<FieldDecl>(Keys[I].back())->getName() + "'",
+                "move members out last, after the last use of the object");
+          return;
+        }
+    }
+    if (Root) {
+      auto I = slot(Key{Root});
+      if (!I || Kinds[*I] != MovedParam || St[*I] || isAssignedTo(E))
+        return;
+      // Derived(Derived &&o) : Base(std::move(o)), m(std::move(o.m)).
+      if (const FieldDecl *F = accessedField(E);
+          Root == MoveRoot && F && F->getParent() == Cls)
+        return;
+      error(E->getExprLoc(),
+            "'" + cast<VarDecl>(Root)->getName() +
+                "' is used after it was moved from",
+            "assign it a new value first");
+      return;
+    }
+    if (!InDtor || isFieldBase(E) ||
+        !holdsNonnullMember(S.Context.getCanonicalTagType(Cls)))
+      return;
+    error(E->getExprLoc(),
+          "using the object in a destructor of a class with non-null smart "
+          "pointer members",
+          "a move may have left them empty, and what this calls expects "
+          "them set; work on the members directly here");
+  }
+  // this->s in a destructor, where s holds non-null members a move may have
+  // emptied: only its fields and its assignment.
+  void checkSubobjectUse(const Expr *E) {
+    if (!InDtor || isSmartPtrValueType(E->getType()) ||
+        !holdsNonnullMember(E->getType()))
+      return;
+    auto K = keyOf(E);
+    if (!K || (*K)[0] != nullptr || isFieldBase(E) || isAssignedTo(E))
+      return;
+    error(E->getExprLoc(),
+          "using member '" + cast<FieldDecl>(K->back())->getName() +
+              "' in a destructor, where a move may have left its non-null "
+              "members empty",
+          "work on its members directly here");
+  }
+
+  void transferStmt(const Stmt *St0, llvm::BitVector &St) {
+    if (const auto *DS = dyn_cast<DeclStmt>(St0)) {
+      for (const Decl *D : DS->decls())
+        if (const auto *VD = dyn_cast<VarDecl>(D)) {
+          // A declaration in a loop is a new object each time.
+          for (unsigned I = 0; I < Keys.size(); ++I)
+            if (Keys[I][0] == VD && Kinds[I] != MovedParam)
+              St[I] = false;
+          if (auto I = slot(Key{VD}))
+            St[*I] = VD->getInit() && nonnull(VD->getInit(), St);
+        }
+      return;
+    }
+    if (const auto *RS = dyn_cast<ReturnStmt>(St0)) {
+      if (RS->getRetValue() && isSmartPtrValueType(Fn->getReturnType()) &&
+          returnsDeclaredNonnull(Fn) && !nonnull(RS->getRetValue(), St))
+        error(RS->getBeginLoc(),
+              "returning a value that may be null from a function declared "
+              "to return _Nonnull",
+              "return " + smartMaker(Fn->getReturnType()) +
+                  "(...) or a pointer checked non-null first");
+      return;
+    }
+    const auto *E = dyn_cast<Expr>(St0);
+    if (!E)
+      return;
+
+    if (const auto *CE = dyn_cast<CallExpr>(E)) {
+      if (isMoveCall(CE)) {
+        handleMove(CE, St);
+      } else if (isStdCall(CE, "swap") && CE->getNumArgs() == 2) {
+        handleSwap(CE->getArg(0), CE->getArg(1), CE->getExprLoc(), St);
+      } else if (isStdCall(CE, "exchange") && CE->getNumArgs() == 2 &&
+                 isSmartPtrValueType(CE->getArg(0)->getType())) {
+        const Expr *Obj = CE->getArg(0);
+        bool V = nonnull(CE->getArg(1), St);
+        MoveValue[CE] = nonnull(Obj, St);
+        store(Obj, V, St, CE->getExprLoc(),
+              "std::exchange of " + memberName(Obj) +
+                  " with a value that may be null",
+              "exchange it with " + smartMaker(Obj->getType()) +
+                  "(...) or a pointer checked non-null, or declare it "
+                  "_Nullable");
+      } else {
+        checkAlgorithm(CE);
+      }
+    }
+
+    if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(E);
+        OC && OC->getNumArgs() >= 1 &&
+        isSmartPtrValueType(OC->getArg(0)->getType())) {
+      const Expr *Obj = OC->getArg(0);
+      if (OC->getOperator() == OO_Equal && OC->getNumArgs() == 2) {
+        bool V = nonnull(OC->getArg(1), St);
+        store(Obj, V, St, OC->getExprLoc(),
+              "assigning a value that may be null to " + memberName(Obj),
+              "assign " + smartMaker(Obj->getType()) +
+                  "(...) or a pointer checked non-null first, or declare it "
+                  "_Nullable");
+      } else if (OC->getOperator() == OO_Star ||
+                 OC->getOperator() == OO_Arrow) {
+        checkDeref(Obj, OC->getExprLoc(), St);
+        // Past a dereference the program stopped or the pointer was set.
+        if (auto I = slot(Obj); I && Kinds[*I] != MovedParam)
+          St[*I] = true;
+      }
+    } else if (const auto *MC = dyn_cast<CXXMemberCallExpr>(E)) {
+      const Expr *Obj = MC->getImplicitObjectArgument();
+      const CXXMethodDecl *MD = MC->getMethodDecl();
+      if (MD && MD->getIdentifier() && isSmartPtrValueType(Obj->getType())) {
+        StringRef N = MD->getName();
+        if (N == "reset") {
+          bool V = MC->getNumArgs() > 0 && nonnull(MC->getArg(0), St);
+          store(Obj, V, St, MC->getExprLoc(), "resetting " + memberName(Obj),
+                refillFix(Obj));
+        } else if (N == "release") {
+          store(Obj, false, St, MC->getExprLoc(),
+                "releasing " + memberName(Obj), refillFix(Obj));
+        } else if (N == "swap" && MC->getNumArgs() == 1) {
+          handleSwap(Obj, MC->getArg(0), MC->getExprLoc(), St);
+        } else if (N == "get") {
+          // *p.get() and p.get()->m dereference p.
+          const Expr *Child;
+          const Stmt *Up = parentOf(MC, Child);
+          if ((isa_and_nonnull<UnaryOperator>(Up) &&
+               cast<UnaryOperator>(Up)->getOpcode() == UO_Deref) ||
+              (isa_and_nonnull<MemberExpr>(Up) &&
+               cast<MemberExpr>(Up)->isArrow()))
+            checkDeref(Obj, MC->getExprLoc(), St);
+        } else if (!MD->isConst() && N != "get_deleter" &&
+                   isNonnullField(namedField(Obj)) && !slot(Obj)) {
+          error(MC->getExprLoc(), "calling '" + N + "' on " + memberName(Obj),
+                refillFix(Obj));
+        }
+      }
+    }
+
+    if (isa<MemberExpr>(E) || isa<DeclRefExpr>(E)) {
+      // A non-null member bound to a non-const reference, or its address
+      // taken: whoever holds it could empty it.
+      const FieldDecl *F = namedField(E);
+      if (isNonnullField(F) && isSmartPtrValueType(E->getType()) &&
+          !modeledOrRead(E) && !(InDtor && slot(E)))
+        error(E->getExprLoc(),
+              "a non-const reference to non-null member '" + F->getName() + "'",
+              "the code holding it could reset it; pass it as a const "
+              "reference, or pass *" +
+                  F->getName().str());
+    }
+    if (isa<MemberExpr>(E) || isa<DeclRefExpr>(E) || isa<CXXThisExpr>(E))
+      checkObjectUse(E, St);
+
+    if (const auto *IL = dyn_cast<InitListExpr>(E)) {
+      if (const InitListExpr *Sem =
+              IL->isSemanticForm() ? IL : IL->getSemanticForm())
+        checkAggregate(Sem->getType(), Sem->inits(), Sem->getBeginLoc(), St);
+    } else if (const auto *PL = dyn_cast<CXXParenListInitExpr>(E)) {
+      checkAggregate(PL->getType(), PL->getInitExprs(), PL->getBeginLoc(), St);
+    }
+
+    // Storing a pointer or a whole object may change what a _Nullable member
+    // chain reaches; so may a call. A number cannot.
+    if (const auto *BO = dyn_cast<BinaryOperator>(E);
+        BO && BO->isAssignmentOp() &&
+        (BO->getType()->isPointerType() || BO->getType()->isRecordType()))
+      killNullableFields(St);
+    if (const auto *UO = dyn_cast<UnaryOperator>(E);
+        UO && UO->isIncrementDecrementOp() && UO->getType()->isPointerType())
+      killNullableFields(St);
+    if (mayChangeMembers(E))
+      killNullableFields(St);
+  }
+
+  void handleSwap(const Expr *A, const Expr *B, SourceLocation Loc,
+                  llvm::BitVector &St) {
+    if (!isSmartPtrValueType(A->getType()) ||
+        !isSmartPtrValueType(B->getType()))
+      return;
+    bool VA = nonnull(A, St), VB = nonnull(B, St);
+    StringRef Fix = "swap it with another non-null member or a pointer "
+                    "checked non-null, or declare it _Nullable";
+    store(A, VB, St, Loc,
+          "swapping " + memberName(A) + " with a value that may be null", Fix);
+    store(B, VA, St, Loc,
+          "swapping " + memberName(B) + " with a value that may be null", Fix);
+  }
+
+  // std::move(X), or std::forward<T>(X) as an rvalue.
+  void handleMove(const CallExpr *CE, llvm::BitVector &St) {
+    const Expr *X = CE->getArg(0);
+    QualType T = X->getType();
+    if (isSmartPtrValueType(T)) {
+      MoveValue[CE] = nonnull(X, St);
+      const FieldDecl *F = namedField(X);
+      std::optional<unsigned> I = slot(X);
+      std::string MoveFix =
+          F ? "it would be empty afterwards; use std::exchange(" +
+                  F->getName().str() + ", " + smartMaker(T) +
+                  "(...)) to take it and put a new value in, or declare it "
+                  "_Nullable"
+            : "";
+      if (!I) {
+        if (isNonnullField(F)) {
+          error(CE->getExprLoc(),
+                "moving out of non-null member '" + F->getName() + "'",
+                MoveFix);
+          MoveValue[CE] = true;
+        }
+        return;
+      }
+      Kind Kd = Kinds[*I];
+      if (Kd == NullableField)
+        killField(St, Keys[*I].back());
+      if (Kd != MovedParam)
+        St[*I] = false;
+      return;
+    }
+    if (!holdsNonnullMember(T))
+      return;
+    if (const auto *DRE = dyn_cast<DeclRefExpr>(X->IgnoreParenImpCasts()))
+      if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl())) {
+        // Use after move on a local stops its later reads.
+        if (!VD->getType()->isReferenceType() && VD->isLocalVarDeclOrParm())
+          return;
+        if (auto I = slot(Key{VD}); I && Kinds[*I] == MovedParam) {
+          St[*I] = false;
+          return;
+        }
+      }
+    error(CE->getExprLoc(),
+          "moving out of an object with a non-null smart pointer member "
+          "that is not a local variable",
+          "the member would be empty while the object can still be reached; "
+          "move only local variables (later uses are then refused), or "
+          "std::exchange it with a new value");
+  }
+
+  void checkAggregate(QualType T, ArrayRef<Expr *> Inits, SourceLocation Loc,
+                      const llvm::BitVector &St) {
+    const auto *RD = T->getAsCXXRecordDecl();
+    if (!RD || RD->isUnion() || !RD->hasDefinition())
+      return;
+    unsigned I = RD->getNumBases();
+    for (const FieldDecl *F : RD->fields()) {
+      if (F->isUnnamedBitField())
+        continue;
+      const Expr *Init = I < Inits.size() ? Inits[I] : nullptr;
+      ++I;
+      if (!isNonnullField(F) || (Init && nonnull(Init, St)))
+        continue;
+      error(Init && Init->getBeginLoc().isValid() ? Init->getBeginLoc() : Loc,
+            "initializing non-null member '" + F->getName() +
+                "' with a value that may be null",
+            "initialize it with " + smartMaker(F->getType()) +
+                "(...) or a pointer checked non-null, or declare it "
+                "_Nullable");
+    }
+  }
+
+  // std::remove, remove_if, unique and the range forms of std::move leave
+  // moved-from elements behind in the range.
+  void checkAlgorithm(const CallExpr *CE) {
+    const FunctionDecl *FD = CE->getDirectCallee();
+    if (!FD || CE->getNumArgs() == 0)
+      return;
+    const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+    if (!inStd(FD) && !(MD && inStd(MD->getParent())))
+      return;
+    StringRef N = calledName(FD);
+    if (!(N == "remove" || N == "remove_if" || N == "unique" ||
+          ((N == "move" || N == "move_backward") && CE->getNumArgs() >= 2)))
+      return;
+    // A ranges:: algorithm object passes itself first.
+    unsigned First = isa<CXXOperatorCallExpr>(CE) ? 1 : 0;
+    if (First >= CE->getNumArgs())
+      return;
+    QualType V = valueTypeOf(CE->getArg(First)->getType());
+    if (!V.isNull() && holdsNonnullMember(V))
+      error(CE->getExprLoc(),
+            "std::" + N +
+                " on elements that hold a non-null smart pointer member",
+            "it leaves moved-from elements in the range; use std::erase_if, "
+            "or erase the tail in the same statement");
+  }
+
+  void transferInit(const CXXCtorInitializer *I, llvm::BitVector &St) {
+    const FieldDecl *F = I->getMember();
+    if (!F || !I->getInit())
+      return;
+    const Expr *Init = I->getInit();
+    if (auto Sl = slot(Key{nullptr, F})) {
+      St[*Sl] = nonnull(Init, St);
+      return;
+    }
+    if (!isNonnullField(F) || nonnull(Init, St))
+      return;
+    error(I->isWritten() ? I->getSourceLocation() : Fn->getLocation(),
+          "a constructor that leaves non-null member '" + F->getName() +
+              "' empty or possibly null",
+          "initialize it in the member initializer list or with a default "
+          "member initializer, from " +
+              smartMaker(F->getType()) +
+              "(...) or a pointer checked non-null, or declare it _Nullable");
+  }
+
+  void transfer(const CFGBlock &B, llvm::BitVector &St) {
+    for (const CFGElement &E : B) {
+      if (auto CS = E.getAs<CFGStmt>()) {
+        transferStmt(CS->getStmt(), St);
+      } else if (auto CI = E.getAs<CFGInitializer>()) {
+        transferInit(CI->getInitializer(), St);
+      } else if (auto D = E.getAs<CFGImplicitDtor>()) {
+        const CXXDestructorDecl *DD = D->getDestructorDecl(S.Context);
+        if (DD &&
+            runsUserDestructor(S.Context.getCanonicalTagType(DD->getParent())))
+          killNullableFields(St);
+      }
+    }
+  }
+
+  // Finds the places the function names, the ones it hands out by non-const
+  // reference, and whether it touches anything this checker cares about.
+  class Collector : public RecursiveASTVisitor<Collector> {
+    SmartMemberChecker &C;
+
+  public:
+    bool Relevant = false;
+    explicit Collector(SmartMemberChecker &C) : C(C) {}
+    bool shouldVisitLambdaBody() const { return false; }
+
+    void see(const Expr *E) {
+      auto K = C.keyOf(E);
+      if (!K)
+        return;
+      auto Kd = C.kindOf(*K);
+      if (!Kd)
+        return;
+      if ((*Kd == NullableField || *Kd == Local) &&
+          isSmartPtrValueType(E->getType()) && !C.modeledOrRead(E)) {
+        if (*Kd == NullableField)
+          C.EscapedFields.insert(K->back());
+        else
+          C.EscapedVars.insert((*K)[0]);
+      }
+      C.track(*K, *Kd);
+      Relevant = true;
+    }
+    bool VisitMemberExpr(MemberExpr *ME) {
+      if (const auto *F = dyn_cast<FieldDecl>(ME->getMemberDecl());
+          F && (smartFieldKind(F) != SmartField::None ||
+                holdsNonnullMember(F->getType())))
+        Relevant = true;
+      see(ME);
+      return true;
+    }
+    bool VisitDeclRefExpr(DeclRefExpr *DRE) {
+      if (isa<BindingDecl>(DRE->getDecl()) && namedField(DRE))
+        Relevant = true;
+      see(DRE);
+      return true;
+    }
+    bool VisitCallExpr(CallExpr *CE) {
+      if (isSmartPtrValueType(CE->getType()) ||
+          (isMoveCall(CE) && holdsNonnullMember(CE->getArg(0)->getType())))
+        Relevant = true;
+      if (const FunctionDecl *FD = CE->getDirectCallee()) {
+        StringRef N = calledName(FD);
+        if (N == "remove" || N == "remove_if" || N == "unique" || N == "move" ||
+            N == "move_backward")
+          Relevant = true;
+      }
+      return true;
+    }
+    bool VisitInitListExpr(InitListExpr *IL) {
+      if (holdsNonnullMember(IL->getType()))
+        Relevant = true;
+      return true;
+    }
+    bool VisitCXXParenListInitExpr(CXXParenListInitExpr *PL) {
+      if (holdsNonnullMember(PL->getType()))
+        Relevant = true;
+      return true;
+    }
+  };
+
+public:
+  SmartMemberChecker(Sema &S, AnalysisDeclContext &AC)
+      : S(S), AC(AC), Fn(dyn_cast_or_null<FunctionDecl>(AC.getDecl())),
+        PM(AC.getParentMap()) {}
+
+  void run() {
+    if (!Fn || !Fn->hasBody())
+      return;
+    if (const auto *MD = dyn_cast<CXXMethodDecl>(Fn);
+        MD && MD->isInstance() && !MD->getParent()->isLambda()) {
+      Cls = MD->getParent();
+      const auto *Ctor = dyn_cast<CXXConstructorDecl>(MD);
+      bool InMoveCtor = Ctor && Ctor->isMoveConstructor();
+      InDtor = isa<CXXDestructorDecl>(MD);
+      if (InMoveCtor && MD->getNumParams() >= 1)
+        MoveRoot = MD->getParamDecl(0);
+      else if (MD->getRefQualifier() == RQ_RValue)
+        MoveRootIsThis = true;
+    }
+
+    Collector Col(*this);
+    Col.TraverseStmt(const_cast<Stmt *>(Fn->getBody()));
+    if (const auto *Ctor = dyn_cast<CXXConstructorDecl>(Fn))
+      for (const CXXCtorInitializer *I : Ctor->inits()) {
+        if (smartFieldKind(I->getMember()) != SmartField::None)
+          Col.Relevant = true;
+        if (I->getInit())
+          Col.TraverseStmt(I->getInit());
+      }
+    // The class's own non-null members that start possibly empty, or that
+    // this function may move out of.
+    if (Cls)
+      for (const FieldDecl *F : Cls->fields()) {
+        if (!isNonnullField(F))
+          continue;
+        for (const Decl *Root : {static_cast<const Decl *>(nullptr),
+                                 static_cast<const Decl *>(MoveRoot)})
+          if (auto Kd = kindOf(Key{Root, F})) {
+            track(Key{Root, F}, *Kd);
+            Col.Relevant = true;
+          }
+      }
+    if (MoveRoot)
+      track(Key{MoveRoot}, MovedParam);
+    if (!Col.Relevant && !returnsDeclaredNonnull(Fn))
+      return;
+
+    CFG *Cfg = AC.getCFG();
+    if (!Cfg)
+      return;
+    unsigned N = Keys.size();
+    llvm::BitVector Entry(N);
+    for (unsigned I = 0; I < N; ++I)
+      Entry[I] = Kinds[I] == MovedOut || Kinds[I] == MovedParam;
+
+    std::vector<llvm::BitVector> Out(Cfg->getNumBlockIDs(), llvm::BitVector(N));
+    std::vector<bool> Seen(Cfg->getNumBlockIDs(), false);
+    // Must facts: a place is non-null at a join only if it is on every
+    // incoming edge seen so far.
+    auto In = [&](const CFGBlock &B) {
+      if (&B == &Cfg->getEntry())
+        return Entry;
+      llvm::BitVector St(N, true);
+      bool Any = false;
+      for (CFGBlock::const_pred_iterator P = B.pred_begin(); P != B.pred_end();
+           ++P) {
+        const CFGBlock *PB = *P;
+        if (!PB || !Seen[PB->getBlockID()])
+          continue;
+        llvm::BitVector From = Out[PB->getBlockID()];
+        if (PB->succ_size() == 2 &&
+            !PB->getTerminator().isTemporaryDtorsBranch()) {
+          bool TrueEdge = *PB->succ_begin() == &B;
+          bool FalseEdge = *(PB->succ_begin() + 1) == &B;
+          SmallVector<std::pair<unsigned, bool>, 2> Facts;
+          if (TrueEdge != FalseEdge)
+            edgeFacts(dyn_cast_or_null<Expr>(PB->getTerminatorCondition()),
+                      TrueEdge, *PB, Facts);
+          for (auto [I, NonNull] : Facts)
+            if (Kinds[I] != MovedParam)
+              From[I] = NonNull;
+        }
+        St &= From;
+        Any = true;
+      }
+      if (!Any)
+        St.reset();
+      return St;
+    };
+    ForwardDataflowWorklist WL(*Cfg, AC);
+    WL.enqueueBlock(&Cfg->getEntry());
+    while (const CFGBlock *B = WL.dequeue()) {
+      llvm::BitVector St = In(*B);
+      transfer(*B, St);
+      if (!Seen[B->getBlockID()] || St != Out[B->getBlockID()]) {
+        Seen[B->getBlockID()] = true;
+        Out[B->getBlockID()] = St;
+        WL.enqueueSuccessors(B);
+      }
+    }
+    Report = true;
+    for (const CFGBlock *B : *Cfg) {
+      if (!Seen[B->getBlockID()])
+        continue;
+      llvm::BitVector St = In(*B);
+      transfer(*B, St);
     }
   }
 };
@@ -6341,6 +7579,33 @@ void clang::SafeCXXCheckFunction(Sema &S, const Decl *D,
       }
   MoveChecker(S, AC).run();
   NullChecker(S, AC).run();
+  SmartMemberChecker(S, AC).run();
+}
+
+// The default or inherited constructor the compiler writes: each non-null
+// smart pointer member must come out of its default member initializer
+// non-null. Checked where the constructor is first used.
+void clang::SafeCXXCheckImplicitCtor(Sema &S, const CXXConstructorDecl *Ctor,
+                                     SourceLocation UseLoc) {
+  const CXXRecordDecl *RD = Ctor->getParent();
+  if (isTrusted(S, RD->getLocation()) || Ctor->isCopyOrMoveConstructor())
+    return;
+  for (const CXXCtorInitializer *I : Ctor->inits()) {
+    const FieldDecl *F = I->getMember();
+    if (!isNonnullField(F) || !I->getInit() ||
+        isNonnullSmartValue(I->getInit(),
+                            [](const Expr *) { return std::optional<bool>(); }))
+      continue;
+    std::string Name = F->getName().str();
+    ban(S, isTrusted(S, UseLoc) ? F->getLocation() : UseLoc,
+        ("the constructor the compiler writes for '" + RD->getName() +
+         "', which leaves non-null member '" + Name + "' empty")
+            .str(),
+        "give '" + Name +
+            "' a default member initializer (= " + smartMaker(F->getType()) +
+            "<...>(...)), write a constructor that sets it, or declare it "
+            "_Nullable");
+  }
 }
 
 void clang::SafeCXXCheckFieldInit(Sema &S, const FieldDecl *Field,

@@ -4338,6 +4338,7 @@ NullabilitySafetyOptions::fromLangOptions(const LangOptions &LO) {
   Options.LibcNullableReturns = LO.NullabilityLibcNullableReturns;
   Options.LibcNonnullParams = LO.NullabilityLibcNonnullParams;
   Options.SafeC = LO.SafeC;
+  Options.SafeCXX = LO.SafeCXX;
   return Options;
 }
 
@@ -4557,6 +4558,8 @@ void clang::runNullabilitySafetyAnalysis(
           TF.Visit(S);
   }
 
-  reportNonnullMembersNullAtExit(AC.getDecl(), *Cfg, BlockEntryStates, Handler);
+  if (!Options.SafeCXX)
+    reportNonnullMembersNullAtExit(AC.getDecl(), *Cfg, BlockEntryStates,
+                                   Handler);
   emitAllReturnsNonnullSummary(AC.getDecl(), HitVisitCap, Returns, Handler);
 }
