@@ -5,12 +5,12 @@
     .soft { fill: #59636e; }
     .faint { fill: #818b98; }
     .card { fill: #f6f8fa; }
-    .cardhl { fill: #fdf1e7; }
+    .cardhl { fill: #eaf6ed; }
     .num { fill: #1f2328; }
     .numtext { fill: #ffffff; }
     .arrowhead { fill: #9aa4af; }
     .phase { stroke: #9aa4af; fill: none; }
-    .ours { fill: #d1600f; }
+    .ours { fill: #2da44e; }
     .up { fill: #0969da; }
   </style>
   <rect class="bg" width="1586" height="520"/>

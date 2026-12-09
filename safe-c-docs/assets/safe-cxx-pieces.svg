@@ -9,7 +9,7 @@
     .branch { stroke: #c4ccd5; fill: none; }
     .up { fill: #0969da; }  .upt { fill: #0969da; }
     .apple { fill: #6e7781; } .applet { fill: #6e7781; }
-    .ours { fill: #d1600f; } .ourst { fill: #bc4c00; }
+    .ours { fill: #2da44e; } .ourst { fill: #1a7f37; }
     .key { fill: #59636e; }
     .root { fill: #00599C; }
     .roottext { fill: #ffffff; }
