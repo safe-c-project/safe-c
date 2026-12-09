@@ -414,11 +414,7 @@ Pass the range instead. Examples with compiler output: [different containers](ht
 [reversed](https://github.com/safe-c-project/p3390-vs-fsafe-cxx/tree/main/profiles-claims/02-sort-reversed), [dangling](https://github.com/safe-c-project/p3390-vs-fsafe-cxx/tree/main/profiles-claims/03-sort-dangling), [templates](https://github.com/safe-c-project/p3390-vs-fsafe-cxx/tree/main/profiles-claims/04-template-checked-from-body).
 
 ### How does it work?
-It is a fork of Apple's Clang ([swiftlang/llvm-project](https://github.com/swiftlang/llvm-project)), which tracks
-LLVM, so it starts with the newest memory safety work in Clang: Apple's `-fbounds-safety`, nullability, thread safety
-analysis, and Google's lifetime analysis. Safe C adds ownership annotations and a borrow checker on ClangIR; Safe C++
-runs the lifetime analysis in a strict mode and adds invalidation, overlap and thread rules. Each flag also turns the
-relevant warnings into errors; under `-fsafe-c` no flag or pragma turns them off. [How it works](#how-it-works).
+See [How it works](#how-it-works).
 
 ### Does my code still build with GCC, MSVC or a stock Clang?
 Yes. Safe C's annotations are macros from `safec.h` that compile to nothing elsewhere, and Safe C++ code is standard
