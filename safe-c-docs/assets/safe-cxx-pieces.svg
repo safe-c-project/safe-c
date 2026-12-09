@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 750" width="1400" height="750" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 724" width="1400" height="724" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
   <style>
     .bg { fill: #ffffff; }
     .ink { fill: #1f2328; }
@@ -14,7 +14,7 @@
     .root { fill: #00599C; }
     .roottext { fill: #ffffff; }
   </style>
-  <rect class="bg" width="1400" height="750"/>
+  <rect class="bg" width="1400" height="724"/>
   <g transform="translate(0,-100)">
   <path class="branch" d="M700 192 C 700 228, 160 212, 160 250" stroke-width="2"/>
   <rect class="card" x="40" y="250" width="240" height="510" rx="14"/>
@@ -166,15 +166,13 @@
     <text class="soft" x="1162" y="653" font-size="12.5">the code to audit</text>
     <text class="ourst" x="1162" y="670" font-size="11.5" font-weight="600">(new)</text>
   </g>
-  <g transform="translate(-996,640)">
-  <circle class="up" cx="1036" cy="51" r="6"/><text class="soft" x="1050" y="56" font-size="14">upstream</text>
-  <circle class="apple" cx="1126" cy="51" r="6"/><text class="soft" x="1140" y="56" font-size="14">Apple&#39;s Clang</text>
-  <circle class="ours" cx="1248" cy="51" r="6"/><text class="soft" x="1262" y="56" font-size="14">new in this fork</text>
-    <path class="key" d="M1036 75 l7 7 l-7 7 l-7 -7 z"/>
-  <text class="soft" x="1050" y="87" font-size="14">compile time</text>
-    <path class="key" d="M1145 75 l12 7 l-12 7 z"/>
-  <text class="soft" x="1164" y="87" font-size="14">run time</text>
-    <rect class="key" x="1242" y="76" width="12" height="12" rx="2"/>
-  <text class="soft" x="1262" y="87" font-size="14">link time</text>
+  <g transform="translate(40,700)" font-size="14">
+    <path class="key" d="M8 -12 l7 7 l-7 7 l-7 -7 z"/><text class="soft" x="22" y="0">compile time</text>
+    <path class="key" d="M122 -12 l12 7 l-12 7 z"/><text class="soft" x="141" y="0">run time</text>
+    <rect class="key" x="222" y="-11" width="12" height="12" rx="2"/><text class="soft" x="242" y="0">link time</text>
+    <text class="faint" x="338" y="0">|</text>
+    <text class="upt" x="362" y="0" font-weight="600">upstream</text>
+    <text class="applet" x="446" y="0" font-weight="600">Apple&#39;s Clang</text>
+    <text class="ourst" x="566" y="0" font-weight="600">new in this fork</text>
   </g>
 </svg>
