@@ -1,16 +1,16 @@
-// safe::rw_guarded<T> (safe-cxx-std) shared by threads as
-// std::shared_ptr<const safe::rw_guarded<T>>: readers get const T&, the
+// safe::synchronized<T> (safe-cxx-std) shared by threads as
+// std::shared_ptr<const safe::synchronized<T>>: readers get const T&, the
 // writer T&, each only while its guard holds the lock (#180).
 // run:
-#include <safe/rw_guarded.hpp>
+#include <safe/synchronized.hpp>
 #include <memory>
 #include <string>
 #include <thread>
 #include <vector>
 
 int main() {
-  auto names = std::make_shared<const safe::rw_guarded<std::vector<std::string>>>();
-  auto total = std::make_shared<const safe::rw_guarded<long>>(0L);
+  auto names = std::make_shared<const safe::synchronized<std::vector<std::string>>>();
+  auto total = std::make_shared<const safe::synchronized<long>>(0L);
   {
     std::jthread writer([names, total] {
       for (int i = 0; i < 1000; ++i) {

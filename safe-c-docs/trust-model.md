@@ -41,7 +41,7 @@ own ports, or our own ideas.
   `std::dynamic_pointer_cast`, `std::this_thread::get_id`). Nothing new to trust, no new rule. It
   lands with tests for the unsafe forms next to it, which must stay refused.
 - **A standard safe primitive in `safe::`:** a type safe Rust and Circle's std2 also ship (`guarded<T>` is
-  `Mutex<T>`, `rw_guarded<T>` is `RwLock<T>`), whose safety comes from its signatures alone, with no
+  `Mutex<T>`, `synchronized<T>` is `RwLock<T>`), whose safety comes from its signatures alone, with no
   new checker rule. It is trusted code we own, so it gets misuse tests and a blind round.
 
 **No, please rewrite:** anything else that needs new trusted code (a `safe::` wrapper with no Rust or

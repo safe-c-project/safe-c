@@ -8,7 +8,7 @@ labels: request
 
 - **A bug:** a crash, a wrong or garbled error, or two spellings of the same code getting different verdicts.
 - **A library entry:** a standard library function or type that returns or holds plain values, or borrows in a way the existing rules already check. Nothing new to trust, no new rule.
-- **A standard safe primitive:** a `safe::` type that safe Rust and Circle's std2 also have (`guarded<T>` is `Mutex<T>`, `rw_guarded<T>` is `RwLock<T>`).
+- **A standard safe primitive:** a `safe::` type that safe Rust and Circle's std2 also have (`guarded<T>` is `Mutex<T>`, `synchronized<T>` is `RwLock<T>`).
 
 **What we decline, with a rewrite that compiles today:** anything else that needs new trusted code (a `safe::` wrapper with no Rust or Circle counterpart, new `__unsafe` library code), a new checker rule or exemption, or a looser rule (more statics, reader locks, output that aliases input). These are not bugs: the checker refuses what it cannot prove, and each new rule is where holes come from.
 
