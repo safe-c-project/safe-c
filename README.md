@@ -18,7 +18,7 @@
   <img src="safe-c-docs/assets/error-cxx.svg" alt="safec++ rejects using a reference into a vector after push_back; clang++ -Wall -Wextra gives no warning" width="410">
 </p>
 
-**Features**
+## Features
 * ✅ Memory safety checked at compile time
 * ✅ Unsafe code marked with `__unsafe`
 * ✅ AI-friendly: errors say what to write instead
@@ -38,6 +38,7 @@ without changing our shipping builds."*<br>
 
 ## Table of contents
 
+- **[Features](#features)**
 - **[Motivation](#motivation)**
 - **[Overview](#overview)**
 - **[How it works](#how-it-works)**
