@@ -109,6 +109,8 @@ For both cases, as many clang memory safety features as possible are enabled and
 C has no way to express which call frees a pointer, how long a borrow lasts or which lock guards data. Safe C adds them as keywords
 (macros for attributes, so the file is still C to any other compiler), which the compiler enforces. [Learn more](safe-c-docs/annotations.md).
 
+Built on: Apple's `-fbounds-safety` ([RFC](https://discourse.llvm.org/t/rfc-enforcing-bounds-safety-in-c-fbounds-safety/70854), [docs](https://clang.llvm.org/docs/BoundsSafety.html)), Clang's [nullability attributes](https://clang.llvm.org/docs/AttributeReference.html#nullability-attributes) and [thread safety analysis](https://clang.llvm.org/docs/ThreadSafetyAnalysis.html), [ClangIR](https://llvm.github.io/clangir/), and [UBSan](https://clang.llvm.org/docs/UndefinedBehaviorSanitizer.html) in trap mode.
+
 <p align="center">
   <a href="safe-c-docs/assets/safe-c-pieces.svg"><img src="safe-c-docs/assets/safe-c-pieces.svg" alt="safecc (clang -fsafe-c), by kind of safety, with where each piece comes from. Lifetimes: ClangIR from upstream Clang, plus the fork's _Owned pointers and moves, borrows that end when their owner changes, and _Noescape, _Static and _View. Bounds: Apple's -fbounds-safety, locked on. Undefined behavior: UBSan trap mode and zero-initialized locals from upstream Clang, plus the fork's null checks and its rule that no pointer is made from bytes. Threads: Clang's thread safety analysis (_Guarded_by, _Requires) plus _Send. Across files: the fork's library contracts, 71 refused libc functions, a link check and __unsafe." width="900"></a>
 </p>
@@ -122,6 +124,8 @@ C has no way to express which call frees a pointer, how long a borrow lasts or w
 `safec++` (`clang++ -fsafe-cxx`) is an opinionated subset of C++, enforced by the compiler. It allows only verifiably safe things like allowlisted standard library functions, views and iterators, and enforces ownership with a borrow checker. 
 
 The core borrow rules are proven in Lean ([safe-c-lean/SafeCxx](safe-c-lean/SafeCxx)).
+
+Built on: Clang's lifetime analysis from Google ([RFC](https://discourse.llvm.org/t/rfc-intra-procedural-lifetime-analysis-in-clang/86291), [docs](https://clang.llvm.org/docs/LifetimeSafety.html)), [`[[clang::lifetimebound]]`](https://clang.llvm.org/docs/AttributeReference.html#lifetimebound) and `gsl::Owner`/`gsl::Pointer`, lifetime parameters spelled as in the [lifetime annotations RFC](https://discourse.llvm.org/t/rfc-lifetime-annotations-for-c/61377), libc++ hardening ([RFC](https://discourse.llvm.org/t/rfc-hardening-in-libc/73925), [docs](https://libcxx.llvm.org/Hardening.html)), [UBSan](https://clang.llvm.org/docs/UndefinedBehaviorSanitizer.html) in trap mode, and [API notes](https://clang.llvm.org/docs/APINotes.html) for the standard library.
 
 <p align="center">
   <a href="safe-c-docs/assets/safe-cxx-pieces.svg"><img src="safe-c-docs/assets/safe-cxx-pieces.svg" alt="safec++ (clang++ -fsafe-cxx), by kind of safety, with where each piece comes from. Lifetimes: Clang lifetime analysis (Google), lifetimebound and gsl::Owner/Pointer from LLVM, plus the fork's strict mode, invalidation and overlap rules, lifetime parameters and use-after-move checks. Bounds: libc++ hardening and bounded iterators, plus no raw addresses, whole-container ranges, locked on. Undefined behavior: UBSan trap mode and zero-initialized locals, plus refused C++ and checks before dereferencing. Threads: libc++ atomics and mutexes, plus owned thread arguments and rules for shared state. Across files: Apple's API notes, plus std annotations, safe:: headers, a link check, and __unsafe as the code to audit." width="900"></a>
@@ -243,7 +247,7 @@ Fil-C fits a large program you want to run safely without touching it. Safe C fi
 
 ## Adopting
 
-You can adopt it on your whole codebase, or one file at a time. You can also adopt it on new files or files you change, so it is adopted incremental on changes you are working on anyway. There is no lock in since it's the same language. You can even get the errors in one job, and build the code with your current compiler.
+You can adopt it on your whole codebase, or one file at a time. You can also adopt it on new files or files you change, so it is adopted incrementally on changes you are working on anyway. There is no lock-in since it's the same language. You can even get the errors in one job, and build the code with your current compiler.
 
 | | Safe C | Safe C++ |
 |---|---|---|
@@ -254,61 +258,7 @@ You can adopt it on your whole codebase, or one file at a time. You can also ado
 | Link with other files | same C ABI as plain C | same ABI, when both sides use the same libc++ settings ([details](safe-c-docs/safe-cxx.md#abi)) |
 | Decide you don't like it | drop the flag; `safec.h` turns Safe C's annotations into nothing for GCC, stock Clang and MSVC (`_Take` needs GNU C) | drop the flag; the file is standard C++, and other compilers ignore the attributes |
 
-Run-time bounds checks need a Safe C build (`safecc`), or libc++ for Safe C++. Clang's own annotations (`_Nullable`,
-`__counted_by`, `_Guarded_by`, `_Noescape`) keep working in any Clang; only Safe C's (`_Owned`, `_Take`, `_View`, ...)
-depend on this project. [Which annotations are which](safe-c-docs/status.md#which-annotations-mean-something-without-safe-c).
-
-**Lifetimes.** Most lifetimes are never written, like Rust's elided ones: a function's result borrows from its
-parameters, and a method's from its object.
-
-```cpp
-std::string_view first_word(const std::string& s);
-
-std::string_view w = first_word(std::string("hello world"));
-// error: temporary object does not live long enough
-```
-
-**Structs that hold references.** Most of the time you don't write lifetimes. If a function takes a
-`std::string` and returns a `std::string_view`, the compiler assumes the view points into that string.
-
-That breaks down when a struct holds views. Here `Entry` holds two `string_view`s, and `make` fills them from
-two different strings. Nothing in plain C++ says which string each view points into, so the compiler can't
-tell when one of them dangles. You write it down:
-
-```cpp
-// Entry holds two views, and each one can point into a different object.
-struct [[clang::lifetime_params(key, val)]] Entry {
-  [[clang::lifetime(key)]] std::string_view k;
-  [[clang::lifetime(val)]] std::string_view v;
-};
-
-// k points into a, v points into b.
-[[clang::lifetimes(key = a, val = b)]]
-Entry make(const std::string& a, const std::string& b);
-```
-
-Now the compiler tracks each view on its own:
-
-```cpp
-std::string_view g(const std::string& name) {
-  Entry e;
-  {
-    std::string value = "42";
-    e = make(name, value);
-  }             // value is destroyed here
-  return e.k;   // fine: k points into name
-  return e.v;   // error: v pointed into value
-}
-```
-
-It's the same idea as `struct Entry<'key, 'val>` in Rust. The compiler also checks that the body of `make`
-really does what its annotation says.
-
-If your class only holds one view, `[[gsl::Pointer]]` is enough. `std::vector`, `std::optional`,
-`std::array`, `std::deque` and `std::span` of these classes are checked too. Not supported yet: maps and
-sets of views, containers of containers of views, and saying one lifetime outlives another.
-
-The order, the four levels a file goes through and the tooling: [adoption](safe-c-docs/adoption.md).
+More, including lifetimes on structs that hold views and the four levels a file goes through: [adoption guide](safe-c-docs/adoption.md).
 
 ## Performance
 
