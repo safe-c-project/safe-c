@@ -58,7 +58,7 @@ C and C++ are not memory safe languages. Lack of safety is increasingly not an o
 
 - **Add safety without rewriting in Rust.** C/C++ libraries may be extremely large, entrenched, or risky to port to a different language. Evolve it gradually to a safe form without changing the language. 
 - **Prepare for a Rust rewrite.** A side-effect of updating your code to conform to safecc/safec++ is that it expresses more about memory, and makes porting to Rust more mechanical and less risky.
-- **Document your ABI.** C headers are still the lingua franca of FFI calls, yet they cannot express various aspects of memory. Safe C adds compiler-specific ownership attributes, like `_Owned` or `_View` (for a borrow).
+- **Document your ABI.** C headers are still the lingua franca of FFI, but they can't say who frees a pointer, how long a buffer is, or whether it can be null. With Safe C a header can: `_Owned`, `__counted_by(n)` and `_Nullable`.
 
 More questions? See the [FAQ](#faq).
 
