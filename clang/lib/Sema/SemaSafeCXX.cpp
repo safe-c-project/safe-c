@@ -5324,6 +5324,10 @@ public:
 // exception: it exists to come back from calls that may fail, so one from a
 // call, std::unexpected or anything but a plain value may hold an error until
 // checked (if (e), e.has_value()); e.value() stays allowed (it throws).
+enum class SmartField { None, Nonnull, Nullable };
+static SmartField smartRefParamKind(const Decl *D);
+static const ParmVarDecl *paramForArg(const Stmt *Call, const Expr *Arg);
+
 class NullChecker {
   Sema &S;
   AnalysisDeclContext &AC;
@@ -5480,6 +5484,19 @@ class NullChecker {
                       "throws on an error"
                     : "check it first (if (p)), or give it a value");
         }
+      // A callee taking std::unique_ptr<T> _Nullable & may empty it.
+      if (isa<CallExpr, CXXConstructExpr>(St0)) {
+        auto Args = isa<CallExpr>(St0)
+                        ? cast<CallExpr>(St0)->arguments()
+                        : cast<CXXConstructExpr>(St0)->arguments();
+        for (const Expr *A : Args)
+          if (auto I = var(A); I && smartRefParamKind(paramForArg(St0, A)) ==
+                                        SmartField::Nullable) {
+            if (*I >= St.size())
+              St.resize(Vars.size());
+            St[*I] = true;
+          }
+      }
       // p.operator=(q) is p = q.
       if (const auto *MC = dyn_cast<CXXMemberCallExpr>(St0))
         if (auto A = lifetimes::getAssignmentOperands(MC);
@@ -5694,8 +5711,6 @@ static bool isDeclaredNonnull(QualType T) {
   return K && *K == NullabilityKind::NonNull;
 }
 
-enum class SmartField { None, Nonnull, Nullable };
-
 static SmartField smartFieldKind(const Decl *D) {
   const auto *F = dyn_cast_or_null<FieldDecl>(D);
   if (!F || !isSmartPtrValueType(F->getType()))
@@ -5711,6 +5726,52 @@ static SmartField smartFieldKind(const Decl *D) {
 
 static bool isNonnullField(const Decl *D) {
   return smartFieldKind(D) == SmartField::Nonnull;
+}
+
+// A parameter that takes a std::unique_ptr or std::shared_ptr by non-const
+// lvalue reference (std::unique_ptr<T> &p). Unless the smart pointer is
+// declared _Nullable (std::unique_ptr<T> _Nullable &p), it holds an object
+// on entry and must still hold one on return: the function may replace the
+// object but not empty the pointer, as for a non-null member, so the caller
+// may keep using its argument.
+static SmartField smartRefParamKind(const Decl *D) {
+  const auto *P = dyn_cast_or_null<ParmVarDecl>(D);
+  if (!P || !P->getType()->isLValueReferenceType())
+    return SmartField::None;
+  QualType T = P->getType().getNonReferenceType();
+  if (T.isConstQualified() || !isSmartPtrValueType(T.getUnqualifiedType()) ||
+      P->getASTContext().getSourceManager().isInSystemHeader(P->getLocation()))
+    return SmartField::None;
+  return isDeclaredNullable(T) ? SmartField::Nullable : SmartField::Nonnull;
+}
+
+static bool isNonnullRefParam(const Decl *D) {
+  return smartRefParamKind(D) == SmartField::Nonnull;
+}
+
+// The parameter a call binds Arg to, if Arg is one of its arguments (the
+// object of an operator method is not).
+static const ParmVarDecl *paramForArg(const Stmt *Call, const Expr *Arg) {
+  const FunctionDecl *FD = nullptr;
+  ArrayRef<const Expr *> Args;
+  unsigned Shift = 0;
+  if (const auto *CE = dyn_cast<CallExpr>(Call)) {
+    FD = CE->getDirectCallee();
+    Args = ArrayRef(CE->getArgs(), CE->getNumArgs());
+    if (isa<CXXOperatorCallExpr>(CE) && isa_and_nonnull<CXXMethodDecl>(FD) &&
+        cast<CXXMethodDecl>(FD)->isInstance())
+      Shift = 1;
+  } else if (const auto *CE = dyn_cast<CXXConstructExpr>(Call)) {
+    FD = CE->getConstructor();
+    Args = ArrayRef(CE->getArgs(), CE->getNumArgs());
+  }
+  if (!FD)
+    return nullptr;
+  for (unsigned I = Shift; I < Args.size(); ++I)
+    if (Args[I] == Arg)
+      return I - Shift < FD->getNumParams() ? FD->getParamDecl(I - Shift)
+                                            : nullptr;
+  return nullptr;
 }
 
 static std::string smartMaker(QualType T) {
@@ -5826,6 +5887,17 @@ static const FieldDecl *namedField(const Expr *E) {
   return nullptr;
 }
 
+// The non-null member or non-null reference parameter E names, if any: the
+// places nothing may empty.
+static const ValueDecl *nonnullPlace(const Expr *E) {
+  if (const FieldDecl *F = namedField(E))
+    return isNonnullField(F) ? F : nullptr;
+  if (const auto *DRE = dyn_cast<DeclRefExpr>(E->IgnoreParenImpCasts()))
+    if (isNonnullRefParam(DRE->getDecl()))
+      return DRE->getDecl();
+  return nullptr;
+}
+
 // Whether the smart pointer value E is known to be non-null. Place answers
 // for a variable or member the caller tracks, or for a std::move whose source
 // it saw (std::nullopt: not one it knows).
@@ -5869,9 +5941,8 @@ static bool isNonnullSmartValue(
   }
   // A non-null member of any object: the object is live (use after move
   // stops reads of a moved-from local, and nothing else can be moved from).
-  if (const FieldDecl *F = namedField(E))
-    return isNonnullField(F);
-  return false;
+  // A non-null reference parameter holds an object until the function ends.
+  return nonnullPlace(E) != nullptr;
 }
 
 class SmartMemberChecker {
@@ -5956,6 +6027,11 @@ class SmartMemberChecker {
         return MovedParam;
       if (VD->hasLocalStorage() && isSmartPtrValueType(VD->getType()))
         return Local;
+      // A _Nullable reference parameter is checked like a local: the
+      // overlap rule refuses every other path to its referent (another
+      // argument, this, a lambda capture), so only uses of it change it.
+      if (smartRefParamKind(VD) == SmartField::Nullable)
+        return Local;
       return std::nullopt;
     }
     const auto *F = cast<FieldDecl>(K.back());
@@ -6015,7 +6091,8 @@ class SmartMemberChecker {
         return Kinds[*I] != MovedParam && bit(St, *I);
       // Untracked: a non-null member keeps its promise, anything else (a
       // global, a reference, a member we do not follow) may be empty.
-      return K->size() > 1 && isNonnullField(K->back());
+      return (K->size() > 1 && isNonnullField(K->back())) ||
+             (K->size() == 1 && isNonnullRefParam((*K)[0]));
     });
   }
 
@@ -6031,6 +6108,8 @@ class SmartMemberChecker {
   }
 
   std::string memberName(const Expr *E) {
+    if (const ValueDecl *P = nonnullPlace(E); P && isa<ParmVarDecl>(P))
+      return "non-null reference parameter '" + P->getName().str() + "'";
     if (const FieldDecl *F = namedField(E))
       return "non-null member '" + F->getName().str() + "'";
     return "a non-null member";
@@ -6052,7 +6131,7 @@ class SmartMemberChecker {
         St[*I] = Value;
       return;
     }
-    if (isNonnullField(namedField(Place)) && !Value)
+    if (nonnullPlace(Place) && !Value)
       error(Loc, What, Fix);
   }
 
@@ -6086,7 +6165,8 @@ class SmartMemberChecker {
 
   // Whether the smart pointer place E is used in a way this checker models
   // (a smart pointer method or operator, std::move, std::swap,
-  // std::exchange) or only read. Anything else may change it unseen.
+  // std::exchange, a smart pointer reference parameter, see checkSmartRefArgs)
+  // or only read. Anything else may change it unseen.
   bool modeledOrRead(const Expr *E) const {
     // Nothing can reset a const smart pointer.
     if (E->getType().isConstQualified())
@@ -6095,6 +6175,8 @@ class SmartMemberChecker {
     const Stmt *Up = parentOf(E, Child);
     if (!Up)
       return false;
+    if (smartRefParamKind(paramForArg(Up, Child)) != SmartField::None)
+      return true;
     // p.reset(), p.get(): the ParentMap parent of a call's object is the
     // callee MemberExpr. The methods that empty it are modeled in transfer.
     if (const auto *ME = dyn_cast<MemberExpr>(Up);
@@ -6308,7 +6390,7 @@ class SmartMemberChecker {
     case Local:
       // Locals are NullChecker's; only a _Nullable parameter is checked here.
       if (const auto *P = dyn_cast<ParmVarDecl>(Keys[*I][0]);
-          P && isDeclaredNullable(P->getType()))
+          P && isDeclaredNullable(P->getType().getNonReferenceType()))
         error(Loc,
               "dereferencing _Nullable parameter '" + P->getName() +
                   "' without checking it",
@@ -6477,6 +6559,8 @@ class SmartMemberChecker {
         checkAlgorithm(CE);
       }
     }
+    if (isa<CallExpr>(E) || isa<CXXConstructExpr>(E))
+      checkSmartRefArgs(E, St);
 
     if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(E);
         OC && OC->getNumArgs() >= 1 &&
@@ -6519,8 +6603,8 @@ class SmartMemberChecker {
               (isa_and_nonnull<MemberExpr>(Up) &&
                cast<MemberExpr>(Up)->isArrow()))
             checkDeref(Obj, MC->getExprLoc(), St);
-        } else if (!MD->isConst() && N != "get_deleter" &&
-                   isNonnullField(namedField(Obj)) && !slot(Obj)) {
+        } else if (!MD->isConst() && N != "get_deleter" && nonnullPlace(Obj) &&
+                   !slot(Obj)) {
           error(MC->getExprLoc(), "calling '" + N + "' on " + memberName(Obj),
                 refillFix(Obj));
         }
@@ -6530,11 +6614,10 @@ class SmartMemberChecker {
     if (isa<MemberExpr>(E) || isa<DeclRefExpr>(E)) {
       // A non-null member bound to a non-const reference, or its address
       // taken: whoever holds it could empty it.
-      const FieldDecl *F = namedField(E);
-      if (isNonnullField(F) && isSmartPtrValueType(E->getType()) &&
+      const ValueDecl *F = nonnullPlace(E);
+      if (F && isSmartPtrValueType(E->getType().getNonReferenceType()) &&
           !modeledOrRead(E) && !(InDtor && slot(E)))
-        error(E->getExprLoc(),
-              "a non-const reference to non-null member '" + F->getName() + "'",
+        error(E->getExprLoc(), "a non-const reference to " + memberName(E),
               "the code holding it could reset it; pass it as a const "
               "reference, or pass *" +
                   F->getName().str());
@@ -6563,6 +6646,38 @@ class SmartMemberChecker {
       killNullableFields(St);
   }
 
+  // A smart pointer passed by non-const reference: a non-null parameter
+  // needs a value known to be non-null (the callee trusts it and keeps it
+  // so); a _Nullable one may come back empty.
+  void checkSmartRefArgs(const Expr *Call, llvm::BitVector &St) {
+    ArrayRef<const Expr *> Args;
+    if (const auto *CE = dyn_cast<CallExpr>(Call))
+      Args = ArrayRef(CE->getArgs(), CE->getNumArgs());
+    else
+      Args = ArrayRef(cast<CXXConstructExpr>(Call)->getArgs(),
+                      cast<CXXConstructExpr>(Call)->getNumArgs());
+    for (const Expr *A : Args) {
+      const ParmVarDecl *P = paramForArg(Call, A);
+      SmartField K = smartRefParamKind(P);
+      if (K == SmartField::Nonnull && !nonnull(A, St))
+        error(A->getExprLoc(),
+              "passing a smart pointer that may be null to non-null reference "
+              "parameter '" +
+                  P->getName() + "'",
+              "check it first (if (p)) or assign " + smartMaker(A->getType()) +
+                  "(...); a parameter that may be empty is declared " +
+                  "std::" + stdRecordName(A->getType()).str() +
+                  "<T> _Nullable &");
+      else if (K == SmartField::Nullable)
+        store(A, false, St, A->getExprLoc(),
+              "passing " + memberName(A) +
+                  " to _Nullable reference parameter '" + P->getName() +
+                  "', which may empty it",
+              "pass it to a parameter that is not _Nullable, or declare it "
+              "_Nullable too");
+    }
+  }
+
   void handleSwap(const Expr *A, const Expr *B, SourceLocation Loc,
                   llvm::BitVector &St) {
     if (!isSmartPtrValueType(A->getType()) ||
@@ -6583,7 +6698,7 @@ class SmartMemberChecker {
     QualType T = X->getType();
     if (isSmartPtrValueType(T)) {
       MoveValue[CE] = nonnull(X, St);
-      const FieldDecl *F = namedField(X);
+      const ValueDecl *F = nonnullPlace(X);
       std::optional<unsigned> I = slot(X);
       std::string MoveFix =
           F ? "it would be empty afterwards; use std::exchange(" +
@@ -6592,10 +6707,8 @@ class SmartMemberChecker {
                   "_Nullable"
             : "";
       if (!I) {
-        if (isNonnullField(F)) {
-          error(CE->getExprLoc(),
-                "moving out of non-null member '" + F->getName() + "'",
-                MoveFix);
+        if (F) {
+          error(CE->getExprLoc(), "moving out of " + memberName(X), MoveFix);
           MoveValue[CE] = true;
         }
         return;
@@ -6755,12 +6868,21 @@ class SmartMemberChecker {
       if (isSmartPtrValueType(CE->getType()) ||
           (isMoveCall(CE) && holdsNonnullMember(CE->getArg(0)->getType())))
         Relevant = true;
+      for (const Expr *A : CE->arguments())
+        if (smartRefParamKind(paramForArg(CE, A)) != SmartField::None)
+          Relevant = true;
       if (const FunctionDecl *FD = CE->getDirectCallee()) {
         StringRef N = calledName(FD);
         if (N == "remove" || N == "remove_if" || N == "unique" || N == "move" ||
             N == "move_backward")
           Relevant = true;
       }
+      return true;
+    }
+    bool VisitCXXConstructExpr(CXXConstructExpr *CE) {
+      for (const Expr *A : CE->arguments())
+        if (smartRefParamKind(paramForArg(CE, A)) != SmartField::None)
+          Relevant = true;
       return true;
     }
     bool VisitInitListExpr(InitListExpr *IL) {
@@ -6819,6 +6941,8 @@ public:
       }
     if (MoveRoot)
       track(Key{MoveRoot}, MovedParam);
+    if (llvm::any_of(Fn->parameters(), isNonnullRefParam))
+      Col.Relevant = true;
     if (!Col.Relevant && !returnsDeclaredNonnull(Fn))
       return;
 
