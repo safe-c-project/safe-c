@@ -8628,6 +8628,14 @@ void Clang::ConstructJob(Compilation &C, const JobAction &Job,
     // the first write is a defined zero, not undefined behavior.
     CmdArgs.push_back("-ftrivial-auto-var-init=zero");
     CmdArgs.push_back("-fwrapv");
+    // A loop with no side effects that never ends is not assumed to end:
+    // with the assumption, 'while (i);' compiles to nothing and the program
+    // runs into whatever code follows. Code the optimizer proves unreachable
+    // (the end of such a loop, a missing return) traps instead of falling
+    // through into the next function.
+    CmdArgs.push_back("-fno-finite-loops");
+    CmdArgs.push_back("-mllvm");
+    CmdArgs.push_back("-trap-unreachable");
     // Probe every page of a large stack frame, so a huge local cannot jump
     // the guard page into other memory. Passed to cc1 directly: the driver
     // flag is limited to some targets, and AArch64 Darwin probes fine.
@@ -8653,6 +8661,14 @@ void Clang::ConstructJob(Compilation &C, const JobAction &Job,
     CmdArgs.push_back("-fstack-clash-protection");
     CmdArgs.push_back("-ftrivial-auto-var-init=zero");
     CmdArgs.push_back("-fwrapv");
+    // A loop with no side effects that never ends is not assumed to end:
+    // with the assumption, 'while (i);' compiles to nothing and the program
+    // runs into whatever code follows. Code the optimizer proves unreachable
+    // (the end of such a loop, a missing return) traps instead of falling
+    // through into the next function.
+    CmdArgs.push_back("-fno-finite-loops");
+    CmdArgs.push_back("-mllvm");
+    CmdArgs.push_back("-trap-unreachable");
     // enum: loading a value outside an enum's range (static_cast<E>(7)).
     CmdArgs.push_back("-fsanitize=integer-divide-by-zero,signed-integer-"
                       "overflow,shift-exponent,null,vla-bound,enum,bool");
