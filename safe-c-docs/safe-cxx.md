@@ -368,7 +368,7 @@ every standard. `-fsafe-cxx` accepts `-std=c++17` and later.
 | `<safe/net.hpp>` (POSIX) | `safe::resolve(host, port)` returns `result<std::vector<safe::address>>` | `getaddrinfo` hands back a linked list of raw pointers to free with `freeaddrinfo`; the header walks it |
 | `<safe/parse.hpp>` | `safe::parse<T>(std::string_view)` for integers and floating point returns `result<T>`; `"12abc"`, `" 1"` and `""` are `invalid_argument`, too big is `result_out_of_range` (compare `error()` with a `std::errc`) | `std::stoi` throws and stops at the first bad character (`"12abc"` is 12); `std::from_chars` takes a pointer range checked code cannot form |
 | `<safe/guarded.hpp>` | `safe::guarded<T>`: a mutex that owns its data (Rust's `Mutex<T>`). `lock()` returns a `safe::guard<T>`; `get()` or `*` on the guard gives the `T &` | A monitor class has to be written per type; this one holds any `T` |
-| `<safe/rw_guarded.hpp>` | `safe::rw_guarded<T>`: a reader-writer lock that owns its data (Rust's `RwLock<T>`). `read()` returns a guard giving `const T &`, `write()` one giving `T &` | `std::shared_mutex` is refused: a method could write a field under the reader lock |
+| `<safe/synchronized.hpp>` | `safe::synchronized<T>`: a reader-writer lock that owns its data (Rust's `RwLock<T>`). `read()` returns a guard giving `const T &`, `write()` one giving `T &` | `std::shared_mutex` is refused: a method could write a field under the reader lock |
 
 A TCP echo with no descriptor number, pointer or length in it:
 
@@ -410,10 +410,10 @@ std::jthread t([total] {
 });
 ```
 
-`safe::rw_guarded<T>` has the same guard rules, with two guards: `read()` gives only `const T &`, `write()` gives `T &`.
-It has no API notes entry: share it as `std::shared_ptr<const safe::rw_guarded<T>>`, which the checker accepts when a
+`safe::synchronized<T>` has the same guard rules, with two guards: `read()` gives only `const T &`, `write()` gives `T &`.
+It has no API notes entry: share it as `std::shared_ptr<const safe::synchronized<T>>`, which the checker accepts when a
 const `T` hands out nothing writable (a `const std::unique_ptr<int>` still gives `int &`, so
-`rw_guarded<std::unique_ptr<int>>` cannot be shared). A thread that locks one it already holds, in either mode, stops.
+`synchronized<std::unique_ptr<int>>` cannot be shared). A thread that locks one it already holds, in either mode, stops.
 
 A class in a system header is a monitor only if it says so in API notes: a `std::mutex` field there is not checked
 against the monitor rules.

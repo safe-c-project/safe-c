@@ -2026,12 +2026,12 @@ static bool isAllowedStdType(StringRef N) {
 
 static void banStdType(Sema &S, SourceLocation Loc, const DisallowedStd &D) {
   // A reader lock does not stop a method from writing what other readers
-  // read; safe::rw_guarded hands readers only a const reference.
+  // read; safe::synchronized hands readers only a const reference.
   if (D.IsName && (D.Text == "shared_mutex" || D.Text == "shared_lock" ||
                    D.Text == "shared_timed_mutex")) {
     ban(S, Loc, ("std::" + D.Text).str(),
         "a method holding a reader lock could still write what other readers "
-        "read; use safe::rw_guarded<T> from <safe/rw_guarded.hpp> (or "
+        "read; use safe::synchronized<T> from <safe/synchronized.hpp> (or "
         "safe::guarded<T>)");
     return;
   }
@@ -4522,7 +4522,7 @@ public:
                              Named->getName())) {
         ban(S, Loc, ("'" + FD->getNameAsString() + "'").c_str(),
             "a method holding a reader lock could still write what other "
-            "readers read; use safe::rw_guarded<T> from <safe/rw_guarded.hpp> "
+            "readers read; use safe::synchronized<T> from <safe/synchronized.hpp> "
             "(or safe::guarded<T>)");
         return;
       }

@@ -1,6 +1,6 @@
 // expect: std::shared_mutex is not allowed in Safe C++
 // A raw reader lock does not stop a method from writing a field under it
-// (#180): safe::rw_guarded<T> hands readers only const T&.
+// (#180): safe::synchronized<T> hands readers only const T&.
 #include <mutex>
 #include <shared_mutex>
 
