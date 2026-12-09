@@ -124,45 +124,6 @@ C has no words for who frees a pointer, how long a borrow lasts or which lock gu
 
 [Every annotation, with examples](safe-c-docs/annotations.md).
 
-### Safe C: what it refuses
-
-Some of C is refused outright, each with an error that says what to write instead.
-
-**C library functions** that cannot be used safely:
-
-| Function | Why | Use instead |
-|---|---|---|
-| `gets` | writes a line of any length into the buffer it is given | `fgets` |
-| `strcpy`, `strcat`, `sprintf` | write text of any length into the buffer they are given | `snprintf`, `strlcpy`, `strlcat` |
-| `strtok` | writes into the string and remembers it between calls | `strcspn`, or `str_before` and `str_after` (text.h) |
-| `rand`, `localtime`, `strerror` | share one generator, struct or buffer with every thread | `arc4random`, `localtime_r`, `perror` |
-| `tmpnam`, `mktemp` | name a file that another program may create first | `mkstemp` |
-
-<details>
-<summary>Every function that is an error</summary>
-
-`gets`, `strcpy`, `stpcpy`, `strncpy`, `stpncpy`, `strcat`, `strncat`, `sprintf`, `vsprintf`, `wcscpy`, `strtok`, `strtok_r`, `strsep`, `realpath`, `getwd`, `tmpnam`, `tempnam`, `mktemp`, `asctime`, `ctime`, `localtime`, `setlocale`, `setlogmask`, `mbtowc`, `mblen`, `wctomb`, `rand`, `srand`, `random`, `srandom`, `sranddev`, `drand48`, `lrand48`, `mrand48`, `srand48`, `lgamma`, `lgammaf`, `lgammal`, `hcreate`, `hsearch`, `hdestroy`, `gmtime`, `asctime_r`, `ctime_r`, `putenv`, `setenv`, `unsetenv`, `strxfrm`, `setbuf`, `setvbuf`, `setbuffer`, `gethostbyname`, `gethostbyaddr`, `inet_ntoa`, `getlogin`, `ttyname`, `ptsname`, `swab`, `valloc`, `memccpy`, `vfork`, `brk`, `sbrk`, `freopen`, `localeconv`, `setjmp`, `longjmp`, `atoi`, `atol`, `atoll`
-
-The reason and the replacement for each are in [library functions](safe-c-docs/library.md).
-</details>
-
-**Patterns and operations:**
-
-| Refused | Why |
-|---|---|
-| An integer cast to a pointer, such as `(int *)(intptr_t)0xabcdef` | it makes up an address that no bounds or lifetime check can follow; keep the pointer, or an index into its array |
-| `alloca` with a size known only at run time | its size is checked only when it is a constant |
-| Apple blocks | what a block captures may be gone when it runs |
-| Compiler builtins such as `__builtin_memcpy` | they access memory with no check; the library function they stand for is checked |
-| `restrict` | it promises nothing else reaches the memory, and nothing checks that |
-| `printf` with `%n`, a format that is not a literal, or `%s` on a buffer with no terminator | the format decides what memory is read or written |
-| A union that holds a pointer, tagged or not | another member's bytes could be read as the pointer; a struct with one nullable field per member does the job |
-| A global any thread can change | two threads could race on it; make it `_Thread_local`, `_Atomic`, `_Guarded_by(lock)` or `const` |
-| A `constructor` function, unless marked `__unsafe` | it runs before `main`, before the startup checks Safe C relies on |
-| A `#pragma` or attribute Safe C has no rule for | it may change what names or memory mean |
-
-[All 109 errors, with their messages](safe-c-docs/rules.md#lists).
-
 ### Safe C++
 
 `safec++` (`clang++ -fsafe-cxx`) is the same promise for C++, as an opinionated subset: an allowlist of statements, library
@@ -176,22 +137,28 @@ attack rounds and an API generator that builds about 4,800 programs per run have
 attacks continue until rounds come back clean. [json11](clang/utils/safe-cxx/ports/json11), a C++ JSON parser, ports with 4.3% of
 its lines changed and passes its own tests; [argparse](clang/utils/safe-cxx/ports/argparse) ports with 25% changed, 4 `__unsafe`
 functions and identical output, and the port found 172 real hazards in it. To try it: [the Safe C++ guide](safe-c-docs/safe-cxx.md). Checking (`safec++ -fsyntax-only`) works anywhere; a built program's bounds checks are
-libc++'s, so building needs libc++ (the macOS default, or `-stdlib=libc++`). These are refused:
+libc++'s, so building needs libc++ (the macOS default, or `-stdlib=libc++`).
 
-| Refused | Use instead |
-|---|---|
-| `new`, `delete` | `std::make_unique`, `std::make_shared`, a container |
-| `reinterpret_cast`, `const_cast`, C-style pointer casts, `static_cast` down a class hierarchy | `dynamic_cast`, `std::bit_cast` on plain data |
-| Pointer arithmetic, `&`, indexing a raw pointer or C array | references, `std::array`, `std::vector`, `std::span` |
-| Unions, `mutable` | `std::variant`; const methods that change nothing |
-| A field, local or return value of a class that holds a borrow (`tuple<int&>`, `optional<string_view>`, `vector<string_view>`), or a `std::function` or `std::any` holding one | an owning type, or the reference or view in a variable of its own |
-| A lambda that borrows and can outlive the call | capture by value, or pass it straight to a standard algorithm |
-| Changing an object through `std::shared_ptr<T>` | `std::shared_ptr<const T>`, or one owner |
-| Dereferencing or stepping a map, set, list or deque iterator by hand | `at()`, `contains()`, a range-for loop, a standard algorithm |
-| Mutable globals, C varargs, coroutines, throwing a view or iterator | a parameter, a variadic template, a value that owns its data |
+<p align="center">
+  <img src="safe-c-docs/assets/safe-cxx-pieces.svg" alt="safec++ (clang++ -fsafe-cxx), by kind of safety, with where each piece comes from. Lifetimes: Clang lifetime analysis (Google), lifetimebound and gsl::Owner/Pointer from LLVM, plus the fork's strict mode, invalidation and overlap rules, lifetime parameters and use-after-move checks. Bounds: libc++ hardening and bounded iterators, plus no raw addresses, whole-container ranges, locked on. Undefined behavior: UBSan trap mode and zero-initialized locals, plus refused C++ and checks before dereferencing. Threads: libc++ atomics and mutexes, plus owned thread arguments and rules for shared state. Across files: Apple's API notes, plus std annotations, safe:: headers, a link check, and __unsafe as the code to audit." width="900">
+</p>
 
-<details>
-<summary>Library functions refused in Safe C++</summary>
+<p align="center">
+  <img src="safe-c-docs/assets/safe-cxx-pipeline.svg" alt="What happens when you compile with safec++: 1 parse plain C++23; 2 subset check refuses C++ that cannot be checked; 3 borrow check proves every borrow ends before its owner changes; 4 flow checks cover moves, nulls, uninitialized reads and threads; 5 hardened build compiles in bounds checks and UB traps; 6 link check makes files agree on lifetime contracts; 7 at run time a failed check stops the program. Steps 2 to 4 happen before any code is generated." width="900">
+</p>
+
+
+### What is refused
+
+Each refusal is a compile error that says what to write instead. Refused language features and patterns (pointer
+arithmetic, casts, unions and the rest) are listed with their errors in [Safe C's rules](safe-c-docs/rules.md#lists)
+and [the Safe C++ guide](safe-c-docs/safe-cxx.md#what-is-refused-and-what-to-write-instead).
+
+**Safe C** refuses these C library functions ([why each, and what to use instead](safe-c-docs/library.md)):
+
+`gets`, `strcpy`, `stpcpy`, `strncpy`, `stpncpy`, `strcat`, `strncat`, `sprintf`, `vsprintf`, `wcscpy`, `strtok`, `strtok_r`, `strsep`, `realpath`, `getwd`, `tmpnam`, `tempnam`, `mktemp`, `asctime`, `ctime`, `localtime`, `setlocale`, `setlogmask`, `mbtowc`, `mblen`, `wctomb`, `rand`, `srand`, `random`, `srandom`, `sranddev`, `drand48`, `lrand48`, `mrand48`, `srand48`, `lgamma`, `lgammaf`, `lgammal`, `hcreate`, `hsearch`, `hdestroy`, `gmtime`, `asctime_r`, `ctime_r`, `putenv`, `setenv`, `unsetenv`, `strxfrm`, `setbuf`, `setvbuf`, `setbuffer`, `gethostbyname`, `gethostbyaddr`, `inet_ntoa`, `getlogin`, `ttyname`, `ptsname`, `swab`, `valloc`, `memccpy`, `vfork`, `brk`, `sbrk`, `freopen`, `localeconv`, `setjmp`, `longjmp`, `atoi`, `atol`, `atoll`
+
+**Safe C++** refuses these library functions and calls:
 
 `std::destroy`, `std::destroy_at`, `std::destroy_n`, `std::construct_at`, `std::launder`, `std::addressof`, `std::to_address`,
 `std::start_lifetime_as`, `std::uninitialized_copy`, `std::uninitialized_fill`, `std::uninitialized_move` (and their `_n` and
@@ -199,7 +166,6 @@ libc++'s, so building needs libc++ (the macOS default, or `-stdlib=libc++`). The
 a type holding pointers, `std::next`, `std::prev` and `std::advance` on unchecked iterators, `data()`, `begin()` and `end()` that
 return raw pointers, indexing `std::unique_ptr<T[]>`, and any C or library function given a raw pointer other than a string
 literal or `c_str()` (so `memcpy`, `strlen(&c)`, `std::fill_n(v.data(), ...)`).
-</details>
 
 ## How to try it
 
