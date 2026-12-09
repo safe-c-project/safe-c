@@ -14,9 +14,8 @@
 *Note: This project is very different from [Fil-C](https://fil-c.org). [Learn more](#compared-to-fil-c).*
 
 <p align="center">
-  <img src="safe-c-docs/assets/error-c.svg" alt="safecc rejects reading score after free(score); clang -Wall -Wextra gives no warning" width="640">
-  <br>
-  <img src="safe-c-docs/assets/error-cxx.svg" alt="safec++ rejects using a reference into a vector after push_back; clang++ -Wall -Wextra gives no warning" width="640">
+  <img src="safe-c-docs/assets/error-c.svg" alt="safecc rejects reading score after free(score); clang -Wall -Wextra gives no warning" width="410">
+  <img src="safe-c-docs/assets/error-cxx.svg" alt="safec++ rejects using a reference into a vector after push_back; clang++ -Wall -Wextra gives no warning" width="410">
 </p>
 
 **Features**
