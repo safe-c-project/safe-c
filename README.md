@@ -35,7 +35,7 @@ Filip Pizło, creator of Fil-C, on Safe C ([post](https://x.com/filpizlo/status/
 
 *"I think this is very very promising and I found some problems in our code!... We already run clang-tidy, Coverity, SonarQube and ASan/TSan/UBSan … safec++ adds [a]nother layer that we can use
 without changing our shipping builds."*<br>
-[martinwebrant](https://github.com/safe-c-project/safe-c/issues/79#issuecomment-7514944132), running `safec++` on their team's C++ codebase
+[Martin Webrant](https://github.com/safe-c-project/safe-c/issues/79#issuecomment-7514944132), running `safec++` on his team's C++ codebase
 
 ## Table of contents
 
