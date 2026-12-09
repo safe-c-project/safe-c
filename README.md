@@ -142,7 +142,7 @@ libc++'s, so building needs libc++ (the macOS default, or `-stdlib=libc++`).
 </p>
 
 <p align="center">
-  <img src="safe-c-docs/assets/safe-cxx-pipeline.svg" alt="Safe C++ compilation flow. Compile time: 1 parse plain C++ (Clang front end); 2 subset check, only a verifiably safe subset of C++ is allowed (new); 3 borrow check, a borrow checker with lifetime algebra and new Clang annotations catches temporal bugs like use after free (Google lifetime analysis plus new strict mode); 4 flow checks for moves, nulls, uninitialized reads and threads (new). Steps 2 to 4 are where the new compile-time safety guarantees occur. 5 hardened build, bounds checks and UB traps compiled in (libc++ hardening and UBSan, which cannot be turned off). Link time: 6 link check, files agree on lifetime contracts (new). Run time: 7 a failed check stops the program at once." width="640">
+  <img src="safe-c-docs/assets/safe-cxx-pipeline.svg" alt="Safe C++ compilation flow. 1 parse plain C++ (Clang front end); 2 subset check, only a verifiably safe subset of C++ is allowed (new); 3 borrow check, a borrow checker with lifetime algebra and new Clang annotations catches temporal bugs like use after free (Google lifetime analysis plus new strict mode); 4 flow checks for moves, nulls, uninitialized reads and threads (new). Steps 2 to 4 are where the new compile-time safety guarantees occur. 5 hardened build, bounds checks and UB traps compiled in (libc++ hardening and UBSan, which cannot be turned off). Link time: 6 link check, files agree on lifetime contracts (new). Run time: 7 a failed check stops the program at once." width="640">
 </p>
 
 
