@@ -18,15 +18,6 @@
   <img src="safe-c-docs/assets/error-cxx.svg" alt="safec++ rejects using a reference into a vector after push_back; clang++ -Wall -Wextra gives no warning" width="410">
 </p>
 
-## Features
-* ✅ Memory safety checked at compile time
-* ✅ Unsafe code marked with `__unsafe`
-* ✅ AI-friendly: errors say what to write instead
-* ✅ Adopt one file at a time
-* ✅ Check-only mode: keep your existing toolchain
-* ✅ ABI compatible with C and C++ ([details](#adopting))
-* ✅ No runtime cost except bounds checks, as in Rust
-
 **User Feedback**
 
 *"Super cool"*<br>
@@ -52,11 +43,20 @@ without changing our shipping builds."*<br>
 - **[Report a memory safety bug](#report-a-memory-safety-bug)**
 - **[Docs](#docs)**
 
+## Features
+* ✅ Memory safety checked at compile time
+* ✅ Unsafe code marked with `__unsafe`
+* ✅ AI-friendly: errors say what to write instead
+* ✅ Adopt one file at a time
+* ✅ Check-only mode: keep your existing toolchain
+* ✅ ABI compatible with C and C++ ([details](#adopting))
+* ✅ No runtime cost except bounds checks, as in Rust
+
 ## Motivation
 
 C and C++ are not memory safe languages. Lack of safety is increasingly not an option in an AI-driven software development world. Thus, we should make every effort possible to eliminate security vulnerabilities in deterministic, cheap, straightforward ways.
 
-- **Add safety without rewriting in Rust.** C/C++ libraries may be extremely large or risky to port to a different language. Evolve it gradually to a safe form without changing the language. 
+- **Add safety without rewriting in Rust.** C/C++ libraries may be extremely large, entrenched, or risky to port to a different language. Evolve it gradually to a safe form without changing the language. 
 - **Prepare for a Rust rewrite.** A side-effect of updating your code to conform to safecc/safec++ is that it expresses more about memory, and makes porting to Rust more mechanical and less risky.
 - **Document your ABI.** C headers are still the lingua franca of FFI calls, yet they cannot express various aspects of memory. Safe C adds compiler-specific ownership attributes, like `_Owned` or `_View` (for a borrow).
 
@@ -66,43 +66,43 @@ More questions? See the [FAQ](#faq).
 
 Safe C and Safe C++ are built from an opinionated fork of Clang to ensure memory safety at compile time. 
 
-This fork prohibits unsafe standard library functions, adds Clang-specific ownership/lifetime attributes and additional dataflow analysis.
+This fork prohibits unsafe standard library functions, adds Clang-specific ownership/lifetime attributes, and additional dataflow analysis. The result is compile errors with suggested safe alternatives. If it compiles, it's safe!
 
 <p align="center">
   <a href="safe-c-docs/assets/spectrum.svg"><img src="safe-c-docs/assets/spectrum.svg" alt="Where Safe C and Safe C++ fit: memory safety the compiler enforces against what the language lets you say about memory. C says nothing about owners and checks nothing; C++ has owners but nothing checks them. Adding ownership, borrows, bounds and locks moves C up to Safe C; removing the unsafe parts and adding lifetime annotations moves C++ up to Safe C++. Both land next to Rust: they check the same kinds of bugs, and Rust can still say a little more, such as one borrow outliving another." width="760"></a>
 </p>
 
 ### C++
-C++ is more expressive than C with things like `std::unique_ptr`, RAII, and containers. However references, iterators and views still dangle, and moved objects can still be used. Avoiding these sharp edges relies on careful code authoring.
+C++ is more expressive than C with things like `std::unique_ptr`, RAII, and containers. However it's still possible to have dangling references, use after free, and other memory safety issues. Avoiding these sharp edges relies on careful code authoring.
 
-Safe C++ (`-fsafe-cxx`) accepts only the subset of C++ it can prove safe. Where plain C++ cannot say how long a borrow
-lives, such as a struct that stores references or views, it adds Clang-specific lifetime attributes
-(`[[clang::lifetime_params]]`, `[[clang::lifetime]]`, `[[clang::lifetimes]]`) next to upstream Clang's
-`[[clang::lifetimebound]]` and `[[gsl::Pointer]]`.
+Safe C++ (`-fsafe-cxx`) accepts only the subset of C++ it can prove safe. It leveragesg existing clang-specific features such as `[[clang::lifetimebound]]` and `[[gsl::Pointer]]`. It also extends them to express how long a borrow
+lives where needed (like in a struct that stores references or views) with Clang-specific lifetime attributes
+(`[[clang::lifetime_params]]`, `[[clang::lifetime]]`, `[[clang::lifetimes]]`).
+
 
 ### C
 
 Standard C is known to be a low-level language with limited expressiveness. It relies on the author to ensure memory safety and will happily compile use after free, double free, out-of-bounds access, null dereference and data races without warning. 
 
-Safe C adds compiler-specific attributes (such as `_Owned`, `_Take` and `_View`) that let the code express ownership. This in turn lets the compiler enforce memory safety guarantees at compile time, without breaking compatibility with standard C and other compilers: `safec.h` defines the attributes away everywhere else.
+Safe C adds clang-specific attributes (such as `_Owned`, `_Take` and `_View`) that let the code express ownership. This in turn lets the compiler enforce memory safety guarantees at compile time, without breaking compatibility with standard C and other compilers: `safec.h` defines the attributes away everywhere else.
 
 ### Summary
-Both approaches are tailored to their language, but the result is the same: a sufficiently expressive language with a
-sufficiently strict compiler to rule out these bugs at compile time.
+Both approaches are tailored to their respective language, but the result is the same: a sufficiently expressive language with a
+sufficiently restrictive compiler to rule out these bugs at compile time.
 
 | | Safe C (`safecc`, `-fsafe-c`) | Safe C++ (`safec++`, `-fsafe-cxx`) |
 |---|---|---|
 | Ownership | new annotations: `_Owned`, `_Take`, `struct _View`, ... | C++'s own: `std::unique_ptr`, containers, `std::move` |
 | What makes it strict | a borrow checker (on ClangIR) and null checks on `_Nullable` | a borrow checker: Clang's lifetime analysis (from Google) in a strict mode, extended with invalidation, overlap and thread rules and lifetime attributes for stored borrows; plus an allowlist of language features and library calls |
 | Bounds | Apple's `-fbounds-safety`: proven at compile time, or checked at run time | mostly by construction at compile time: no pointer arithmetic or C arrays, and a range is one container's `begin()`/`end()`; then libc++'s bounded iterators and hardening check what is left at run time |
-| What you change | add annotations | keep the file inside the allowed subset (no `new`, pointer arithmetic, unions, ...) |
+| What you change | add annotations | mainly keep the file inside the allowed subset (no `new`, pointer arithmetic, unions, ...) |
 | Escape hatch | `__unsafe` | `__unsafe` |
 
 ## How it works
 
-Safe C and Safe C++ are a fork of Clang with a flag to turn on strict safety: `-fsafe-c` (`safecc`) and `-fsafe-cxx` (`safec++`). 
+Safe C and Safe C++ are a fork of Clang with a new flag to turn on strict safety: `-fsafe-c` (`safecc`) and `-fsafe-cxx` (`safec++`). 
 
-For both cases, as many features as possible are enabled and pulled from upstream Clang to build off the excellent work the LLVM community is doing in this space. For additional gaps in safety, this fork adds new compiler-specific annotations as-needed.
+For both cases, as many clang memory safety features as possible are enabled and pulled from upstream Clang to build off the excellent work the LLVM community is doing in this space. For additional gaps in safety, this fork adds new compiler-specific annotations as-needed.
 
 ### Safe C
 
@@ -120,8 +120,6 @@ C has no way to express which call frees a pointer, how long a borrow lasts or w
 ### Safe C++
 
 `safec++` (`clang++ -fsafe-cxx`) is an opinionated subset of C++, enforced by the compiler. It allows only verifiably safe things like allowlisted standard library functions, views and iterators, and enforces ownership with a borrow checker. 
-
-Ownership can be expressed in C++ with `std::unique_ptr`. Safe C++ checks borrows into containers, use after `std::move`, overlapping arguments, null smart pointers, initialization order and more.
 
 The core borrow rules are proven in Lean ([safe-c-lean/SafeCxx](safe-c-lean/SafeCxx)).
 
@@ -156,6 +154,8 @@ return raw pointers, indexing `std::unique_ptr<T[]>`, and any C or library funct
 literal or `c_str()` (so `memcpy`, `strlen(&c)`, `std::fill_n(v.data(), ...)`).
 
 ## How to try it
+
+There are several ways.
 
 **In the browser.** [Try Safe C and Safe C++ in the browser](https://safe-c-project.github.io/): the compiler runs in the page (WebAssembly), and
 each example compiles with `-fsafe-c` (or `-fsafe-cxx`) and as plain C (or C++) side by side, with the exact command shown. Safe C++ is checked only, not run.
@@ -209,74 +209,10 @@ You can run them in CI and keep building with your existing compiler.
 
 [Fil-C](https://fil-c.org) also makes C and C++ memory safe, but at run time.
 
-- **Fil-C** runs existing code mostly unchanged. A garbage collector owns memory and every pointer access is checked,
-  so a bug panics in production instead of corrupting memory. It costs up to about 4x, and every library, libc
-  included, must be rebuilt with Fil-C.
-- **Safe C and Safe C++** reject these bugs when they compile, so developers find them before users do. Only bounds
-  checks run at run time, and safe files link with any C or C++ code and stock libc. The cost moves to the source:
-  annotations in C, the safe subset in C++.
+- **Fil-C** runs existing code mostly unchanged. A garbage collector is inserted, which checks all pointer access. A violation panics in production instead of corrupting memory. It costs up to about 4x, and every library, libc included, must be rebuilt with Fil-C.
+- **Safe C and Safe C++** reject these bugs when they compile, so developers find them before users do. Only bounds checks run at run time, and safe files link with any C or C++ code and stock libc. The cost is that you must modify your code to be compliant with this strict compiler.
 
 Fil-C fits a large program you want to run safely without touching it. Safe C fits code you maintain.
-
-<details>
-<summary>Safe C next to Rust, feature by feature</summary>
-
-| Rust | Safe C |
-|---|---|
-| `&T` (never null) | `T *` |
-| `Option<&T>` | `T *_Nullable`, checked before use |
-| `&[T]` | `T *__counted_by(n)` |
-| `Box<T>` | `T *_Owned` |
-| `Option<Box<T>>`, `Option::take` | `T *_Owned _Nullable`, `_Take(place)` |
-| `&mut T` / `&T` | `T *` / `const T *`, for what may be freed or replaced (see below) |
-| `&'static T` | `T *_Static` |
-| `struct S<'a>` | `struct _View S`: locals and parameters only |
-| `*const T` | `T *_Unchecked`, followed only inside `__unsafe` |
-| a safe function with an `unsafe` body | `__unsafe` on the function (its ownership is not checked; rejected if the body would pass) |
-| `unsafe { }` | `__unsafe { }` (ownership is still checked inside) |
-| `enum` with data, `match` | `union _Tagged_by(kind)`, plain data only |
-| `Mutex<T>` | `_Guarded_by(lock)` |
-
-**What is different**
-
-- **No lifetime annotations.** Lifetimes are checked, but never written: a borrow lives in a local, a parameter or a
-  `_View` struct, and a returned borrow comes from the first borrowed parameter. A function that needs Rust's `'a`
-  to say anything else is written another way.
-- **Aliasing is allowed, within a thread.** Several mutable pointers to one object are fine. What ends them is a change
-  to what the object owns: freeing, taking, replacing, or a call that may. No pointer is shared between threads: a
-  thread is given only what it owns, so this aliasing cannot become a data race.
-- **Threads** get a job they own (`_Owned`, and `_Send`: no borrows inside it) and reach shared data only under its lock
-  (`_Guarded_by`), like Rust's `Send` and `Mutex`. A global any thread could change is an error unless it is `_Thread_local`,
-  `_Atomic`, guarded by a lock, `const`, or marked `__unsafe` (Rust's `static mut`).
-- **A function that can fail** takes an owner and frees it, or hands it back as its `_Owned` result.
-- **No `Drop`**: free it by name. Forgetting to is a compile error; `(void)_Take(p)` lets it go on purpose.
-- **No generics, traits or shared ownership** (`Rc`). A graph uses handles ([pool.h](safe-c-std/pool.h)), which
-  know when they are stale, or `_Unchecked` pointers followed inside `__unsafe`.
-- **Proved in Lean.** All 46 rules are proved sound in small Lean 4 models (what each model leaves out is listed in [safe-c-lean](safe-c-lean)): a program that follows them has no use after free, double
-  free, out-of-bounds access or data race; it runs or it traps. That clang enforces them is tested, not proved (as
-  with Rust and RustBelt). Coverage, rule by rule: the Lean column of [rules.md](safe-c-docs/rules.md).
-
-</details>
-
-<details>
-<summary>Safe C next to Fil-C</summary>
-
-[Fil-C](https://fil-c.org) also makes C memory safe, the other way around: it changes how C runs, not what C you write.
-
-| | Fil-C | Safe C |
-|---|---|---|
-| Existing code | Compiles mostly unchanged | Needs annotations (`_Owned`, `__counted_by`, ...) and some rewrites |
-| When errors are found | At run time: the program panics | At compile time, for ownership, null and races; bounds the compiler cannot prove trap at run time |
-| Use after free | Impossible: a garbage collector (FUGC) owns all memory | Rejected at compile time; `free` stays deterministic, no collector |
-| Speed | Up to about 4x slower on pointer-heavy code, often much less | 0.97x of C's speed (zlib) to 0.67x (stb_image, a decoder that indexes byte by byte); marking its 7 hottest functions `__unsafe _No_bounds_checks` brings that to 0.81x, and those 7 are then what is left to audit |
-| Threads | Racing on a pointer cannot break memory safety, but data races on plain data are allowed | Data races rejected at compile time (`_Guarded_by`, `_Atomic`, owned jobs) |
-| Rest of the system | Its own libc and runtime; every C library a program links is built with Fil-C too | Stock libc; one file at a time, and the file stays C for any compiler |
-| Platforms | Linux x86_64 | macOS arm64 (tested), Linux builds |
-
-Fil-C is the better fit for running a large existing C program safely today, without touching it. Safe C is for code you
-maintain: the mistakes are reported where you write them, with no collector or runtime, and the shipped binary is plain C with checks compiled in.
-
-</details>
 
 ## Related work
 
@@ -307,7 +243,7 @@ maintain: the mistakes are reported where you write them, with no collector or r
 
 ## Adopting
 
-Try it on one file and walk away at any point: nothing locks you in.
+You can adopt it on your whole codebase, or one file at a time. You can also adopt it on new files or files you change, so it is adopted incremental on changes you are working on anyway. There is no lock in since it's the same language. You can even get the errors in one job, and build the code with your current compiler.
 
 | | Safe C | Safe C++ |
 |---|---|---|
@@ -316,7 +252,7 @@ Try it on one file and walk away at any point: nothing locks you in.
 | Opt out a block or function | `__unsafe { }`, or `__unsafe` on the function | same |
 | Opt out a header not ported yet | `#pragma clang safe_c legacy` at its top | mark its functions `__unsafe`, or call it only from files built without `-fsafe-cxx` |
 | Link with other files | same C ABI as plain C | same ABI, when both sides use the same libc++ settings ([details](safe-c-docs/safe-cxx.md#abi)) |
-| Walk away | drop the flag; `safec.h` turns Safe C's annotations into nothing for GCC, stock Clang and MSVC (`_Take` needs GNU C) | drop the flag; the file is standard C++, and other compilers ignore the attributes |
+| Decide you don't like it | drop the flag; `safec.h` turns Safe C's annotations into nothing for GCC, stock Clang and MSVC (`_Take` needs GNU C) | drop the flag; the file is standard C++, and other compilers ignore the attributes |
 
 Run-time bounds checks need a Safe C build (`safecc`), or libc++ for Safe C++. Clang's own annotations (`_Nullable`,
 `__counted_by`, `_Guarded_by`, `_Noescape`) keep working in any Clang; only Safe C's (`_Owned`, `_Take`, `_View`, ...)
