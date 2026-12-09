@@ -61,7 +61,7 @@ Safe C and Safe C++ are an opinionated fork of Clang: advanced dataflow analysis
 enable compile-time checks as strong as Rust's.
 
 <p align="center">
-  <img src="safe-c-docs/assets/spectrum.svg" alt="Memory safety against control over memory: Python, TypeScript, Java, Go and Fil-C are safe at run time with less control; C and C++ have full control and no checks; Rust, Safe C and Safe C++ are verifiable at compile time with full control. Safe C adds ownership to C; Safe C++ outlaws the unsafe parts of C++ and adds lifetime attributes." width="760">
+  <img src="safe-c-docs/assets/spectrum.svg" alt="Where Safe C and Safe C++ fit: memory safety the compiler enforces against what the language lets you say about memory. C says nothing about owners and checks nothing; C++ has owners but nothing checks them. Adding ownership, borrows, bounds and locks moves C up to Safe C; removing the unsafe parts and adding lifetime annotations moves C++ up to Safe C++. Both land next to Rust: they check the same kinds of bugs, and Rust can still say a little more, such as one borrow outliving another." width="760">
 </p>
 
 C is not memory safe: it compiles use after free, double free, out-of-bounds access, null dereference and data races
