@@ -163,7 +163,7 @@ and [the Safe C++ guide](safe-c-docs/safe-cxx.md#what-is-refused-and-what-to-wri
 `std::destroy`, `std::destroy_at`, `std::destroy_n`, `std::construct_at`, `std::launder`, `std::addressof`, `std::to_address`,
 `std::start_lifetime_as`, `std::uninitialized_copy`, `std::uninitialized_fill`, `std::uninitialized_move` (and their `_n` and
 `_construct` forms), `allocate`, `deallocate`, `std::get_temporary_buffer`, explicit destructor calls, `std::bit_cast` to or from
-a type holding pointers, `std::next`, `std::prev` and `std::advance` on unchecked iterators, `data()`, `begin()` and `end()` that
+a type other than integers, `std::byte`, `float`, `double` or arrays of them, `std::next`, `std::prev` and `std::advance` on unchecked iterators, `data()`, `begin()` and `end()` that
 return raw pointers, indexing `std::unique_ptr<T[]>`, and any C or library function given a raw pointer other than a string
 literal or `c_str()` (so `memcpy`, `strlen(&c)`, `std::fill_n(v.data(), ...)`).
 
