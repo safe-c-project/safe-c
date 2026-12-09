@@ -156,9 +156,11 @@ Built on:
 
 C and C++ have evolved for decades from unsafe foundations, with backward compatibility along the way. This necessarily means we will need to restrict use of parts of C/C++ to isolate the safe parts.
 
-The following are refused.
+The following are refused, unless they are inside an `__unsafe` block or function.
 
 **Banned functions in Safe C**
+
+The first ten, `gets` through `wcscpy`, are refused even inside `__unsafe`, because `-fbounds-safety` removes them. Use `strlcpy`, `strlcat` and `snprintf` instead.
 
 `gets`, `strcpy`, `stpcpy`, `strncpy`, `stpncpy`, `strcat`, `strncat`, `sprintf`, `vsprintf`, `wcscpy`, `strtok`, `strtok_r`, `strsep`, `realpath`, `getwd`, `tmpnam`, `tempnam`, `mktemp`, `asctime`, `ctime`, `localtime`, `setlocale`, `setlogmask`, `mbtowc`, `mblen`, `wctomb`, `rand`, `srand`, `random`, `srandom`, `sranddev`, `drand48`, `lrand48`, `mrand48`, `srand48`, `lgamma`, `lgammaf`, `lgammal`, `hcreate`, `hsearch`, `hdestroy`, `gmtime`, `asctime_r`, `ctime_r`, `putenv`, `setenv`, `unsetenv`, `strxfrm`, `setbuf`, `setvbuf`, `setbuffer`, `gethostbyname`, `gethostbyaddr`, `inet_ntoa`, `getlogin`, `ttyname`, `ptsname`, `swab`, `valloc`, `memccpy`, `vfork`, `brk`, `sbrk`, `freopen`, `localeconv`, `setjmp`, `longjmp`, `atoi`, `atol`, `atoll`
 
