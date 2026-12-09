@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1586 520" width="1586" height="520" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <style>
+    .bg { fill: #ffffff; }
+    .ink { fill: #1f2328; }
+    .soft { fill: #59636e; }
+    .faint { fill: #818b98; }
+    .card { fill: #f6f8fa; }
+    .cardhl { fill: #eaf4ee; }
+    .num { fill: #1f2328; }
+    .numtext { fill: #ffffff; }
+    .arrowhead { fill: #9aa4af; }
+    .phase { stroke: #9aa4af; fill: none; }
+    .ours { fill: #1a7f4b; }
+    .up { fill: #2f6fbd; }
+  </style>
+  <rect class="bg" width="1586" height="520"/>
+  <text class="ink" x="40" y="56" font-size="26" font-weight="700">What happens when you compile with safec++</text>
+  <text class="soft" x="40" y="86" font-size="15">Anything it cannot prove safe is an error or a trap. No flag, pragma or warning setting turns a check off.</text>
+  <circle class="up" cx="1300" cy="51" r="6"/><text class="soft" x="1314" y="56" font-size="14">upstream</text>
+  <circle class="ours" cx="1400" cy="51" r="6"/><text class="soft" x="1414" y="56" font-size="14">new in this fork</text>
+  <path class="phase" d="M40 176 V166 H1108 V176" stroke-width="1.5"/><text class="faint" x="574" y="156" font-size="12" font-weight="600" letter-spacing="1.2" text-anchor="middle">COMPILE TIME</text>
+  <path class="phase" d="M258 456 V466 H890 V456" stroke-width="1.5"/><text class="soft" x="574" y="490" font-size="13.5" text-anchor="middle">the proof: refused, borrow-checked and flow-checked before any code is generated</text>
+  <path class="phase" d="M1130 176 V166 H1326 V176" stroke-width="1.5"/><text class="faint" x="1228" y="156" font-size="12" font-weight="600" letter-spacing="1.2" text-anchor="middle">LINK TIME</text>
+  <path class="phase" d="M1348 176 V166 H1544 V176" stroke-width="1.5"/><text class="faint" x="1446" y="156" font-size="12" font-weight="600" letter-spacing="1.2" text-anchor="middle">RUN TIME</text>
+  <rect class="card" x="40" y="200" width="196" height="230" rx="14"/>
+  <circle class="num" cx="70" cy="232" r="14"/>
+  <text class="numtext" x="70" y="237" font-size="14" font-weight="700" text-anchor="middle">1</text>
+  <text class="ink" x="58" y="286" font-size="19" font-weight="700">Parse</text>
+  <text class="soft" x="58" y="314" font-size="14">plain C++23,</text>
+  <text class="soft" x="58" y="333" font-size="14">nothing new to learn</text>
+  <circle class="up" cx="64" cy="384" r="5"/><text class="soft" x="76" y="388" font-size="12.5">Clang front end</text>
+  <rect class="cardhl" x="258" y="200" width="196" height="230" rx="14"/>
+  <circle class="num" cx="288" cy="232" r="14"/>
+  <text class="numtext" x="288" y="237" font-size="14" font-weight="700" text-anchor="middle">2</text>
+  <text class="ink" x="276" y="286" font-size="19" font-weight="700">Subset check</text>
+  <text class="soft" x="276" y="314" font-size="14">refuse the C++ that</text>
+  <text class="soft" x="276" y="333" font-size="14">cannot be checked</text>
+  <circle class="ours" cx="282" cy="384" r="5"/><text class="soft" x="294" y="388" font-size="12.5">subset rules</text>
+  <rect class="cardhl" x="476" y="200" width="196" height="230" rx="14"/>
+  <circle class="num" cx="506" cy="232" r="14"/>
+  <text class="numtext" x="506" y="237" font-size="14" font-weight="700" text-anchor="middle">3</text>
+  <text class="ink" x="494" y="286" font-size="19" font-weight="700">Borrow check</text>
+  <text class="soft" x="494" y="314" font-size="14">every borrow ends before</text>
+  <text class="soft" x="494" y="333" font-size="14">its owner changes</text>
+  <circle class="up" cx="500" cy="384" r="5"/><text class="soft" x="512" y="388" font-size="12.5">lifetime analysis (Google)</text>
+  <circle class="ours" cx="500" cy="406" r="5"/><text class="soft" x="512" y="410" font-size="12.5">strict mode, more rules</text>
+  <rect class="cardhl" x="694" y="200" width="196" height="230" rx="14"/>
+  <circle class="num" cx="724" cy="232" r="14"/>
+  <text class="numtext" x="724" y="237" font-size="14" font-weight="700" text-anchor="middle">4</text>
+  <text class="ink" x="712" y="286" font-size="19" font-weight="700">Flow checks</text>
+  <text class="soft" x="712" y="314" font-size="14">moves, nulls, uninitialized</text>
+  <text class="soft" x="712" y="333" font-size="14">reads, threads</text>
+  <circle class="ours" cx="718" cy="384" r="5"/><text class="soft" x="730" y="388" font-size="12.5">dataflow rules</text>
+  <rect class="card" x="912" y="200" width="196" height="230" rx="14"/>
+  <circle class="num" cx="942" cy="232" r="14"/>
+  <text class="numtext" x="942" y="237" font-size="14" font-weight="700" text-anchor="middle">5</text>
+  <text class="ink" x="930" y="286" font-size="19" font-weight="700">Hardened build</text>
+  <text class="soft" x="930" y="314" font-size="14">bounds checks and UB</text>
+  <text class="soft" x="930" y="333" font-size="14">traps compiled in</text>
+  <circle class="up" cx="936" cy="384" r="5"/><text class="soft" x="948" y="388" font-size="12.5">libc++ hardening, UBSan</text>
+  <circle class="ours" cx="936" cy="406" r="5"/><text class="soft" x="948" y="410" font-size="12.5">locked on</text>
+  <rect class="card" x="1130" y="200" width="196" height="230" rx="14"/>
+  <circle class="num" cx="1160" cy="232" r="14"/>
+  <text class="numtext" x="1160" y="237" font-size="14" font-weight="700" text-anchor="middle">6</text>
+  <text class="ink" x="1148" y="286" font-size="19" font-weight="700">Link check</text>
+  <text class="soft" x="1148" y="314" font-size="14">files agree on</text>
+  <text class="soft" x="1148" y="333" font-size="14">lifetime contracts</text>
+  <circle class="ours" cx="1154" cy="384" r="5"/><text class="soft" x="1166" y="388" font-size="12.5">link markers</text>
+  <rect class="card" x="1348" y="200" width="196" height="230" rx="14"/>
+  <circle class="num" cx="1378" cy="232" r="14"/>
+  <text class="numtext" x="1378" y="237" font-size="14" font-weight="700" text-anchor="middle">7</text>
+  <text class="ink" x="1366" y="286" font-size="19" font-weight="700">Run</text>
+  <text class="soft" x="1366" y="314" font-size="14">a failed check stops</text>
+  <text class="soft" x="1366" y="333" font-size="14">the program at once</text>
+  <circle class="up" cx="1372" cy="384" r="5"/><text class="soft" x="1384" y="388" font-size="12.5">trap, no recovery</text>
+  <path class="arrowhead" d="M242 309 l9 6 l-9 6 z"/>
+  <path class="arrowhead" d="M460 309 l9 6 l-9 6 z"/>
+  <path class="arrowhead" d="M678 309 l9 6 l-9 6 z"/>
+  <path class="arrowhead" d="M896 309 l9 6 l-9 6 z"/>
+  <path class="arrowhead" d="M1114 309 l9 6 l-9 6 z"/>
+  <path class="arrowhead" d="M1332 309 l9 6 l-9 6 z"/>
+</svg>
