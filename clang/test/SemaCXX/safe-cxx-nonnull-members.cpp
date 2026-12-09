@@ -70,7 +70,7 @@ struct Ops {
   void assignEmpty() { p = {}; } // expected-error {{assigning a value that may be null to non-null member 'p'}}
   void assignParam(std::unique_ptr<T> q) { p = std::move(q); } // expected-error {{assigning a value that may be null to non-null member 'p'}}
   void swapParam(std::unique_ptr<T> q) { p.swap(q); } // expected-error {{swapping non-null member 'p' with a value that may be null is not allowed in Safe C++; swap it with another non-null member or a pointer checked non-null, or declare it _Nullable}}
-  void stdSwap(std::unique_ptr<T> &r) { std::swap(p, r); } // expected-error {{swapping non-null member 'p' with a value that may be null}}
+  void stdSwap(std::unique_ptr<T> _Nullable &r) { std::swap(p, r); } // expected-error {{swapping non-null member 'p' with a value that may be null}}
   std::unique_ptr<T> moveOut() { return std::move(p); } // expected-error {{moving out of non-null member 'p' is not allowed in Safe C++; it would be empty afterwards; use std::exchange(p, std::make_unique(...)) to take it and put a new value in, or declare it _Nullable}}
   std::unique_ptr<T> exchangeNull() { return std::exchange(p, nullptr); } // expected-error {{std::exchange of non-null member 'p' with a value that may be null is not allowed in Safe C++; exchange it with std::make_unique(...) or a pointer checked non-null, or declare it _Nullable}}
   std::unique_ptr<T> &handOut() { return p; } // expected-error {{a non-const reference to non-null member 'p' is not allowed in Safe C++; the code holding it could reset it; pass it as a const reference, or pass *p}}
