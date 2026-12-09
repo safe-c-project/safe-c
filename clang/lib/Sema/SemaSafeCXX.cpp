@@ -3356,11 +3356,17 @@ public:
   // Temporaries that cannot carry a borrow anywhere: a result thrown away
   // (m.insert(x);) or one a plain field is read from (m.insert(x).second).
   llvm::SmallPtrSet<const Expr *, 8> HarmlessTemps;
+  // (void)m.insert(x) discards the result as m.insert(x); does.
   static const Expr *tempCore(const Expr *E) {
-    E = E->IgnoreImplicit();
-    if (const auto *EWC = dyn_cast<ExprWithCleanups>(E))
-      E = EWC->getSubExpr()->IgnoreImplicit();
-    return E;
+    while (true) {
+      E = E->IgnoreImplicit();
+      if (const auto *EWC = dyn_cast<ExprWithCleanups>(E))
+        E = EWC->getSubExpr()->IgnoreImplicit();
+      const auto *CE = dyn_cast<ExplicitCastExpr>(E->IgnoreParens());
+      if (!CE || CE->getCastKind() != CK_ToVoid)
+        return E;
+      E = CE->getSubExpr()->IgnoreParens();
+    }
   }
   // s[i] read as a value is fine; any other use of a non-const s[i] can write
   // s[s.size()], the terminator c_str() relies on.
