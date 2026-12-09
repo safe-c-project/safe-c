@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 604" width="1000" height="604" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+<rect width="1000" height="600" fill="#fff"/>
+<text x="40" y="46" font-size="22" font-weight="700" fill="#1f2328">Memory safety and speed</text>
+<text x="40" y="70" font-size="13" fill="#59636e">Safe C and Safe C++ move C and C++ up into the safe band and stay at C speed</text>
+<rect x="40" y="96" width="920" height="258" rx="14" fill="#eaf4ee" fill-opacity="0.55"/>
+<text x="56" y="118" font-size="11.5" font-weight="600" letter-spacing="1" fill="#1a7f4b">MEMORY SAFE</text>
+<rect x="40" y="400" width="920" height="76" rx="14" fill="#fbeeee"/>
+<text x="56" y="422" font-size="11.5" font-weight="600" letter-spacing="1" fill="#cf222e">UNCHECKED</text>
+<line x1="140" y1="96" x2="140" y2="490" stroke="#d0d7de" stroke-dasharray="3 4" stroke-width="1"/>
+<text x="140" y="512" text-anchor="middle" font-size="12.5" font-weight="600" fill="#57606a">100x</text>
+<line x1="338.6939232065283" y1="96" x2="338.6939232065283" y2="490" stroke="#d0d7de" stroke-dasharray="3 4" stroke-width="1"/>
+<text x="338.6939232065283" y="512" text-anchor="middle" font-size="12.5" font-weight="600" fill="#57606a">30x</text>
+<line x1="520" y1="96" x2="520" y2="490" stroke="#d0d7de" stroke-dasharray="3 4" stroke-width="1"/>
+<text x="520" y="512" text-anchor="middle" font-size="12.5" font-weight="600" fill="#57606a">10x</text>
+<line x1="671.2172032953742" y1="96" x2="671.2172032953742" y2="490" stroke="#d0d7de" stroke-dasharray="3 4" stroke-width="1"/>
+<text x="671.2172032953742" y="512" text-anchor="middle" font-size="12.5" font-weight="600" fill="#57606a">4x</text>
+<line x1="785.6086016476871" y1="96" x2="785.6086016476871" y2="490" stroke="#d0d7de" stroke-dasharray="3 4" stroke-width="1"/>
+<text x="785.6086016476871" y="512" text-anchor="middle" font-size="12.5" font-weight="600" fill="#57606a">2x</text>
+<line x1="900" y1="96" x2="900" y2="490" stroke="#d0d7de" stroke-dasharray="0" stroke-width="1"/>
+<text x="900" y="512" text-anchor="middle" font-size="12.5" font-weight="600" fill="#57606a">1x</text>
+<text x="140" y="540" font-size="12.5" fill="#59636e">← slower than C (log scale)</text>
+<text x="900" y="540" text-anchor="end" font-size="12.5" fill="#59636e">as fast as C</text>
+<rect x="135" y="139" width="208.69392320652832" height="14" rx="7" fill="#afb8c1"/>
+<text x="126" y="151" text-anchor="end" font-size="13.5" font-weight="600" fill="#57606a">Python</text>
+<text x="350.6939232065283" y="150" font-size="11.5" fill="#818b98">30–100x</text>
+<rect x="629.3913983523128" y="165" width="161.21720329537436" height="14" rx="7" fill="#afb8c1"/>
+<text x="620.3913983523128" y="177" text-anchor="end" font-size="13.5" font-weight="600" fill="#57606a">TypeScript</text>
+<text x="797.6086016476871" y="176" font-size="11.5" fill="#818b98">2–5x</text>
+<rect x="713.6939232065283" y="191" width="124.39139835231276" height="14" rx="7" fill="#afb8c1"/>
+<text x="704.6939232065283" y="203" text-anchor="end" font-size="13.5" font-weight="600" fill="#57606a">Java</text>
+<text x="845.0853215588411" y="202" font-size="11.5" fill="#818b98">1.5–3x</text>
+<rect x="713.6939232065283" y="217" width="124.39139835231276" height="14" rx="7" fill="#afb8c1"/>
+<text x="704.6939232065283" y="229" text-anchor="end" font-size="13.5" font-weight="600" fill="#57606a">Go</text>
+<text x="845.0853215588411" y="228" font-size="11.5" fill="#818b98">1.5–3x</text>
+<rect x="666.2172032953742" y="243" width="171.86811826346684" height="14" rx="7" fill="#afb8c1"/>
+<text x="657.2172032953742" y="255" text-anchor="end" font-size="13.5" font-weight="600" fill="#57606a">Fil-C</text>
+<text x="845.0853215588411" y="254" font-size="11.5" fill="#818b98">1.5–4x</text>
+<rect x="864.9111265019026" y="269" width="40.08887349809743" height="14" rx="7" fill="#57606a"/>
+<text x="855.9111265019026" y="281" text-anchor="end" font-size="13.5" font-weight="700" fill="#57606a">Rust</text>
+<text x="912" y="280" font-size="11.5" fill="#818b98">1–1.2x</text>
+<rect x="882.2989729149591" y="295" width="22.70102708504089" height="14" rx="7" fill="#1a7f4b"/>
+<text x="873.2989729149591" y="307" text-anchor="end" font-size="13.5" font-weight="700" fill="#1a7f4b">Safe C++</text>
+<text x="912" y="306" font-size="11.5" fill="#818b98">1–1.08x</text>
+<rect x="880.777930782563" y="321" width="24.222069217437024" height="14" rx="7" fill="#1a7f4b"/>
+<text x="871.777930782563" y="333" text-anchor="end" font-size="13.5" font-weight="700" fill="#1a7f4b">Safe C</text>
+<text x="912" y="332" font-size="11.5" fill="#818b98">1–1.09x</text>
+<circle cx="900" cy="436" r="7" fill="#fff" stroke="#cf222e" stroke-width="2"/>
+<text x="884" y="441" text-anchor="end" font-size="13.5" font-weight="700" fill="#cf222e">C++</text>
+<circle cx="900" cy="458" r="7" fill="#fff" stroke="#cf222e" stroke-width="2"/>
+<text x="884" y="463" text-anchor="end" font-size="13.5" font-weight="700" fill="#cf222e">C</text>
+<defs><marker id="h" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#1a7f4b"/></marker></defs>
+<path d="M930 440 V 350" stroke="#1a7f4b" stroke-width="2" stroke-dasharray="5 4" fill="none" marker-end="url(#h)"/>
+<text x="916" y="374" text-anchor="end" font-size="12" font-weight="600" fill="#1a7f4b">same speed, now checked</text>
+<text x="40" y="570" font-size="11.5" fill="#818b98">Safe C++ and Safe C are measured on the ports: LevelDB 0.9–1.06x, RE2 1.06–1.08x, yaml-cpp 1.07x, zstd 1.09x, SQLite about 1x.</text>
+<text x="40" y="586" font-size="11.5" fill="#818b98">The others are rough typical ranges from public benchmarks.</text>
+</svg>

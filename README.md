@@ -20,42 +20,40 @@
 </p>
 
 **Features**
-* ✅ Memory safety guaranteed at compile time, on by default
-* ✅ Unsafe code is marked and searchable (`__unsafe`)
-* ✅ Incremental adoption, one file at a time
-* ✅ Static analysis only mode, so you can use your existing toolchain
-* ✅ ABI compatible with existing C and C++ code ([details](#adopting))
-* ✅ No runtime cost for ownership, lifetimes, null or data races; bounds are checked at run time, as in Rust
+* ✅ Memory safety checked at compile time
+* ✅ Unsafe code marked with `__unsafe`
+* ✅ AI-friendly: errors say what to write instead
+* ✅ Adopt one file at a time
+* ✅ Check-only mode: keep your existing toolchain
+* ✅ ABI compatible with C and C++ ([details](#adopting))
+* ✅ No runtime cost except bounds checks, as in Rust
 
 **User Feedback**
 
-> "Super cool"
->
-> Filip Pizło, creator of Fil-C, on Safe C ([post](https://x.com/filpizlo/status/2128330301906796618))
+*"Super cool"*<br>
+Filip Pizło, creator of Fil-C, on Safe C ([post](https://x.com/filpizlo/status/2128330301906796618))
 
-> "I think this is very very promising and I found some problems in our code! … for our codebase [Fil-C] wasn't
-> really an option."
->
-> "We already run clang-tidy, Coverity, SonarQube and ASan/TSan/UBSan etc across our C++ codebase. … safec++ adds
-> [a]nother layer that we can use without changing our shipping builds. … I've added it opt-in file by file, so new
-> code can get strong compile-time safety guarantees without rewriting legacy code or introducing a second language."
->
-> [martinwebrant](https://github.com/safe-c-project/safe-c/issues/79#issuecomment-7514944132), running `safec++` on their team's C++ codebase
+*"I think this is very very promising and I found some problems in our code!... We already run clang-tidy, Coverity, SonarQube and ASan/TSan/UBSan … safec++ adds [a]nother layer that we can use
+without changing our shipping builds."*<br>
+[martinwebrant](https://github.com/safe-c-project/safe-c/issues/79#issuecomment-7514944132), running `safec++` on their team's C++ codebase
 
 ## Table of contents
 
-- **[Overview](#overview)**: why C and C++ need different fixes, and what each compiler adds.
-- **[How it works](#how-it-works)**: what is promised, what each compiler adds and what it refuses.
-- **[How to try it](#how-to-try-it)**: in the browser, Homebrew, a release package, or check only in CI.
+- **[Overview](#overview)**
+- **[How it works](#how-it-works)**
+- **[How to try it](#how-to-try-it)**
+- **[Tutorial](#tutorial)**
 - **[Write this, not that](#write-this-not-that)**
-- **[Motivation](#motivation)**: Rust's safety without the cost and risk of a rewrite, and a codebase ready to port.
-- **[Comparison](#comparison)**: Safe C and Safe C++ next to C, C++, Rust and Fil-C.
-- **[Adopting](#adopting)**: one file at a time, and the code still compiles with every other compiler.
-- **[Performance](#performance)**: run time and compile time, measured on real libraries.
-- **[Evidence](#evidence)**: real CVEs, NIST's Juliet suite, rounds of independent test programs, Lean proofs,
-  ported libraries, and every example from the Safe C++ proposal.
-- **[Report a memory safety bug](#report-a-memory-safety-bug)**: a program the compiler accepts that still breaks memory.
-- **[Docs](#docs)**: rules, annotations, library contracts, building.
+- **[Motivation](#motivation)**
+- **[Google's definition of memory safety](#googles-definition-of-memory-safety)**
+- **[Comparison](#comparison)**
+- **[Related work](#related-work)**
+- **[Adopting](#adopting)**
+- **[Performance](#performance)**
+- **[Evidence](#evidence)**
+- **[FAQ](#faq)**
+- **[Report a memory safety bug](#report-a-memory-safety-bug)**
+- **[Docs](#docs)**
 
 ## Overview
 
@@ -63,7 +61,7 @@ Safe C and Safe C++ are an opinionated fork of Clang: advanced dataflow analysis
 enable compile-time checks as strong as Rust's.
 
 <p align="center">
-  <img src="safe-c-docs/assets/spectrum.svg" alt="C is too simple to say who owns memory, so Safe C adds ownership annotations; C++ is too complex to check, so Safe C++ outlaws the unsafe parts and adds lifetime attributes; both meet in the middle, where the compiler can check, with much stronger analysis than plain Clang" width="760">
+  <img src="safe-c-docs/assets/spectrum.svg" alt="Memory safety against control over memory: Python, TypeScript, Java, Go and Fil-C are safe at run time with less control; C and C++ have full control and no checks; Rust, Safe C and Safe C++ are verifiable at compile time with full control. Safe C adds ownership to C; Safe C++ outlaws the unsafe parts of C++ and adds lifetime attributes." width="760">
 </p>
 
 C is not memory safe: it compiles use after free, double free, out-of-bounds access, null dereference and data races
@@ -194,6 +192,90 @@ turns on, see [building](safe-c-docs/building.md).
 **You do not have to build with it.** `safecc -fsyntax-only file.c` and `safec++ -fsyntax-only file.cpp` check a file
 and write nothing: run them in CI and keep building with the compiler you use today. Every compile-time check runs
 this way; only the run-time bounds checks need a build with Safe C.
+
+## Tutorial
+
+Ten minutes, one C program and one C++ program. Install first ([How to try it](#how-to-try-it)), or paste each step
+into the [playground](https://safe-c-project.github.io/).
+
+### C: who frees it
+
+C has no way to say who frees a pointer. Safe C adds one word, `_Owned`, from `safec.h`:
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+#include <safec.h>
+
+struct player {
+  int score;
+};
+
+struct player *_Owned new_player(void) {
+  struct player *_Owned p = malloc(sizeof *p);
+  if (!p) abort();
+  p->score = 0;
+  return p;
+}
+
+void retire(struct player *_Owned p) {
+  free(p);
+}
+
+int main(void) {
+  struct player *_Owned p = new_player();
+  p->score = 42;
+  retire(p);
+  printf("%d\n", p->score);
+  return 0;
+}
+```
+
+`new_player` hands the memory to its caller, and `retire` takes it and frees it. `safecc player.c` follows the
+pointer across both calls:
+
+```
+player.c:24:21: error: 'p' is used after it was passed to 'retire' on line 23
+```
+
+Swap the last two lines of `main`, so the score is printed before `retire`, and it compiles and prints `42`. Delete the
+`retire(p);` line instead and the leak is an error too:
+
+```
+player.c:24:3: error: 'p' still owns memory when the function returns; free it first, or give it away
+```
+
+### C++: what was moved
+
+C++ already says who owns what (`std::vector`, `std::unique_ptr`, `std::move`), so Safe C++ adds no ownership words.
+It checks that the rules are kept:
+
+```cpp
+#include <cstdio>
+#include <string>
+#include <utility>
+#include <vector>
+
+int main() {
+  std::vector<std::string> names = {"ada", "grace"};
+  std::vector<std::string> team = std::move(names);
+  std::printf("%zu\n", names.size());
+}
+```
+
+`clang++ -Wall -Wextra` compiles it without a warning. `safec++ team.cpp`:
+
+```
+team.cpp:9:24: error: 'names' is used after it was moved from; assign it a new value first
+```
+
+Print `team.size()` instead and it compiles and prints `2`.
+
+### Next
+
+- [Write this, not that](#write-this-not-that): the common bugs, each error, and the fix.
+- [Adopting](#adopting): checking a real codebase one file at a time.
+- [Rules](safe-c-docs/rules.md): every annotation and what it promises.
 
 ## Write this, not that
 
@@ -413,7 +495,10 @@ maintain: the mistakes are reported where you write them, with no collector or r
   standard library. `-fsafe-cxx` goes the other way: plain C++ only, rejecting what it cannot check.
   [Addition by addition](https://github.com/safe-c-project/p3390-vs-fsafe-cxx).
 - **Profiles** (Stroustrup, Sutter) keep all of C++ and warn where they can. `-fsafe-cxx` keeps a subset and
-  guarantees it.
+  guarantees it. Stroustrup's [P1962](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2019/p1962r0.pdf)
+  names two ways to handle uncertainty in a design: add "improvements" until everybody feels well served, or "cut until
+  there is nothing left to cut and all there is left is principled and fundamental". `-fsafe-cxx` takes the second.
+  It adds no syntax and cuts C++ down to what can be checked.
 - **Clang's lifetime analysis** (Google) is the engine under the Safe C++ borrow checker; Safe C++ runs it in a strict
   mode and adds invalidation, overlap and thread rules.
 - **Apple's `-fbounds-safety`** gives Safe C its bounds: `__counted_by`, `__sized_by` and the other bounds
@@ -479,6 +564,10 @@ The order, the four levels a file goes through and the tooling: [adoption](safe-
 Safe C and Safe C++ are mostly compile-time checks, which cost nothing at run time. The only run-time cost is bounds
 checks the compiler cannot prove away (libc++'s hardening, in C++), and traps on a few kinds of undefined behavior.
 
+<p align="center">
+  <img src="safe-c-docs/assets/speed-safety.svg" alt="Memory safety and speed: Python, TypeScript, Java, Go and Fil-C are memory safe but 1.5 to 100 times slower than C; Rust is safe at 1 to 1.2 times; Safe C++ and Safe C are safe at 1 to 1.09 times, measured on the ports; C and C++ run at C speed unchecked." width="900">
+</p>
+
 **Run time.**
 
 - **Everything but bounds: zero.** Ownership, borrows, use after free, double free, null and data races are checked
@@ -539,6 +628,39 @@ is closed and kept as a test. Now we are asking you to try: [report a memory saf
 | Safe C++ proposal (P3390) | 173 examples from the proposal, *Why Safety Profiles Failed* and the std2 tests: no memory error accepted ([comparison](https://github.com/safe-c-project/p3390-vs-fsafe-cxx)) |
 
 Safe C++: the core borrow rules are proved in Lean ([safe-c-lean/SafeCxx](safe-c-lean/SafeCxx)), and every hole found by its rounds and by the API generator is closed and kept as a test (see [Safe C++](#safe-c) above).
+
+## FAQ
+
+### Doesn't `std::unique_ptr` make C++ memory safe?
+It makes one owner free its memory exactly once. It does nothing for everything that borrows: a reference, iterator or
+`std::string_view` can still outlive what it points into, `p.get()` hands out a raw pointer anyone can keep, a
+moved-from `unique_ptr` is null, and `v[i]` is not bounds checked. Those are the bugs Safe C++ rejects.
+
+### Does this add anything over sanitizers?
+Sanitizers find a bug only on the paths your tests run, and they slow the program too much to ship with. Safe C checks
+every path at compile time, before the program runs. They work well together: keep running ASan and TSan on code
+that is not yet under `-fsafe-c` or `-fsafe-cxx`, and inside `__unsafe` blocks.
+
+### How is this different from Fil-C?
+[Fil-C](https://fil-c.org) runs existing C and C++ unchanged and makes it safe at run time, with a garbage collector
+and checked pointers, at a cost in speed and memory. Safe C asks you to annotate (C) or stay inside a subset (C++), and
+in return checks at compile time with no garbage collector. [More](#compared-to-fil-c).
+
+### How is this different from the Safe C++ proposal (P3390)?
+P3390 extends C++ with new types and syntax: a borrow reference `T^`, lifetime parameters, relocation and a new
+standard library. `-fsafe-cxx` adds no syntax: it accepts the part of today's C++ it can prove safe, and rejects the
+rest. [Every P3390 example, compared](https://github.com/safe-c-project/p3390-vs-fsafe-cxx).
+
+### How does it work?
+It is a fork of Apple's Clang ([swiftlang/llvm-project](https://github.com/swiftlang/llvm-project)), kept in sync with
+LLVM, so it starts with the newest memory safety work in Clang: Apple's `-fbounds-safety`, nullability, thread safety
+analysis, and Google's lifetime analysis. Safe C adds ownership annotations and a borrow checker on ClangIR; Safe C++
+runs the lifetime analysis in a strict mode and adds invalidation, overlap and thread rules. Each flag also turns the
+relevant warnings into errors; under `-fsafe-c` no flag or pragma turns them off. [How it works](#how-it-works).
+
+### Does my code still build with GCC, MSVC or a stock Clang?
+Yes. Safe C's annotations are macros from `safec.h` that compile to nothing elsewhere, and Safe C++ code is standard
+C++. [Adopting](#adopting).
 
 ## Report a memory safety bug
 
