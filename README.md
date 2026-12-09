@@ -258,7 +258,7 @@ You can adopt it on your whole codebase, or one file at a time. You can also ado
 | Link with other files | same C ABI as plain C | same ABI, when both sides use the same libc++ settings ([details](safe-c-docs/safe-cxx.md#abi)) |
 | Decide you don't like it | drop the flag; `safec.h` turns Safe C's annotations into nothing for GCC, stock Clang and MSVC (`_Take` needs GNU C) | drop the flag; the file is standard C++, and other compilers ignore the attributes |
 
-More, including lifetimes on structs that hold views and the four levels a file goes through: [adoption guide](safe-c-docs/adoption.md).
+More in [Adopting Safe C](safe-c-docs/adoption.md) (the four levels a file goes through) and [Adopting Safe C++](safe-c-docs/adoption-cxx.md) (lifetimes on structs that hold views).
 
 ## Performance
 

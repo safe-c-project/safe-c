@@ -1,21 +1,19 @@
-# Adopting Safe C and Safe C++
+# Adopting Safe C
 
-> Both are adopted one file at a time. The table below covers both; the rest of the page is Safe C, and [Safe C++](#safe-c-lifetimes) is at the end.
+> This page is for C. For C++ see [Adopting Safe C++](adoption-cxx.md).
 
 [Back to the README](../README.md)
 
-| | Safe C | Safe C++ |
-|---|---|---|
-| Opt a file in | build it with `safecc` (`clang -fsafe-c`) | build it with `safec++` (`clang++ -fsafe-cxx`) |
-| Check only, keep your compiler | `safecc -fsyntax-only file.c` in CI | `safec++ -fsyntax-only file.cpp` in CI |
-| Opt out a block or function | `__unsafe { }`, or `__unsafe` on the function | same |
-| Opt out a header not ported yet | `#pragma clang safe_c legacy` at its top | mark its functions `__unsafe`, or call it only from files built without `-fsafe-cxx` |
-| Link with other files | same C ABI as plain C | same ABI, when both sides use the same libc++ settings ([details](safe-cxx.md#abi)) |
-| Decide you don't like it | drop the flag; `safec.h` turns Safe C's annotations into nothing for GCC, stock Clang and MSVC (`_Take` needs GNU C) | drop the flag; the file is standard C++, and other compilers ignore the attributes |
+| | |
+|---|---|
+| Opt a file in | build it with `safecc` (`clang -fsafe-c`) |
+| Check only, keep your compiler | `safecc -fsyntax-only file.c` in CI |
+| Opt out a block or function | `__unsafe { }`, or `__unsafe` on the function |
+| Opt out a header not ported yet | `#pragma clang safe_c legacy` at its top |
+| Link with other files | same C ABI as plain C |
+| Decide you don't like it | drop the flag; `safec.h` turns Safe C's annotations into nothing for GCC, stock Clang and MSVC (`_Take` needs GNU C) |
 
-Run-time bounds checks need a Safe C build (`safecc`), or libc++ for Safe C++. Clang's own annotations (`_Nullable`,
-`__counted_by`, `_Guarded_by`, `_Noescape`) keep working in any Clang; only Safe C's (`_Owned`, `_Take`, `_View`, ...)
-depend on this project. [Which annotations are which](status.md#which-annotations-mean-something-without-safe-c).
+Clang's own annotations (`_Nullable`, `__counted_by`, `_Guarded_by`, `_Noescape`) keep working in any Clang; only Safe C's (`_Owned`, `_Take`, `_View`, ...) depend on this project. Run-time bounds checks need a Safe C build (`safecc`). [Which annotations are which](status.md#which-annotations-mean-something-without-safe-c).
 
 ## Same code, any compiler
 
@@ -128,55 +126,3 @@ The code is still C. It compiles with the normal C ABI and links with any C libr
 
 A C library nobody checked is not safe to call, and Safe C does not try to make it so. Put its header in a `-isystem` directory and call it from a small
 function marked `__unsafe`, which is responsible for what it passes.
-
-## Safe C++: lifetimes
-
-Most lifetimes are never written, like Rust's elided ones: a function's result borrows from its
-parameters, and a method's from its object.
-
-```cpp
-std::string_view first_word(const std::string& s);
-
-std::string_view w = first_word(std::string("hello world"));
-// error: temporary object does not live long enough
-```
-
-**Structs that hold references.** Most of the time you don't write lifetimes. If a function takes a
-`std::string` and returns a `std::string_view`, the compiler assumes the view points into that string.
-
-That breaks down when a struct holds views. Here `Entry` holds two `string_view`s, and `make` fills them from
-two different strings. Nothing in plain C++ says which string each view points into, so the compiler can't
-tell when one of them dangles. You write it down:
-
-```cpp
-// Entry holds two views, and each one can point into a different object.
-struct [[clang::lifetime_params(key, val)]] Entry {
-  [[clang::lifetime(key)]] std::string_view k;
-  [[clang::lifetime(val)]] std::string_view v;
-};
-
-// k points into a, v points into b.
-[[clang::lifetimes(key = a, val = b)]]
-Entry make(const std::string& a, const std::string& b);
-```
-
-Now the compiler tracks each view on its own:
-
-```cpp
-std::string_view g(const std::string& name) {
-  Entry e;
-  {
-    std::string value = "42";
-    e = make(name, value);
-  }             // value is destroyed here
-  return e.k;   // fine: k points into name
-  return e.v;   // error: v pointed into value
-}
-```
-
-It's the same idea as `struct Entry<'key, 'val>` in Rust. The compiler also checks that the body of `make`
-really does what its annotation says.
-
-If your class only holds one view, `[[gsl::Pointer]]` is enough. `std::vector`, `std::optional`,
-`std::array`, `std::deque` and `std::span` of these classes are checked too. Not supported yet: maps and
-sets of views, containers of containers of views, and saying one lifetime outlives another.
