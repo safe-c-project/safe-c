@@ -332,21 +332,45 @@ std::string_view w = first_word(std::string("hello world"));
 // error: temporary object does not live long enough
 ```
 
-A struct that stores borrows needs its lifetimes written out, so the compiler can check every use, as with
-`struct S<'a>` in Rust:
+**Structs that hold references.** Most of the time you don't write lifetimes. If a function takes a
+`std::string` and returns a `std::string_view`, the compiler assumes the view points into that string.
+
+That breaks down when a struct holds views. Here `Entry` holds two `string_view`s, and `make` fills them from
+two different strings. Nothing in plain C++ says which string each view points into, so the compiler can't
+tell when one of them dangles. You write it down:
 
 ```cpp
-struct [[clang::lifetime_params(key, val)]] Entry {  // borrows with two lifetimes
+// Entry holds two views, and each one can point into a different object.
+struct [[clang::lifetime_params(key, val)]] Entry {
   [[clang::lifetime(key)]] std::string_view k;
   [[clang::lifetime(val)]] std::string_view v;
 };
-[[clang::lifetimes(key = a, val = b)]] Entry make(const std::string& a, const std::string& b);
+
+// k points into a, v points into b.
+[[clang::lifetimes(key = a, val = b)]]
+Entry make(const std::string& a, const std::string& b);
 ```
 
-Each lifetime is tracked on its own (when `b` dies, `e.v` is an error and `e.k` is not), and bodies are checked
-against their contracts. A class with one lifetime can also be written `[[gsl::Pointer]]`. `std::vector`, `std::optional`,
-`std::array`, `std::deque` and `std::span` of views and of these classes are checked too. Not supported yet: maps and
-sets of views, containers of containers of views, and outlives constraints between lifetimes.
+Now the compiler tracks each view on its own:
+
+```cpp
+std::string_view g(const std::string& name) {
+  Entry e;
+  {
+    std::string value = "42";
+    e = make(name, value);
+  }             // value is destroyed here
+  return e.k;   // fine: k points into name
+  return e.v;   // error: v pointed into value
+}
+```
+
+It's the same idea as `struct Entry<'key, 'val>` in Rust. The compiler also checks that the body of `make`
+really does what its annotation says.
+
+If your class only holds one view, `[[gsl::Pointer]]` is enough. `std::vector`, `std::optional`,
+`std::array`, `std::deque` and `std::span` of these classes are checked too. Not supported yet: maps and
+sets of views, containers of containers of views, and saying one lifetime outlives another.
 
 The order, the four levels a file goes through and the tooling: [adoption](safe-c-docs/adoption.md).
 
