@@ -213,17 +213,17 @@ You can run them in CI and keep building with your existing compiler.
 
 ## Comparison
 
-| | C | C++ | Rust | Fil-C | Safe C / Safe C++ |
+| | Safe C / Safe C++ | Rust | Fil-C | C++ | C |
 |---|---|---|---|---|---|
-| Use after free, double free | unchecked | unchecked (smart pointers help) | compile time | impossible: a garbage collector owns memory | compile time |
-| Out of bounds | unchecked | hardened libc++ checks containers; raw pointers unchecked | run time | run time | compile time, or trapped at run time |
-| Null dereference | unchecked | unchecked | compile time (`Option`) | run time | compile time (`_Nullable` checked before use) |
-| Data races | unchecked | unchecked | compile time (`Send`, `Sync`) | allowed on plain data, cannot break memory | compile time |
-| Escape hatch | | | `unsafe` | none | `__unsafe` |
-| Runtime | none | none | none | garbage collector, its own libc | none, stock libc |
-| Speed | 1x | 1x | about C's | up to about 4x slower | 0.67x to 1.00x of plain C, 0.97x of plain C++ ([performance](#performance)) |
-| Existing code | | | rewrite | compiles mostly unchanged | annotate (C), or keep to a subset (C++) |
-| Proof | none | none | RustBelt, of a model | | Lean, of a model of each rule |
+| Use after free, double free | compile time | compile time | impossible: a garbage collector owns memory | unchecked (smart pointers help) | unchecked |
+| Out of bounds | compile time, or trapped at run time | run time | run time | hardened libc++ checks containers; raw pointers unchecked | unchecked |
+| Null dereference | compile time (`_Nullable` checked before use) | compile time (`Option`) | run time | unchecked | unchecked |
+| Data races | compile time | compile time (`Send`, `Sync`) | allowed on plain data, cannot break memory | unchecked | unchecked |
+| Escape hatch | `__unsafe` | `unsafe` | none | | |
+| Runtime | none, stock libc | none | garbage collector, its own libc | none | none |
+| Speed | 0.67x to 1.00x of plain C, 0.97x of plain C++ ([performance](#performance)) | about C's | up to about 4x slower | 1x | 1x |
+| Existing code | annotate (C), or keep to a subset (C++) | rewrite | compiles mostly unchanged | | |
+| Proof | Lean, of a model of each rule | RustBelt, of a model | | none | none |
 
 ### Compared to Fil-C
 
