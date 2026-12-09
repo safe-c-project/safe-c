@@ -17,6 +17,7 @@
 
 namespace clang {
 class AnalysisDeclContext;
+class CXXConstructorDecl;
 class CXXRecordDecl;
 class Decl;
 class Expr;
@@ -48,6 +49,10 @@ void SafeCXXCheckRecord(Sema &S, const CXXRecordDecl *RD);
 // see.
 void SafeCXXCheckDefaulted(Sema &S, const FunctionDecl *FD,
                            SourceLocation DefaultLoc);
+/// A default or inherited constructor the compiler wrote, at its first use:
+/// its non-null smart pointer members must start non-null.
+void SafeCXXCheckImplicitCtor(Sema &S, const CXXConstructorDecl *Ctor,
+                              SourceLocation UseLoc);
 /// A default member initializer, which runs in every constructor.
 void SafeCXXCheckFieldInit(Sema &S, const FieldDecl *Field, const Expr *Init);
 /// A default argument, which runs in every call that leaves it out.

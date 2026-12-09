@@ -8675,8 +8675,18 @@ void Clang::ConstructJob(Compilation &C, const JobAction &Job,
     CmdArgs.push_back("-fsanitize-trap=integer-divide-by-zero,signed-integer-"
                       "overflow,shift-exponent,null,vla-bound,enum,bool");
   }
+  // Safe C++ runs the nullability analysis too (its findings are errors, see
+  // SemaBase.cpp), but keeps raw pointers unspecified: C++ code assigns null
+  // to unannotated pointer members too often for a nonnull default.
+  const bool SafeCXXOn =
+      Args.hasFlag(options::OPT_fsafe_cxx, options::OPT_fno_safe_cxx, false) &&
+      types::isCXX(Input.getType());
+  if (SafeCXXOn)
+    if (const Arg *A = Args.getLastArg(options::OPT_fno_nullability_safety))
+      D.Diag(diag::err_drv_argument_not_allowed_with)
+          << A->getAsString(Args) << "-fsafe-cxx";
   if (Args.hasFlag(options::OPT_fnullability_safety,
-                   options::OPT_fno_nullability_safety, SafeC))
+                   options::OPT_fno_nullability_safety, SafeC || SafeCXXOn))
     CmdArgs.push_back("-fnullability-safety");
   // The built-in libc lists (nullable returns, nonnull parameters) are on by
   // default, so only the -fno- forms need to be forwarded to cc1.

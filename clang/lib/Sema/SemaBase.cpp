@@ -104,7 +104,10 @@ static bool isSafeCXXPromotedWarning(DiagnosticIDs &IDs, unsigned DiagID) {
   // Same definite-initialization rule as Safe C.
   // Falling off the end of a non-void function, or returning from a
   // [[noreturn]] one, is undefined: the optimizer treats it as unreachable.
-  return Group == "uninitialized" || Group == "sometimes-uninitialized" ||
+  // A pointer the nullability analysis finds may be null where it must not
+  // be (the driver turns the analysis on under -fsafe-cxx).
+  return Group.starts_with("nullability-safety") || Group == "uninitialized" ||
+         Group == "sometimes-uninitialized" ||
          Group == "conditional-uninitialized" ||
          Group == "uninitialized-const-reference" || Group == "return-type" ||
          Group == "invalid-noreturn" || isCertainUBWarning(DiagID, Group);
