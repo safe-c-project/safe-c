@@ -207,19 +207,14 @@ You can run them in CI and keep building with your existing compiler.
 
 ### Compared to Fil-C
 
-[Fil-C](https://fil-c.org) also makes C and C++ memory safe, but at run time. Safe C does it at compile time.
+[Fil-C](https://fil-c.org) also makes C and C++ memory safe, but at run time.
 
-- **Fil-C** runs existing code mostly unchanged. A garbage collector owns memory and every pointer access is checked
-  at run time. Users still find the bugs, in production, but the damage is contained: the program panics instead of
-  corrupting memory, where in plain C the same bug is silent corruption or an exploit. The cost is up to about 4x on
-  pointer-heavy code. Fil-C also changes the ABI (every pointer carries a capability), so it cannot link with code
-  built by other compilers: every library, libc included, must be rebuilt with Fil-C.
-- **Safe C and Safe C++** reject use after free, double free, null and data races when they compile, so developers
-  find those bugs before users do, and the checks cost nothing at run time. The only run-time checks are bounds checks
-  the compiler cannot prove away. There is no collector, and safe files link with any C or C++ code and stock libc.
-  Safe C keeps the C ABI unchanged. Safe C++ builds with libc++'s bounded iterators, so a standard iterator carries its
-  range: code that passes iterators between Safe C++ files and plain files must use the same libc++ settings
-  ([details](safe-c-docs/safe-cxx.md#abi)). The cost moves to the source: annotations in C, staying in the safe subset in C++.
+- **Fil-C** runs existing code mostly unchanged. A garbage collector owns memory and every pointer access is checked,
+  so a bug panics in production instead of corrupting memory. It costs up to about 4x, and every library, libc
+  included, must be rebuilt with Fil-C.
+- **Safe C and Safe C++** reject these bugs when they compile, so developers find them before users do. Only bounds
+  checks run at run time, and safe files link with any C or C++ code and stock libc. The cost moves to the source:
+  annotations in C, the safe subset in C++.
 
 Fil-C fits a large program you want to run safely without touching it. Safe C fits code you maintain.
 
