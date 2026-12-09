@@ -54,7 +54,7 @@ without changing our shipping builds."*<br>
 
 ## Motivation
 
-C and C++ are not memory safe languages. Lack of safety is increasingly not an option in an AI-driven software development world. Thus, we should make every effort possible to eliminate security vulnerabilities in deterministic, cheap, straightforward ways.
+C and C++ are not memory safe languages. Lack of safety is increasingly not an option in an AI-driven software development world. Thus, we should make every effort possible to eliminate security vulnerabilities in deterministic, cheap, straightforward ways. The Safe C++ proposal [captures this well](https://safecpp.org/draft.html#the-call-for-memory-safety).
 
 - **Add safety without rewriting in Rust.** C/C++ libraries may be extremely large, entrenched, or risky to port to a different language. Evolve it gradually to a safe form without changing the language. 
 - **Prepare for a Rust rewrite.** A side-effect of updating your code to conform to safecc/safec++ is that it expresses more about memory, and makes porting to Rust more mechanical and less risky.
@@ -354,10 +354,37 @@ It makes one owner free its memory exactly once. It does nothing for everything 
 `std::string_view` can still outlive what it points into, `p.get()` hands out a raw pointer anyone can keep, a
 moved-from `unique_ptr` is null, and `v[i]` is not bounds checked. Those are the bugs Safe C++ rejects.
 
+All three of these compile with no warnings under `clang++ -Wall -Wextra`. Under `-fsafe-cxx` each one is an error:
+
+```cpp
+void grow(std::vector<std::unique_ptr<int>> &v) {
+  int &first = *v[0];
+  v.erase(v.begin());   // frees what first points to
+  first = 3;            // use after free
+}
+
+int moved(std::unique_ptr<int> p) {
+  auto q = std::move(p);
+  return *p;            // p is null now
+}
+
+std::string_view label(const std::unique_ptr<std::string> &p) { return *p; }
+std::string_view dangling() {
+  return label(std::make_unique<std::string>(std::string("hi")));  // the string is freed at the semicolon
+}
+```
+
 ### Does this add anything over sanitizers?
 Sanitizers find a bug only on the paths your tests run, and they slow the program too much to ship with. Safe C checks
 every path at compile time, before the program runs. They work well together: keep running ASan and TSan on code
 that is not yet under `-fsafe-c` or `-fsafe-cxx`, and inside `__unsafe` blocks.
+
+### Does this add anything over clang-tidy or static analyzers?
+clang-tidy, the Clang static analyzer, Coverity and SonarQube look for patterns that are often bugs. They are good at
+it, but they don't promise to find all of them, so code they pass can still have a use after free. Safe C works the
+other way around: it only accepts code it can prove safe and refuses everything else. A file that compiles under
+`-fsafe-c` or `-fsafe-cxx` doesn't have these bugs outside its `__unsafe` blocks. Keep running your analyzers on
+the code that isn't converted yet.
 
 ### How is this different from Fil-C?
 [Fil-C](https://fil-c.org) runs existing C and C++ unchanged and makes it safe at run time, with a garbage collector
@@ -368,6 +395,23 @@ in return checks at compile time with no garbage collector. [More](#compared-to-
 P3390 extends C++ with new types and syntax: a borrow reference `T^`, lifetime parameters, relocation and a new
 standard library. `-fsafe-cxx` adds no syntax: it accepts the part of today's C++ it can prove safe, and rejects the
 rest. [Every P3390 example, compared](https://github.com/safe-c-project/p3390-vs-fsafe-cxx).
+
+### Isn't `std::sort(first, last)` impossible to check?
+In [Why Safety Profiles Failed](https://www.circle-lang.org/draft-profiles.html), Sean Baxter argues there's no realistic static
+analysis that can check a call to `std::sort`: both iterators must come from the same container, be in order, and not
+dangle, and none of that is in the types. So in his proposal `sort` has to be marked with a new `unsafe` keyword. For
+any two iterators he's right. We don't try to check any two iterators. We only allow the
+forms we can prove and refuse the rest:
+
+- Both ends have to be `v.begin(), v.end()` of the same container, or you pass the whole range: `std::ranges::sort(v)`.
+  `std::sort(v1.begin(), v2.end())` and `std::sort(v.end(), v.begin())` are compile errors.
+- Dangling is the borrow checker's job. An iterator borrows its container, so `push_back` between taking the iterators
+  and calling `sort` is a compile error.
+- Your own templates that take an iterator pair get the same rule.
+
+The cost is that a template that forwards its own `first, last` to `std::sort` is refused, even if every caller is fine.
+Pass the range instead. Examples with compiler output: [different containers](https://github.com/safe-c-project/p3390-vs-fsafe-cxx/tree/main/profiles-claims/01-sort-mixed-containers),
+[reversed](https://github.com/safe-c-project/p3390-vs-fsafe-cxx/tree/main/profiles-claims/02-sort-reversed), [dangling](https://github.com/safe-c-project/p3390-vs-fsafe-cxx/tree/main/profiles-claims/03-sort-dangling), [templates](https://github.com/safe-c-project/p3390-vs-fsafe-cxx/tree/main/profiles-claims/04-template-checked-from-body).
 
 ### How does it work?
 It is a fork of Apple's Clang ([swiftlang/llvm-project](https://github.com/swiftlang/llvm-project)), which tracks
