@@ -54,37 +54,41 @@ without changing our shipping builds."*<br>
 
 ## Motivation
 
-- **Skip the rewrite.** Rewriting C or C++ in Rust takes years and adds bugs. Safe C checks the code you have, one
-  file at a time, and the file stays C or C++.
-- **Get ready for Rust.** Who frees this, how long is this buffer, can it be null: the annotations write it down and
-  the compiler checks it now, so a later port has less to work out.
-- **Document your ABI.** `_Owned`, `__counted_by` and `_Nullable` in a header say what the interface promises, and
-  the compiler holds both sides to it.
+C and C++ are not memory safe languages. Lack of safety is increasingly not an option in an AI-driven software development world. Thus, we should make every effort possible to eleminate security vulnerabilities in deterministic, cheap, straightfward ways.
+
+- **Add safety without rewriting in Rust.** C/C++ libraries may be extremely large or risky to port to a different language. Evolve it gradually to safe representation without changing the langauge or compiler. 
+- **Prepare for a Rust rewrite.** A side-effect of updating your code to conform to safecc/safec++ is that it expresses more about memory, and makes porting to Rust more mechanical and less risky.
+- **Document your ABI.** C headers are still the lingua franca of FFI calls, yet they cannot express various aspects of memory. Safe-C adds compiler-specific ownership attributes, like `_Owned` or `_View` (for a borrow).
+
+More questions? See the [FAQ](TODO) list.
 
 ## Overview
 
-Safe C and Safe C++ are an opinionated fork of Clang: advanced dataflow analysis and Clang-specific attributes that
-enable compile-time checks as strong as Rust's.
+Safe C and Safe C++ are built from an opinionated fork of Clang to ensure memory safety at compile time. 
+
+This fork prohibits unsafe standard library functions, adds Clang-specific ownership/lifetime attributes and additional dataflow analysis.
 
 <p align="center">
   <a href="safe-c-docs/assets/spectrum.svg"><img src="safe-c-docs/assets/spectrum.svg" alt="Where Safe C and Safe C++ fit: memory safety the compiler enforces against what the language lets you say about memory. C says nothing about owners and checks nothing; C++ has owners but nothing checks them. Adding ownership, borrows, bounds and locks moves C up to Safe C; removing the unsafe parts and adding lifetime annotations moves C++ up to Safe C++. Both land next to Rust: they check the same kinds of bugs, and Rust can still say a little more, such as one borrow outliving another." width="760"></a>
 </p>
 
-C is not memory safe: it compiles use after free, double free, out-of-bounds access, null dereference and data races
-without complaint. Safe C adds compiler-specific attributes (such as `_Owned`, `_Take` and `_View`) that let the code
-express ownership. This in turn lets the compiler enforce memory safety guarantees at compile time, without breaking
-compatibility with standard C and other compilers: `safec.h` defines the attributes away everywhere else.
+### C++
+C++ is more expressive than C with things like `std::unique_ptr`, RAII, and containers. However references, iterators and views still dangle, and moved objects can still be used. Avoiding these sharp edges relies on careful code authoring.
 
-C++ is not memory safe either. It has better tools (`std::unique_ptr`, RAII, containers), but references, iterators
-and views still dangle and moved-from objects can still be used; avoiding that relies on best practices and review.
 Safe C++ (`-fsafe-cxx`) accepts only the subset of C++ it can prove safe. Where plain C++ cannot say how long a borrow
 lives, such as a struct that stores references or views, it adds Clang-specific lifetime attributes
 (`[[clang::lifetime_params]]`, `[[clang::lifetime]]`, `[[clang::lifetimes]]`) next to upstream Clang's
 `[[clang::lifetimebound]]` and `[[gsl::Pointer]]`.
 
+### C
+
+Standard C is known to be a low-level language with limited expressiveness. It relies on the author to ensure memory safety and will happily compile use after free, double free, out-of-bounds access, null dereference and data races without warning. 
+
+Safe C adds compiler-specific attributes (such as `_Owned`, `_Take` and `_View`) that let the code express ownership. This in turn lets the compiler enforce memory safety guarantees at compile time, without breaking compatibility with standard C and other compilers: `safec.h` defines the attributes away everywhere else.
+
+### Summary
 Both approaches are tailored to their language, but the result is the same: a sufficiently expressive language with a
-sufficiently strict compiler to rule out these bugs at compile time. What cannot be proven there, such as bounds, is
-checked at run time, as in Rust.
+sufficiently strict compiler to rule out these bugs at compile time.
 
 | | Safe C (`safecc`, `-fsafe-c`) | Safe C++ (`safec++`, `-fsafe-cxx`) |
 |---|---|---|
@@ -97,6 +101,8 @@ checked at run time, as in Rust.
 ## How it works
 
 Safe C and Safe C++ are a fork of Clang with a flag to turn on strict safety: `-fsafe-c` (`safecc`) and `-fsafe-cxx` (`safec++`). 
+
+For both cases, as many features are enable and pulled from upstream forks of clang to build off the excellent work the LLVM community is doing in this space. For additional gaps in safety, this fork adds new compiler-specific annotations as-needed.
 
 ### Safe C
 
