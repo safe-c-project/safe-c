@@ -1,0 +1,18 @@
+// A std::set whose insert returns a pair holding an iterator (a borrow).
+#define _LIBCPP_VERSION 210000
+namespace std {
+template <class A, class B> struct pair {
+  A first;
+  B second;
+};
+template <class T> class set {
+  T *data_ = nullptr;
+
+public:
+  struct iterator {
+    T *p;
+    const T &operator*() const { return *p; }
+  };
+  pair<iterator, bool> insert(const T &v);
+};
+} // namespace std
