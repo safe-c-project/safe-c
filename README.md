@@ -109,7 +109,13 @@ For both cases, as many clang memory safety features as possible are enabled and
 C has no way to express which call frees a pointer, how long a borrow lasts or which lock guards data. Safe C adds them as keywords
 (macros for attributes, so the file is still C to any other compiler), which the compiler enforces. [Learn more](safe-c-docs/annotations.md).
 
-Built on: Apple's `-fbounds-safety` ([RFC](https://discourse.llvm.org/t/rfc-enforcing-bounds-safety-in-c-fbounds-safety/70854), [docs](https://clang.llvm.org/docs/BoundsSafety.html)), Clang's [nullability attributes](https://clang.llvm.org/docs/AttributeReference.html#nullability-attributes) and [thread safety analysis](https://clang.llvm.org/docs/ThreadSafetyAnalysis.html), [ClangIR](https://llvm.github.io/clangir/), and [UBSan](https://clang.llvm.org/docs/UndefinedBehaviorSanitizer.html) in trap mode.
+Built on:
+
+- Apple's `-fbounds-safety` ([RFC](https://discourse.llvm.org/t/rfc-enforcing-bounds-safety-in-c-fbounds-safety/70854), [docs](https://clang.llvm.org/docs/BoundsSafety.html))
+- Clang's [nullability attributes](https://clang.llvm.org/docs/AttributeReference.html#nullability-attributes)
+- Clang's [thread safety analysis](https://clang.llvm.org/docs/ThreadSafetyAnalysis.html)
+- [ClangIR](https://llvm.github.io/clangir/)
+- [UBSan](https://clang.llvm.org/docs/UndefinedBehaviorSanitizer.html) in trap mode
 
 <p align="center">
   <a href="safe-c-docs/assets/safe-c-pieces.svg"><img src="safe-c-docs/assets/safe-c-pieces.svg" alt="safecc (clang -fsafe-c), by kind of safety, with where each piece comes from. Lifetimes: ClangIR from upstream Clang, plus the fork's _Owned pointers and moves, borrows that end when their owner changes, and _Noescape, _Static and _View. Bounds: Apple's -fbounds-safety, locked on. Undefined behavior: UBSan trap mode and zero-initialized locals from upstream Clang, plus the fork's null checks and its rule that no pointer is made from bytes. Threads: Clang's thread safety analysis (_Guarded_by, _Requires) plus _Send. Across files: the fork's library contracts, 71 refused libc functions, a link check and __unsafe." width="900"></a>
@@ -125,7 +131,14 @@ Built on: Apple's `-fbounds-safety` ([RFC](https://discourse.llvm.org/t/rfc-enfo
 
 The core borrow rules are proven in Lean ([safe-c-lean/SafeCxx](safe-c-lean/SafeCxx)).
 
-Built on: Clang's lifetime analysis from Google ([RFC](https://discourse.llvm.org/t/rfc-intra-procedural-lifetime-analysis-in-clang/86291), [docs](https://clang.llvm.org/docs/LifetimeSafety.html)), [`[[clang::lifetimebound]]`](https://clang.llvm.org/docs/AttributeReference.html#lifetimebound) and `gsl::Owner`/`gsl::Pointer`, lifetime parameters spelled as in the [lifetime annotations RFC](https://discourse.llvm.org/t/rfc-lifetime-annotations-for-c/61377), libc++ hardening ([RFC](https://discourse.llvm.org/t/rfc-hardening-in-libc/73925), [docs](https://libcxx.llvm.org/Hardening.html)), [UBSan](https://clang.llvm.org/docs/UndefinedBehaviorSanitizer.html) in trap mode, and [API notes](https://clang.llvm.org/docs/APINotes.html) for the standard library.
+Built on:
+
+- Clang's lifetime analysis from Google ([RFC](https://discourse.llvm.org/t/rfc-intra-procedural-lifetime-analysis-in-clang/86291), [docs](https://clang.llvm.org/docs/LifetimeSafety.html))
+- [`[[clang::lifetimebound]]`](https://clang.llvm.org/docs/AttributeReference.html#lifetimebound) and `gsl::Owner`/`gsl::Pointer`
+- lifetime parameters spelled as in the [lifetime annotations RFC](https://discourse.llvm.org/t/rfc-lifetime-annotations-for-c/61377)
+- libc++ hardening ([RFC](https://discourse.llvm.org/t/rfc-hardening-in-libc/73925), [docs](https://libcxx.llvm.org/Hardening.html))
+- [UBSan](https://clang.llvm.org/docs/UndefinedBehaviorSanitizer.html) in trap mode
+- [API notes](https://clang.llvm.org/docs/APINotes.html) for the standard library
 
 <p align="center">
   <a href="safe-c-docs/assets/safe-cxx-pieces.svg"><img src="safe-c-docs/assets/safe-cxx-pieces.svg" alt="safec++ (clang++ -fsafe-cxx), by kind of safety, with where each piece comes from. Lifetimes: Clang lifetime analysis (Google), lifetimebound and gsl::Owner/Pointer from LLVM, plus the fork's strict mode, invalidation and overlap rules, lifetime parameters and use-after-move checks. Bounds: libc++ hardening and bounded iterators, plus no raw addresses, whole-container ranges, locked on. Undefined behavior: UBSan trap mode and zero-initialized locals, plus refused C++ and checks before dereferencing. Threads: libc++ atomics and mutexes, plus owned thread arguments and rules for shared state. Across files: Apple's API notes, plus std annotations, safe:: headers, a link check, and __unsafe as the code to audit." width="900"></a>
