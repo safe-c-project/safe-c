@@ -147,7 +147,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `alloc-size-differs` | an earlier declaration of %0 gives 'alloc_size' different sizes, and its callers took their bounds from it; give every declaration the same 'alloc_size' |
 | `alloc-size-redecl` | %0 is already defined, and its body was checked against the 'alloc_size' written there; put 'alloc_size' on the definition |
 | `alloca` | 'alloca' is checked only with a constant size and in a function with no variable-length array; use a fixed-size array, or 'malloc' and 'free' |
-| `atomic-bool` | an '_Atomic _Bool' is not supported yet; use an '_Atomic int' holding 0 or 1 |
+| `atomic-bool` | an '_Atomic _Bool' is not supported; use an '_Atomic int' holding 0 or 1 |
 | `atomic-cast` | a pointer to an '_Atomic' object used as a plain pointer makes unsynchronized accesses; keep the '_Atomic' type |
 | `atomic-init` | 'atomic_init' is not an atomic operation, so another thread's atomic access races with it; assign it ('x = 0;' is atomic) or use 'atomic_store' |
 | `atomic-member` | a field of an '_Atomic' struct is accessed without synchronization; load or store the whole struct |
