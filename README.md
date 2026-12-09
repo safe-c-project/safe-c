@@ -38,6 +38,7 @@ without changing our shipping builds."*<br>
 
 ## Table of contents
 
+- **[Motivation](#motivation)**
 - **[Overview](#overview)**
 - **[How it works](#how-it-works)**
 - **[How to try it](#how-to-try-it)**
@@ -49,6 +50,19 @@ without changing our shipping builds."*<br>
 - **[FAQ](#faq)**
 - **[Report a memory safety bug](#report-a-memory-safety-bug)**
 - **[Docs](#docs)**
+
+## Motivation
+
+- **Avoid the cost and risk of a rewrite.** Rewriting working C or C++ in Rust takes years and brings new bugs.
+  Safe C gives the same guarantees to the code you have, a file at a time, and the file stays C (or C++). That
+  includes code that cannot move: an embedded target with no Rust toolchain, a codebase too large to port at once,
+  a team that knows C.
+- **Prepare for a move to Rust.** What a port has to work out (who frees this, how long is this buffer, can this
+  be null, which lock guards this) is written in the code as annotations and checked now, so the gap left for the
+  port is small.
+- **Document a binary interface.** `_Owned`, `__counted_by` and `_Nullable` on a header say what a C ABI actually
+  promises, and the compiler holds both sides to it. A Rust or Zig binding of a Safe C header has its ownership and
+  sizes already written down.
 
 ## Overview
 
