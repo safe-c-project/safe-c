@@ -455,9 +455,7 @@ C++. [Adopting](#adopting).
 
 ## Report a memory safety bug
 
-Found one? [Report it with the memory safety bug template](https://github.com/safe-c-project/safe-c/issues/new?template=hole.md). Our own judges are in the repo to check it first:
-`clang/utils/safe-c/holes/blind3/judge.sh` (memory) and `clang/utils/safe-c/races/judge.sh` (races) print `HOLE` for one. That is the most useful
-thing anyone can do for the project.
+Found one? [Report it with the memory safety bug template](https://github.com/safe-c-project/safe-c/issues/new?template=hole.md).
 
 ## Docs
 
