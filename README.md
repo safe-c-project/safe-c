@@ -334,14 +334,15 @@ is closed and kept as a test. Now we are asking you to try: [report a memory saf
 
 | Test | Result |
 |---|---|
-| Real CVEs (Magma benchmark), written as Safe C | 21 of 21 bugs blocked, fixed versions run |
-| Programs written to break it (memory) | 10,394, no holes |
-| Blind attack rounds on threads | 16 rounds; the last two (about 450 programs) found no holes. Every earlier hole is closed and kept as a test (1,373 programs) |
-| Blind attack rounds on memory | 13 rounds; the last (242 programs, single- and two-file) found no holes in the compiler |
-| NIST Juliet suite, ported | 8,330 cases, none missed: 645 of 645 rejected at compile time, 7,371 of 7,371 trapped at the bad access |
-| Rules proved sound in Lean | 46 of 46, and each model's "not modeled" list audited against the compiler |
-| Real C libraries ported | 11 (zlib, lz4, stb_image, parson, cJSON, inih, jsmn, heatshrink, lwrb, minmea, puff) pass their own tests with bounds checks on; ownership checking is not turned on for them yet |
-| Real C++ libraries ported | json11 (4.3% of lines changed) passes its own tests; argparse (25% changed, 4 `__unsafe` functions) gives identical output, and the port found 172 real hazards in it |
+| Real CVEs (Magma benchmark), written as Safe C ([tests](clang/utils/safe-c/cve)) | 21 of 21 bugs blocked, fixed versions run |
+| Programs written to break it (memory) ([tests](clang/utils/safe-c/holes)) | 10,394, no holes |
+| Blind attack rounds on threads ([tests](clang/utils/safe-c/races)) | 16 rounds; the last two (about 450 programs) found no holes. Every earlier hole is closed and kept as a test (1,373 programs) |
+| Blind attack rounds on memory ([tests](clang/utils/safe-c/holes)) | 13 rounds; the last (242 programs, single- and two-file) found no holes in the compiler |
+| NIST Juliet suite, ported ([notes](safe-c-notes/juliet.md)) | 8,330 cases, none missed: 645 of 645 rejected at compile time, 7,371 of 7,371 trapped at the bad access |
+| Rules proved sound in Lean ([proofs](safe-c-lean)) | 46 of 46, and each model's "not modeled" list audited against the compiler |
+| Real C libraries ported | 11 ([zlib](safe-c-notes/ports/zlib), [lz4](safe-c-notes/ports/lz4), [stb_image](safe-c-notes/ports/stb_image), [parson](safe-c-notes/ports/parson), [cJSON](safe-c-notes/ports/cjson), [inih](safe-c-notes/ports/inih), [jsmn](safe-c-notes/ports/jsmn), [heatshrink](safe-c-notes/ports/heatshrink), [lwrb](safe-c-notes/ports/lwrb), [minmea](safe-c-notes/ports/minmea), [puff](safe-c-notes/ports/puff)) pass their own tests with bounds checks on; ownership checking is not turned on for them yet |
+| Real C++ libraries ported | [json11](clang/utils/safe-cxx/ports/json11) (4.3% of lines changed) passes its own tests; [argparse](clang/utils/safe-cxx/ports/argparse) (25% changed, 4 `__unsafe` functions) gives identical output, and the port found 172 real hazards in it |
+| Larger ports, each in its own repo with the whole port as one PR | Safe C: [zstd](https://github.com/safe-c-project/zstd-safe) ([diff](https://github.com/safe-c-project/zstd-safe/pull/1)), [md4c](https://github.com/safe-c-project/md4c-safe) ([diff](https://github.com/safe-c-project/md4c-safe/pull/1)), [littlefs](https://github.com/safe-c-project/littlefs-safe-c) ([diff](https://github.com/safe-c-project/littlefs-safe-c/pull/1)), [lz4](https://github.com/safe-c-project/lz4-safe-c) ([diff](https://github.com/safe-c-project/lz4-safe-c/pull/1)). Safe C++: [RE2](https://github.com/safe-c-project/re2-safe) ([diff](https://github.com/safe-c-project/re2-safe/pull/1)), [LevelDB](https://github.com/safe-c-project/leveldb-safe) ([diff](https://github.com/safe-c-project/leveldb-safe/pull/1)), [yaml-cpp](https://github.com/safe-c-project/yaml-cpp-safe) ([diff](https://github.com/safe-c-project/yaml-cpp-safe/pull/1)), [{fmt}](https://github.com/safe-c-project/fmt-safe) ([diff](https://github.com/safe-c-project/fmt-safe/pull/1)), [ninja](https://github.com/safe-c-project/ninja-safe) ([diff](https://github.com/safe-c-project/ninja-safe/pull/1)), [cxxopts](https://github.com/safe-c-project/cxxopts-safe) ([diff](https://github.com/safe-c-project/cxxopts-safe/pull/1)) |
 | Safe C++ proposal (P3390) | 173 examples from the proposal, *Why Safety Profiles Failed* and the std2 tests: no memory error accepted ([comparison](https://github.com/safe-c-project/p3390-vs-fsafe-cxx)) |
 
 Safe C++: the core borrow rules are proved in Lean ([safe-c-lean/SafeCxx](safe-c-lean/SafeCxx)), and every hole found by its rounds and by the API generator is closed and kept as a test (see [Safe C++](#safe-c-1) above).
