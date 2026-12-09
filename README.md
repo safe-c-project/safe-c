@@ -7,7 +7,7 @@
 
 **C and C++ with compile-time memory safety guarantees as strong as Rust.** *[Online playground](https://safe-c-project.github.io/)*
 
-**Goal:** if `safecc` or `safec++` compiles it, it is as safe Rust.
+**Goal:** if `safecc` or `safec++` compiles it, it is as safe as Rust.
 
 **Status:** alpha, ready for testing
 
@@ -54,13 +54,13 @@ without changing our shipping builds."*<br>
 
 ## Motivation
 
-C and C++ are not memory safe languages. Lack of safety is increasingly not an option in an AI-driven software development world. Thus, we should make every effort possible to eleminate security vulnerabilities in deterministic, cheap, straightfward ways.
+C and C++ are not memory safe languages. Lack of safety is increasingly not an option in an AI-driven software development world. Thus, we should make every effort possible to eliminate security vulnerabilities in deterministic, cheap, straightforward ways.
 
-- **Add safety without rewriting in Rust.** C/C++ libraries may be extremely large or risky to port to a different language. Evolve it gradually to safe representation without changing the langauge or compiler. 
+- **Add safety without rewriting in Rust.** C/C++ libraries may be extremely large or risky to port to a different language. Evolve it gradually to a safe form without changing the language. 
 - **Prepare for a Rust rewrite.** A side-effect of updating your code to conform to safecc/safec++ is that it expresses more about memory, and makes porting to Rust more mechanical and less risky.
-- **Document your ABI.** C headers are still the lingua franca of FFI calls, yet they cannot express various aspects of memory. Safe-C adds compiler-specific ownership attributes, like `_Owned` or `_View` (for a borrow).
+- **Document your ABI.** C headers are still the lingua franca of FFI calls, yet they cannot express various aspects of memory. Safe C adds compiler-specific ownership attributes, like `_Owned` or `_View` (for a borrow).
 
-More questions? See the [FAQ](TODO) list.
+More questions? See the [FAQ](#faq).
 
 ## Overview
 
@@ -102,7 +102,7 @@ sufficiently strict compiler to rule out these bugs at compile time.
 
 Safe C and Safe C++ are a fork of Clang with a flag to turn on strict safety: `-fsafe-c` (`safecc`) and `-fsafe-cxx` (`safec++`). 
 
-For both cases, as many features are enable and pulled from upstream forks of clang to build off the excellent work the LLVM community is doing in this space. For additional gaps in safety, this fork adds new compiler-specific annotations as-needed.
+For both cases, as many features as possible are enabled and pulled from upstream Clang to build off the excellent work the LLVM community is doing in this space. For additional gaps in safety, this fork adds new compiler-specific annotations as-needed.
 
 ### Safe C
 
@@ -121,7 +121,7 @@ C has no way to express which call frees a pointer, how long a borrow lasts or w
 
 `safec++` (`clang++ -fsafe-cxx`) is an opinionated subset of C++, enforced by the compiler. It allows only verifiably safe things like allowlisted standard library functions, views and iterators, and enforces ownership with a borrow checker. 
 
-Ownership can be expressed in C++ with `std::unique_ptr`. It checks borrows into containers, use after `std::move`, overlapping arguments, null smart pointers, initialization order and more.
+Ownership can be expressed in C++ with `std::unique_ptr`. Safe C++ checks borrows into containers, use after `std::move`, overlapping arguments, null smart pointers, initialization order and more.
 
 The core borrow rules are proven in Lean ([safe-c-lean/SafeCxx](safe-c-lean/SafeCxx)).
 
@@ -136,7 +136,7 @@ The core borrow rules are proven in Lean ([safe-c-lean/SafeCxx](safe-c-lean/Safe
 
 ### Verifiable safety means refusing some valid C/C++
 
-C and C++ have evolved for decades from unsafe foundations, with backward compatiblity along the way. This necessarily means we will need to restrict use of parts of C/C++ to isolate the safe parts.
+C and C++ have evolved for decades from unsafe foundations, with backward compatibility along the way. This necessarily means we will need to restrict use of parts of C/C++ to isolate the safe parts.
 
 The following are refused.
 
@@ -361,7 +361,7 @@ Safe C and Safe C++ are mostly compile-time checks, which cost nothing at run ti
 checks the compiler cannot prove away (libc++'s hardening, in C++), and traps on a few kinds of undefined behavior.
 
 <p align="center">
-  <a href="safe-c-docs/assets/speed-safety.svg"><img src="safe-c-docs/assets/speed-safety.svg" alt="Memory safety and speed: Python, TypeScript, Java, Go and Fil-C are memory safe but 1.5 to 100 times slower than C; Rust is safe at 1 to 1.2 times; Safe C++ and Safe C are safe at 1 to 1.09 times, measured on the ports; C and C++ run at C speed unchecked." width="900"></a>
+  <a href="safe-c-docs/assets/speed-safety.svg"><img src="safe-c-docs/assets/speed-safety.svg" alt="Memory safety and speed: Python, TypeScript, Java, Go and Fil-C are memory safe but 1.5 to 100 times slower than C; Rust is safe at 1 to 1.2 times; Safe C++ is safe at 1 to 1.08 times and Safe C at 1 to 1.5 times, measured on the ports; C and C++ run at C speed unchecked." width="900"></a>
 </p>
 
 **Run time.**
@@ -423,7 +423,7 @@ is closed and kept as a test. Now we are asking you to try: [report a memory saf
 | Real C++ libraries ported | json11 (4.3% of lines changed) passes its own tests; argparse (25% changed, 4 `__unsafe` functions) gives identical output, and the port found 172 real hazards in it |
 | Safe C++ proposal (P3390) | 173 examples from the proposal, *Why Safety Profiles Failed* and the std2 tests: no memory error accepted ([comparison](https://github.com/safe-c-project/p3390-vs-fsafe-cxx)) |
 
-Safe C++: the core borrow rules are proved in Lean ([safe-c-lean/SafeCxx](safe-c-lean/SafeCxx)), and every hole found by its rounds and by the API generator is closed and kept as a test (see [Safe C++](#safe-c) above).
+Safe C++: the core borrow rules are proved in Lean ([safe-c-lean/SafeCxx](safe-c-lean/SafeCxx)), and every hole found by its rounds and by the API generator is closed and kept as a test (see [Safe C++](#safe-c-1) above).
 
 ## FAQ
 
@@ -448,7 +448,7 @@ standard library. `-fsafe-cxx` adds no syntax: it accepts the part of today's C+
 rest. [Every P3390 example, compared](https://github.com/safe-c-project/p3390-vs-fsafe-cxx).
 
 ### How does it work?
-It is a fork of Apple's Clang ([swiftlang/llvm-project](https://github.com/swiftlang/llvm-project)), kept in sync with
+It is a fork of Apple's Clang ([swiftlang/llvm-project](https://github.com/swiftlang/llvm-project)), which tracks
 LLVM, so it starts with the newest memory safety work in Clang: Apple's `-fbounds-safety`, nullability, thread safety
 analysis, and Google's lifetime analysis. Safe C adds ownership annotations and a borrow checker on ClangIR; Safe C++
 runs the lifetime analysis in a strict mode and adds invalidation, overlap and thread rules. Each flag also turns the
