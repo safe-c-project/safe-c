@@ -3449,6 +3449,20 @@ public:
   }
   bool VisitCXXForRangeStmt(CXXForRangeStmt *St) {
     noteArgvRangeFor(St);
+    // The loop's hidden iterator gets the rule a named one gets: an iterator
+    // class that holds its borrow inside (std::filesystem::path::iterator)
+    // is not followed, so the body could change the range under it.
+    if (const VarDecl *Begin = St->getBeginStmt()
+                                   ? dyn_cast_or_null<VarDecl>(
+                                         St->getBeginStmt()->getSingleDecl())
+                                   : nullptr) {
+      QualType T = Begin->getType();
+      if (containsBorrow(T) && !isTrackedBorrow(T))
+        ban(S, St->getRangeInit()->getBeginLoc(),
+            "a range-for loop whose iterator holds a borrow inside a class",
+            "copy the elements into a std::vector first, or loop over a "
+            "container whose iterators are followed");
+    }
     noteDiscarded(St->getBody());
     return true;
   }
