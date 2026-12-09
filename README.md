@@ -142,7 +142,7 @@ libc++'s, so building needs libc++ (the macOS default, or `-stdlib=libc++`).
 </p>
 
 <p align="center">
-  <img src="safe-c-docs/assets/safe-cxx-pipeline.svg" alt="What happens when you compile with safec++: 1 parse plain C++23; 2 subset check refuses C++ that cannot be checked; 3 borrow check proves every borrow ends before its owner changes; 4 flow checks cover moves, nulls, uninitialized reads and threads; 5 hardened build compiles in bounds checks and UB traps; 6 link check makes files agree on lifetime contracts; 7 at run time a failed check stops the program. Steps 2 to 4 happen before any code is generated." width="900">
+  <img src="safe-c-docs/assets/safe-cxx-pipeline.svg" alt="What happens when you compile with safec++: 1 parse plain C++23; 2 subset check refuses C++ that cannot be checked; 3 borrow check proves every borrow ends before its owner changes; 4 flow checks cover moves, nulls, uninitialized reads and threads; 5 hardened build compiles in bounds checks and UB traps; 6 link check makes files agree on lifetime contracts; 7 at run time a failed check stops the program. Steps 2 to 4 happen before any code is generated." width="640">
 </p>
 
 
