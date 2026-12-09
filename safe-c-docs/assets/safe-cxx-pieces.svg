@@ -157,7 +157,7 @@
     <text class="ink" x="1162" y="510" font-size="14" font-weight="600">safe:: headers</text>
     <text class="soft" x="1162" y="529" font-size="12.5">files, sockets, errors</text>
     <text class="ourst" x="1162" y="546" font-size="11.5" font-weight="600">(new)</text>
-    <rect class="ours" x="1140" y="561" width="12" height="12" rx="2"/>
+    <g transform="translate(1146,567) rotate(-45)" fill="none" stroke="#2da44e" stroke-width="2.2"><rect x="-8.5" y="-3.3" width="10" height="6.6" rx="3.3"/><rect x="-1.5" y="-3.3" width="10" height="6.6" rx="3.3"/></g>
     <text class="ink" x="1162" y="572" font-size="14" font-weight="600">link check</text>
     <text class="soft" x="1162" y="591" font-size="12.5">contracts match across files</text>
     <text class="ourst" x="1162" y="608" font-size="11.5" font-weight="600">(new)</text>
@@ -169,7 +169,7 @@
   <g transform="translate(40,700)" font-size="14">
     <path class="key" d="M8 -12 l7 7 l-7 7 l-7 -7 z"/><text class="soft" x="22" y="0">compile time</text>
     <path class="key" d="M122 -12 l12 7 l-12 7 z"/><text class="soft" x="141" y="0">run time</text>
-    <rect class="key" x="222" y="-11" width="12" height="12" rx="2"/><text class="soft" x="242" y="0">link time</text>
+    <g transform="translate(228,-5) rotate(-45)" fill="none" stroke="#59636e" stroke-width="2.2"><rect x="-8.5" y="-3.3" width="10" height="6.6" rx="3.3"/><rect x="-1.5" y="-3.3" width="10" height="6.6" rx="3.3"/></g><text class="soft" x="242" y="0">link time</text>
     <text class="faint" x="338" y="0">|</text>
     <text class="upt" x="362" y="0" font-weight="600">upstream</text>
     <text class="applet" x="446" y="0" font-weight="600">Apple&#39;s Clang</text>
