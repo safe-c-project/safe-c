@@ -113,7 +113,7 @@ Built on:
 
 - Apple's `-fbounds-safety` ([RFC](https://discourse.llvm.org/t/rfc-enforcing-bounds-safety-in-c-fbounds-safety/70854), [docs](https://clang.llvm.org/docs/BoundsSafety.html))
 - Clang's [nullability attributes](https://clang.llvm.org/docs/AttributeReference.html#nullability-attributes)
-- Clang's [thread safety analysis](https://clang.llvm.org/docs/ThreadSafetyAnalysis.html)
+- Clang's [thread safety analysis](https://clang.llvm.org/docs/ThreadSafetyAnalysis.html) ([`guarded_by`](https://clang.llvm.org/docs/AttributeReference.html#guarded-by))
 - [ClangIR](https://llvm.github.io/clangir/)
 - [UBSan](https://clang.llvm.org/docs/UndefinedBehaviorSanitizer.html) in trap mode
 
@@ -135,6 +135,7 @@ Built on:
 
 - Clang's lifetime analysis from Google ([RFC](https://discourse.llvm.org/t/rfc-intra-procedural-lifetime-analysis-in-clang/86291), [docs](https://clang.llvm.org/docs/LifetimeSafety.html))
 - [`[[clang::lifetimebound]]`](https://clang.llvm.org/docs/AttributeReference.html#lifetimebound) and `gsl::Owner`/`gsl::Pointer`
+- [`[[clang::lifetime_capture_by]]`](https://clang.llvm.org/docs/AttributeReference.html#lifetime-capture-by-lifetime-capture-by-this-lifetime-capture-by-global-lifetime-capture-by-unknown) ([RFC](https://discourse.llvm.org/t/rfc-introduce-clang-lifetime-capture-by-x/81371))
 - lifetime parameters spelled as in the [lifetime annotations RFC](https://discourse.llvm.org/t/rfc-lifetime-annotations-for-c/61377)
 - libc++ hardening ([RFC](https://discourse.llvm.org/t/rfc-hardening-in-libc/73925), [docs](https://libcxx.llvm.org/Hardening.html))
 - [UBSan](https://clang.llvm.org/docs/UndefinedBehaviorSanitizer.html) in trap mode
