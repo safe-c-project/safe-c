@@ -331,6 +331,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Until a maintainer makes the release, there is nothing to attach to; that is not a build failure.
+          gh release view nightly >/dev/null 2>&1 || { echo 'no nightly release yet; skipping'; exit 0; }
           printf 'Built from every merge to main: commit %s.\n\nNot a numbered release: it can change at any time. `brew install safe-c-project/tap/safe-c` and the numbered releases are the stable ones.\n' "$GITHUB_SHA" > nightly.md
           gh release edit nightly --notes-file nightly.md
           gh release upload nightly safe-c-${{ matrix.name }}.tar.gz --clobber
