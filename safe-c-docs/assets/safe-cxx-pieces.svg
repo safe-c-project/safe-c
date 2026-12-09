@@ -7,9 +7,9 @@
     .card { fill: #f6f8fa; }
     .rule { stroke: #d1d9e0; }
     .branch { stroke: #c4ccd5; fill: none; }
-    .up { fill: #2f6fbd; }  .upt { fill: #2f6fbd; }
+    .up { fill: #0969da; }  .upt { fill: #0969da; }
     .apple { fill: #6e7781; } .applet { fill: #6e7781; }
-    .ours { fill: #1a7f4b; } .ourst { fill: #1a7f4b; }
+    .ours { fill: #d1600f; } .ourst { fill: #bc4c00; }
     .key { fill: #59636e; }
     .root { fill: #00599C; }
     .roottext { fill: #ffffff; }

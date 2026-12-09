@@ -5,13 +5,13 @@
     .soft { fill: #59636e; }
     .faint { fill: #818b98; }
     .card { fill: #f6f8fa; }
-    .cardhl { fill: #eaf4ee; }
+    .cardhl { fill: #fdf1e7; }
     .num { fill: #1f2328; }
     .numtext { fill: #ffffff; }
     .arrowhead { fill: #9aa4af; }
     .phase { stroke: #9aa4af; fill: none; }
-    .ours { fill: #1a7f4b; }
-    .up { fill: #2f6fbd; }
+    .ours { fill: #d1600f; }
+    .up { fill: #0969da; }
   </style>
   <rect class="bg" width="1586" height="520"/>
   <text class="ink" x="40" y="56" font-size="26" font-weight="700">What happens when you compile with safec++</text>
