@@ -901,6 +901,34 @@ static bool isStaticConstTableVar(const VarDecl *VD) {
 }
 
 // Whether the bytes of T include a pointer anywhere, library internals too.
+// A type each of whose bit patterns is a value and that has no padding, so
+// std::bit_cast to it always makes a valid object and from it reads no
+// indeterminate byte: integers but bool, std::byte, float, double, and
+// std::array or C arrays of those. Not bool or an enum (values outside their
+// range), long double (padding on x86), pointers or classes.
+static bool isEveryBitPatternType(QualType T) {
+  T = T.getNonReferenceType().getCanonicalType().getUnqualifiedType();
+  if (const auto *AT = dyn_cast<ConstantArrayType>(T.getTypePtr()))
+    return isEveryBitPatternType(AT->getElementType());
+  if (const auto *BT = T->getAs<BuiltinType>()) {
+    if (BT->isBooleanType())
+      return false;
+    if (BT->isInteger())
+      return true;
+    return BT->getKind() == BuiltinType::Float ||
+           BT->getKind() == BuiltinType::Double;
+  }
+  if (const auto *ET = T->getAs<EnumType>())
+    return inStd(ET->getDecl()) && ET->getDecl()->getIdentifier() &&
+           ET->getDecl()->getName() == "byte";
+  const auto *CTSD = dyn_cast_or_null<ClassTemplateSpecializationDecl>(
+      T->getAsCXXRecordDecl());
+  return CTSD && inStd(CTSD) && CTSD->getIdentifier() &&
+         CTSD->getName() == "array" && CTSD->getTemplateArgs().size() == 2 &&
+         CTSD->getTemplateArgs()[0].getKind() == TemplateArgument::Type &&
+         isEveryBitPatternType(CTSD->getTemplateArgs()[0].getAsType());
+}
+
 static bool containsAnyPointer(QualType T, unsigned Depth = 0) {
   if (Depth > 12)
     return true;
@@ -2104,10 +2132,10 @@ static bool isAllowedLibraryFunctionName(StringRef N) {
       // utility
       "move", "forward", "swap", "exchange", "as_const", "min", "max", "minmax",
       "clamp", "make_pair", "make_tuple", "make_optional", "make_unique",
-      "make_shared", "any_cast", "get", "get_if", "holds_alternative", "visit", "to_string",
-      "stoi", "stol", "stoll", "stoul", "stoull", "stof", "stod", "stold",
-      "getline", "size", "ssize", "empty", "begin", "end", "cbegin", "cend",
-      "rbegin", "rend", "hash", "gcd", "lcm", "midpoint", "cmp_less",
+      "make_shared", "any_cast", "get", "get_if", "holds_alternative", "visit",
+      "to_string", "stoi", "stol", "stoll", "stoul", "stoull", "stof", "stod",
+      "stold", "getline", "size", "ssize", "empty", "begin", "end", "cbegin",
+      "cend", "rbegin", "rend", "hash", "gcd", "lcm", "midpoint", "cmp_less",
       "cmp_equal", "in_range",
       // RTTI-checked: an empty shared_ptr on a mismatch, keeps const. Not
       // static_, const_ or reinterpret_pointer_cast.
@@ -2123,12 +2151,11 @@ static bool isAllowedLibraryFunctionName(StringRef N) {
       "find_if_not", "count", "count_if", "any_of", "all_of", "none_of",
       "for_each", "transform", "copy", "copy_if", "fill", "generate", "reverse",
       // swaps two elements through iterators the library bounds-checks
-      "iter_swap",
-      "rotate", "unique", "remove", "remove_if", "replace", "replace_if",
-      "accumulate", "reduce", "iota", "min_element", "max_element",
-      "minmax_element", "lower_bound", "upper_bound", "equal_range",
-      "binary_search", "is_sorted", "erase", "erase_if", "equal", "mismatch",
-      "contains", "fold_left",
+      "iter_swap", "rotate", "unique", "remove", "remove_if", "replace",
+      "replace_if", "accumulate", "reduce", "iota", "min_element",
+      "max_element", "minmax_element", "lower_bound", "upper_bound",
+      "equal_range", "binary_search", "is_sorted", "erase", "erase_if", "equal",
+      "mismatch", "contains", "fold_left",
       // one whole range: read it, or permute it in place
       "adjacent_find", "is_sorted_until", "is_partitioned", "partition_point",
       "partition", "stable_partition",
@@ -2143,17 +2170,19 @@ static bool isAllowedLibraryFunctionName(StringRef N) {
       "atan2", "sinh", "cosh", "tanh", "hypot", "floor", "ceil", "round",
       "lround", "llround", "trunc", "fmod", "remainder", "fmin", "fmax",
       "copysign", "nextafter", "nexttoward", "fma", "ldexp", "isnan", "isinf",
-      "isfinite", "signbit", "isalpha", "isdigit",
-      "isalnum", "isspace", "isupper", "islower", "isxdigit", "ispunct",
-      "isprint", "iscntrl", "toupper", "tolower",
+      "isfinite", "signbit", "isalpha", "isdigit", "isalnum", "isspace",
+      "isupper", "islower", "isxdigit", "ispunct", "isprint", "iscntrl",
+      "toupper", "tolower",
       // <complex>: values in, values out. Not polar: it is undefined for a
       // negative or NaN radius.
       "conj", "arg", "norm", "proj",
       // <bit> on unsigned integers, defined for every value. Not bit_ceil
-      // (undefined when the result does not fit) or bit_cast (it can make an
-      // invalid bool, enum or pointer).
+      // (undefined when the result does not fit).
       "has_single_bit", "popcount", "countl_zero", "countr_zero", "countl_one",
       "countr_one", "bit_width", "bit_floor", "rotl", "rotr",
+      // Only between types every bit pattern of which is a value (checked
+      // separately): not bool, an enum or a pointer.
+      "bit_cast",
       // <span>: read-only bytes of plain elements (checked separately). Not
       // as_writable_bytes.
       "as_bytes",
@@ -2165,8 +2194,8 @@ static bool isAllowedLibraryFunctionName(StringRef N) {
       // std::error_code&)
       "exists", "is_directory", "is_regular_file", "file_size",
       "create_directory", "create_directories", "remove_all", "rename",
-      "temp_directory_path", "copy_file", "is_empty", "absolute",
-      "status", "symlink_status", "is_symlink", "last_write_time", "read_symlink",
+      "temp_directory_path", "copy_file", "is_empty", "absolute", "status",
+      "symlink_status", "is_symlink", "last_write_time", "read_symlink",
       "canonical", "weakly_canonical", "relative",
       // only as an if condition variable (checked separately)
       "getenv",
@@ -2516,7 +2545,9 @@ public:
     return true;
   }
   bool VisitCXXReinterpretCastExpr(CXXReinterpretCastExpr *E) {
-    ban(S, E->getBeginLoc(), "reinterpret_cast", "use std::bit_cast on values");
+    ban(S, E->getBeginLoc(), "reinterpret_cast",
+        "use std::bit_cast between integers (not bool), std::byte, float, "
+        "double and arrays of those");
     return true;
   }
   bool VisitCXXConstCastExpr(CXXConstCastExpr *E) {
@@ -4617,12 +4648,15 @@ public:
           "it creates or ends objects in raw memory; use a container or a "
           "smart pointer");
     if (inStd(FD) && FD->getIdentifier() && FD->getName() == "bit_cast" &&
-        (containsAnyPointer(FD->getReturnType()) ||
+        (!isEveryBitPatternType(FD->getReturnType()) ||
          llvm::any_of(Args, [](const Expr *A) {
-           return containsAnyPointer(A->getType());
+           return !isEveryBitPatternType(A->getType());
          })))
-      ban(S, Loc, "std::bit_cast to or from a type with pointers",
-          "bit cast only plain data");
+      ban(S, Loc,
+          "std::bit_cast to or from a type other than integers, std::byte, "
+          "float, double or arrays of them",
+          "bool, enums and pointers have bit patterns that are not values, "
+          "and other types may have padding");
     // std::as_bytes reads the elements' bytes: every byte must be part of the
     // value (no padding, which is indeterminate) and the value must not be a
     // pointer. Not as_writable_bytes: it could write an invalid bool, enum or
