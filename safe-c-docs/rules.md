@@ -1,22 +1,16 @@
-# The rules
+# Safe C rules
 
-> This page is about Safe C, for C. Safe C++ needs no annotations: see the [Safe C++ guide](safe-cxx.md).
+> This page is for C. For C++ see the [Safe C++ guide](safe-cxx.md).
 
-**No new features since 2026-11-25.** The language below changes only to close a hole, and many have been closed since (const `argv`, types files, banned library calls, `alloc_size`). Everything else waits in
-[later.md](later.md) until a real program needs it.
+This page says what Safe C accepts. Some of the lists below are generated from the compiler's source, so they always
+match it.
 
-This is the one place that says what Safe C accepts. It has two kinds of content: the
-rules in words (edit them here, together with the compiler), and lists generated from the
-compiler's source, which cannot drift from it.
+The "Lean" column names the proof in [safe-c-lean](../safe-c-lean/) that covers a rule. A dash means no proof covers it
+yet. The proofs are about a model of the rule, not Clang's code.
 
-**How to read "Lean":** the model that covers the rule, in
-[safe-c-lean](../safe-c-lean/). A dash means no model covers it. The models are small,
-separate, and leave a lot out; nothing proves that Clang implements them.
-
-Code outside these rules is in `__unsafe`, in a header marked legacy, in a system header,
-or in a directory passed with `-isystem`. All of that is trusted, and so is a [types file](types.md), a header marked `#pragma clang safe_c types`: its
-redeclarations of library functions and restatements of library structs are believed as their contracts. Nowhere else
-are they.
+Some code is trusted instead of checked: `__unsafe` blocks and functions, headers marked legacy, system headers,
+directories passed with `-isystem`, and [types files](types.md) (headers marked `#pragma clang safe_c types`), whose
+declarations are taken as the library's contract.
 
 `__unsafe` marks a block or a function:
 

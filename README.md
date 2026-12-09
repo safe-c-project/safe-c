@@ -428,26 +428,21 @@ Found one? [Report it with the memory safety bug template](https://github.com/sa
 
 ## Docs
 
-Both:
-
-- [Status](safe-c-docs/status.md): what is usable today, why we need people to try it, checking without building, and which annotations other compilers also understand
-- [Building](safe-c-docs/building.md): the release packages, Homebrew, building from source, and what each flag turns on
-- Playground (C and C++): [safe-c-project.github.io](https://safe-c-project.github.io/)
-
 Safe C:
 
-- [Overview](safe-c-docs/overview.md): what the code looks like, results on real CVEs and NIST's Juliet suite, the standard
-  library, how to adopt it, and the limits
-- [Rules](safe-c-docs/rules.md), [annotations](safe-c-docs/annotations.md), [library types](safe-c-docs/types.md),
-  [adoption](safe-c-docs/adoption.md), [examples](safe-c-docs/examples.md)
-- [FFmpeg demo](safe-c-notes/demos/ffmpeg): a video thumbnailer against stock, unmodified FFmpeg, and six common FFmpeg
-  mistakes it stops (five at compile time, one at run time)
+- [Rules](safe-c-docs/rules.md): what Safe C accepts and refuses
+- [Annotations](safe-c-docs/annotations.md): `_Owned`, `_View`, `__counted_by`, `_Nullable` and the rest, and what each one means
+- [Library functions](safe-c-docs/library.md): which libc calls are refused and what to use instead
+- [Library types](safe-c-docs/types.md): telling the compiler who frees what in a library you don't control
+- [Adopting Safe C](safe-c-docs/adoption.md)
 
 Safe C++:
 
-- [Safe C++ guide](safe-c-docs/safe-cxx.md): the model, what is refused and what to write instead, and how to report a memory safety bug
-- [Safe C++ and Circle](https://github.com/safe-c-project/p3390-vs-fsafe-cxx): each addition in Sean Baxter's Safe C++ proposal, what `-fsafe-cxx`
-  does instead, and every example from his work run under both
-- Ports: [json11](clang/utils/safe-cxx/ports/json11), [argparse](clang/utils/safe-cxx/ports/argparse)
+- [Safe C++ guide](safe-c-docs/safe-cxx.md): what is refused and what to write instead
+- [Adopting Safe C++](safe-c-docs/adoption-cxx.md)
+
+Both:
+
+- [Building](safe-c-docs/building.md): release packages, Homebrew, building from source, and what each flag turns on
 
 Apache License v2.0 with LLVM Exceptions, like LLVM.

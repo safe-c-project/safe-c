@@ -1,6 +1,6 @@
 # Overview
 
-> This page is about Safe C, for C. Safe C++ needs no annotations: see the [Safe C++ guide](safe-cxx.md).
+> This page is for C. For C++ see the [Safe C++ guide](safe-cxx.md).
 
 The long version of the README: what the code looks like, the results, the standard library, how to adopt it, and the limits.
 

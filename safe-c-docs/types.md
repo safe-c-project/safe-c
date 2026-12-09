@@ -1,6 +1,6 @@
 # Library types
 
-> This page is about Safe C, for C. Safe C++ needs no annotations: see the [Safe C++ guide](safe-cxx.md).
+> This page is for C. For C++ see the [Safe C++ guide](safe-cxx.md).
 
 A C library's header says what its functions take and return, but not who frees what or how much memory a pointer
 reaches. Safe C needs both, so out of the box it rejects most calls into a library it knows nothing about. A **types
