@@ -3794,7 +3794,10 @@ public:
       return true;
     // A scalar field has no inside for a write to invalidate.
     if (const auto *F = dyn_cast<FieldDecl>(ME->getMemberDecl());
-        F && F->getType()->isScalarType())
+        F &&
+        (F->getType()->isScalarType() ||
+         // Read only, as (*p).f may be.
+         (!Shared && !F->getType()->isReferenceType() && usedOnlyAsConst(ME))))
       return true;
     if (Shared)
       checkSharedAccess(Written, ME->getBeginLoc(), OC->getArg(0));
@@ -4265,7 +4268,10 @@ public:
   void checkErasedStore(const FunctionDecl *FD, ArrayRef<const Expr *> Args) {
     const auto *MD = dyn_cast<CXXMethodDecl>(FD);
     StringRef R = MD ? stdRecordName(MD->getParent()) : StringRef();
-    if (R != "function" && R != "any")
+    // A call passes its arguments to what the function already holds; it
+    // stores none of them.
+    if ((R != "function" && R != "any") ||
+        MD->getOverloadedOperator() == OO_Call)
       return;
     SourceLocation Loc =
         Args.empty() ? FD->getLocation() : Args[0]->getBeginLoc();
