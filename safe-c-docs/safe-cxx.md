@@ -18,7 +18,7 @@ Safe C++ needs libc++: its bounds checks are libc++'s hardening, which libstdc++
 includes another standard library is refused. `safec++` uses libc++ (the macOS default; bundled in the Linux packages);
 with plain `clang++ -fsafe-cxx`, add `-stdlib=libc++`.
 
-For x64 Windows, use the `safecxx-windows-x64` artifact from the **Safe C++ Windows** workflow.
+For x64 Windows, download `safe-cxx-windows-x64.zip` from the [release page](https://github.com/safe-c-project/safe-c/releases).
 Extract it, then run `bin\safec++.cmd foo.cpp` from an x64 Visual Studio developer shell
 with the Windows SDK installed. This package checks code only (`-fsyntax-only`) against the included
 libc++ headers; it does not build programs. A program built afterwards with MSVC and its standard library gets the
