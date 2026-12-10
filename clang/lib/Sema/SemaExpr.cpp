@@ -7297,8 +7297,15 @@ bool Sema::GatherArgumentsForCall(SourceLocation CallLoc, FunctionDecl *FDecl,
       // but the bounds type can be implicit in -fbounds-safety, which is the
       // target of this (normal C is way more lax with type errors)
       if (getLangOpts().BoundsSafety && Arg->containsErrors() &&
-          !isa<DeclRefExpr>(Arg->IgnoreParenCasts()))
+          !isa<DeclRefExpr>(Arg->IgnoreParenCasts())) {
+        // Still record the argument, as a prvalue: skipping it shifted every
+        // later argument down one slot, and left an lvalue where constant
+        // evaluation (run by warnings on the enclosing expression) expects a
+        // value, which hit an assertion in ExprConstant.
+        ExprResult Conv = DefaultFunctionArrayLvalueConversion(Arg);
+        AllArgs.push_back(Conv.isUsable() ? Conv.get() : Arg);
         continue;
+      }
       /*TO_UPSTREAM(BoundsSafety) OFF*/
 
       if (RequireCompleteType(Arg->getBeginLoc(), ProtoArgType,
