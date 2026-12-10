@@ -391,6 +391,12 @@ P3390 extends C++ with new types and syntax: a borrow reference `T^`, lifetime p
 standard library. `-fsafe-cxx` adds no syntax: it accepts the part of today's C++ it can prove safe, and rejects the
 rest. [Every P3390 example, compared](https://github.com/safe-c-project/p3390-vs-fsafe-cxx).
 
+### How is this different from Carbon?
+[Carbon](https://github.com/carbon-language/carbon-lang) is a new language from Google meant to replace C++, with
+two-way interop so a codebase can move over one file at a time. Memory safety is planned for Carbon, checked at compile
+time the way Rust does it, but the design isn't finished and Carbon says it isn't ready for use yet. Safe C and Safe C++
+keep your code in C and C++, and the checks work today.
+
 ### Isn't `std::sort(first, last)` impossible to check?
 In [Why Safety Profiles Failed](https://www.circle-lang.org/draft-profiles.html), Sean Baxter argues there's no realistic static
 analysis that can check a call to `std::sort`: both iterators must come from the same container, be in order, and not
