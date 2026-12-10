@@ -1,4 +1,4 @@
-// expect: raw pointer passed to unchecked library function 'basic_string_view'; only a str
+// expect: raw pointer passed to unchecked library function 'basic_string_view'; pass the literal as std::string_view
 // A constexpr string_view whose length overruns its literal.
 #include <string_view>
 #include <cstdio>

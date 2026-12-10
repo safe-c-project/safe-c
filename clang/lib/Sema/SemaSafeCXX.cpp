@@ -1801,6 +1801,7 @@ static bool isAllowedStmt(Stmt::StmtClass C) {
   case Stmt::StringLiteralClass:
   case Stmt::CXXBoolLiteralExprClass:
   case Stmt::CXXNullPtrLiteralExprClass:
+  case Stmt::GNUNullExprClass:
   case Stmt::UserDefinedLiteralClass:
   case Stmt::PredefinedExprClass:
   case Stmt::ParenExprClass:
@@ -1979,6 +1980,7 @@ static bool isAllowedStdType(StringRef N) {
                                           "overflow_error",
                                           "underflow_error",
                                           "bad_alloc",
+                                          "bad_weak_ptr",
                                           "bad_variant_access",
                                           "bad_optional_access",
                                           "bad_cast",
@@ -2138,7 +2140,8 @@ static bool isAllowedLibraryFunctionName(StringRef N) {
       "to_string", "stoi", "stol", "stoll", "stoul", "stoull", "stof", "stod",
       "stold", "getline", "size", "ssize", "empty", "begin", "end", "cbegin",
       "cend", "rbegin", "rend", "hash", "gcd", "lcm", "midpoint", "cmp_less",
-      "cmp_equal", "in_range",
+      "cmp_equal", "cmp_not_equal", "cmp_greater", "cmp_less_equal",
+      "cmp_greater_equal", "in_range", "to_integer",
       // RTTI-checked: an empty shared_ptr on a mismatch, keeps const. Not
       // static_, const_ or reinterpret_pointer_cast.
       "dynamic_pointer_cast",
@@ -4536,8 +4539,15 @@ public:
           if ((T->isPointerType() && !T->isFunctionPointerType()) ||
               T->isArrayType())
             ban(S, Args[I]->getBeginLoc(),
-                ("a raw pointer handed to std::" + R.str()).c_str(),
-                !isa<StringLiteral>(Args[I]->IgnoreParenImpCasts())
+                R.starts_with("__")
+                    ? "a raw pointer or C array handed to a std library call"
+                    : ("a raw pointer handed to std::" + R.str()).c_str(),
+                !(T->isArrayType() ? S.Context.getAsArrayType(T)
+                                         ->getElementType()
+                                   : T->getPointeeType())
+                        ->isAnyCharacterType()
+                    ? "use std::array or std::span"
+                : !isa<StringLiteral>(Args[I]->IgnoreParenImpCasts())
                     ? "only std::string, std::string_view and streams take "
                       "a C string; copy it into a std::string"
                 : R.contains("map") || R.contains("set")
