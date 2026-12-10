@@ -281,53 +281,45 @@ More in [Adopting Safe C](safe-c-docs/adoption.md) (the four levels a file goes 
 
 ## Performance
 
-Safe C and Safe C++ are mostly compile-time checks, which cost nothing at run time. The only run-time cost is bounds
-checks the compiler cannot prove away (libc++'s hardening, in C++), and traps on a few kinds of undefined behavior.
+Most of the checks happen at compile time and add nothing to the binary. The only run-time cost is bounds checks the
+compiler can't prove away, plus traps for a few kinds of undefined behavior.
 
 <p align="center">
   <a href="safe-c-docs/assets/speed-safety.svg"><img src="safe-c-docs/assets/speed-safety.svg" alt="Memory safety and speed: Python, TypeScript, Java, Go and Fil-C are memory safe but 1.5 to 100 times slower than C; Rust is safe at 1 to 1.2 times; Safe C++ is safe at 1 to 1.08 times and Safe C at 1 to 1.5 times, measured on the ports; C and C++ run at C speed unchecked." width="900"></a>
 </p>
 
-**Run time.**
+**Run time**
 
-- **Everything but bounds: zero.** Ownership, borrows, use after free, double free, null and data races are checked
-  at compile time and emit no code.
-- **Bounds the compiler proves: zero.** A check proven in range is removed. Checks that stay but are cheap or off the
-  hot path cost little: puff 1.00x, json11 0.97x, zlib inflate 0.96x to 0.99x with every access checked.
-- **Bounds it cannot prove: it varies.** A check left in a hot loop costs the most. Measured so far: 0.92x to 0.67x of
-  plain C's speed (up to 1.5x slower), with stb_image and parson the worst. A hot function can opt out with
-  `__unsafe _No_bounds_checks`, which puts it on the audit list: lz4 goes from 0.58x to 1.02x with two such loops.
+| Code | Overhead |
+|---|---|
+| Check only (`-fsyntax-only` in CI, ship your normal build) | 0% |
+| puff | 0% |
+| lz4 | 0% with two inner loops in `__unsafe`, 30% to 72% fully checked |
+| zlib inflate | 1% to 4% |
+| json11 (C++) | 3% |
+| zstd decoder | 9% |
+| zlib deflate | 25% to 30% |
+| stb_image | 49%, or 23% with its 7 hottest functions in `__unsafe` |
+| parson | about 49% |
 
-| Code | Speed | Notes |
+**Compile time**
+
+| | Build (`-O2`) | Check only |
 |---|---|---|
-| zlib inflate | 0.96x to 0.99x | every access checked |
-| puff (zlib's reference inflate) | 1.00x | |
-| lz4 | 1.00x compress, 1.02x decompress | two audited inner loops in `__unsafe`; fully checked, 0.77x and 0.58x |
-| zstd decoder | 0.92x | port paused until it is within 3% |
-| zlib deflate | 0.77x to 0.80x | the match search, checked |
-| stb_image | 0.67x | 0.81x with its 7 hottest functions marked `__unsafe _No_bounds_checks` |
-| parson | about 0.67x parsing | |
-| json11 (C++) | 0.97x | parse and print a 4.7 MB file; checks are libc++'s hardening |
+| Safe C | +30% to +110% | tens of ms per file |
+| Safe C++ | +8% to +10% | +3% to +6% |
 
-**Compile time.** Building with Safe C takes 1.3x to 2.1x as long for C: the ownership checker works on a second
-form of each function (ClangIR), and the bounds checks give the optimizer more code. As a checker only, it adds tens of
-milliseconds per file. Safe C++ adds 3% to 10%, since its checks run on the syntax tree Clang already has.
+Same code, same compiler, with and without the flag, on macOS arm64 (2026-12-02, mean of 5 runs). How each port got
+there is in its `PORT.md` in [safe-c-notes/ports](safe-c-notes/ports).
 
-| File | Build (`-O2`) | Check only (`-fsyntax-only`) |
-|---|---|---|
-| cJSON | 2.1x (142 to 304 ms) | 2.5x (30 to 73 ms) |
-| parson | 2.1x (205 to 421 ms) | 2.5x (31 to 76 ms) |
-| stb_image | 1.5x (0.78 to 1.16 s) | 3.8x (39 to 149 ms) |
-| zlib inflate | 1.8x (167 to 295 ms) | 1.5x (25 to 37 ms) |
-| zlib deflate | 1.9x (154 to 291 ms) | 1.5x (27 to 42 ms) |
-| lz4 | 1.3x (540 to 697 ms) | 1.6x (26 to 40 ms) |
-| json11 (C++) | 1.08x (0.77 to 0.83 s) | 1.03x (0.44 to 0.46 s) |
-| argparse (C++) | 1.10x (1.85 to 2.04 s) | 1.06x (0.66 to 0.70 s) |
+### Compared to ASan
 
-zlib and lz4 are ported with ownership off, so their compile times leave out the ownership checker. Every number compares the
-same code built by the same compiler with and without `-fsafe-c` (or `-fsafe-cxx`), on macOS arm64. Measured
-2026-12-02, mean of 5 runs, with a release build of the compiler that has assertions on. Run-time numbers and how each
-port got there: each port's `PORT.md` in [safe-c-notes/ports](safe-c-notes/ports).
+ASan finds a memory bug at run time, and only if a test actually runs the code path with the bug. It makes the program
+about 2x slower and uses a lot more memory, so it's for testing, not for what you ship. It also doesn't catch data
+races (that's TSan, which can't run in the same build).
+
+Safe C and Safe C++ reject use after free, double free, null and data races at compile time, on every path, whether
+or not a test covers it. The bounds checks stay in the build you ship. ASan is still useful for the `__unsafe` parts.
 
 ## Evidence
 
