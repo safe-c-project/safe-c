@@ -1245,7 +1245,7 @@ static bool recordCallOperators(const CXXRecordDecl *RD, bool &Any,
     if (const auto *FTD = dyn_cast<FunctionTemplateDecl>(D))
       FD = FTD->getTemplatedDecl();
     if (const auto *USD = dyn_cast<UsingShadowDecl>(D))
-      FD = dyn_cast<FunctionDecl>(USD->getTargetDecl()->getAsFunction());
+      FD = USD->getTargetDecl()->getAsFunction();
     if (!FD || FD->getOverloadedOperator() != OO_Call)
       continue;
     Any = true;
