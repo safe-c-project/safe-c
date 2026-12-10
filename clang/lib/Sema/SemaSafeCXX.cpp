@@ -1813,6 +1813,8 @@ static bool isAllowedStmt(Stmt::StmtClass C) {
   case Stmt::UnaryExprOrTypeTraitExprClass:
   case Stmt::TypeTraitExprClass:
   case Stmt::CXXNoexceptExprClass:
+  case Stmt::ConceptSpecializationExprClass:
+  case Stmt::RequiresExprClass:
   // Calls, members, objects.
   case Stmt::CallExprClass:
   case Stmt::CXXMemberCallExprClass:
@@ -2162,17 +2164,19 @@ static bool isAllowedLibraryFunctionName(StringRef N) {
       // read their input, write only through the output iterator
       "rotate_copy", "reverse_copy", "remove_copy", "remove_copy_if",
       "replace_copy", "replace_copy_if", "unique_copy", "merge", "set_union",
-      "set_intersection", "set_difference", "lexicographical_compare",
-      "includes", "shuffle",
+      "set_intersection", "set_difference", "set_symmetric_difference",
+      "lexicographical_compare", "includes", "shuffle",
       // <cmath>, <cstdlib>, <cctype>
       "abs", "labs", "llabs", "fabs", "sqrt", "cbrt", "pow", "exp", "exp2",
       "log", "log2", "log10", "sin", "cos", "tan", "asin", "acos", "atan",
       "atan2", "sinh", "cosh", "tanh", "hypot", "floor", "ceil", "round",
       "lround", "llround", "trunc", "fmod", "remainder", "fmin", "fmax",
       "copysign", "nextafter", "nexttoward", "fma", "ldexp", "isnan", "isinf",
-      "isfinite", "signbit", "isalpha", "isdigit", "isalnum", "isspace",
-      "isupper", "islower", "isxdigit", "ispunct", "isprint", "iscntrl",
-      "toupper", "tolower",
+      "isfinite", "signbit", "isnormal", "fpclassify", "isgreater",
+      "isgreaterequal", "isless", "islessequal", "islessgreater", "isunordered",
+      "nearbyint", "rint", "scalbn", "scalbln", "lerp", "isalpha", "isdigit",
+      "isalnum", "isspace", "isupper", "islower", "isxdigit", "ispunct",
+      "isprint", "iscntrl", "toupper", "tolower",
       // <complex>: values in, values out. Not polar: it is undefined for a
       // negative or NaN radius.
       "conj", "arg", "norm", "proj",
@@ -2196,7 +2200,7 @@ static bool isAllowedLibraryFunctionName(StringRef N) {
       "create_directory", "create_directories", "remove_all", "rename",
       "temp_directory_path", "copy_file", "is_empty", "absolute", "status",
       "symlink_status", "is_symlink", "last_write_time", "read_symlink",
-      "canonical", "weakly_canonical", "relative",
+      "canonical", "weakly_canonical", "relative", "proximate",
       // only as an if condition variable (checked separately)
       "getenv",
       // POSIX sockets and file descriptors: a descriptor is a number, and a
@@ -2213,7 +2217,8 @@ static bool isAllowedLibraryFunctionName(StringRef N) {
       // the deref the errno macro writes (checkFixedFormCall)
       "__error", "__errno_location",
       // std::error_code's categories; message() goes through strerror_r
-      "generic_category", "system_category",
+      "generic_category", "system_category", "make_error_code",
+      "make_error_condition",
       // what htons and friends expand to (Darwin, glibc)
       "__builtin_constant_p", "_OSSwapInt16", "_OSSwapInt32", "__bswap_16",
       "__bswap_32", "__builtin_bswap16", "__builtin_bswap32",
@@ -2223,6 +2228,8 @@ static bool isAllowedLibraryFunctionName(StringRef N) {
       "_Exit",
       // exceptions
       "current_exception", "rethrow_exception", "uncaught_exceptions",
+      // a borrow stored in the exception is refused (checkArgsRest)
+      "make_exception_ptr", "throw_with_nested", "rethrow_if_nested",
       // what assert expands to
       "__builtin_expect", "__assert_rtn", "__assert_fail", "__assert",
       // read a compile-time flag only
@@ -2397,6 +2404,27 @@ public:
       if (isSuppressed(A))
         return true;
     return RecursiveASTVisitor::TraverseAttributedStmt(AS);
+  }
+
+  // An unevaluated operand runs nothing, so what it names is not checked
+  // (std::declval<T&>().x in decltype, sizeof or noexcept). A lambda in one
+  // is still checked as its own function. sizeof of a variably modified type
+  // evaluates its operand.
+  bool TraverseUnaryExprOrTypeTraitExpr(UnaryExprOrTypeTraitExpr *E) {
+    if (E->getTypeOfArgument()->isVariablyModifiedType())
+      return RecursiveASTVisitor::TraverseUnaryExprOrTypeTraitExpr(E);
+    return WalkUpFromUnaryExprOrTypeTraitExpr(E);
+  }
+  bool TraverseCXXNoexceptExpr(CXXNoexceptExpr *E) {
+    return WalkUpFromCXXNoexceptExpr(E);
+  }
+  bool TraverseDecltypeTypeLoc(DecltypeTypeLoc, bool) { return true; }
+  bool TraverseTypeOfExprTypeLoc(TypeOfExprTypeLoc, bool) { return true; }
+  bool TraverseConceptSpecializationExpr(ConceptSpecializationExpr *E) {
+    return WalkUpFromConceptSpecializationExpr(E);
+  }
+  bool TraverseRequiresExpr(RequiresExpr *E) {
+    return WalkUpFromRequiresExpr(E);
   }
 
   bool VisitStmt(Stmt *St) {

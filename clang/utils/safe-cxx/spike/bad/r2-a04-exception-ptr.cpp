@@ -1,4 +1,4 @@
-// expect: 'make_exception_ptr' is not allowed in Safe C++
+// expect: storing a reference, pointer, view or iterator in an exception
 #include <exception>
 #include <string>
 #include <string_view>
