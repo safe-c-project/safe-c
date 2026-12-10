@@ -171,6 +171,12 @@ static bool markFunctionCold(Function &F, bool UpdateEntryCount = false) {
     F.addFnAttr(Attribute::Cold);
     Changed = true;
   }
+  // A function split out of a hot one inherits its attributes, and the
+  // verifier rejects hot and cold together.
+  if (F.hasFnAttribute(Attribute::Hot)) {
+    F.removeFnAttr(Attribute::Hot);
+    Changed = true;
+  }
   if (!F.hasMinSize()) {
     F.addFnAttr(Attribute::MinSize);
     Changed = true;
