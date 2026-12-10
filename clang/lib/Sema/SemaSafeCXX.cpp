@@ -2163,7 +2163,8 @@ static bool isAllowedLibraryFunctionName(StringRef N) {
       "mismatch", "contains", "fold_left",
       // one whole range: read it, or permute it in place
       "adjacent_find", "is_sorted_until", "is_partitioned", "partition_point",
-      "partition", "stable_partition",
+      "partition", "stable_partition", "find_end", "find_first_of",
+      "is_permutation", "make_heap", "is_heap",
       // read their input, write only through the output iterator
       "rotate_copy", "reverse_copy", "remove_copy", "remove_copy_if",
       "replace_copy", "replace_copy_if", "unique_copy", "merge", "set_union",
@@ -4217,6 +4218,25 @@ public:
     // function in a checked file.
     if (lifetimes::isSafeCXXUnsafeDecl(FD))
       return true;
+    // std::ranges algorithms are objects (libc++: std::ranges::__sort with
+    // an operator()); the algorithm's name decides. This comes before the
+    // operator rule below, or every unlisted one (ranges::destroy) passes.
+    if (const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+        MD && MD->getOverloadedOperator() == OO_Call)
+      for (const DeclContext *DC = MD->getParent()->getParent(); DC;
+           DC = DC->getParent())
+        if (const auto *NS = dyn_cast<NamespaceDecl>(DC);
+            NS && NS->getIdentifier() && NS->getName() == "ranges" &&
+            inStd(NS)) {
+          StringRef Alg = calledName(MD);
+          // The iterator moves: their own rules check the iterator variable
+          // and the bound (ranges::advance(it, bound), ranges::next(it, n,
+          // bound)).
+          return !Alg.empty() &&
+                 (isAllowedLibraryFunctionName(Alg) ||
+                  llvm::is_contained({"advance", "next", "prev", "distance"},
+                                     Alg));
+        }
     if (FD->isOverloadedOperator() || isa<CXXConversionDecl>(FD))
       return true;
     // "abc"sv, "abc"s, 10ms: a value built from a literal. Called by name,
@@ -4240,17 +4260,6 @@ public:
         return isa<CXXConstructorDecl, CXXDestructorDecl>(MD) ||
                (MD->getIdentifier() &&
                 (MD->getName() == "classic" || MD->getName() == "name"));
-      // std::ranges algorithms are objects (libc++: std::ranges::__sort with
-      // an operator()); the algorithm's name decides.
-      if (MD->getOverloadedOperator() == OO_Call)
-        for (const DeclContext *DC = MD->getParent()->getParent(); DC;
-             DC = DC->getParent())
-          if (const auto *NS = dyn_cast<NamespaceDecl>(DC);
-              NS && NS->getIdentifier() && NS->getName() == "ranges" &&
-              inStd(NS)) {
-            StringRef Alg = calledName(MD);
-            return !Alg.empty() && isAllowedLibraryFunctionName(Alg);
-          }
       return N.empty() || isAllowedStdType(N);
     }
     if (isOwnerLibraryFunction(FD))
@@ -4688,7 +4697,14 @@ public:
             "(or safe::guarded<T>)");
         return;
       }
-      ban(S, Loc, ("'" + FD->getNameAsString() + "'").c_str(),
+      // std::ranges::destroy is an object with an operator(): name the
+      // algorithm, not the operator.
+      std::string Name = FD->getNameAsString();
+      if (const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+          MD && MD->getOverloadedOperator() == OO_Call &&
+          !calledName(MD).empty())
+        Name = calledName(MD).str();
+      ban(S, Loc, ("'" + Name + "'").c_str(),
           "it is not on the Safe C++ library list; use a listed "
           "alternative, or call it from a file that is not Safe C++");
       return;

@@ -1,4 +1,4 @@
-// expect: a view built from an iterator and a count or end
+// expect: 'counted' is not allowed in Safe C++
 #include <cstdio>
 #include <ranges>
 #include <string>

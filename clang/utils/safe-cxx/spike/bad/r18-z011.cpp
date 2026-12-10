@@ -1,4 +1,4 @@
-// expect: a raw pointer from data(), begin() or end()
+// expect: 'data' is not allowed in Safe C++
 #include <cstdio>
 #include <ranges>
 #include <span>
