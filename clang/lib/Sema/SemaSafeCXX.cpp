@@ -5235,8 +5235,10 @@ public:
           StringMember && isa<StringLiteral>(Arg->IgnoreParenImpCasts())
               ? 2
               : HasLength;
+      // The plain name: printing FD gives its template arguments, including
+      // libc++'s SFINAE ones (basic_string<0>).
       S.Diag(Arg->getBeginLoc(), diag::err_safe_cxx_unchecked_pointer_arg)
-          << FD << Hint;
+          << ("'" + FD->getNameAsString() + "'") << Hint;
     }
   }
 
