@@ -10,7 +10,7 @@ const picker = $('examples');
 
 // --- language ------------------------------------------------------------------------------
 
-let lang = 'c';
+let lang = 'cpp';
 const FIRST_EXAMPLE = { c: 'move.c', cpp: 'vector_ref.cpp' };
 const TITLES = {
   c: { safe: 'Safe C', plain: 'plain C (same code)' },
@@ -281,9 +281,9 @@ window.addEventListener('hashchange', async () => {
     picker.value = '';
     setCode(shared.code);
   } else {
-    setLang('c');
-    picker.value = FIRST_EXAMPLE.c;
-    await loadExample(FIRST_EXAMPLE.c);
+    setLang('cpp');
+    picker.value = FIRST_EXAMPLE.cpp;
+    await loadExample(FIRST_EXAMPLE.cpp);
   }
   try {
     await loadCompiler();
