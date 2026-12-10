@@ -397,6 +397,17 @@ two-way interop so a codebase can move over one file at a time. Memory safety is
 time the way Rust does it, but the design isn't finished and Carbon says it isn't ready for use yet. Safe C and Safe C++
 keep your code in C and C++, and the checks work today.
 
+### How much of a port is new annotations?
+In C++, very little: the ports are mostly rewritten into standard C++ the checker accepts (spans, indexes,
+`unique_ptr`, `string_view`). In re2, leveldb and yaml-cpp, lifetime annotations are about 1% of the added lines,
+and about 2% are `__unsafe` (trusted) code.
+
+In C, more, because C has no type that carries a length. Bounds annotations (`__counted_by`) are 1% of the added
+lines in littlefs, 12% to 13% in lz4 and sqlite, and 34% in zstd, which is mostly buffers. Ownership, borrow and null
+annotations are 1% to 3%, and `__unsafe` is 2% to 4%. The rest is ordinary C that any compiler builds.
+
+These are grep counts over each port's diff from upstream, not counts by hand.
+
 ### Isn't `std::sort(first, last)` impossible to check?
 In [Why Safety Profiles Failed](https://www.circle-lang.org/draft-profiles.html), Sean Baxter argues there's no realistic static
 analysis that can check a call to `std::sort`: both iterators must come from the same container, be in order, and not
