@@ -15,12 +15,11 @@
   html, body { margin: 0; background: var(--bg); color: var(--text);
     font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
   a { color: var(--link); }
-  header { padding: 16px 16px 8px; max-width: 1400px; margin: 0 auto; }
-  h1 { margin: 0 0 4px; font-size: 22px; }
-  header p { margin: 4px 0; color: var(--dim); }
-  .install { font-family: var(--mono); font-size: 12.5px; background: var(--panel);
-    border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; display: block;
-    overflow-x: auto; white-space: nowrap; color: var(--text); margin-top: 8px; }
+  header { padding: 14px 16px 10px; max-width: 1400px; margin: 0 auto; display: flex; align-items: center;
+    gap: 16px; flex-wrap: wrap; }
+  /* The title is for screen readers and the tab; the switch says what the page is. */
+  header h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  header .home { margin-left: auto; color: var(--dim); }
   main { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 8px 16px 16px;
     max-width: 1400px; margin: 0 auto; }
   @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
@@ -32,7 +31,9 @@
   /* C / C++ switch: the chosen language is filled solid, the other is plain. */
   .langs { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
   .langs button { border: 0; border-radius: 0; background: var(--panel); color: var(--dim); font-weight: 600;
-    padding: 5px 14px; }
+    padding: 8px 18px; font-size: 15px; display: inline-flex; align-items: center; gap: 8px; }
+  .langs img { width: 26px; height: 26px; }
+  .langs button[aria-pressed="false"] img { filter: grayscale(1); opacity: .6; }
   .langs button + button { border-left: 1px solid var(--border); }
   .langs button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
   .cmd { margin: 0; padding: 6px 10px; border-bottom: 1px solid var(--border); font: 11.5px/1.45 var(--mono);
@@ -101,19 +102,15 @@
 <body>
 <header>
   <h1>Safe C and Safe C++ playground</h1>
-  <p>C and C++ with memory safety guarantees as strong as Rust. The compiler runs in your browser.</p>
-  <p><a href="https://github.com/safe-c-project/safe-c">README, docs and source</a> ·
-    <a href="https://github.com/safe-c-project/safe-c/issues/new?template=hole.md">report a hole</a>.
-    Install Safe C on your machine:</p>
-  <code class="install">brew install safe-c-project/tap/safe-c</code>
+  <span class="langs" role="group" aria-label="Language">
+    <button type="button" data-lang-button="cpp" aria-pressed="true"><img src="logo-cxx.svg" alt="">Safe C++</button>
+    <button type="button" data-lang-button="c" aria-pressed="false"><img src="logo-c.svg" alt="">Safe C</button>
+  </span>
+  <a class="home" href="https://github.com/safe-c-project/safe-c">Safe C on GitHub</a>
 </header>
 <main>
   <section>
     <div class="toolbar">
-      <span class="langs" role="group" aria-label="Language">
-        <button type="button" data-lang-button="c" aria-pressed="false">C</button>
-        <button type="button" data-lang-button="cpp" aria-pressed="true">C++</button>
-      </span>
       <select id="examples" aria-label="Example">
         <option data-lang="c" value="move.c">use after move</option>
         <option data-lang="c" value="vec.c">pointer into a growing vector</option>
