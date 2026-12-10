@@ -54,7 +54,7 @@ without changing our shipping builds."*<br>
 
 ## Motivation
 
-C and C++ are not memory safe languages. Lack of safety is increasingly not an option in an AI-driven software development world. Thus, we should make every effort possible to eliminate security vulnerabilities in deterministic, cheap, straightforward ways. The Safe C++ proposal [captures this well](https://safecpp.org/draft.html#the-call-for-memory-safety).
+C and C++ are not memory safe languages. Lack of safety is increasingly not an option in an AI-driven software development world. Thus, we should make every effort possible to eliminate security vulnerabilities in deterministic, cheap, straightforward ways. Sean Baxter's Safe C++ proposal (P3390, a separate project from this one, no longer being developed) [captures this well](https://safecpp.org/draft.html#the-call-for-memory-safety).
 
 - **Add safety without rewriting in Rust.** C/C++ libraries may be extremely large, entrenched, or risky to port to a different language. Evolve it gradually to a safe form without changing the language. 
 - **Prepare for a Rust rewrite.** A side-effect of updating your code to conform to safecc/safec++ is that it expresses more about memory, and makes porting to Rust more mechanical and less risky.
@@ -240,7 +240,8 @@ Fil-C fits a large program you want to run safely without touching it. Safe C fi
 
 - **Safe C++** (Sean Baxter, [P3390](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2024/p3390r0.html),
   [safecpp.org](https://safecpp.org/), implemented in [Circle](https://www.circle-lang.org/)) came first and owns the
-  name. It makes C++ safe by adding to it: borrows (`T^`), lifetime parameters, relocation, `choice`/`match` and a new
+  name. It is a separate project, and no longer being developed: in 2025 the committee's safety group voted to
+  prioritize Profiles, and Baxter [stopped work on it](https://www.theregister.com/2025/09/16/safe_c_proposal_ditched/). It makes C++ safe by adding to it: borrows (`T^`), lifetime parameters, relocation, `choice`/`match` and a new
   standard library. `-fsafe-cxx` goes the other way: plain C++ only, rejecting what it cannot check.
   [Addition by addition](https://github.com/safe-c-project/p3390-vs-fsafe-cxx).
 - **Profiles** (Stroustrup, Sutter) keep all of C++ and warn where they can. `-fsafe-cxx` keeps a subset and
