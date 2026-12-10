@@ -11207,9 +11207,11 @@ def err_safe_cxx_use_after_move : Error<
   "'%0' is used after it was moved from; assign it a new value first">;
 def note_safe_cxx_moved_here : Note<"moved from here">;
 def err_safe_cxx_unchecked_pointer_arg : Error<
-  "raw pointer passed to unchecked library function %0; only a string literal "
-  "or a std::string's c_str() can be passed%select{|, and not with a length; "
-  "a byte buffer goes as x.data(), x.size() of one variable x}1">;
+  "raw pointer passed to unchecked library function %0; %select{only a string "
+  "literal or a std::string's c_str() can be passed|only a string literal or a "
+  "std::string's c_str() can be passed, and not with a length; a byte buffer "
+  "goes as x.data(), x.size() of one variable x, with no cast|pass the literal "
+  "as std::string_view(\"...\")}1">;
 def err_safe_cxx_posix_pointer_arg : Error<
   "raw pointer passed to %0 is not allowed in Safe C++; use %1 from <%2> "
   "instead">;

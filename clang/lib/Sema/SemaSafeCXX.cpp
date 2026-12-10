@@ -4537,8 +4537,14 @@ public:
               T->isArrayType())
             ban(S, Args[I]->getBeginLoc(),
                 ("a raw pointer handed to std::" + R.str()).c_str(),
-                "only std::string, std::string_view and streams take a C "
-                "string; copy it into a std::string");
+                !isa<StringLiteral>(Args[I]->IgnoreParenImpCasts())
+                    ? "only std::string, std::string_view and streams take "
+                      "a C string; copy it into a std::string"
+                : R.contains("map") || R.contains("set")
+                    ? "wrap the literal: std::string(\"key\"), or "
+                      "std::string_view(\"key\") for a map or set with "
+                      "std::less<>"
+                    : "wrap the literal: std::string(\"...\")");
         }
     }
     // A path reads a char array up to its terminator, whatever its bound.
@@ -5193,8 +5199,18 @@ public:
             << FD << R->first << R->second;
         continue;
       }
+      // A std::string or string_view member takes a string_view wherever it
+      // takes a literal, so name that rather than the buffer rule.
+      const auto *SM = dyn_cast<CXXMethodDecl>(FD);
+      bool StringMember =
+          SM && inStd(FD) && SM->getParent()->getIdentifier() &&
+          SM->getParent()->getName().starts_with("basic_string");
+      unsigned Hint =
+          StringMember && isa<StringLiteral>(Arg->IgnoreParenImpCasts())
+              ? 2
+              : HasLength;
       S.Diag(Arg->getBeginLoc(), diag::err_safe_cxx_unchecked_pointer_arg)
-          << FD << HasLength;
+          << FD << Hint;
     }
   }
 
@@ -8249,7 +8265,8 @@ void clang::SafeCXXCheckVar(Sema &S, const VarDecl *VD) {
       ban(S, VD->getLocation(),
           "a static or global that holds a reference, pointer, view or "
           "iterator",
-          "keep an owning value, or make it constexpr from a literal");
+          "keep an owning value, or make it constexpr from a literal where "
+          "it is declared (static constexpr std::string_view k = \"...\")");
     // Statics are destroyed in an order nobody checks; user code run then
     // can read one that is already gone.
     if (!isPlainStaticType(VD->getType()))
