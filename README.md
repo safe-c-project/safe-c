@@ -398,15 +398,24 @@ time the way Rust does it, but the design isn't finished and Carbon says it isn'
 keep your code in C and C++, and the checks work today.
 
 ### How much of a port is new annotations?
-In C++, very little: the ports are mostly rewritten into standard C++ the checker accepts (spans, indexes,
-`unique_ptr`, `string_view`). In re2, leveldb and yaml-cpp, lifetime annotations are about 1% of the added lines,
-and about 2% are `__unsafe` (trusted) code.
+Share of the lines each port added to the library code, from a grep over its diff from upstream (tests left out).
 
-In C, more, because C has no type that carries a length. Bounds annotations (`__counted_by`) are 1% of the added
-lines in littlefs, 12% to 13% in lz4 and sqlite, and 34% in zstd, which is mostly buffers. Ownership, borrow and null
-annotations are 1% to 3%, and `__unsafe` is 2% to 4%. The rest is ordinary C that any compiler builds.
+**C++:** mostly rewritten into standard C++ the checker accepts (spans, indexes, `unique_ptr`, `string_view`).
 
-These are grep counts over each port's diff from upstream, not counts by hand.
+| Port | Lines added | Lifetime annotations | `_Nullable` | `__unsafe` (trusted) | Plain C++ |
+|---|---|---|---|---|---|
+| re2 | 6,486 | 0.6% | <0.1% | 1.6% | 98% |
+| leveldb | 3,123 | 1.2% | 0% | 3.6% | 95% |
+| yaml-cpp | 1,630 | 0.7% | 0.2% | 1.5% | 98% |
+
+**C:** more annotations, because C has no type that carries a length, so buffers get bounds annotations.
+
+| Port | Lines added | Bounds (`__counted_by`) | Ownership (`_Owned`, `_Take`) | Borrow and null | `__unsafe` (trusted) | Plain C |
+|---|---|---|---|---|---|---|
+| littlefs | 1,283 | 1.2% | 1.7% | 0.7% | 1.7% | 95% |
+| lz4 | 3,166 | 11.7% | 1.0% | 0.2% | 3.2% | 84% |
+| sqlite | 10,477 | 12.7% | 0.5% | 1.2% | 3.6% | 82% |
+| zstd | 1,475 | 34.0% | 0.3% | 0.3% | 2.2% | 63% |
 
 ### Isn't `std::sort(first, last)` impossible to check?
 In [Why Safety Profiles Failed](https://www.circle-lang.org/draft-profiles.html), Sean Baxter argues there's no realistic static
