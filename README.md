@@ -398,24 +398,24 @@ time the way Rust does it, but the design isn't finished and Carbon says it isn'
 keep your code in C and C++, and the checks work today.
 
 ### How much of a port is new annotations?
-Most of what a port adds is plain C or C++ that the compiler verifies as safe: no annotations, no trusted code. Shares of the lines each port added to the library code, from a grep over its diff from upstream (tests left out).
+Most of what a port adds is plain C or C++ that the compiler verifies as safe: no annotations, no trusted code. "Upstream lines" is the size of the library files the port changed, before the port; the shares are of the lines the port added to them, from a grep over its diff from upstream (tests left out).
 
 **C++:** mostly rewritten into standard C++ the checker accepts (spans, indexes, `unique_ptr`, `string_view`).
 
-| Port | Lines added | Plain C++, verified safe | Lifetime annotations | `_Nullable` | `__unsafe` (trusted) |
-|---|---|---|---|---|---|
-| re2 | 6,486 | **98%** | 0.6% | <0.1% | 1.6% |
-| leveldb | 3,123 | **95%** | 1.2% | 0% | 3.6% |
-| yaml-cpp | 1,630 | **98%** | 0.7% | 0.2% | 1.5% |
+| Port | Upstream lines | Lines added | Plain C++, verified safe | Lifetime annotations | `_Nullable` | `__unsafe` (trusted) |
+|---|---|---|---|---|---|---|
+| re2 | 24,471 | 6,486 | **98%** | 0.6% | <0.1% | 1.6% |
+| leveldb | 6,913 | 3,123 | **95%** | 1.2% | 0% | 3.6% |
+| yaml-cpp | 6,749 | 1,630 | **98%** | 0.7% | 0.2% | 1.5% |
 
 **C:** more annotations, because C has no type that carries a length, so buffers get bounds annotations.
 
-| Port | Lines added | Plain C, verified safe | Bounds (`__counted_by`) | Ownership (`_Owned`, `_Take`) | Borrow and null | `__unsafe` (trusted) |
-|---|---|---|---|---|---|---|
-| littlefs | 1,283 | **95%** | 1.2% | 1.7% | 0.7% | 1.7% |
-| lz4 | 3,166 | **84%** | 11.7% | 1.0% | 0.2% | 3.2% |
-| sqlite | 10,477 | **82%** | 12.7% | 0.5% | 1.2% | 3.6% |
-| zstd | 1,475 | **63%** | 34.0% | 0.3% | 0.3% | 2.2% |
+| Port | Upstream lines | Lines added | Plain C, verified safe | Bounds (`__counted_by`) | Ownership (`_Owned`, `_Take`) | Borrow and null | `__unsafe` (trusted) |
+|---|---|---|---|---|---|---|---|
+| littlefs | 6,550 | 1,283 | **95%** | 1.2% | 1.7% | 0.7% | 1.7% |
+| lz4 | 18,304 | 3,166 | **84%** | 11.7% | 1.0% | 0.2% | 3.2% |
+| sqlite | 171,327 | 10,477 | **82%** | 12.7% | 0.5% | 1.2% | 3.6% |
+| zstd | 19,834 | 1,475 | **63%** | 34.0% | 0.3% | 0.3% | 2.2% |
 
 ### Isn't `std::sort(first, last)` impossible to check?
 In [Why Safety Profiles Failed](https://www.circle-lang.org/draft-profiles.html), Sean Baxter argues there's no realistic static
