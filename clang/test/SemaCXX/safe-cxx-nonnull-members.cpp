@@ -191,3 +191,9 @@ std::unique_ptr<T> _Nonnull makeT(bool c, std::unique_ptr<T> q) {
     return std::make_unique<T>();
   return q; // expected-error {{returning a value that may be null from a function declared to return _Nonnull is not allowed in Safe C++; return std::make_unique(...) or a pointer checked non-null first}}
 }
+
+// The hint names the variable being dereferenced.
+int hintName() {
+  std::unique_ptr<int> q;
+  return *q; // expected-error {{dereferencing 'q', which may be null here is not allowed in Safe C++; check it first (if (q)), or give it a value}}
+}
