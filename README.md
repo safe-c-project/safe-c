@@ -28,7 +28,7 @@ without changing our shipping builds."*<br>
 [Martin Webrant](https://github.com/safe-c-project/safe-c/issues/79#issuecomment-7514944132), running `safec++` on his team's C++ codebase
 
 *"safecc uncovered 3 bugs after few hours annotating my code."*<br>
-[Zabrane](https://github.com/safe-c-project/safe-c/issues/69#issuecomment-7457656270), running `safecc` on his C code
+[Zabrane](https://github.com/safe-c-project/safe-c/issues/69#issuecomment-7457656270), running `safecc` on their C code
 
 ## Table of contents
 
