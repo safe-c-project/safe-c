@@ -5574,15 +5574,20 @@ class NullChecker {
           else if ((OC->getOperator() == OO_Star ||
                     OC->getOperator() == OO_Arrow) &&
                    St[*I] && Report && Reported.insert(Vars[*I]).second)
-            ban(S, OC->getBeginLoc(),
-                ("dereferencing '" + Vars[*I]->getName().str() +
-                 (isExpected(Vars[*I]) ? "', which may hold an error here"
-                                       : "', which may be null here"))
-                    .c_str(),
-                isExpected(Vars[*I])
-                    ? "check it first (if (e)), or use e.value(), which "
-                      "throws on an error"
-                    : "check it first (if (p)), or give it a value");
+        {
+          std::string N = Vars[*I]->getName().str();
+          std::string Hint =
+              isExpected(Vars[*I])
+                  ? "check it first (if (" + N + ")), or use " + N +
+                        ".value(), which throws on an error"
+                  : "check it first (if (" + N + ")), or give it a value";
+          ban(S, OC->getBeginLoc(),
+              ("dereferencing '" + N +
+               (isExpected(Vars[*I]) ? "', which may hold an error here"
+                                     : "', which may be null here"))
+                  .c_str(),
+              Hint.c_str());
+        }
         }
       // A callee taking std::unique_ptr<T> _Nullable & may empty it.
       if (isa<CallExpr, CXXConstructExpr>(St0)) {
@@ -6494,7 +6499,7 @@ class SmartMemberChecker {
         error(Loc,
               "dereferencing _Nullable parameter '" + P->getName() +
                   "' without checking it",
-              "check it first (if (p))");
+              ("check it first (if (" + P->getName() + "))").str());
       return;
     case NullableField:
       error(Loc,
@@ -6764,7 +6769,7 @@ class SmartMemberChecker {
               "passing a smart pointer that may be null to non-null reference "
               "parameter '" +
                   P->getName() + "'",
-              "check it first (if (p)) or assign " + smartMaker(A->getType()) +
+              "check it first or assign " + smartMaker(A->getType()) +
                   "(...); a parameter that may be empty is declared " +
                   "std::" + stdRecordName(A->getType()).str() +
                   "<T> _Nullable &");
