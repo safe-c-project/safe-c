@@ -1318,7 +1318,7 @@ const Expr *ignoreParensAndImpCasts(const Expr *E) {
                          IgnoreImplicitCastsSingleStep);
 }
 
-static bool inStdNamespace(const Decl *D) {
+bool isInStd(const Decl *D) {
   for (const DeclContext *DC = D->getDeclContext(); DC; DC = DC->getParent())
     if (DC->isStdNamespace())
       return true;
@@ -1330,7 +1330,7 @@ StringRef getLibraryCallName(const FunctionDecl *FD) {
     return FD->getName();
   const auto *MD = dyn_cast<CXXMethodDecl>(FD);
   if (!MD || MD->getOverloadedOperator() != OO_Call ||
-      !inStdNamespace(MD->getParent()))
+      !isInStd(MD->getParent()))
     return {};
   // The standard names the object (std::ranges::sort), not its class. Each
   // library names the class after the object (libc++ __sort or __sort::__fn,
@@ -1383,7 +1383,7 @@ bool isLibraryIteratorType(QualType T) {
     return false;
   // The standard's iterator classes are named ...iterator; so is every
   // library's own iterator class in std (vector's, map's, list's).
-  if (inStdNamespace(RD) && RD->getName().contains("iter"))
+  if (isInStd(RD) && RD->getName().contains("iter"))
     return true;
   // A container's iterator may live outside std (libstdc++ declares
   // vector<T>::iterator as __gnu_cxx::__normal_iterator<T *, vector<T>>):
@@ -1396,7 +1396,7 @@ bool isLibraryIteratorType(QualType T) {
     if (A.getKind() != TemplateArgument::Type)
       continue;
     const auto *C = A.getAsType()->getAsCXXRecordDecl();
-    if (!C || !C->hasDefinition() || !inStdNamespace(C))
+    if (!C || !C->hasDefinition() || !isInStd(C))
       continue;
     for (StringRef M : {"iterator", "const_iterator"})
       for (const NamedDecl *ND : C->lookup(&Idents.get(M)))
@@ -1452,7 +1452,7 @@ static bool isProjectionParam(const TemplateTypeParmDecl *TP) {
     return false;
   const auto *RD = A.getAsType()->getAsCXXRecordDecl();
   return RD && RD->getIdentifier() && RD->getName() == "identity" &&
-         inStdNamespace(RD);
+         isInStd(RD);
 }
 
 // For a ranges algorithm's `sentinel_for<I> S`, the index of I.
@@ -1483,7 +1483,7 @@ sentinelIteratorIndex(const TemplateTypeParmDecl *TP) {
 static void markStringPositions(const CXXMethodDecl *MD,
                                 llvm::MutableArrayRef<LibraryParam> Roles) {
   const CXXRecordDecl *RD = MD->getParent();
-  if (!RD->getIdentifier() || !inStdNamespace(RD) ||
+  if (!RD->getIdentifier() || !isInStd(RD) ||
       (RD->getName() != "basic_string" && RD->getName() != "basic_string_view"))
     return;
   unsigned N = MD->getNumParams();
@@ -1579,7 +1579,7 @@ static int outputIteratorCount(StringRef Name) {
 llvm::SmallVector<LibraryParam, 8>
 getLibraryParamRoles(const FunctionDecl *FD) {
   llvm::SmallVector<LibraryParam, 8> Roles(FD->getNumParams());
-  if (!inStdNamespace(FD))
+  if (!isInStd(FD))
     return Roles;
   const auto *MD = dyn_cast<CXXMethodDecl>(FD);
   if (MD)
@@ -1695,7 +1695,7 @@ static const VarDecl *containerCallBase(const Expr *E, StringRef Method) {
 
 bool isInPlaceTransform(const FunctionDecl *FD,
                         ArrayRef<const Expr *> ParamArgs) {
-  if (!inStdNamespace(FD) || getLibraryCallName(FD) != "transform")
+  if (!isInStd(FD) || getLibraryCallName(FD) != "transform")
     return false;
   llvm::SmallVector<LibraryParam, 8> Roles = getLibraryParamRoles(FD);
   int Out = -1;
@@ -1724,7 +1724,7 @@ bool isInPlaceTransform(const FunctionDecl *FD,
   // Elements are assigned in place; the container's own begin() and end()
   // bound the loop, so a container whose iterators the library knows.
   const auto *RD = X->getType().getNonReferenceType()->getAsCXXRecordDecl();
-  if (!RD || !inStdNamespace(RD) || !RD->getIdentifier() ||
+  if (!RD || !isInStd(RD) || !RD->getIdentifier() ||
       !llvm::is_contained({"basic_string", "vector", "array", "deque"},
                           RD->getName()))
     return false;
