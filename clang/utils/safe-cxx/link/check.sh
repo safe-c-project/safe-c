@@ -16,7 +16,11 @@ for d in "$H"/*/; do
   done
   if [ $ok = 0 ]; then verdict="does not compile: $(grep -m1 error: "$t/e" | cut -c1-100)"
   elif ! "$C" ${S:+-isysroot "$S"} "$t"/*.o -o "$t/a" 2>"$t/l"; then
-    grep -q "__safecxx_defined_without_safe_cxx_or_differently" "$t/l" && verdict=linkfail || verdict="link error: $(head -1 "$t/l")"
+    # Every undefined symbol must be a marker: a symbol nobody defines also leaves its marker undefined,
+    # and that is a broken test program, not a caught mismatch.
+    M=__safecxx_defined_without_safe_cxx_or_differently
+    grep -q $M "$t/l" && ! grep -E '^  "|undefined (symbol|reference)' "$t/l" | grep -qv $M &&
+      verdict=linkfail || verdict="link error: $(grep -E '^  "|undefined (symbol|reference)' "$t/l" | grep -v $M | head -1)"
   else
     "$t/a" >/dev/null 2>&1; rc=$?
     case $rc in 0) verdict=ran ;; 132|133) verdict=trapped ;; *) verdict="exit $rc" ;; esac

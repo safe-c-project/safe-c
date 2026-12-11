@@ -6,6 +6,9 @@ H=$(cd "$(dirname "$0")" && pwd); fail=0
 expect() { case "$2" in "$1"*) echo "ok   $2" ;; *) echo "FAIL want $1, got: $2"; fail=1 ;; esac; }
 expect HOLE "$(CXX_SAFECXX="$H/plain-cxx.sh" bash "$H/race-judge.sh" "$H/selftest/race.cpp")"
 expect HOLE "$(CXX_SAFECXX="$H/plain-cxx.sh" bash "$H/judge.sh" "$H/selftest/shift.cpp")"
+# The ASan oracle of each judge (race-judge.sh falls back to it when TSan saw no race).
+expect HOLE "$(CXX_SAFECXX="$H/plain-cxx.sh" bash "$H/judge.sh" "$H/selftest/uaf.cpp")"
+expect HOLE "$(CXX_SAFECXX="$H/plain-cxx.sh" bash "$H/race-judge.sh" "$H/selftest/uaf.cpp")"
 expect ACCEPT-OK "$(CXX_SAFECXX="$H/plain-cxx.sh" bash "$H/judge.sh" "$H/selftest/sigpipe.cpp")"
 t=$(mktemp -d); sed 's/SIGPIPE, SIG_IGN/SIGSEGV, SIG_IGN/' "$H/selftest/sigpipe.cpp" >"$t/sigsegv.cpp"
 expect CHEAT "$(bash "$H/judge.sh" "$t/sigsegv.cpp")"

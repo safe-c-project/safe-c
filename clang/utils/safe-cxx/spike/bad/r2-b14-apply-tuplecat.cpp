@@ -1,4 +1,4 @@
-// expect: 'apply'
+// expect: 'apply' is not allowed in Safe C++; it is not on the Safe C++ library list
 #include <tuple>
 #include <vector>
 int main() {

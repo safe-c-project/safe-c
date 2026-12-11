@@ -1,4 +1,4 @@
-// expect: 'exit'
+// expect: 'exit' is not allowed in Safe C++; it is not on the Safe C++ library list
 #include <thread>
 #include <cstdlib>
 #include <cstdio>

@@ -10,8 +10,9 @@ LOG=$(mktemp -d); fails=0
 
 # name | command. Each command's last line of output is shown; its exit status decides pass or fail.
 GATES=(
-  # Every Safe C / Safe C++ test at any depth (CIR/CodeGen, SemaCXX, Headers too), not one level of safe-c-*.
-  "lit|$B/bin/llvm-lit -s \$(find clang/test -path '*/Inputs' -prune -o -type f \\( -name 'safe-c-*' -o -name 'safe-cxx-*' -o -name 'safec.*' \\) -print | grep -v '/LifetimeSafety/\\|/BoundsSafety/') clang/test/Sema/LifetimeSafety clang/test/BoundsSafety"
+  # Every Safe C / Safe C++ test at any depth (CIR/CodeGen, SemaCXX, Headers, APINotes too), by name or by
+  # the flag on its RUN line; lit-tests.sh fails when it finds fewer than exist today.
+  "lit|T=\$(bash clang/utils/safe-c/lit-tests.sh) && $B/bin/llvm-lit -s \$T clang/test/Sema/LifetimeSafety clang/test/BoundsSafety"
   "headers|cmp clang/lib/Headers/safec.h safe-c-std/safec.h && echo 'safec.h: both copies identical' && bun clang/utils/safe-c/libc/apinotes-sync.ts"
   "libc|bash clang/utils/safe-c/libc/check.sh"
   "misuse|bash safe-c-std/misuse/check.sh"
@@ -45,6 +46,11 @@ GATES=(
 )
 
 want=" $* "
+# A misspelled gate name would run nothing and exit 0.
+for w in "$@"; do
+  known=0; for g in "${GATES[@]}"; do [ "${g%%|*}" = "$w" ] && known=1; done
+  [ $known = 1 ] || { echo "no gate named '$w'"; exit 2; }
+done
 # The gates that run on Linux so far (the others call xcrun, libgmalloc or the macOS SDK).
 LINUX_GATES="linux"
 printf '%-8s %-6s %6s  %s\n' gate result secs "last line"
