@@ -44,7 +44,7 @@ A language change (a new annotation, a rule that accepts more code) starts as an
 | `clang/lib/Headers/safec.h` | The annotations (`_Owned`, `_Nullable`, ...); `safe-c-std/safec.h` is a copy for other compilers and must stay identical |
 | `safe-c-std/` | Safe library headers (`text.h`, `vec.h`, `json.h`, ...), programs written with them, misuse tests |
 | `safe-c-lean/` | Lean 4 model of the rules and its soundness theorem (`SafeC/`; Safe C++ in `SafeCxx/`) |
-| `clang/lib/Sema/SemaSafeCXX.cpp` | Safe C++: banned constructs, null, use after move, threads; lifetimes come from Clang's lifetime analysis (`clang/lib/Analysis/LifetimeSafety`) |
+| `clang/lib/Sema/SemaSafeCXX.cpp` | Safe C++: banned constructs, null, threads (use after move is in `SemaSafeCXXMove.cpp`); lifetimes come from Clang's lifetime analysis (`clang/lib/Analysis/LifetimeSafety`) |
 | `clang/utils/safe-cxx/` | Safe C++ gate (`spike/`: `bad/`, `good/`, `trap/` programs) and ports |
 | `clang/test/*/safe-c-*` | lit tests, one per rule |
 | `clang/utils/safe-c/` | The gates: corpus, holes, CVE replay, libc check, docs check; `ref-flags` is the ASan build every hole judge compares against |

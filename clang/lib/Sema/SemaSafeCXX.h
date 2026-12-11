@@ -43,6 +43,7 @@ void SafeCXXCheckStdLib(Sema &S);
 void SafeCXXCheckContractRedecls(Sema &S);
 /// Bans and the use-after-move check for one function body.
 void SafeCXXCheckFunction(Sema &S, const Decl *D, AnalysisDeclContext &AC);
+void SafeCXXCheckUseAfterMove(Sema &S, AnalysisDeclContext &AC);
 /// Unions, raw pointer, reference, view and mutable fields.
 void SafeCXXCheckRecord(Sema &S, const CXXRecordDecl *RD);
 // A copy or move defaulted outside its class, which the record check cannot
