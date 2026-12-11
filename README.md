@@ -239,6 +239,23 @@ You can run them in CI and keep building with your existing compiler.
 
 Fil-C fits a large program you want to run safely without touching it. Safe C fits code you maintain.
 
+### Compared to P3390 (Sean Baxter's Safe C++)
+
+[P3390](https://safecpp.org/draft.html), Sean Baxter's Safe C++ proposal, implemented in his Circle compiler, adds a
+new dialect to C++. `-fsafe-cxx` takes the other route: it restricts C++ and changes no meaning.
+
+| | P3390 (Circle) | `-fsafe-cxx` |
+|---|---|---|
+| Approach | extends C++ with new types and semantics | checks a subset of the C++ you already write (any standard from C++11 to C++23), rejects the rest |
+| Borrows | new reference type `T^`, exclusive when mutable | plain `T&`, plus invalidation, overlap and thread rules |
+| Lifetimes | lifetime parameters in the syntax | elided or inferred; attributes only where needed:<br>• `[[clang::lifetimebound]]` on a parameter: the result borrows from this argument<br>• `[[clang::lifetimes(return = x)]]` on a function: the result borrows from `x` only<br>• `[[gsl::Owner]]` on a class (the whole type, not a field): it is a container like `std::vector`. A reference or iterator you get from it points into it, and a non-const call on it ends those<br>• `[[gsl::Pointer]]` on a class: it is a handle like `std::string_view`. A variable of this type is checked like a `T&` into whatever it was made from<br>• `[[clang::lifetime_params(a, b)]]` on a view class: names the lifetimes of what it borrows<br>• `[[clang::lifetime(a)]]` on a field: which of those lifetimes this field borrows with |
+| Unsafe code | mark each function `safe`; `unsafe` blocks and type qualifier | nothing to mark: every function in a `-fsafe-cxx` file is checked; `__unsafe` on a function or block opts out |
+| Also adds | relocation, `choice`/`match`, a new standard library (std2) | no new language features: the standard ones fill these roles (`std::variant` + `std::visit` for choice types, `std::expected` and `std::optional` for results, `std::move` for relocation). A few small `safe::` headers add what std lacks (`safe::join` for scoped threads, `safe::synchronized`) |
+| Meaning of accepted code | new semantics (for example `T^`, no implicit mutation); needs Circle | same as ISO C++: it only refuses programs, so what it accepts builds with any compiler |
+
+Every P3390 example, the claims of [Why Safety Profiles Failed](https://www.circle-lang.org/draft-profiles.html) and the std2 tests, run under both:
+[p3390-vs-fsafe-cxx](https://github.com/safe-c-project/p3390-vs-fsafe-cxx).
+
 ## Related work
 
 - **Safe C++** (Sean Baxter, [P3390](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2024/p3390r0.html),
@@ -389,10 +406,9 @@ the code that isn't converted yet.
 and checked pointers, at a cost in speed and memory. Safe C asks you to annotate (C) or stay inside a subset (C++), and
 in return checks at compile time with no garbage collector. [More](#compared-to-fil-c).
 
-### How is this different from the Safe C++ proposal (P3390)?
-P3390 extends C++ with new types and syntax: a borrow reference `T^`, lifetime parameters, relocation and a new
-standard library. `-fsafe-cxx` adds no syntax: it accepts the part of today's C++ it can prove safe, and rejects the
-rest. [Every P3390 example, compared](https://github.com/safe-c-project/p3390-vs-fsafe-cxx).
+### How is this different from P3390 (Sean Baxter's Safe C++)?
+In short, P3390 adds to the language to achieve safety, while `-fsafe-cxx` restricts the language to achieve
+verifiable safety. See [Compared to P3390](#compared-to-p3390-sean-baxters-safe-c).
 
 ### How is this different from Carbon?
 [Carbon](https://github.com/carbon-language/carbon-lang) is a new language from Google meant to replace C++, with
