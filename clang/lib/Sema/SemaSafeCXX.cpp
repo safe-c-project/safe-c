@@ -180,7 +180,14 @@ static bool callsArgumentSynchronously(const FunctionDecl *FD) {
       "minmax_element", "lower_bound",    "upper_bound",    "equal_range",
       "binary_search",  "adjacent_find",  "unique",         "is_sorted",
       "mismatch",       "equal",          "inner_product",  "transform_reduce",
-      "erase_if",       "is_partitioned", "partition_point"};
+      "erase_if",       "is_partitioned", "partition_point",
+      // On the library list too; each calls the callable only before it
+      // returns and keeps no copy.
+      "find_end", "find_first_of", "is_permutation", "make_heap", "is_heap",
+      "is_sorted_until", "remove_copy_if", "replace_copy_if", "unique_copy",
+      "merge", "set_union", "set_intersection", "set_difference",
+      "set_symmetric_difference", "lexicographical_compare", "includes",
+      "fold_left", "min", "max", "minmax", "clamp", "visit"};
   return Names.contains(Name);
 }
 
