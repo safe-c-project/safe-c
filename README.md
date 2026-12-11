@@ -586,13 +586,26 @@ b += "z";
 // error: 'r' points into 'b', which a later call may move or free before 'r' is used
 ```
 
-Without the annotation, both lines are errors. A struct that stores a view needs one too. Without it the field is refused:
+Without the annotation, both lines are errors.
+
+A class that stores a view is marked `[[gsl::Pointer]]`, and its constructor says what it borrows. The compiler then
+tracks it like a `std::string_view`:
 
 ```cpp
-struct Cursor { std::span<int> s; };
-// error: a field holding a raw pointer, reference or view is not allowed in Safe C++; store an owning type
-//        (std::string, std::vector, std::unique_ptr, std::shared_ptr) or an index
+struct [[gsl::Pointer]] Cursor {
+  std::span<int> s;
+  Cursor(std::vector<int> &v [[clang::lifetimebound]]) : s(v) {}
+  int first() const { return s[0]; }
+};
+
+Cursor c(v);
+v.push_back(1);
+return c.first();
+// error: 'c' points into 'v', which a later call may move or free before 'c' is used
 ```
+
+A struct with several borrows that can die at different times uses `[[clang::lifetime_params]]` to name each one
+(see [Lifetimes](safe-c-docs/adoption-cxx.md#lifetimes)). Without either annotation, the field is refused.
 
 ### How does it work?
 See [How it works](#how-it-works).
