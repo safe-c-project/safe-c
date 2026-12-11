@@ -22,7 +22,10 @@ if [ ! -f "$probe" ]; then
   mkdir -p "$D/debs"
   for e in "${debs[@]}"; do
     sum=${e%% *}; path=${e#* }; f="$D/debs/$(basename "$path")"
-    [ -f "$f" ] || curl -sfL -o "$f" "http://ports.ubuntu.com/ubuntu-ports/pool/$path"
+    # The pool drops a version once a newer one ships; Launchpad keeps every file for good.
+    [ -f "$f" ] || curl -sfL -o "$f" "http://ports.ubuntu.com/ubuntu-ports/pool/$path" ||
+      curl -sfL -o "$f" "https://launchpad.net/ubuntu/+archive/primary/+files/$(basename "$path")" ||
+      { echo "could not download $(basename "$path")" >&2; exit 1; }
     echo "$sum  $f" | shasum -a 256 -c --quiet - >&2
     x=$(mktemp -d)
     (cd "$x" && ar x "$f" && tar xf data.tar.* -C "$D")
