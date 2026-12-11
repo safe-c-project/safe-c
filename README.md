@@ -459,6 +459,23 @@ v[1] = 7;
 Safe C++ uses a narrower rule: a borrow ends at any operation that may free, move or destroy what it points into. Using
 it after that is an error. Everything else is allowed.
 
+The rules, in short:
+
+- A borrow is a reference, pointer, iterator or view. It's tracked by path: a variable, then fields, then elements
+  (`s.v[0]`).
+- Calling a non-const method on an object, or passing it by non-const reference or pointer, ends every borrow into it.
+  A const call ends nothing. A field you didn't pass is untouched: `f(s.w)` leaves `s.v[0]` alone.
+- The compiler decides from the function's declaration, never its body, so this works across files. With no
+  annotation, a returned borrow is assumed to point into every reference argument; `[[clang::lifetimebound]]`
+  narrows that.
+- At a call, an argument can't overlap another argument passed by mutable reference.
+- Using a borrow after it has ended is an error.
+
+This only works if a function can't reach your object some way other than its arguments. So the other ways are closed:
+mutable globals and statics are refused, raw pointer and reference fields are refused (a view class declares its
+lifetimes), an object shared through `std::shared_ptr` can't be changed (use `std::shared_ptr<const T>`), and a
+thread gets only what it owns, or one exclusive borrow each through `safe::join`.
+
 ```cpp
 std::vector<int> v = {1, 2};
 int &r = v[0];
