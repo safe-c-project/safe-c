@@ -1,0 +1,16 @@
+// A small libc++ stand-in for the execution policy test. Found with -isystem,
+// so Safe C++ trusts it like the real library.
+#define _LIBCPP_VERSION 210000
+
+namespace std {
+inline namespace __1 {
+namespace execution {
+struct sequenced_policy {};
+struct parallel_policy {};
+inline constexpr sequenced_policy seq{};
+inline constexpr parallel_policy par{};
+} // namespace execution
+template <class P, class F> void for_each(P &&, int, int, F f) { f(0); }
+template <class F> void for_each(int, int, F f) { f(0); }
+} // namespace __1
+} // namespace std
