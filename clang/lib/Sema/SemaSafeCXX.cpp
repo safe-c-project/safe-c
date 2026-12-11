@@ -8219,7 +8219,9 @@ void clang::SafeCXXCheckRecord(Sema &S, const CXXRecordDecl *RD) {
       ban(S, F->getLocation(),
           "a field holding a raw pointer, reference or view",
           "store an owning type (std::string, std::vector, std::unique_ptr, "
-          "std::shared_ptr) or an index");
+          "std::shared_ptr) or an index, or to keep the borrow, mark the "
+          "class [[gsl::Pointer]] ([[clang::lifetime_params]] for several "
+          "borrows) and give it a constructor taking what it borrows");
   }
   // Brace initialization sets an aggregate's fields from outside the class.
   if (lifetimes::isSafeCXXOwnerClass(RD) && RD->hasDefinition() &&
