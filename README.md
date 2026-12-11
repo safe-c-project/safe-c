@@ -27,6 +27,9 @@ Filip Pizło, creator of Fil-C, on Safe C ([post](https://x.com/filpizlo/status/
 without changing our shipping builds."*<br>
 [Martin Webrant](https://github.com/safe-c-project/safe-c/issues/79#issuecomment-7514944132), running `safec++` on his team's C++ codebase
 
+*"safecc uncovered 3 bugs after few hours annotating my code."*<br>
+[Zabrane](https://github.com/safe-c-project/safe-c/issues/69#issuecomment-7457656270), running `safecc` on his C code
+
 ## Table of contents
 
 - **[Features](#features)**
@@ -630,10 +633,10 @@ Safe C:
 
 Safe C++:
 
-- [Rules](safe-c-docs/safe-cxx.md#what-is-refused-and-what-to-write-instead): what Safe C++ refuses and what to write instead
+- [Rules](safe-c-docs/safe-cxx-rules.md): what Safe C++ refuses and what to write instead
 - [Annotations](safe-c-docs/adoption-cxx.md#lifetimes): `[[gsl::Pointer]]`, `[[clang::lifetimebound]]`, `[[clang::lifetime_params]]`, and what each one means
-- [Library functions](safe-c-docs/safe-cxx.md#support-headers-safe-cxx-std): the `safe::` headers to use where a std or C call is refused
-- [Library types](safe-c-docs/safe-cxx.md#your-own-containers): `[[gsl::Owner]]`, telling the compiler which classes own memory in a library you don't control
+- [Library functions](safe-c-docs/safe-cxx-rules.md#support-headers-safe-cxx-std): the `safe::` headers to use where a std or C call is refused
+- [Library types](safe-c-docs/safe-cxx-rules.md#your-own-containers): `[[gsl::Owner]]`, telling the compiler which classes own memory in a library you don't control
 - [Adopting Safe C++](safe-c-docs/adoption-cxx.md)
 
 Both:
