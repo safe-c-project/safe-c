@@ -44,7 +44,8 @@ for f in "$here"/bad/*.cpp "$here"/good/*.cpp "$here"/trap/*.cpp; do
     bad/*)  want=$(sed -n "s|^// expect: ||p" "$f" | head -1)
             if [ -z "$want" ]; then ok=0; echo "no // expect: line" >"$out/log"
             elif "$CXX" "${flags[@]}" "${extra[@]}" -fsyntax-only "$f" >"$out/log" 2>&1; then ok=0
-            else grep -q "error:" "$out/log" && grep -qF -- "$want" "$out/log" &&
+            # The text must be in an error line: a note, or the source line the compiler echoes, does not count.
+            else grep "error:" "$out/log" | grep -qF -- "$want" &&
                  ! grep -qE "fatal error:|frontend command failed|PLEASE submit" "$out/log" && ok=1 || ok=0; fi ;;
     good/*) if grep -q "^// run:" "$f"; then
               # A program marked "// run: ARGS" must also build and exit 0 ({} is its own path).
