@@ -10,8 +10,9 @@ LOG=$(mktemp -d); fails=0
 
 # name | command. Each command's last line of output is shown; its exit status decides pass or fail.
 GATES=(
-  # Every Safe C / Safe C++ test at any depth (CIR/CodeGen, SemaCXX, Headers too), not one level of safe-c-*.
-  "lit|$B/bin/llvm-lit -s \$(find clang/test -path '*/Inputs' -prune -o -type f \\( -name 'safe-c-*' -o -name 'safe-cxx-*' -o -name 'safec.*' \\) -print | grep -v '/LifetimeSafety/\\|/BoundsSafety/') clang/test/Sema/LifetimeSafety clang/test/BoundsSafety"
+  # Every Safe C / Safe C++ test at any depth (CIR/CodeGen, SemaCXX, Headers, APINotes too), by name or by
+  # the flag on its RUN line; lit-tests.sh fails when it finds fewer than exist today.
+  "lit|T=\$(bash clang/utils/safe-c/lit-tests.sh) && $B/bin/llvm-lit -s \$T clang/test/Sema/LifetimeSafety clang/test/BoundsSafety"
   "headers|cmp clang/lib/Headers/safec.h safe-c-std/safec.h && echo 'safec.h: both copies identical' && bun clang/utils/safe-c/libc/apinotes-sync.ts"
   "libc|bash clang/utils/safe-c/libc/check.sh"
   "misuse|bash safe-c-std/misuse/check.sh"
