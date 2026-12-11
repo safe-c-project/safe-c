@@ -4304,9 +4304,32 @@ public:
           "write for (const auto &e : std::filesystem::directory_iterator(dir))");
   }
 
+  // vector<jthread>::emplace_back(f), make_unique<jthread>(f), safe::join:
+  // the thread is built inside the library, so its arguments are checked
+  // here. Any callee, not only std: a trusted header's template that names
+  // jthread among its template arguments says it builds a thread this way.
+  void checkThreadPackArgs(const FunctionDecl *FD, ArrayRef<const Expr *> Args,
+                           unsigned Shift) {
+    const FunctionDecl *Pattern = FD->getTemplateInstantiationPattern();
+    if (!Pattern || !mentionsJThread(FD) ||
+        llvm::none_of(Pattern->parameters(), [](const ParmVarDecl *P) {
+          return P->isParameterPack();
+        }))
+      return;
+    for (unsigned I = Shift; I < Args.size(); ++I) {
+      QualType T = Args[I]->getType().getNonReferenceType();
+      if (!T->isFunctionType() && !isSendType(T.getUnqualifiedType()))
+        ban(S, Args[I]->getBeginLoc(),
+            "a thread given something it does not own",
+            "capture by value only owned data (move it in); share "
+            "std::shared_ptr<const T>, an atomic or a monitor class");
+    }
+  }
+
   void checkArgs(const FunctionDecl *FD, ArrayRef<const Expr *> Args,
                  unsigned Shift, SourceLocation Loc) {
     checkDirectoryIteratorUse(FD, Args, Loc);
+    checkThreadPackArgs(FD, Args, Shift);
     checkFixedFormCall(FD, Args, Loc);
     if (isInStd(FD))
       checkLibraryPointerArgs(FD, Args, Shift);
@@ -4475,19 +4498,6 @@ public:
         }
     }
     const FunctionDecl *Pattern = FD->getTemplateInstantiationPattern();
-    // vector<jthread>::emplace_back(f), make_unique<jthread>(f): the thread
-    // is built inside the library, so its arguments are checked here.
-    if (Pattern && mentionsJThread(FD) &&
-        llvm::any_of(Pattern->parameters(),
-                     [](const ParmVarDecl *P) { return P->isParameterPack(); }))
-      for (unsigned I = Shift; I < Args.size(); ++I) {
-        QualType T = Args[I]->getType().getNonReferenceType();
-        if (!T->isFunctionType() && !isSendType(T.getUnqualifiedType()))
-          ban(S, Args[I]->getBeginLoc(),
-              "a thread given something it does not own",
-              "capture by value only owned data (move it in); share "
-              "std::shared_ptr<const T>, an atomic or a monitor class");
-      }
     // emplace_back, make_unique, optional(in_place, ...): the library
     // forwards a pack to a constructor the rules here never see, so a pointer
     // and a length, or two iterators, would build from anything.
@@ -5573,21 +5583,20 @@ class NullChecker {
             set(St, *I, classify(OC->getArg(1), St));
           else if ((OC->getOperator() == OO_Star ||
                     OC->getOperator() == OO_Arrow) &&
-                   St[*I] && Report && Reported.insert(Vars[*I]).second)
-        {
-          std::string N = Vars[*I]->getName().str();
-          std::string Hint =
-              isExpected(Vars[*I])
-                  ? "check it first (if (" + N + ")), or use " + N +
-                        ".value(), which throws on an error"
-                  : "check it first (if (" + N + ")), or give it a value";
-          ban(S, OC->getBeginLoc(),
-              ("dereferencing '" + N +
-               (isExpected(Vars[*I]) ? "', which may hold an error here"
-                                     : "', which may be null here"))
-                  .c_str(),
-              Hint.c_str());
-        }
+                   St[*I] && Report && Reported.insert(Vars[*I]).second) {
+            std::string N = Vars[*I]->getName().str();
+            std::string Hint =
+                isExpected(Vars[*I])
+                    ? "check it first (if (" + N + ")), or use " + N +
+                          ".value(), which throws on an error"
+                    : "check it first (if (" + N + ")), or give it a value";
+            ban(S, OC->getBeginLoc(),
+                ("dereferencing '" + N +
+                 (isExpected(Vars[*I]) ? "', which may hold an error here"
+                                       : "', which may be null here"))
+                    .c_str(),
+                Hint.c_str());
+          }
         }
       // A callee taking std::unique_ptr<T> _Nullable & may empty it.
       if (isa<CallExpr, CXXConstructExpr>(St0)) {

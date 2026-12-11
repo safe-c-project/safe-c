@@ -238,6 +238,15 @@ its bounds.
 
 ## Threads
 
+To let threads work on the caller's locals, use `safe::join` (`<safe/join.hpp>`): each thread gets a reference to one
+object, the threads are joined before the call returns, and two threads never get the same object:
+
+```cpp
+std::vector<int> left = ..., right = ...;
+safe::join([](std::vector<int> &v) { std::sort(v.begin(), v.end()); }, left,
+           [](std::vector<int> &v) { std::sort(v.begin(), v.end()); }, right);
+```
+
 Threads are `std::jthread`, which needs libc++ 20 or later (Xcode 16's libc++ has none). A thread receives only what it owns. To share data between threads, use one of these:
 
 - `std::shared_ptr<const T>`.
@@ -295,6 +304,7 @@ every standard. `-fsafe-cxx` accepts `-std=c++17` and later.
 | `<safe/parse.hpp>` | `safe::parse<T>(std::string_view)` for integers and floating point returns `result<T>`; `"12abc"`, `" 1"` and `""` are `invalid_argument`, too big is `result_out_of_range` (compare `error()` with a `std::errc`) | `std::stoi` throws and stops at the first bad character (`"12abc"` is 12); `std::from_chars` takes a pointer range checked code cannot form |
 | `<safe/guarded.hpp>` | `safe::guarded<T>`: a mutex that owns its data (Rust's `Mutex<T>`). `lock()` returns a `safe::guard<T>`; `get()` or `*` on the guard gives the `T &` | A monitor class has to be written per type; this one holds any `T` |
 | `<safe/synchronized.hpp>` | `safe::synchronized<T>`: a reader-writer lock that owns its data (Rust's `RwLock<T>`). `read()` returns a guard giving `const T &`, `write()` one giving `T &` | `std::shared_mutex` is refused: a method could write a field under the reader lock |
+| `<safe/join.hpp>` | `safe::join(f1, a1, f2, a2, ...)`: runs each `f(a)` on its own thread and returns when all are done (Rust's `thread::scope`, rayon's `join`). Each `a` is a named, non-const object that no other argument overlaps, and each function captures only owned data. |
 
 A TCP echo with no descriptor number, pointer or length in it:
 
