@@ -152,6 +152,19 @@ static bool isConditionVariable(const CXXRecordDecl *RD) {
   return N == "condition_variable" || N == "condition_variable_any";
 }
 
+// std::execution::seq, par, par_unseq, unseq: their types live in namespace
+// std::execution (libc++: std::__1::execution).
+static bool isExecutionPolicy(QualType T) {
+  const auto *RD = T.getNonReferenceType()->getAsCXXRecordDecl();
+  if (!RD || !isInStd(RD))
+    return false;
+  for (const DeclContext *DC = RD->getDeclContext(); DC; DC = DC->getParent())
+    if (const auto *NS = dyn_cast<NamespaceDecl>(DC);
+        NS && NS->getIdentifier() && NS->getName() == "execution")
+      return true;
+  return false;
+}
+
 // Library functions that call a by-reference lambda before they return.
 static bool callsArgumentSynchronously(const FunctionDecl *FD) {
   // A wait's predicate runs inside the wait, with the lock held.
@@ -4681,6 +4694,17 @@ public:
     }
     if (!isTrusted(S, FD->getLocation()))
       return;
+    // A parallel algorithm (std::for_each(std::execution::par, ...)) runs its
+    // callable on several threads at once, so a lambda that writes what it
+    // captured races. The thread rules never see these threads.
+    for (const Expr *A : Args)
+      if (isExecutionPolicy(A->getType())) {
+        ban(S, A->getBeginLoc(), "an execution policy",
+            "a parallel algorithm runs the callable on several threads at "
+            "once; drop the policy, or use std::jthread with "
+            "safe::synchronized<T> for the shared state");
+        return;
+      }
     if (!isAllowedLibraryCall(FD)) {
       // A constructor has no identifier: name it by its class.
       const auto *Ctor = dyn_cast<CXXConstructorDecl>(FD);
