@@ -336,6 +336,10 @@ const Expr *ignoreParensAndImpCasts(const Expr *E);
 // Safe C++ reads library calls by what the C++ standard specifies, so that
 // any standard library (libc++, libstdc++, MSVC's) is read the same way.
 
+/// Declared in std or a namespace nested in it (std::ranges, std::__1), unlike
+/// Decl::isInStdNamespace, which looks only at the enclosing namespace.
+bool isInStd(const Decl *D);
+
 /// The name a library function is called by: its own name, or for the call
 /// operator of a std::ranges algorithm or customization point object, the
 /// name of that object (std::ranges::sort).
