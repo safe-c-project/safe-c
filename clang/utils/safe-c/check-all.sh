@@ -46,6 +46,11 @@ GATES=(
 )
 
 want=" $* "
+# A misspelled gate name would run nothing and exit 0.
+for w in "$@"; do
+  known=0; for g in "${GATES[@]}"; do [ "${g%%|*}" = "$w" ] && known=1; done
+  [ $known = 1 ] || { echo "no gate named '$w'"; exit 2; }
+done
 # The gates that run on Linux so far (the others call xcrun, libgmalloc or the macOS SDK).
 LINUX_GATES="linux"
 printf '%-8s %-6s %6s  %s\n' gate result secs "last line"
