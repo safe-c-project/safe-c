@@ -1,3 +1,4 @@
+// expect: a thread given something it does not own
 #include <atomic>
 #include <condition_variable>
 #include <memory>

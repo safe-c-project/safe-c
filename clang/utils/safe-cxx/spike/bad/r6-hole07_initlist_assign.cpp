@@ -1,3 +1,4 @@
+// expect: temporary object does not live long enough
 #include <initializer_list>
 int main() {
   std::initializer_list<int> il;

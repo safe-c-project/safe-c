@@ -1,3 +1,4 @@
+// expect: a destructor that can throw
 #include <cstdio>
 #include <cstdlib>
 #include <deque>

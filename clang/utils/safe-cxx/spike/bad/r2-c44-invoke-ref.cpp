@@ -1,3 +1,4 @@
+// expect: 'invoke' is not allowed in Safe C++; it is not on the Safe C++ library list
 #include <functional>
 #include <vector>
 int f(std::vector<int> &v, const int &x) {

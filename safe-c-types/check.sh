@@ -37,6 +37,6 @@ for f in "$H"/tests/*.c; do
   fi
 done
 # A glob that matches nothing would check nothing.
-[ $n -ge 2 ] || { echo "only $n programs found"; bad=1; }
+[ $n -ge 3 ] || { echo "only $n programs found (zlib alone has 3)"; bad=1; }
 echo "types: $n programs, $skipped skipped"
 exit $bad

@@ -1,3 +1,4 @@
+// expect: stack memory associated with local variable 'e' is returned
 #include <stdexcept>
 #include <string>
 const char *f() {

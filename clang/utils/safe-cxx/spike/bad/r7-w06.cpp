@@ -1,3 +1,4 @@
+// expect: this points into 'a', which a later call may move or free before this is used
 #include <cstdio>
 #include <span>
 #include <string>

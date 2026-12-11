@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 930 1005" width="930" height="1005" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <rect width="930" height="1005" fill="#ffffff"/>
+  <text x="40" y="56" font-size="26" font-weight="700" fill="#1f2328">Safe C compilation flow</text>
+  <text x="40" y="80" font-size="13" fill="#59636e">github.com/safe-c-project/safe-c</text>
+  <text x="40" y="538" font-size="14" font-weight="600" fill="#1f2328">Optional</text><text x="110" y="538" font-size="14" fill="#59636e">check-only mode (<tspan font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">-fsyntax-only</tspan>) stops after step 4 and your own compiler builds the code</text>
+  <path d="M40 596 V586 H236 V596" stroke="#afb8c1" stroke-width="1.5" fill="none"/><text x="138" y="576" font-size="12" font-weight="600" letter-spacing="1.2" text-anchor="middle" fill="#818b98">COMPILE TIME</text>
+  <path d="M258 596 V586 H454 V596" stroke="#afb8c1" stroke-width="1.5" fill="none"/><text x="356" y="576" font-size="12" font-weight="600" letter-spacing="1.2" text-anchor="middle" fill="#818b98">LINK TIME</text>
+  <path d="M476 596 V586 H672 V596" stroke="#afb8c1" stroke-width="1.5" fill="none"/><text x="574" y="576" font-size="12" font-weight="600" letter-spacing="1.2" text-anchor="middle" fill="#818b98">RUN TIME</text>
+  <path d="M258 112 V102 H890 V112" stroke="#2da44e" stroke-width="1.5" fill="none"/><text x="574" y="90" font-size="14" font-weight="600" text-anchor="middle" fill="#1a7f37">the new compile-time safety guarantees occur here</text>
+  <rect x="40" y="136" width="196" height="348" rx="14" fill="#f6f8fa"/>
+  <circle cx="70" cy="170" r="14" fill="#00599C"/><text x="70" y="175" font-size="14" font-weight="700" text-anchor="middle" fill="#ffffff">1</text>
+  <text x="58" y="224" font-size="19" font-weight="700" fill="#1f2328">Parse</text>
+  <text x="58" y="252" font-size="14" fill="#59636e">plain C; the annotations</text>
+  <text x="58" y="271" font-size="14" fill="#59636e">are macros</text>
+  <line x1="58" y1="334" x2="218" y2="334" stroke="#d8dee4"/>
+  <text x="58" y="359" font-size="10.5" font-weight="700" letter-spacing="1" fill="#0969da">UPSTREAM</text>
+  <text x="58" y="376" font-size="13" fill="#1f2328">Clang front end</text>
+  <path d="M242 218 l9 6 l-9 6 z" fill="#afb8c1"/>
+  <rect x="258" y="136" width="196" height="348" rx="14" fill="#f0f8f2"/>
+  <circle cx="288" cy="170" r="14" fill="#00599C"/><text x="288" y="175" font-size="14" font-weight="700" text-anchor="middle" fill="#ffffff">2</text>
+  <text x="276" y="224" font-size="19" font-weight="700" fill="#1f2328">Subset check</text>
+  <text x="276" y="252" font-size="14" fill="#59636e">unsafe library calls and</text>
+  <text x="276" y="271" font-size="14" fill="#59636e">casts that make pointers</text>
+  <text x="276" y="290" font-size="14" fill="#59636e">are refused</text>
+  <line x1="276" y1="334" x2="436" y2="334" stroke="#d8dee4"/>
+  <text x="276" y="359" font-size="10.5" font-weight="700" letter-spacing="1" fill="#1a7f37">NEW</text>
+  <text x="276" y="376" font-size="13" fill="#1f2328">subset rules</text>
+  <path d="M460 218 l9 6 l-9 6 z" fill="#afb8c1"/>
+  <rect x="476" y="136" width="196" height="348" rx="14" fill="#f0f8f2"/>
+  <circle cx="506" cy="170" r="14" fill="#00599C"/><text x="506" y="175" font-size="14" font-weight="700" text-anchor="middle" fill="#ffffff">3</text>
+  <text x="494" y="224" font-size="19" font-weight="700" fill="#1f2328">Ownership check</text>
+  <text x="494" y="252" font-size="14" fill="#59636e">use after free and double</text>
+  <text x="494" y="271" font-size="14" fill="#59636e">free caught by ownership</text>
+  <text x="494" y="290" font-size="14" fill="#59636e">and borrow rules</text>
+  <line x1="494" y1="334" x2="654" y2="334" stroke="#d8dee4"/>
+  <text x="494" y="359" font-size="10.5" font-weight="700" letter-spacing="1" fill="#0969da">UPSTREAM</text>
+  <text x="494" y="376" font-size="13" fill="#1f2328">ClangIR</text>
+  <text x="494" y="413" font-size="10.5" font-weight="700" letter-spacing="1" fill="#1a7f37">NEW</text>
+  <text x="494" y="430" font-size="13" fill="#1f2328">ownership rules</text>
+  <text x="494" y="449" font-size="13" fill="#1f2328">libc semantics</text>
+  <path d="M678 218 l9 6 l-9 6 z" fill="#afb8c1"/>
+  <rect x="694" y="136" width="196" height="348" rx="14" fill="#f0f8f2"/>
+  <circle cx="724" cy="170" r="14" fill="#00599C"/><text x="724" y="175" font-size="14" font-weight="700" text-anchor="middle" fill="#ffffff">4</text>
+  <text x="712" y="224" font-size="19" font-weight="700" fill="#1f2328">Flow checks</text>
+  <text x="712" y="252" font-size="14" fill="#59636e">no null dereference, no</text>
+  <text x="712" y="271" font-size="14" fill="#59636e">read before a write, no</text>
+  <text x="712" y="290" font-size="14" fill="#59636e">shared data used without</text>
+  <text x="712" y="309" font-size="14" fill="#59636e">its lock</text>
+  <line x1="712" y1="334" x2="872" y2="334" stroke="#d8dee4"/>
+  <text x="712" y="359" font-size="10.5" font-weight="700" letter-spacing="1" fill="#0969da">UPSTREAM</text>
+  <text x="712" y="376" font-size="13" fill="#1f2328">thread safety analysis</text>
+  <text x="712" y="413" font-size="10.5" font-weight="700" letter-spacing="1" fill="#1a7f37">NEW</text>
+  <text x="712" y="430" font-size="13" fill="#1f2328">null checks</text>
+  <rect x="40.75" y="620.75" width="194.5" height="343.5" rx="14" fill="#ffffff" stroke="#afb8c1" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <circle cx="70" cy="654" r="14" fill="#00599C"/><text x="70" y="659" font-size="14" font-weight="700" text-anchor="middle" fill="#ffffff">5</text>
+  <text x="58" y="708" font-size="19" font-weight="700" fill="#1f2328">Hardened build</text>
+  <text x="58" y="736" font-size="14" fill="#59636e">bounds checks and UB</text>
+  <text x="58" y="755" font-size="14" fill="#59636e">traps compiled in</text>
+  <line x1="58" y1="780" x2="218" y2="780" stroke="#d8dee4"/>
+  <text x="58" y="805" font-size="10.5" font-weight="700" letter-spacing="1" fill="#6e7781">APPLE CLANG</text>
+  <text x="58" y="822" font-size="13" fill="#1f2328">-fbounds-safety</text>
+  <text x="58" y="859" font-size="10.5" font-weight="700" letter-spacing="1" fill="#0969da">UPSTREAM</text>
+  <text x="58" y="876" font-size="13" fill="#1f2328">UBSan</text>
+  <text x="58" y="913" font-size="10.5" font-weight="700" letter-spacing="1" fill="#1a7f37">NEW</text>
+  <text x="58" y="930" font-size="13" fill="#1f2328">cannot be turned off</text>
+  <path d="M242 702 l9 6 l-9 6 z" fill="#afb8c1"/>
+  <rect x="258.75" y="620.75" width="194.5" height="343.5" rx="14" fill="#ffffff" stroke="#afb8c1" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <circle cx="288" cy="654" r="14" fill="#00599C"/><text x="288" y="659" font-size="14" font-weight="700" text-anchor="middle" fill="#ffffff">6</text>
+  <text x="276" y="708" font-size="19" font-weight="700" fill="#1f2328">Link check</text>
+  <text x="276" y="736" font-size="14" fill="#59636e">files agree on types and</text>
+  <text x="276" y="755" font-size="14" fill="#59636e">contracts</text>
+  <line x1="276" y1="780" x2="436" y2="780" stroke="#d8dee4"/>
+  <text x="276" y="805" font-size="10.5" font-weight="700" letter-spacing="1" fill="#1a7f37">NEW</text>
+  <text x="276" y="822" font-size="13" fill="#1f2328">link markers</text>
+  <path d="M460 702 l9 6 l-9 6 z" fill="#afb8c1"/>
+  <rect x="476.75" y="620.75" width="194.5" height="343.5" rx="14" fill="#ffffff" stroke="#afb8c1" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <circle cx="506" cy="654" r="14" fill="#00599C"/><text x="506" y="659" font-size="14" font-weight="700" text-anchor="middle" fill="#ffffff">7</text>
+  <text x="494" y="708" font-size="19" font-weight="700" fill="#1f2328">Run</text>
+  <text x="494" y="736" font-size="14" fill="#59636e">a failed check stops the</text>
+  <text x="494" y="755" font-size="14" fill="#59636e">program at once</text>
+  <line x1="494" y1="780" x2="654" y2="780" stroke="#d8dee4"/>
+  <text x="494" y="805" font-size="10.5" font-weight="700" letter-spacing="1" fill="#0969da">UPSTREAM</text>
+  <text x="494" y="822" font-size="13" fill="#1f2328">trap, no recovery</text>
+</svg>

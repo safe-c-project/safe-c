@@ -1,3 +1,4 @@
+// expect: a static or global whose destructor may run user code
 #include <string>
 const std::string &name() {
   static const std::string s(100, 'x');

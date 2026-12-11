@@ -1,5 +1,7 @@
 # Library types
 
+> This page is for C. For C++ see the [Safe C++ guide](safe-cxx.md).
+
 A C library's header says what its functions take and return, but not who frees what or how much memory a pointer
 reaches. Safe C needs both, so out of the box it rejects most calls into a library it knows nothing about. A **types
 file** supplies them without changing the library or your code, like a TypeScript `.d.ts` file.
@@ -49,6 +51,12 @@ The compiler checks that every field has the library's name, type and size, and 
 the library's own struct takes them. This is accepted in any C version, C89 to C23, and only for a struct from a system
 header, so the program itself stays plain C. Then `inflate` can be called from checked code: setting `avail_in`
 without `next_in` does not compile, and reading past `avail_out` stops at run time.
+
+## Libraries with a types file
+
+Shipped in [safe-c-types](../safe-c-types) and used without any setup: `bzlib.h`, `curl/curl.h`, `curses.h`, `event2/buffer.h`, `event2/event.h`, `expat.h`, `freetype/freetype.h`, `jpeglib.h`, `libavcodec/avcodec.h`, `libavcodec/packet.h`, `libavformat/avformat.h`, `libavutil/frame.h`, `lz4.h`, `ncurses.h`, `openssl/bio.h`, `openssl/err.h`, `openssl/evp.h`, `openssl/rand.h`, `openssl/ssl.h`, `pcre2.h`, `png.h`, `SDL.h`, `SDL2/SDL.h`, `sqlite3.h`, `uv.h`, `webp/decode.h`, `webp/encode.h`, `webp/types.h`, `yaml.h`, `zlib.h`, `zstd.h`.
+
+A call into a library not listed here is an error that names the types file to add (`~/.safe-c/types/<header>`).
 
 ## Where safecc looks
 

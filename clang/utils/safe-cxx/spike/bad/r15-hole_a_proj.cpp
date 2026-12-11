@@ -1,3 +1,4 @@
+// expect: a projection taking a writable reference
 // Same self-compare, but the comparator is std::ranges::less and the projection
 // rebuilds the element: proj(*m) dangles once proj(*m) runs again.
 #include <algorithm>

@@ -1,0 +1,14 @@
+// expect: an __unsafe class with a raw pointer field and its own destructor that does not declare its move constructor, move assignment
+// A copy runs the __unsafe class's own copy constructor, which may change what the source borrows (R2).
+#include <cstdlib>
+#include <string>
+#include <vector>
+class __unsafe Appender {
+  std::vector<int>* v_;
+ public:
+  __unsafe explicit Appender(std::vector<int>& v) : v_(&v) {}
+  __unsafe Appender(const Appender& o) : v_(o.v_) { v_->resize(v_->size() * 4 + 64); }
+  __unsafe Appender& operator=(const Appender& o) { v_ = o.v_; return *this; }
+  __unsafe ~Appender() { v_->resize(v_->size() * 4 + 64); }
+};
+int main() { std::vector<int> v{1}; Appender a(v); std::vector<Appender> as; as.reserve(4); int& e = v[0]; as.push_back(a); return e; }

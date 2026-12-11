@@ -183,6 +183,11 @@ clang_target_link_libraries(clangDaemon
   clangUnifiedSymbolResolution
   )
 
+# Safe C's ownership check runs on ClangIR (ParsedAST.cpp).
+if(CLANG_ENABLE_CIR)
+  clang_target_link_libraries(clangDaemon PRIVATE clangCIRFrontendAction)
+endif()
+
 target_link_libraries(clangDaemon
   PRIVATE
   ${LLVM_PTHREAD_LIB}

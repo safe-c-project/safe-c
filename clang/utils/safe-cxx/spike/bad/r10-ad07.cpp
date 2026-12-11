@@ -1,3 +1,4 @@
+// expect: 'it' points into 'v', which a later call may move or free before 'it' is used
 #include <utility>
 #include <vector>
 #define CAT(a, b) a##b

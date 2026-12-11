@@ -61,6 +61,23 @@ public:
   }
 };
 
+// Whether a value of type T holds a __terminated_by type by value (itself, a
+// field, or an array element), so checkValueTerminatedInit has anything to
+// check. Pointers end the walk, so recursive structs terminate.
+static bool holdsValueTerminatedType(ASTContext &Ctx, QualType T) {
+  if (T->getAs<ValueTerminatedType>())
+    return true;
+  if (const auto *RT = T->getAs<RecordType>()) {
+    for (const FieldDecl *FD : RT->getDecl()->fields())
+      if (holdsValueTerminatedType(Ctx, FD->getType()))
+        return true;
+    return false;
+  }
+  if (const auto *AT = Ctx.getAsArrayType(T))
+    return holdsValueTerminatedType(Ctx, AT->getElementType());
+  return false;
+}
+
 // Check if value-terminated types are correctly initialized. InitListChecker
 // cannot be used, as it doesn't traverse all nested members.
 static void checkValueTerminatedInit(Sema &S, SourceLocation Loc,
@@ -92,7 +109,7 @@ static void checkValueTerminatedInit(Sema &S, SourceLocation Loc,
       Init = CLE->getInitializer();
   }
 
-  auto getInitAt = [&](unsigned Index) -> std::pair<Expr *, bool> {
+  auto getInitAt = [&](uint64_t Index) -> std::pair<Expr *, bool> {
     if (Init) {
       if (isa<ImplicitValueInitExpr>(Init))
         return {nullptr, true};
@@ -123,12 +140,24 @@ static void checkValueTerminatedInit(Sema &S, SourceLocation Loc,
   // Recursively check each element of an array.
   // If the array has a __terminated_by attribute, don't check the terminator
   // at the end. The element at the end cannot be used anyway.
+  // A per-element walk costs time linear in the declared size (issue 10:
+  // `double a[1000000004]` took 31 s at -fsyntax-only), so skip it when no
+  // element can hold a value-terminated type, and otherwise stop one past the
+  // explicit initializers: every element after them gets the same arguments
+  // from getInitAt, so the first one stands for the rest. The size is 64-bit;
+  // narrowing it to unsigned skipped elements of arrays over 2^32.
   if (const auto *CAT = S.Context.getAsConstantArrayType(T)) {
     QualType ET = CAT->getElementType();
-    unsigned End = CAT->getSize().getZExtValue();
+    uint64_t End = holdsValueTerminatedType(S.Context, ET)
+                       ? CAT->getSize().getZExtValue()
+                       : 0;
     if (VTT && End > 0)
       --End;
-    for (unsigned Index = 0; Index < End; ++Index) {
+    uint64_t Explicit = 0;
+    if (auto *ILE = dyn_cast_or_null<InitListExpr>(Init))
+      Explicit = ILE->getNumInits();
+    End = std::min(End, Explicit + 1);
+    for (uint64_t Index = 0; Index < End; ++Index) {
       Expr *I;
       bool ZI;
       std::tie(I, ZI) = getInitAt(Index);
@@ -2608,7 +2637,9 @@ void InitListChecker::CheckFlexibleArrayInitCount(InitListExpr *IList) {
   if (!RD || !RD->hasFlexibleArrayMember())
     return;
 
-  assert(IList->getNumInits() > 0);
+  // '= {}' on a union holding such a struct initializes nothing (issue 34).
+  if (IList->getNumInits() == 0)
+    return;
   Expr *InitExpr = IList->getInit(IList->getNumInits() - 1);
   assert(!InitExpr->containsErrors());
   if (!InitExpr->getType()->isArrayType())
@@ -2678,7 +2709,13 @@ void InitListChecker::CheckFlexibleArrayInitCount(InitListExpr *IList) {
         Diag = true;
       }
     }
-  } else {
+  } else if (!SemaRef.getLangOpts().SafeC ||
+             !isa<ImplicitValueInitExpr>(InitExpr)) {
+    // In Safe C only an array that is written needs a count. One left out of
+    // the initializer has no elements (C11 6.7.9p9 ignores it), and without
+    // a count every index into it traps, so nothing unchecked can follow.
+    // This is a system header's struct cmsghdr inside a union (issue 34).
+    // With a count, the branch above still checks that the count is 0.
     SemaRef.Diag(BestSourceLoc,
                  diag::err_bounds_safety_flexible_global_not_counted);
     Diag = true;
@@ -9101,11 +9138,26 @@ ExprResult InitializationSequence::Perform(Sema &S,
               dyn_cast_or_null<FunctionDecl>(PVD->getDeclContext());
           const auto *PT = Step->Type->getAs<PointerType>();
           QualType Pointee = PT ? PT->getPointeeType() : QualType();
+          // A length is unsigned, or a size_t (ssize_t... any *size_t
+          // typedef); a signed int mode or flag is not (access, open). Wrongly
+          // taking a signed length for a flag only adds the terminator check.
+          auto IsLength = [](const ParmVarDecl *P) {
+            QualType T = P->getType();
+            if (!T->isIntegerType())
+              return false;
+            for (QualType U = T;;) {
+              if (const auto *TT = U->getAs<TypedefType>()) {
+                if (TT->getDecl()->getName().ends_with("size_t"))
+                  return true;
+                U = TT->desugar();
+                continue;
+              }
+              break;
+            }
+            return T->isUnsignedIntegerType();
+          };
           bool NoLength =
-              Callee && llvm::none_of(Callee->parameters(),
-                                      [](const ParmVarDecl *P) {
-                                        return P->getType()->isIntegerType();
-                                      });
+              Callee && llvm::none_of(Callee->parameters(), IsLength);
           // Only an unannotated (single) parameter, and only for calls
           // from checked code: a parameter that carries its own bounds
           // already has them, and system headers' calls are trusted.

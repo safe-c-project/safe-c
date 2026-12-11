@@ -186,8 +186,7 @@ static int run_extra() {
   return 0;
 }
 
-// argv is a raw array of C strings, which Safe C++ cannot check.
-__unsafe int main(int argc, char *argv[]) {
+int main(int argc, char *argv[]) {
   std::vector<std::string> args;
   for (int i = 0; i < argc; ++i)
     args.push_back(argv[i]);

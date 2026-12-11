@@ -1,3 +1,4 @@
+// expect: raw pointer passed to unchecked library function 'basic_string'; only a strin
 #include <algorithm>
 #include <cstring>
 #include <string>

@@ -713,6 +713,10 @@ public:
                                         DestroyOpLength - 1);
       Data += DestroyOpLength - 1;
     }
+    if (uint8_t Thread = *Data++)
+      Info.SafeCXXThread = static_cast<SafeCXXThreadKind>(Thread - 1);
+    if (uint8_t Kind = *Data++)
+      Info.SafeCXXKindInfo = static_cast<SafeCXXKind>(Kind - 1);
 
     ReadCommonTypeInfo(Data, Info);
     return Info;

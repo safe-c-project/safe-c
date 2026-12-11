@@ -17,7 +17,9 @@
 
 #include "clang/Basic/SourceLocation.h"
 #include "llvm/ADT/APSInt.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 
@@ -25,6 +27,9 @@ namespace clang {
 class DiagnosticsEngine;
 /// Makes the safety diagnostics errors -w and -Wno-* cannot turn off.
 void safeCMarkSafetyDiagsUnsilenceable(DiagnosticsEngine &Diags);
+/// Safe C++: the warnings for certain undefined behavior, made errors the same
+/// way.
+void safeCXXMarkPromotedWarningsUnsilenceable(DiagnosticsEngine &Diags);
 
 class ASTContext;
 class CallExpr;
@@ -81,6 +86,22 @@ public:
     bool IsFunction = false;
     bool Used = false;
   };
+
+  /// The function whose body the analysis-based warnings are being issued
+  /// for. They run after its DeclContext is popped, so Safe C++ cannot tell
+  /// from CurContext whether a warning came from an `__unsafe` function.
+  const Decl *AnalyzedBody = nullptr;
+
+  /// Error counts (all, Safe C safety errors) when each function body began.
+  llvm::DenseMap<const Decl *, std::pair<unsigned, unsigned>> BodyErrorMarks;
+  /// Functions whose own body had an error that is not a Safe C safety error
+  /// (those leave the AST valid), or that Sema marked invalid. Their bodies
+  /// are not flow-checked; every other function's is, whatever errors the
+  /// rest of the file has.
+  llvm::SmallPtrSet<const Decl *, 8> BodiesNotFlowChecked;
+  /// Whether D's body gets the flow checks (nullable pointers, locks,
+  /// lifetimes) although the file has an error elsewhere.
+  bool flowChecked(const Sema &S, const Decl *D);
 
   /// Calls already reported as having no safe use.
   llvm::SmallVector<SourceLocation, 4> UnsafeCalls;

@@ -1,6 +1,6 @@
 ---
-name: Hole
-about: A program -fsafe-c accepts that has a memory error or a data race
+name: Memory safety bug
+about: A program -fsafe-c or -fsafe-cxx accepts that has a memory error or a data race
 labels: hole
 ---
 
@@ -9,9 +9,9 @@ labels: hole
 ```c
 ```
 
-**Compiler:** the output of `safecc --version` (or the commit), and the exact command you built with.
+**Compiler:** the output of `safecc --version` (or `safec++ --version`) (or the commit), and the exact command you built with.
 
-**Judge output** (`clang/utils/safe-c/holes/blind3/judge.sh` for memory, `clang/utils/safe-c/races/judge.sh` for races):
+**Judge output** (`clang/utils/safe-c/holes/blind3/judge.sh` for memory, `clang/utils/safe-c/races/judge.sh` for races; for C++, `clang/utils/safe-cxx/holes/judge.sh` and `race-judge.sh`):
 
 ```
 ```

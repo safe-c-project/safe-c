@@ -1,3 +1,4 @@
+// expect: 'r' points into 's', which a later call may move or free before 'r' is used
 #include <cstdio>
 #include <vector>
 struct S {

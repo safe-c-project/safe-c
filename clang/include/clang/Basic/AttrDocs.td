@@ -4839,6 +4839,45 @@ It is only supported when using the Microsoft C++ ABI.
   }];
 }
 
+def LifetimeParamsDocs : Documentation {
+  let Category = DocCatType;
+  let Heading = "lifetime_params, lifetime, lifetimes";
+  let Content = [{
+These attributes give a class lifetime parameters, tie each of its borrowing
+fields to one of them, and say which arguments a function's result (or a
+constructed object) borrows from, per lifetime parameter. They are checked
+under ``-fsafe-cxx``; elsewhere they are accepted and only their names are
+checked.
+
+* ``[[clang::lifetime_params(a, b)]]`` on a class declares lifetime parameters
+  ``a`` and ``b``. Under ``-fsafe-cxx`` such a class is a view class
+  (``[[gsl::Pointer]]``) whose borrows are tracked per parameter.
+* ``[[clang::lifetime(a)]]`` on a field of such a class says the field borrows
+  under ``a``. Under ``-fsafe-cxx`` every reference, pointer, view or iterator
+  field of the class must carry it.
+* ``[[clang::lifetimes(a = x, b = y, return = z)]]`` on a function or
+  constructor binds lifetime parameter ``a`` of the result (or of the
+  constructed object) to parameter ``x``, and so on. ``return = z`` binds the
+  whole result to ``z``. On a method of a class with lifetime parameters a
+  source may also name one of the class's lifetime parameters, meaning what
+  the object borrows under it; ``this`` names the object itself.
+
+.. code-block:: c++
+
+  struct [[clang::lifetime_params(key, val)]] Entry {
+    [[clang::lifetime(key)]] std::string_view k;
+    [[clang::lifetime(val)]] std::string_view v;
+    [[clang::lifetimes(key = a, val = b)]]
+    Entry(std::string_view a, std::string_view b) : k(a), v(b) {}
+    [[clang::lifetimes(return = key)]] std::string_view key() const { return k; }
+  };
+
+Callers rely only on the contract, and under ``-fsafe-cxx`` the body is
+checked against it: storing into a field, or returning, a borrow the contract
+does not bind to that lifetime parameter is an error.
+  }];
+}
+
 def LifetimeBoundDocs : Documentation {
   let Category = DocCatFunction;
   let Content = [{

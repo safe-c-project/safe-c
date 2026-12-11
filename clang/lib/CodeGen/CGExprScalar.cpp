@@ -1782,9 +1782,11 @@ Value *ScalarExprEmitter::EmitScalarCast(Value *Src, QualType SrcType,
     // compiling with non-standard FP semantics.
     // Safe C saturates, as Rust's 'as' does: an out-of-range value is
     // undefined in C, so LLVM may assume (unsigned short)1e9f fits and drop
-    // the bounds checks that depend on it.
+    // the bounds checks that depend on it. Safe C++ too: libc++ converts in
+    // its own headers (chrono::floor of a duration<double>), out of reach of
+    // any rule of the checker.
     if (!CGF.CGM.getCodeGenOpts().StrictFloatCastOverflow ||
-        CGF.getLangOpts().SafeC) {
+        CGF.getLangOpts().SafeC || CGF.getLangOpts().SafeCXX) {
       llvm::Intrinsic::ID IID =
           IsSigned ? llvm::Intrinsic::fptosi_sat : llvm::Intrinsic::fptoui_sat;
       return Builder.CreateCall(CGF.CGM.getIntrinsic(IID, {DstTy, SrcTy}), Src);
@@ -5331,7 +5333,12 @@ Value *ScalarExprEmitter::EmitSub(const BinOpInfo &op) {
     divisor = CGF.CGM.getSize(elementSize);
   }
 
-  if (CGF.getLangOpts().StablePointerSubtraction)
+  // Safe C checks subtract pointers whose distance need not be a multiple of
+  // the element size (an upper bound from a char buffer cast to a wider type,
+  // as in a __counted_by return check). An exact sdiv is poison there, which
+  // lets the optimizer pass a short buffer or trap on a long one.
+  if (CGF.getLangOpts().StablePointerSubtraction || CGF.getLangOpts().SafeC ||
+      CGF.getLangOpts().SafeCXX)
     return Builder.CreateSDiv(diffInChars, divisor, "sub.ptr.div");
   // Otherwise, do a full sdiv. This uses the "exact" form of sdiv, since
   // pointer difference in C is only defined in the case where both operands

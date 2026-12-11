@@ -164,15 +164,140 @@ bool isInvalidationMethod(const CXXMethodDecl &MD);
 // invalidates borrows into the object.
 bool isSafeCXXElementAccessor(const CXXMethodDecl &MD);
 
+// Safe C++: true if \p D, or a class or namespace around it, is __unsafe
+// ([[clang::suppress("safe-c")]] or ("safe-cxx")), looking through template
+// instantiations to their pattern.
+bool isSafeCXXUnsafeDecl(const Decl *D);
+
+// Safe C++: the first declaration of \p FD the user wrote, where __unsafe must
+// appear. For an explicit specialization that is its first written
+// declaration, not the one the compiler made from the template.
+const FunctionDecl *getSafeCXXFirstWrittenDecl(const FunctionDecl *FD);
+
+// Safe C++: true if the begin() or end() a range-for calls on its range
+// cannot change the container's structure, so the pair does not invalidate
+// each other's iterators: declared in a system header (trusted like the rest
+// of the standard library), __unsafe (trusted, as its body is unchecked), or
+// a body that only returns a member of *this. Anything else, such as a
+// copy-on-write container that detaches in begin(), keeps invalidating.
+bool isSafeCXXRangeForAccessor(const CXXMethodDecl &MD);
+
 // Safe C++: returns true if \p FD returns a borrow but names no lifetimebound
 // parameter, so the result is treated as borrowing from every reference,
 // pointer and view parameter and from 'this' (like Rust's lifetime elision,
 // but never guessing a narrower source). The body is checked against it.
 bool safeCXXElidedLifetimeBound(const FunctionDecl *FD);
 
+// Safe C++ lifetime parameters ([[clang::lifetime_params]]) of a class, or
+// null. A class template's specializations take the primary's.
+const LifetimeParamsAttr *getLifetimeParams(const CXXRecordDecl *RD);
+
+// Safe C++: the number of lifetime parameters of T's class when it is a view
+// class (0 otherwise). Its values carry one loan set per parameter.
+unsigned getNumLifetimeParams(QualType T);
+
+// The index of the lifetime parameter a [[clang::lifetime(p)]] field borrows
+// under, in its class's lifetime_params.
+std::optional<unsigned> getFieldLifetimeParam(const FieldDecl *FD);
+
+// One binding of a [[clang::lifetimes(...)]] contract, resolved to indices.
+struct LifetimeBinding {
+  // A lifetime parameter of the result's class (or the constructed class);
+  // -1 for 'return', which binds all of them (or the whole result).
+  int Target;
+  enum SourceKind { Param, This, ClassParam } Kind;
+  // A parameter's index, or a lifetime parameter of the method's class.
+  unsigned Index;
+};
+
+// The resolved [[clang::lifetimes(...)]] contract of FD (from any of its
+// declarations), or nullopt if it has none.
+std::optional<llvm::SmallVector<LifetimeBinding, 4>>
+getLifetimeContract(const FunctionDecl *FD);
+
+// Whether binding B binds lifetime parameter I of the result.
+inline bool bindsLifetimeParam(const LifetimeBinding &B, unsigned I) {
+  return B.Target < 0 || (unsigned)B.Target == I;
+}
+
 // Safe C++: a class of our own marked [[gsl::Pointer]], which may hold
 // references and views and is tracked like a string_view.
 bool isSafeCXXViewClass(const CXXRecordDecl *RD);
+
+// Safe C++: a class marked __unsafe (or inside one, or made from an __unsafe
+// template). Its code is not checked; checked code sees it as a view class
+// whose fields it cannot reach, and calls its members as unchecked calls.
+bool isSafeCXXTrustedClass(const CXXRecordDecl *RD);
+
+// Safe C++: the __unsafe class whose code \p FD is (a member, or a friend
+// defined inside it), or null.
+const CXXRecordDecl *getSafeCXXTrustedClassOf(const FunctionDecl *FD);
+
+// Safe C++: the view a std container of views (or a std::span of views)
+// carries (Token for std::optional<Token> or std::vector<Token>, string_view
+// for std::vector<std::string_view>), or a null type. Such a container is one
+// value holding the borrows of all its elements: its origins are the
+// element's.
+QualType getSafeCXXContainedView(QualType T);
+
+// Safe C++: std::unique_ptr<T> or std::vector<T> of an __unsafe class T, with
+// the library's own deleter or allocator. As a field of an __unsafe class,
+// its checked members use it as they would a local of that type.
+bool isSafeCXXTrustedOwnerType(QualType T);
+
+// Safe C++: a std container of views that owns its elements (not a
+// std::span, which views them).
+bool isSafeCXXViewContainer(QualType T);
+
+// Safe C++: the element view of a library iterator into a std container of
+// views (vector<Token>::iterator gives Token), or a null type.
+QualType getSafeCXXIteratorView(QualType T, unsigned Depth = 0);
+
+// Safe C++: the element view of a container of views, a span of them or an
+// iterator into one; a value of such a type carries the elements' borrows.
+QualType getSafeCXXViewSource(QualType T);
+
+// Safe C++: a view that may be the element of a std container of views: a
+// std view or a view class, not an iterator and not itself a container.
+bool isSafeCXXElementView(QualType T);
+
+// Safe C++: the view of a std container of views, an iterator into one, or
+// the view itself, reached through references and pointers (Token& and
+// std::optional<Token> both give Token).
+QualType getSafeCXXCarriedView(QualType T);
+
+// x = y however it is written: the operator, or a call x.operator=(y),
+// p->operator=(y) or, inside the class, operator=(y). For the last two Obj is
+// the pointer and ThroughPointer is set.
+struct AssignmentOperands {
+  const Expr *Obj = nullptr;
+  const Expr *Src = nullptr;
+  bool ThroughPointer = false;
+};
+std::optional<AssignmentOperands> getAssignmentOperands(const Expr *E);
+
+// Safe C++: for an element of a std container of views named through the
+// container (o.value(), *o, v[i], v.front()), the container expression; else
+// null.
+const Expr *getSafeCXXElementContainer(const Expr *E);
+
+// Safe C++: a view class has one lifetime, everything it borrows. A method of
+// one that returns a view, iterator or view class by value (and names no
+// lifetimebound) hands out part of that, not a borrow of the view object, as
+// std::string_view::substr does. Decided from the declaration alone; the body
+// is checked against it.
+bool safeCXXResultBorrowsViewTargets(const FunctionDecl *FD);
+
+// Safe C++: a class of our own marked [[gsl::Owner]], a container like
+// std::vector: it may keep its storage in raw pointer fields and an anonymous
+// union, which only its '__unsafe' code may touch, and it holds a borrow only
+// through its template arguments.
+bool isSafeCXXOwnerClass(const CXXRecordDecl *RD);
+
+// Safe C++: an owner class declared in a system header outside std (a third
+// party container library included with -isystem). Its own code is trusted
+// like the standard library; checked code that uses it is not.
+bool isSafeCXXSystemOwnerClass(const CXXRecordDecl *RD);
 
 // Returns true if the function destroys its first argument
 // (e.g., destructors via implicit 'this', std::destroy_at).
@@ -192,6 +317,13 @@ bool isFreeingFunction(const FunctionDecl &FD);
 /// that can propagate the stored lambda's origins.
 bool isStdCallableWrapperType(const CXXRecordDecl *RD);
 
+/// Safe C++: whether a callable of type \p T (a lambda, a function object, a
+/// function or member pointer, std::function) may change an argument it is
+/// given: one of its call signatures takes a parameter by non-const
+/// reference, or calls a non-const member. A library algorithm that hands it
+/// elements may then change them, whatever the algorithm itself does.
+bool callableMayWriteArgs(QualType T);
+
 /// Returns true for std reference-cast builtins (e.g., std::move). Their result
 /// refers to the same object as the argument, so all origins propagate from
 /// argument to result.
@@ -200,6 +332,65 @@ bool isStdReferenceCast(const FunctionDecl *FD);
 /// Skips parentheses and implicit casts. Unlike IgnoreParenImpCasts(), stops at
 /// a MaterializeTemporaryExpr, which owns the storage of a temporary.
 const Expr *ignoreParensAndImpCasts(const Expr *E);
+
+// Safe C++ reads library calls by what the C++ standard specifies, so that
+// any standard library (libc++, libstdc++, MSVC's) is read the same way.
+
+/// Declared in std or a namespace nested in it (std::ranges, std::__1), unlike
+/// Decl::isInStdNamespace, which looks only at the enclosing namespace.
+bool isInStd(const Decl *D);
+
+/// The name a library function is called by: its own name, or for the call
+/// operator of a std::ranges algorithm or customization point object, the
+/// name of that object (std::ranges::sort).
+StringRef getLibraryCallName(const FunctionDecl *FD);
+
+/// A library iterator: a class in std named as an iterator, or the type a std
+/// container names as its iterator or const_iterator, wherever the library
+/// declares it.
+bool isLibraryIteratorType(QualType T);
+
+// Safe C++: main's own argv and argc parameters named directly, and the
+// range (argv, argv + argc) they make. Sema refuses a main that changes
+// either, so the range is exactly the arguments the program was given.
+bool isMainArgvExpr(const Expr *E);
+bool isMainArgcExpr(const Expr *E);
+bool isMainArgvRange(const Expr *First, const Expr *Last);
+
+/// What a library function's parameter is in the standard's signature.
+enum class LibraryParamRole : uint8_t {
+  None,
+  /// first, first1, first2. With no RangeEnd for the same range, a second
+  /// range given by its start alone (std::equal with three iterators).
+  RangeBegin,
+  /// last, last1, last2.
+  RangeEnd,
+  /// An iterator the algorithm writes through: result, out.
+  Output,
+  /// A ranges algorithm's projection (proj, proj1, proj2).
+  Projection,
+  /// A std::string or std::string_view member's position (pos, pos1, pos2).
+  StringPosition,
+};
+
+struct LibraryParam {
+  LibraryParamRole Role = LibraryParamRole::None;
+  /// For RangeBegin and RangeEnd: 0 for the first input range, 1 for the
+  /// second.
+  unsigned Range = 0;
+};
+
+/// The role of each of FD's parameters, indexed like FD->parameters(). All
+/// None for a function outside the library.
+llvm::SmallVector<LibraryParam, 8> getLibraryParamRoles(const FunctionDecl *FD);
+
+/// std::transform(X.begin(), X.end(), X.begin(), op) or
+/// std::ranges::transform(X, X.begin(), op) on one std container variable X:
+/// a unary transform writing each result over the element it read, which the
+/// standard allows. ParamArgs holds the argument for each of FD's parameters
+/// (null where there is none).
+bool isInPlaceTransform(const FunctionDecl *FD,
+                        ArrayRef<const Expr *> ParamArgs);
 
 } // namespace clang::lifetimes
 

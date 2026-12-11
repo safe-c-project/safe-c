@@ -1,3 +1,4 @@
+// expect: 'sv' points into 'str', which a later call may move or free before 'sv' is used
 #include <cstdio>
 #include <memory>
 #include <span>

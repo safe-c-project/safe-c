@@ -11,6 +11,6 @@ for f in "$H"/*.c; do
   "$CC" -fsafe-c $SDK "$f" -o "$T/$name" 2>"$T/$name.err" || { echo "FAIL $name: does not build"; head -3 "$T/$name.err"; bad=1; continue; }
   (cd "$T" && "./$name" >/dev/null 2>&1 </dev/null) || { echo "FAIL $name: exit $?"; bad=1; }
 done
-[ $n -ge 5 ] || { echo "only $n programs found"; bad=1; }
+[ $n -ge 6 ] || { echo "only $n programs found"; bad=1; }
 echo "std: $n programs"
 exit $bad

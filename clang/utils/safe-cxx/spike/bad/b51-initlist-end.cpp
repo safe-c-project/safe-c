@@ -1,3 +1,4 @@
+// expect: a raw pointer from data(), begin() or end()
 #include <algorithm>
 #include <initializer_list>
 #include <map>

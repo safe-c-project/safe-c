@@ -1,0 +1,38 @@
+// A small libc++ stand-in for the ranges and algorithm list tests. Found with
+// -isystem, so Safe C++ trusts it like the real library.
+#define _LIBCPP_VERSION 210000
+
+namespace std {
+inline namespace __1 {
+template <class T> class __wrap_iter {
+  T *p_;
+
+public:
+  T &operator*() const { return *p_; }
+  __wrap_iter &operator++() { ++p_; return *this; }
+  bool operator==(const __wrap_iter &) const = default;
+};
+template <class T> class vector {
+  T *p_ = nullptr;
+
+public:
+  __wrap_iter<T> begin() const;
+  __wrap_iter<T> end() const;
+};
+template <class I> I find_end(I f, I, I, I) { return f; }
+template <class I> I find_first_of(I f, I, I, I) { return f; }
+template <class I> bool is_permutation(I, I, I, I) { return true; }
+template <class I> void make_heap(I, I) {}
+template <class I> bool is_heap(I, I) { return true; }
+namespace ranges {
+struct __destroy {
+  template <class R> void operator()(R &&) const {}
+};
+inline constexpr __destroy destroy{};
+struct __sort {
+  template <class R> void operator()(R &&) const {}
+};
+inline constexpr __sort sort{};
+} // namespace ranges
+} // namespace __1
+} // namespace std

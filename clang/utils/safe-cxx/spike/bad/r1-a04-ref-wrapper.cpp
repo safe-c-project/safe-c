@@ -1,3 +1,4 @@
+// expect: std::reference_wrapper
 #include <functional>
 #include <optional>
 #include <vector>

@@ -11207,8 +11207,37 @@ def err_safe_cxx_use_after_move : Error<
   "'%0' is used after it was moved from; assign it a new value first">;
 def note_safe_cxx_moved_here : Note<"moved from here">;
 def err_safe_cxx_unchecked_pointer_arg : Error<
-  "raw pointer passed to unchecked library function %0; only a string literal "
-  "or a std::string's c_str() can be passed%select{|, and not with a length}1">;
+  "raw pointer passed to unchecked library function %0; %select{only a string "
+  "literal or a std::string's c_str() can be passed|only a string literal or a "
+  "std::string's c_str() can be passed, and not with a length; a byte buffer "
+  "goes as x.data(), x.size() of one variable x, with no cast|pass the literal "
+  "as std::string_view(\"...\")}1">;
+def err_safe_cxx_posix_pointer_arg : Error<
+  "raw pointer passed to %0 is not allowed in Safe C++; use %1 from <%2> "
+  "instead">;
+def err_lifetime_params_duplicate : Error<
+  "duplicate lifetime parameter %0">;
+def err_lifetime_field_no_params : Error<
+  "'lifetime' on a field of %0, which has no 'lifetime_params'">;
+def err_lifetime_unknown_param : Error<
+  "%0 is not a lifetime parameter of %1">;
+def err_lifetimes_target_not_class : Error<
+  "%0 is not a lifetime parameter of the result; only 'return' can be bound "
+  "here">;
+def err_lifetimes_unknown_source : Error<
+  "%0 in 'lifetimes' is not a parameter of %1%select{| or 'this'|, 'this', or a lifetime "
+  "parameter of its class}2">;
+def err_lifetimes_ambiguous_source : Error<
+  "%0 in 'lifetimes' names both a parameter and a lifetime parameter of the "
+  "class; rename the parameter">;
+def err_lifetimes_duplicate_target : Error<
+  "%0 is bound twice in 'lifetimes'">;
+def err_lifetimes_source_no_borrow : Error<
+  "%0 in 'lifetimes' cannot hold a borrow; bind a reference, pointer, view or "
+  "iterator parameter">;
+def err_lifetimes_return_in_ctor : Error<
+  "'return' cannot be bound in a constructor's 'lifetimes'; bind the class's "
+  "lifetime parameters">;
 
 def warn_lifetime_safety_use_after_scope : Warning<
    "%0 does not live long enough">,
@@ -11362,6 +11391,9 @@ def warn_lifetime_safety_cross_tu_this_suggestion
       DefaultIgnore;
 
 def note_lifetime_safety_suggestion_returned_here : Note<"param returned here">;
+def note_safe_cxx_make_internal_to_infer : Note<
+  "or make the function static (or put it in an anonymous namespace); "
+  "Safe C++ then takes what its result borrows from its body">;
 
 def warn_lifetime_safety_noescape_escapes
     : Warning<"parameter is marked [[clang::noescape]] but escapes">,

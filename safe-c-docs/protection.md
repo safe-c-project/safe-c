@@ -1,5 +1,7 @@
 # How Safe C closes each problem
 
+> This page is for C. For C++ see the [Safe C++ guide](safe-cxx.md).
+
 [Back to the README](../README.md)
 
 | Problem | How | Built on |

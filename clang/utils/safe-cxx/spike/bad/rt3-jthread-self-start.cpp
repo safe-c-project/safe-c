@@ -1,3 +1,4 @@
+// expect: a monitor method parameter another thread may still reach
 #include <thread>
 #include <cstdio>
 #include <vector>

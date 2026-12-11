@@ -353,8 +353,24 @@ bool APINotesManager::loadCurrentModuleAPINotesFromBuffer(
   return NumReader;
 }
 
+bool APINotesManager::loadSystemAPINotes(FileEntryRef File) {
+  SystemReader = loadAPINotes(File);
+  if (SystemReader)
+    HasAPINotes = true;
+  return SystemReader != nullptr;
+}
+
 llvm::SmallVector<APINotesReader *, 2>
 APINotesManager::findAPINotes(SourceLocation Loc) {
+  auto Results = findAPINotesInDirs(Loc);
+  // Last, so a header's own notes win where both say something.
+  if (SystemReader && Loc.isValid() && SM.isInSystemHeader(Loc))
+    Results.push_back(SystemReader.get());
+  return Results;
+}
+
+llvm::SmallVector<APINotesReader *, 2>
+APINotesManager::findAPINotesInDirs(SourceLocation Loc) {
   llvm::SmallVector<APINotesReader *, 2> Results;
 
   // If there are readers for the current module, return them.

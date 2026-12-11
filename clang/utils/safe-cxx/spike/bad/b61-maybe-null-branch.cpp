@@ -1,3 +1,4 @@
+// expect: dereferencing 'p', which may be null here
 #include <memory>
 #include <optional>
 struct S {

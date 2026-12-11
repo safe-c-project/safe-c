@@ -6,7 +6,7 @@
 union u { int i; float f; };
 int goto_label(int i) {
   void *_Static t[] = {&&a, &&b}; // expected-error 2 {{no rules for this ('AddrLabelExpr')}} expected-error 0+ {{}}
-  goto *t[i];                     // expected-error {{no rules for this ('IndirectGotoStmt')}} // expected-warning 0+ {{}}
+  goto *t[i];                     // expected-error {{no rules for this ('IndirectGotoStmt')}} // expected-warning 0+ {{}} expected-error 0+ {{has no length}}
 a:
   return 1;
 b:

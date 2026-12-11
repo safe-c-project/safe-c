@@ -1,3 +1,4 @@
+// expect: a union
 #include <functional>
 #include <map>
 #include <memory>

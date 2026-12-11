@@ -10,12 +10,21 @@ LOG=$(mktemp -d); fails=0
 
 # name | command. Each command's last line of output is shown; its exit status decides pass or fail.
 GATES=(
-  "lit|$B/bin/llvm-lit -s clang/test/*/safe-c-* clang/test/Sema/LifetimeSafety clang/test/BoundsSafety"
-  "headers|cmp clang/lib/Headers/safec.h safe-c-std/safec.h && echo 'safec.h: both copies identical'"
+  # Every Safe C / Safe C++ test at any depth (CIR/CodeGen, SemaCXX, Headers, APINotes too), by name or by
+  # the flag on its RUN line; lit-tests.sh fails when it finds fewer than exist today.
+  "lit|T=\$(bash clang/utils/safe-c/lit-tests.sh) && $B/bin/llvm-lit -s \$T clang/test/Sema/LifetimeSafety clang/test/BoundsSafety"
+  "headers|cmp clang/lib/Headers/safec.h safe-c-std/safec.h && echo 'safec.h: both copies identical' && bun clang/utils/safe-c/libc/apinotes-sync.ts"
   "libc|bash clang/utils/safe-c/libc/check.sh"
   "misuse|bash safe-c-std/misuse/check.sh"
   "docs|bun clang/utils/safe-c/gen-readme.ts --check && bun clang/utils/safe-c/docs-check.ts"
   "corpus|bun clang/utils/safe-c/corpus/check.ts"
+  # The same programs against glibc's headers, which say nothing about sizes (issues 5 to 7).
+  # The corpus against libcs whose headers say nothing about sizes, by Ubuntu's packages (libc-headers.sh).
+  "glibc|bun clang/utils/safe-c/corpus/check.ts --libc=glibc"
+  "musl|bun clang/utils/safe-c/corpus/check.ts --libc=musl"
+  "picolibc|bun clang/utils/safe-c/corpus/check.ts --libc=picolibc"
+  # On Linux, natively: what glibc accepts and macOS rejects, and every accepted program, run under ASan.
+  "linux|bun clang/utils/safe-c/corpus/check.ts --linux --audit"
   "holes|bash clang/utils/safe-c/holes/check.sh"
   # 200 random programs on fixed seeds (fuzz.sh fails on a hole, and when nearly nothing compiles: the
   # generator rotted unnoticed once, when the language changed and no gate ran it).
@@ -25,14 +34,33 @@ GATES=(
   "types|bash safe-c-types/check.sh"
   "races|bash clang/utils/safe-c/races/check.sh"
   "std|bash safe-c-std/tests/run.sh"
+  "everyday|bash clang/utils/safe-c/everyday/check.sh"
+  "migrate|bash clang/utils/safe-c/migrate/check.sh"
   "lean|bash safe-c-lean/check.sh"
+  # Safe C++: every bad/ program rejected, good/ compiles, trap/ builds and traps.
+  "cxx|CXX=$B/bin/clang++ bash clang/utils/safe-cxx/spike/run.sh"
+  # Safe C++ across files: disagreeing declarations fail to link or stop at startup.
+  "cxxlink|CXX=$B/bin/clang++ bash clang/utils/safe-cxx/link/check.sh"
+  # The Safe C++ hole judges still call a known race and a known UBSan error a HOLE (plain clang++ as the checker).
+  "cxxjudge|bash clang/utils/safe-cxx/holes/selftest.sh"
 )
 
 want=" $* "
+# A misspelled gate name would run nothing and exit 0.
+for w in "$@"; do
+  known=0; for g in "${GATES[@]}"; do [ "${g%%|*}" = "$w" ] && known=1; done
+  [ $known = 1 ] || { echo "no gate named '$w'"; exit 2; }
+done
+# The gates that run on Linux so far (the others call xcrun, libgmalloc or the macOS SDK).
+LINUX_GATES="linux"
 printf '%-8s %-6s %6s  %s\n' gate result secs "last line"
 for g in "${GATES[@]}"; do
   name=${g%%|*}; cmd=${g#*|}
   [ $# -gt 0 ] && [[ "$want" != *" $name "* ]] && continue
+  # With no names: the gates for this platform. The others are listed, so a skipped gate is never silent.
+  if [ $# = 0 ] && { { [ "$(uname)" = Darwin ] && [ "$name" = linux ]; } || { [ "$(uname)" != Darwin ] && [[ " $LINUX_GATES " != *" $name "* ]]; }; }; then
+    printf '%-8s %-6s %6s  %s\n' "$name" skip - "not on $(uname)"; continue
+  fi
   t0=$(date +%s)
   bash -c "$cmd" >"$LOG/$name" 2>&1; rc=$?
   t=$(( $(date +%s) - t0 ))

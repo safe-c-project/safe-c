@@ -138,10 +138,15 @@ struct SafeCDiagInfo {
 // New Safe C diagnostics go here. Say why the code is unsafe and what to
 // write instead; never suggest __unsafe first.
 const SafeCDiagInfo SafeCDiagTable[] = {
+    {"take-not-pointer", false, "'_Take' needs a pointer, not %0"},
     {"take-operand", false,
      "'_Take' moves a pointer out of a field or global and leaves "
      "null behind, so it needs a pointer that can be assigned, such as "
      "'_Take(n->next)'"},
+    {"take-count-expr", false,
+     "'_Take' of this field would lose its bounds: its count is an "
+     "expression the result cannot carry; count it with one field of the "
+     "same struct, as in '__counted_by(n)'"},
     {"take-nonnull", false,
      "'_Take' leaves null behind, so '%0' must be declared "
      "'_Nullable'"},
@@ -149,6 +154,12 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "%0 is '_No_bounds_checks', which compiles it without run-time bounds "
      "checks; that is a promise only an audited function can make, so mark "
      "it '__unsafe' too (and say in a comment why every access is in bounds)"},
+    // The escapes on a declaration, not an expression: '__unsafe' marks code,
+    // and these change what a symbol is or what the optimizer believes about it
+    // wherever it is used, so no marking contains them.
+    {"escape-always", false,
+     "%0 can switch off Safe C's checks wherever the declaration is used, so "
+     "'__unsafe' does not allow it; %1"},
     {"constructor-needs-unsafe", false,
      "a '%0' function runs before or after 'main', in an order the linker "
      "picks, so it can run before the program's startup checks (that every "
@@ -236,7 +247,8 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "a lock's fields are used only by its lock and unlock functions (marked "
      "'__unsafe'); a write here races with every thread that takes the lock"},
     {"guard-not-shared", false,
-     "%0 is guarded by a lock each thread has its own copy of, or that is not a "
+     "%0 is guarded by a lock each thread has its own copy of, or that is not "
+     "a "
      "global, so holding it keeps no other thread out; guard it with a global "
      "lock"},
     {"global-shared", false,
@@ -263,6 +275,10 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "be checked; use a checked function ('snprintf', 'fread', 'strtol'), or "
      "write one wrapper for it that checks its sizes, with the call itself in "
      "'__unsafe'"},
+    {"library-types-note", true,
+     "no types file declares %1; to check its calls, add "
+     "'~/.safe-c/types/%0' that does '#include_next <%0>' and declares %1 "
+     "again with its sizes (docs: Library types)"},
     {"library-unchecked-ncmp", false,
      "%0 is checked only with strings ('__null_terminated'), and this "
      "argument is a buffer; to compare a prefix of a buffer use 'memcmp', "
@@ -326,10 +342,10 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "a count behind a pointer can be changed through another name; pass the "
      "count by value and return the new one"},
     {"take-shared-count", false,
-     "the count of %0 is also the count of another pointer, which '_Take' would "
+     "the count of %0 is also the count of another pointer, which '_Take' "
+     "would "
      "change; give each its own count"},
-    {"main-count", false,
-     "the only count 'main' is given is 'argc'"},
+    {"main-count", false, "the only count 'main' is given is 'argc'"},
     {"printf-format", false,
      "the format is a string literal, so that what it prints can be checked; "
      "write it in the call ('\"%%s\"' prints a string)"},
@@ -393,6 +409,10 @@ const SafeCDiagInfo SafeCDiagTable[] = {
     {"flex-cast", false,
      "nothing says the memory behind this pointer has the array that %0 ends "
      "with, or its length; allocate a %0 and fill it field by field"},
+    {"flex-no-count", false,
+     "this array has no length, so every access to its elements fails at run "
+     "time; give it one with '__counted_by(<field>)' on the member or "
+     "declaration"},
     {"flex-nested", false,
      "%0 ends in an array whose length is a field, and inside another struct "
      "that length is not checked; keep a pointer to it"},
@@ -416,7 +436,7 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "two threads calling it race; use 'perror', or print 'errno' as a "
      "number"},
     {"atomic-bool", false,
-     "an '_Atomic _Bool' is not supported yet; use an '_Atomic int' holding 0 "
+     "an '_Atomic _Bool' is not supported; use an '_Atomic int' holding 0 "
      "or 1"},
     {"unchecked-copy", false,
      "%0 holds state its library or an '__unsafe' function manages (an "
@@ -454,12 +474,24 @@ const SafeCDiagInfo SafeCDiagTable[] = {
     {"attr-not-in-safe-c", false,
      "Safe C has no rules for the attribute '%0', which may change what the "
      "compiler believes; remove it"},
+    {"counted-by-here", true, "declare the length here"},
+    {"void-cast-fix", true,
+     "keep the typed pointer instead of 'void *', or convert in a small "
+     "function marked '__unsafe' that does only the cast (see 'void * "
+     "callbacks' in adoption.md)"},
+    {"void-param-holds-pointers", false,
+     "%0 holds pointers, and passing it as 'void *' lets %1 write any bytes "
+     "into it, which can forge a pointer; pass a struct without pointers, "
+     "give the parameter its real type, or convert in a small function marked "
+     "'__unsafe' that does only the cast (see 'void * callbacks' in "
+     "adoption.md)"},
     {"partial-pointer", false,
      "%0 holds pointers, so it is copied or cleared only whole: the size must "
      "be 'n * sizeof' of it"},
     {"const-end", false,
      "%0 would set a pointer that can write to text that must not change; pass "
-     "NULL for the end, and use 'str_int' (text.h) to know where a number ends"},
+     "NULL for the end, and use 'str_int' (text.h) to know where a number "
+     "ends"},
     {"library-field", false,
      "the fields of %0 belong to the library; use its functions"},
     {"atomic-cast", false,
@@ -479,19 +511,22 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "runs (as 'getopt' and 'optind' are used before threads start)"},
     {"atomic-init", false,
      "'atomic_init' is not an atomic operation, so another thread's atomic "
-     "access races with it; assign it ('x = 0;' is atomic) or use 'atomic_store'"},
+     "access races with it; assign it ('x = 0;' is atomic) or use "
+     "'atomic_store'"},
     {"sync-copy", false,
      "%0 holds an '_Atomic' or a lock, and copying, assigning or clearing it "
      "whole touches them without the atomic operations or the lock; use its "
      "fields one by one with atomic operations"},
     {"guarded-released", false,
      "%0 is guarded by a lock that %1 gives back, so %1 could use this pointer "
-     "after unlocking; pass a copy of the value, or keep the lock in the caller"},
+     "after unlocking; pass a copy of the value, or keep the lock in the "
+     "caller"},
     {"lock-init", false,
      "%0 is a lock, and a lock that is not initialized may lock nothing; "
      "initialize it, as in '= MUTEX_INIT'"},
     {"guarded-result", false,
-     "%0 is guarded by a lock, and this call returns a pointer that may be into "
+     "%0 is guarded by a lock, and this call returns a pointer that may be "
+     "into "
      "it, which could be used after the lock is given back; read what you need "
      "under the lock, or pass it to a function that returns a number"},
     {"guarded-address", false,
@@ -513,8 +548,7 @@ const SafeCDiagInfo SafeCDiagTable[] = {
 };
 } // namespace
 
-Sema::SemaDiagnosticBuilder Sema::SafeCDiag(SourceLocation Loc,
-                                            StringRef Key) {
+static const SafeCDiagInfo &safeCDiagInfo(StringRef Key) {
   static const llvm::StringMap<const SafeCDiagInfo *> Table = [] {
     llvm::StringMap<const SafeCDiagInfo *> M;
     for (const SafeCDiagInfo &D : SafeCDiagTable)
@@ -523,7 +557,35 @@ Sema::SemaDiagnosticBuilder Sema::SafeCDiag(SourceLocation Loc,
   }();
   auto It = Table.find(Key);
   assert(It != Table.end() && "unknown Safe C diagnostic key");
-  const SafeCDiagInfo &D = *It->second;
+  return *It->second;
+}
+
+// An error '__unsafe' does not lift: the code is not valid at all, and code
+// generation must not see it (issue 31: _Take of an int in an '__unsafe'
+// function crashed CIRGen).
+static Sema::SemaDiagnosticBuilder safeCHardError(Sema &S, SourceLocation Loc,
+                                                  StringRef Key) {
+  DiagnosticIDs &IDs = *S.getDiagnostics().getDiagnosticIDs();
+  return S.Diag(Loc, IDs.getCustomDiagID(DiagnosticIDs::CustomDiagDesc(
+                         diag::Severity::Error, safeCDiagInfo(Key).Text,
+                         DiagnosticIDs::CLASS_ERROR)));
+}
+
+bool SafeCState::flowChecked(const Sema &S, const Decl *D) {
+  if (!S.getLangOpts().SafeC && !S.getLangOpts().SafeCXX)
+    return false;
+  // After a fatal error (the error limit) nothing more is reported, so which
+  // bodies are free of errors is not known.
+  if (S.getDiagnostics().hasFatalErrorOccurred())
+    return false;
+  if (D->isInvalidDecl())
+    BodiesNotFlowChecked.insert(D);
+  return !BodiesNotFlowChecked.contains(D);
+}
+
+Sema::SemaDiagnosticBuilder Sema::SafeCDiag(SourceLocation Loc,
+                                            StringRef Key) {
+  const SafeCDiagInfo &D = safeCDiagInfo(Key);
   DiagnosticIDs &IDs = *getDiagnostics().getDiagnosticIDs();
   if (D.IsNote)
     return Diag(Loc, IDs.getCustomDiagID(DiagnosticIDs::CustomDiagDesc(
@@ -1085,6 +1147,13 @@ public:
       return !O->getSourceExpr() || TraverseStmt(O->getSourceExpr());
     }
   };
+  /// E is an already-evaluated value bounds safety made, or a field of it.
+  static bool onOpaqueValue(const Expr *E) {
+    E = E->IgnoreParenCasts();
+    while (const auto *ME = dyn_cast<MemberExpr>(E))
+      E = ME->getBase()->IgnoreParenCasts();
+    return isa<OpaqueValueExpr>(E);
+  }
   /// A reads pointers; B must not change them.
   void checkOrder(const Expr *A, const Expr *B, SourceLocation L) {
     Effects E;
@@ -1267,10 +1336,11 @@ public:
     else if (BO->getOpcode() == BO_Assign &&
              safec::holdsUnchecked(S.Context, BO->getLHS()->getType()))
       S.SafeCDiag(BO->getExprLoc(), "unchecked-copy") << BO->getLHS()->getType();
-    // (Not the sums bounds safety makes of values it already has.)
+    // (Not the sums bounds safety makes of values it already has, such as
+    // p->a + p->n for the upper bound of a counted flexible array, where p is
+    // a call result evaluated once.)
     if (BO->isAdditiveOp() && BO->getType()->isAnyPointerType() &&
-        !isa<OpaqueValueExpr>(BO->getLHS()->IgnoreParenCasts()) &&
-        !isa<OpaqueValueExpr>(BO->getRHS()->IgnoreParenCasts())) {
+        !onOpaqueValue(BO->getLHS()) && !onOpaqueValue(BO->getRHS())) {
       checkOrder(BO->getLHS(), BO->getRHS(), BO->getOperatorLoc());
       checkOrder(BO->getRHS(), BO->getLHS(), BO->getOperatorLoc());
     }
@@ -1405,6 +1475,11 @@ public:
     // does an 'alloc_size' allocator's.
     if (Fn && (Fn->hasAttr<AllocSizeAttr>() ||
                Fn->getReturnType()->isBoundsAttributedType()))
+      return true;
+    // '_Take' of a counted field is wide only to carry its count; returning
+    // it moves the owner out, as returning the field itself would.
+    if (const auto *CE = dyn_cast<CallExpr>(In);
+        CE && CE->getBuiltinCallee() == Builtin::BI__builtin_safec_take)
       return true;
     if (T->isSinglePointerType() && !T->isBoundsAttributedType() &&
         T->getPointeeType()->isAnyCharacterType() &&
@@ -2090,6 +2165,28 @@ public:
     const auto *D = dyn_cast<DeclRefExpr>(E);
     return D ? dyn_cast<VarDecl>(D->getDecl()) : nullptr;
   }
+  /// The variable a string argument points into: 'buf', 'buf + off',
+  /// '&buf[off]'. A slice reaches exactly what its array reaches, so it is
+  /// judged as the array (issue 8: inih passed 'line + off').
+  static const VarDecl *namedBase(const Expr *E) {
+    for (;;) {
+      E = plain(E);
+      if (const auto *B = dyn_cast<BinaryOperator>(E);
+          B && (B->getOpcode() == BO_Add || B->getOpcode() == BO_Sub)) {
+        E = B->getLHS()->getType()->isPointerType() ? B->getLHS()
+                                                    : B->getRHS();
+        continue;
+      }
+      if (const auto *U = dyn_cast<UnaryOperator>(E);
+          U && U->getOpcode() == UO_AddrOf)
+        if (const auto *A =
+                dyn_cast<ArraySubscriptExpr>(U->getSubExpr()->IgnoreParens())) {
+          E = A->getBase();
+          continue;
+        }
+      return named(E);
+    }
+  }
   static bool isOwner(const VarDecl *V) {
     return V->hasLocalStorage() && safeCPointerKind(V->getType()) == "owned";
   }
@@ -2178,7 +2275,7 @@ public:
             U->getSubExpr()->getType()->isValueTerminatedType())
           S.SafeCDiag(T->getExprLoc(), "string-result");
       }
-      const VarDecl *Buf = named(T->getPointer());
+      const VarDecl *Buf = namedBase(T->getPointer());
       bool Local = Buf && Buf->hasLocalStorage() && Buf->getType()->isArrayType();
       bool System = F && S.getSourceManager().isInSystemHeader(F->getLocation());
       if (Call->getType()->isAnyPointerType() &&
@@ -2675,27 +2772,63 @@ void clang::checkSafeCPointerKindsIn(Sema &S, Decl *GlobalVar) {
     PointerKindChecker(S).TraverseDecl(GlobalVar);
 }
 
+/// Whether codegen can read the count of the counted pointer \p Arg before
+/// '_Take' zeroes it: a constant, a sibling field of a field, or anything in
+/// scope for a variable.
+static bool safeCTakeCountKnown(const Expr *Arg,
+                                const CountAttributedType *CAT) {
+  const auto *ME = dyn_cast<MemberExpr>(Arg->IgnoreParens());
+  // Without a member access to anchor it, a count naming a field (as in
+  // *(&s.p)) has no struct codegen can read it from.
+  if (!ME)
+    return !CAT->referencesFieldDecls();
+  const Expr *Count = CAT->getCountExpr()->IgnoreParenImpCasts();
+  if (isa<IntegerLiteral>(Count))
+    return true;
+  const auto *DRE = dyn_cast<DeclRefExpr>(Count);
+  const auto *F = DRE ? dyn_cast<FieldDecl>(DRE->getDecl()) : nullptr;
+  const auto *Taken = dyn_cast<FieldDecl>(ME->getMemberDecl());
+  return F && Taken && F->getParent() == Taken->getParent();
+}
+
 bool clang::checkSafeCTakeBuiltin(Sema &S, CallExpr *TheCall) {
   if (S.checkArgCount(TheCall, 1))
     return true;
   Expr *Arg = TheCall->getArg(0);
   QualType T = Arg->getType();
-  if (!T->isPointerType() ||
-      Arg->isModifiableLvalue(S.Context) != Expr::MLV_Valid) {
-    S.SafeCDiag(Arg->getExprLoc(), "take-operand");
+  if (!T->isPointerType()) {
+    safeCHardError(S, Arg->getExprLoc(), "take-not-pointer")
+        << T << Arg->getSourceRange();
+    return true;
+  }
+  if (Arg->isModifiableLvalue(S.Context) != Expr::MLV_Valid) {
+    safeCHardError(S, Arg->getExprLoc(), "take-operand");
     return true;
   }
   // Taking leaves null behind, so the place must allow it.
   if (T->getNullability() != NullabilityKind::Nullable &&
       S.getLangOpts().NullabilitySafety) {
     const ValueDecl *D = namedStorage(Arg);
-    S.SafeCDiag(Arg->getExprLoc(), "take-nonnull") << (D ? D->getName() : "");
+    safeCHardError(S, Arg->getExprLoc(), "take-nonnull")
+        << (D ? D->getName() : "");
     return true;
   }
-  // The result is a plain pointer: a count field belongs to the struct, so
-  // it cannot travel with the value.
-  if (const auto *CAT = T->getAs<CountAttributedType>())
+  // A count field belongs to the struct and is zeroed by the take, so the
+  // result carries the bounds instead: a wide pointer from the count read
+  // just before. A plain pointer here would be __single, and every access
+  // past element 0 would trap at run time with no diagnostic.
+  if (const auto *CAT = T->getAs<CountAttributedType>()) {
     T = CAT->desugar();
+    if (S.getLangOpts().BoundsSafety) {
+      if (!safeCTakeCountKnown(Arg, CAT)) {
+        safeCHardError(S, Arg->getExprLoc(), "take-count-expr")
+            << Arg->getSourceRange();
+        return true;
+      }
+      T = S.Context.getBoundsSafetyPointerType(
+          T, BoundsSafetyPointerAttributes::bidiIndexable());
+    }
+  }
   TheCall->setType(T.getUnqualifiedType());
   return false;
 }
@@ -2857,6 +2990,22 @@ static void checkDeclAllowed(Sema &S, const Decl *D) {
       S.SafeCDiag(FD->getLocation(), "types-file")
           << ("this declaration of '" + FD->getName() + "'").str();
   }
+  // The same contract when the types file comes first: safec.h, which the
+  // driver includes before anything, restates libc functions that glibc's
+  // header declares only later (issue 5).
+  if (const auto *FD = dyn_cast<FunctionDecl>(D);
+      FD && !FD->isThisDeclarationADefinition() &&
+      // (Before it, at most the compiler's own declaration of a builtin.)
+      llvm::all_of(FD->redecls(),
+                   [&](const FunctionDecl *R) {
+                     return R == FD || R->isImplicit() ||
+                            !S.getSourceManager().isBeforeInTranslationUnit(
+                                R->getLocation(), FD->getLocation());
+                   }) &&
+      FD->isExternC() &&
+      S.getPreprocessor().isSafeCTypesFile(FD->getLocation()))
+    const_cast<FunctionDecl *>(FD)->addAttr(
+        AnnotateAttr::CreateImplicit(S.Context, "safec_types", nullptr, 0));
   if (const auto *FD = dyn_cast<FunctionDecl>(D);
       FD && SafeCRedeclared && FD->getIdentifier() && FD->isExternC() &&
       !S.getSourceManager().isInSystemHeader(FD->getLocation())) {

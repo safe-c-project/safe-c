@@ -1394,16 +1394,6 @@ public:
       return;
     }
 
-    // Safe C++ findings are errors that a source file cannot turn back into
-    // warnings or off. Trusted (system) headers keep their pragmas.
-    if (PP.getLangOpts().SafeCXX &&
-        (SV == diag::Severity::Ignored || SV == diag::Severity::Warning) &&
-        !PP.getSourceManager().isInSystemHeader(
-            PP.getSourceManager().getExpansionLoc(DiagLoc))) {
-      PP.Diag(DiagLoc, diag::err_safe_cxx_pragma_diagnostic);
-      return;
-    }
-
     // At this point, we expect a string literal.
     SourceLocation StringLoc = Tok.getLocation();
     std::string WarningName;
@@ -1425,6 +1415,25 @@ public:
     diag::Flavor Flavor = WarningName[1] == 'W' ? diag::Flavor::WarningOrError
                                                 : diag::Flavor::Remark;
     StringRef Group = StringRef(WarningName).substr(2);
+    // Safe C++ findings are errors that a source file cannot turn back into
+    // warnings or off. Trusted (system) headers keep their pragmas. The stock
+    // dangling warnings are exempt: they misread views (an iterator of a
+    // temporary std::span points into the viewed storage), and no Safe C++
+    // verdict comes from them; the borrow checker reports under
+    // -Wlifetime-safety-*, which stays locked.
+    if (PP.getLangOpts().SafeCXX &&
+        (SV == diag::Severity::Ignored || SV == diag::Severity::Warning) &&
+        !PP.getSourceManager().isInSystemHeader(
+            PP.getSourceManager().getExpansionLoc(DiagLoc)) &&
+        !(Flavor == diag::Flavor::WarningOrError &&
+          llvm::is_contained({"dangling", "dangling-gsl", "dangling-field",
+                              "dangling-assignment", "dangling-assignment-gsl",
+                              "dangling-initializer-list", "dangling-capture",
+                              "return-stack-address", "return-local-addr"},
+                             Group))) {
+      PP.Diag(DiagLoc, diag::err_safe_cxx_pragma_diagnostic);
+      return;
+    }
     bool unknownDiag = false;
     if (Group == "everything") {
       // Special handling for pragma clang diagnostic ... "-Weverything".

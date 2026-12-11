@@ -1,7 +1,7 @@
 // Safe C census: compile real C projects with -fsafe-c and count errors by category.
 // Run: bun census.ts [project ...]   (no args = all)
 import { Glob } from "bun";
-import { readFileSync, writeFileSync } from "fs";
+import { existsSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 
 const ROOT = import.meta.dir;
@@ -51,6 +51,13 @@ const P: Proj[] = [
   { name: "openzl", dir: "openzl", files: ["src/openzl/**/*.c"], headers: ["include/**/*.h", "src/**/*.h"],
     inc: [".", "include", "src"], notes: "core library (src/openzl), flags from compile_flags.txt" },
   { name: "bearssl", dir: "BearSSL", files: ["src/**/*.c"], headers: ["inc/*.h", "src/**/*.h"], inc: ["inc", "src"] },
+  { name: "ffmpeg", dir: "ffmpeg",
+    files: ["libavutil/*.c", ...["mov", "isom", "mov_chan", "avio", "aviobuf", "demux", "utils"].map(f => `libavformat/${f}.c`)],
+    exclude: ["libavutil/tx_template.c"],
+    headers: ["libavutil/*.h", ...["avformat", "avio", "avio_internal", "internal", "isom", "mov_chan", "demux"].map(f => `libavformat/${f}.h`)],
+    inc: [".", "compat/dispatch_semaphore", "compat/stdbit"],
+    defs: ["_ISOC11_SOURCE", "_FILE_OFFSET_BITS=64", "_LARGEFILE_SOURCE", "PIC", "ZLIB_CONST", "HAVE_AV_CONFIG_H"],
+    notes: "n9.1, libavutil + mov demuxer; ./configure --disable-everything --enable-demuxer=mov --enable-protocol=file --disable-programs --disable-doc; tx_template.c is #included, not a TU" },
 ];
 
 const CATS: [string, RegExp][] = [
@@ -162,6 +169,12 @@ async function census(p: Proj) {
 }
 
 const want = process.argv.slice(2);
+// RESULTS.md is rebuilt from results.json, which is not committed: without it a
+// partial run would drop every other project from the table.
+if (want.length && !existsSync(join(ROOT, "results.json"))) {
+  console.error("results.json missing: run all projects (no args) first");
+  process.exit(1);
+}
 const results: any[] = [];
 for (const p of P) {
   if (want.length && !want.includes(p.name)) continue;

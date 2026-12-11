@@ -52,10 +52,8 @@ ninja FileCheck count not split-file llvm-config
 
 ## Releases
 
-**Playground:** Push to `nullability-safety` → deploys GitHub Pages automatically.
+**Binaries:** tag main with `safe-c-vX.Y.Z` and push the tag; CI builds the packages and attaches them to the release.
+Then bump the version and sha256s in [safe-c-project/homebrew-tap](https://github.com/safe-c-project/homebrew-tap) so
+`brew upgrade safe-c` finds it.
 
-**WASM files:** `git tag playground-v1.0 && git push origin playground-v1.0`
-
-**Binaries:** `git tag v1.0.0 && git push origin v1.0.0`
-
-Downloads: https://github.com/cs01/llvm-project/releases
+Downloads: https://github.com/safe-c-project/safe-c/releases

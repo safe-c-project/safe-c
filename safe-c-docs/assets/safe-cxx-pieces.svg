@@ -1,0 +1,178 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 724" width="1400" height="724" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <style>
+    .bg { fill: #ffffff; }
+    .ink { fill: #1f2328; }
+    .soft { fill: #59636e; }
+    .faint { fill: #818b98; }
+    .card { fill: #f6f8fa; }
+    .rule { stroke: #d1d9e0; }
+    .branch { stroke: #c4ccd5; fill: none; }
+    .up { fill: #0969da; }  .upt { fill: #0969da; }
+    .apple { fill: #6e7781; } .applet { fill: #6e7781; }
+    .ours { fill: #2da44e; } .ourst { fill: #1a7f37; }
+    .key { fill: #59636e; }
+    .root { fill: #00599C; }
+    .roottext { fill: #ffffff; }
+  </style>
+  <rect class="bg" width="1400" height="724"/>
+  <g transform="translate(0,-100)">
+  <path class="branch" d="M700 192 C 700 228, 160 212, 160 250" stroke-width="2"/>
+  <rect class="card" x="40" y="250" width="240" height="510" rx="14"/>
+  <text class="ink" x="60" y="290" font-size="19" font-weight="700">Lifetimes</text>
+  <text class="soft" x="60" y="314" font-size="13.5">no use after free,</text>
+  <text class="soft" x="60" y="332" font-size="13.5">no dangling reference</text>
+  <line class="rule" x1="60" y1="352" x2="260" y2="352" stroke-width="1"/>
+  <path class="branch" d="M700 192 C 700 228, 430 212, 430 250" stroke-width="2"/>
+  <rect class="card" x="310" y="250" width="240" height="510" rx="14"/>
+  <text class="ink" x="330" y="290" font-size="19" font-weight="700">Bounds</text>
+  <text class="soft" x="330" y="314" font-size="13.5">no access outside</text>
+  <text class="soft" x="330" y="332" font-size="13.5">an object</text>
+  <line class="rule" x1="330" y1="352" x2="530" y2="352" stroke-width="1"/>
+  <path class="branch" d="M700 192 C 700 228, 700 212, 700 250" stroke-width="2"/>
+  <rect class="card" x="580" y="250" width="240" height="510" rx="14"/>
+  <text class="ink" x="600" y="290" font-size="19" font-weight="700">Undefined behavior</text>
+  <text class="soft" x="600" y="314" font-size="13.5">no silent overflow,</text>
+  <text class="soft" x="600" y="332" font-size="13.5">null or garbage reads</text>
+  <line class="rule" x1="600" y1="352" x2="800" y2="352" stroke-width="1"/>
+  <path class="branch" d="M700 192 C 700 228, 970 212, 970 250" stroke-width="2"/>
+  <rect class="card" x="850" y="250" width="240" height="510" rx="14"/>
+  <text class="ink" x="870" y="290" font-size="19" font-weight="700">Threads</text>
+  <text class="soft" x="870" y="314" font-size="13.5">a thread gets only what it</text>
+  <text class="soft" x="870" y="332" font-size="13.5">owns, or what is safe to share</text>
+  <line class="rule" x1="870" y1="352" x2="1070" y2="352" stroke-width="1"/>
+  <path class="branch" d="M700 192 C 700 228, 1240 212, 1240 250" stroke-width="2"/>
+  <rect class="card" x="1120" y="250" width="240" height="510" rx="14"/>
+  <text class="ink" x="1140" y="290" font-size="19" font-weight="700">Across files</text>
+  <text class="soft" x="1140" y="314" font-size="13.5">contracts hold across</text>
+  <text class="soft" x="1140" y="332" font-size="13.5">files and libraries</text>
+  <line class="rule" x1="1140" y1="352" x2="1340" y2="352" stroke-width="1"/>
+  <rect class="root" x="560" y="122" width="280" height="70" rx="35"/>
+  <svg x="486" y="123" width="62" height="68" viewBox="0 0 330 360">
+<!-- the ISO C++ logo (Standard C++ Foundation), plus a padlock -->
+<path fill="#00599C" d="M302.107,258.262c2.401-4.159,3.893-8.845,3.893-13.053V99.14c0-4.208-1.49-8.893-3.892-13.052L153,172.175L302.107,258.262z"/>
+<path fill="#004482" d="M166.25,341.193l126.5-73.034c3.644-2.104,6.956-5.737,9.357-9.897L153,172.175L3.893,258.263c2.401,4.159,5.714,7.793,9.357,9.896l126.5,73.034C147.037,345.401,158.963,345.401,166.25,341.193z"/>
+<path fill="#659AD2" d="M302.108,86.087c-2.402-4.16-5.715-7.793-9.358-9.897L166.25,3.156c-7.287-4.208-19.213-4.208-26.5,0L13.25,76.19C5.962,80.397,0,90.725,0,99.14v146.069c0,4.208,1.491,8.894,3.893,13.053L153,172.175L302.108,86.087z"/>
+<path fill="#FFFFFF" d="M153,274.175c-56.243,0-102-45.757-102-102s45.757-102,102-102c36.292,0,70.139,19.53,88.331,50.968l-44.143,25.544c-9.105-15.736-26.038-25.512-44.188-25.512c-28.122,0-51,22.878-51,51c0,28.121,22.878,51,51,51c18.152,0,35.085-9.776,44.191-25.515l44.143,25.543C223.142,254.644,189.294,274.175,153,274.175z"/>
+<polygon fill="#FFFFFF" points="255,166.508 243.666,166.508 243.666,155.175 232.334,155.175 232.334,166.508 221,166.508 221,177.841 232.334,177.841 232.334,189.175 243.666,189.175 243.666,177.841 255,177.841"/>
+<polygon fill="#FFFFFF" points="297.5,166.508 286.166,166.508 286.166,155.175 274.834,155.175 274.834,166.508 263.5,166.508 263.5,177.841 274.834,177.841 274.834,189.175 286.166,189.175 286.166,177.841 297.5,177.841"/>
+<g transform="translate(262 282)">
+  <path d="M -26 -8 V -34 A 26 26 0 0 1 26 -34 V -8" fill="none" stroke="#fff" stroke-width="24"/>
+  <path d="M -26 -8 V -34 A 26 26 0 0 1 26 -34 V -8" fill="none" stroke="#8a8f96" stroke-width="12"/>
+  <rect x="-48" y="-14" width="96" height="74" rx="12" fill="#f7931e" stroke="#fff" stroke-width="8"/>
+  <circle cx="0" cy="16" r="10" fill="#5a3a12"/>
+  <rect x="-4.5" y="18" width="9" height="22" rx="4" fill="#5a3a12"/>
+</g>
+</svg>
+  <text class="roottext" x="700" y="153" font-size="19" font-weight="700" text-anchor="middle">safec++</text>
+  <text class="roottext" x="700" y="176" font-size="13.5" text-anchor="middle" opacity="0.8">clang++ -fsafe-cxx</text>
+    <path class="up" d="M66 374 l7 7 l-7 7 l-7 -7 z"/>
+    <text class="ink" x="82" y="386" font-size="14" font-weight="600">lifetime analysis</text>
+    <text class="soft" x="82" y="405" font-size="12.5">the borrow checker&#39;s engine</text>
+    <text class="upt" x="82" y="422" font-size="11.5" font-weight="600">(upstream Clang, Google, 2025)</text>
+    <path class="up" d="M66 436 l7 7 l-7 7 l-7 -7 z"/>
+    <text class="ink" x="82" y="448" font-size="14" font-weight="600">lifetimebound, gsl::Pointer</text>
+    <text class="soft" x="82" y="467" font-size="12.5">say what borrows what</text>
+    <text class="upt" x="82" y="484" font-size="11.5" font-weight="600">(upstream Clang, 2018, 2019)</text>
+    <path class="ours" d="M66 498 l7 7 l-7 7 l-7 -7 z"/>
+    <text class="ink" x="82" y="510" font-size="14" font-weight="600">strict mode</text>
+    <text class="soft" x="82" y="529" font-size="12.5">an unproven borrow is an error</text>
+    <text class="ourst" x="82" y="546" font-size="11.5" font-weight="600">(new)</text>
+    <path class="ours" d="M66 560 l7 7 l-7 7 l-7 -7 z"/>
+    <text class="ink" x="82" y="572" font-size="14" font-weight="600">invalidation, overlap</text>
+    <text class="soft" x="82" y="591" font-size="12.5">no borrow survives a change</text>
+    <text class="ourst" x="82" y="608" font-size="11.5" font-weight="600">(new)</text>
+    <path class="ours" d="M66 622 l7 7 l-7 7 l-7 -7 z"/>
+    <text class="ink" x="82" y="634" font-size="14" font-weight="600">lifetime parameters</text>
+    <text class="soft" x="82" y="653" font-size="12.5">classes that store borrows</text>
+    <text class="ourst" x="82" y="670" font-size="11.5" font-weight="600">(new; upstream&#39;s spelling)</text>
+    <path class="ours" d="M66 684 l7 7 l-7 7 l-7 -7 z"/>
+    <text class="ink" x="82" y="696" font-size="14" font-weight="600">use after move</text>
+    <text class="soft" x="82" y="715" font-size="12.5">a moved-from local is dead</text>
+    <text class="ourst" x="82" y="732" font-size="11.5" font-weight="600">(new)</text>
+    <path class="up" d="M331 374 l12 7 l-12 7 z"/>
+    <text class="ink" x="352" y="386" font-size="14" font-weight="600">libc++ hardening</text>
+    <text class="soft" x="352" y="405" font-size="12.5">checked [], front, *optional</text>
+    <text class="upt" x="352" y="422" font-size="11.5" font-weight="600">(upstream libc++, Apple, 2023)</text>
+    <path class="up" d="M331 436 l12 7 l-12 7 z"/>
+    <text class="ink" x="352" y="448" font-size="14" font-weight="600">bounded iterators</text>
+    <text class="soft" x="352" y="467" font-size="12.5">an iterator knows its range</text>
+    <text class="upt" x="352" y="484" font-size="11.5" font-weight="600">(upstream libc++, Apple, 2023)</text>
+    <path class="ours" d="M336 498 l7 7 l-7 7 l-7 -7 z"/>
+    <text class="ink" x="352" y="510" font-size="14" font-weight="600">no raw addresses</text>
+    <text class="soft" x="352" y="529" font-size="12.5">no pointer math, &amp;x, C arrays</text>
+    <text class="ourst" x="352" y="546" font-size="11.5" font-weight="600">(new)</text>
+    <path class="ours" d="M336 560 l7 7 l-7 7 l-7 -7 z"/>
+    <text class="ink" x="352" y="572" font-size="14" font-weight="600">whole-container ranges</text>
+    <text class="soft" x="352" y="591" font-size="12.5">X.begin(), X.end() only</text>
+    <text class="ourst" x="352" y="608" font-size="11.5" font-weight="600">(new)</text>
+    <path class="ours" d="M336 622 l7 7 l-7 7 l-7 -7 z"/>
+    <text class="ink" x="352" y="634" font-size="14" font-weight="600">locked on</text>
+    <text class="soft" x="352" y="653" font-size="12.5">no file can turn it off</text>
+    <text class="ourst" x="352" y="670" font-size="11.5" font-weight="600">(new)</text>
+    <path class="up" d="M601 374 l12 7 l-12 7 z"/>
+    <text class="ink" x="622" y="386" font-size="14" font-weight="600">UBSan trap mode</text>
+    <text class="soft" x="622" y="405" font-size="12.5">overflow, divide by zero, shift</text>
+    <text class="upt" x="622" y="422" font-size="11.5" font-weight="600">(upstream Clang, Google, 2015)</text>
+    <path class="up" d="M601 436 l12 7 l-12 7 z"/>
+    <text class="ink" x="622" y="448" font-size="14" font-weight="600">zero-initialized locals</text>
+    <text class="soft" x="622" y="467" font-size="12.5">no reads of garbage</text>
+    <text class="upt" x="622" y="484" font-size="11.5" font-weight="600">(upstream Clang, Apple, 2018)</text>
+    <path class="ours" d="M606 498 l7 7 l-7 7 l-7 -7 z"/>
+    <text class="ink" x="622" y="510" font-size="14" font-weight="600">refused C++</text>
+    <text class="soft" x="622" y="529" font-size="12.5">casts, unions, new, varargs</text>
+    <text class="ourst" x="622" y="546" font-size="11.5" font-weight="600">(new)</text>
+    <path class="ours" d="M606 560 l7 7 l-7 7 l-7 -7 z"/>
+    <text class="ink" x="622" y="572" font-size="14" font-weight="600">checks before *p</text>
+    <text class="soft" x="622" y="591" font-size="12.5">unique_ptr, optional, expected</text>
+    <text class="ourst" x="622" y="608" font-size="11.5" font-weight="600">(new)</text>
+    <path class="ours" d="M876 374 l7 7 l-7 7 l-7 -7 z"/>
+    <text class="ink" x="892" y="386" font-size="14" font-weight="600">moved-in arguments</text>
+    <text class="soft" x="892" y="405" font-size="12.5">a jthread owns what it is given</text>
+    <text class="ourst" x="892" y="422" font-size="11.5" font-weight="600">(new)</text>
+    <path class="ours" d="M876 436 l7 7 l-7 7 l-7 -7 z"/>
+    <text class="ink" x="892" y="448" font-size="14" font-weight="600">const shared data</text>
+    <text class="soft" x="892" y="467" font-size="12.5">read-only shared_ptr&lt;const T&gt;</text>
+    <text class="ourst" x="892" y="484" font-size="11.5" font-weight="600">(new)</text>
+    <path class="up" d="M871 498 l12 7 l-12 7 z"/>
+    <text class="ink" x="892" y="510" font-size="14" font-weight="600">atomics</text>
+    <text class="soft" x="892" y="529" font-size="12.5">std::atomic for shared counters</text>
+    <text class="upt" x="892" y="546" font-size="11.5" font-weight="600">(upstream libc++)</text>
+    <path class="ours" d="M876 560 l7 7 l-7 7 l-7 -7 z"/>
+    <text class="ink" x="892" y="572" font-size="14" font-weight="600">monitor classes</text>
+    <text class="soft" x="892" y="591" font-size="12.5">every method locks first</text>
+    <text class="ourst" x="892" y="608" font-size="11.5" font-weight="600">(new)</text>
+    <path class="ours" d="M876 622 l7 7 l-7 7 l-7 -7 z"/>
+    <text class="ink" x="892" y="634" font-size="14" font-weight="600">no mutable globals</text>
+    <text class="soft" x="892" y="653" font-size="12.5">only const, thread_local, atomic</text>
+    <text class="ourst" x="892" y="670" font-size="11.5" font-weight="600">(new)</text>
+    <path class="apple" d="M1146 374 l7 7 l-7 7 l-7 -7 z"/>
+    <text class="ink" x="1162" y="386" font-size="14" font-weight="600">API notes</text>
+    <text class="soft" x="1162" y="405" font-size="12.5">annotate headers, no edits</text>
+    <text class="applet" x="1162" y="422" font-size="11.5" font-weight="600">(Apple 2015, upstream 2023)</text>
+    <path class="ours" d="M1146 436 l7 7 l-7 7 l-7 -7 z"/>
+    <text class="ink" x="1162" y="448" font-size="14" font-weight="600">std annotations</text>
+    <text class="soft" x="1162" y="467" font-size="12.5">what each std call borrows</text>
+    <text class="ourst" x="1162" y="484" font-size="11.5" font-weight="600">(new)</text>
+    <path class="ours" d="M1146 498 l7 7 l-7 7 l-7 -7 z"/>
+    <text class="ink" x="1162" y="510" font-size="14" font-weight="600">safe:: headers</text>
+    <text class="soft" x="1162" y="529" font-size="12.5">files, sockets, errors</text>
+    <text class="ourst" x="1162" y="546" font-size="11.5" font-weight="600">(new)</text>
+    <g transform="translate(1146,567) rotate(-45)" fill="none" stroke="#2da44e" stroke-width="2.2"><rect x="-8.5" y="-3.3" width="10" height="6.6" rx="3.3"/><rect x="-1.5" y="-3.3" width="10" height="6.6" rx="3.3"/></g>
+    <text class="ink" x="1162" y="572" font-size="14" font-weight="600">link check</text>
+    <text class="soft" x="1162" y="591" font-size="12.5">contracts match across files</text>
+    <text class="ourst" x="1162" y="608" font-size="11.5" font-weight="600">(new)</text>
+    <path class="ours" d="M1146 622 l7 7 l-7 7 l-7 -7 z"/>
+    <text class="ink" x="1162" y="634" font-size="14" font-weight="600">__unsafe, trusted classes</text>
+    <text class="soft" x="1162" y="653" font-size="12.5">the code to audit</text>
+    <text class="ourst" x="1162" y="670" font-size="11.5" font-weight="600">(new)</text>
+  </g>
+  <g transform="translate(40,700)" font-size="14">
+    <path class="key" d="M8 -12 l7 7 l-7 7 l-7 -7 z"/><text class="soft" x="22" y="0">compile time</text>
+    <path class="key" d="M122 -12 l12 7 l-12 7 z"/><text class="soft" x="141" y="0">run time</text>
+    <g transform="translate(228,-5) rotate(-45)" fill="none" stroke="#59636e" stroke-width="2.2"><rect x="-8.5" y="-3.3" width="10" height="6.6" rx="3.3"/><rect x="-1.5" y="-3.3" width="10" height="6.6" rx="3.3"/></g><text class="soft" x="242" y="0">link time</text>
+    <text class="faint" x="338" y="0">|</text>
+    <text class="upt" x="362" y="0" font-weight="600">upstream</text>
+    <text class="applet" x="446" y="0" font-weight="600">Apple&#39;s Clang</text>
+    <text class="ourst" x="566" y="0" font-weight="600">new in this fork</text>
+  </g>
+</svg>

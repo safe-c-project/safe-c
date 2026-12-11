@@ -79,6 +79,49 @@ void safeCMarkSafetyDiagsUnsilenceable(DiagnosticsEngine &Diags) {
       Diags.setUnsilenceable(ID);
 }
 
+// Warnings, shared by Safe C and Safe C++, that name an operation certain to
+// trap at run time under the modes' sanitizers, or certain to be undefined.
+static bool isCertainUBWarning(unsigned DiagID, StringRef Group) {
+  // Rust rejects a division by a constant zero and a shift by a constant too
+  // large for the type (unconditional_panic, arithmetic_overflow); here they
+  // would only trap when run.
+  // A null pointer constant dereferenced: clang deletes the access rather
+  // than trapping.
+  // Converting a floating constant outside the integer type's range has no
+  // sanitizer in these modes and gives an arbitrary value. Not the rest of
+  // literal-conversion, which only drops a fraction.
+  return Group == "division-by-zero" || Group == "shift-count-overflow" ||
+         Group == "null-dereference" ||
+         DiagID == diag::warn_impcast_literal_float_to_integer_out_of_range;
+}
+
+static bool isSafeCXXPromotedWarning(DiagnosticIDs &IDs, unsigned DiagID) {
+  if (!IDs.isWarningOrExtension(DiagID))
+    return false;
+  StringRef Group = IDs.getWarningOptionForDiag(DiagID);
+  // Locals start zeroed under -fsafe-cxx, but a read before the first write
+  // is still a bug, and the same code built without the flag reads garbage.
+  // Same definite-initialization rule as Safe C.
+  // Falling off the end of a non-void function, or returning from a
+  // [[noreturn]] one, is undefined: the optimizer treats it as unreachable.
+  // A pointer the nullability analysis finds may be null where it must not
+  // be (the driver turns the analysis on under -fsafe-cxx).
+  return Group.starts_with("nullability-safety") || Group == "uninitialized" ||
+         Group == "sometimes-uninitialized" ||
+         Group == "conditional-uninitialized" ||
+         Group == "uninitialized-const-reference" || Group == "return-type" ||
+         Group == "invalid-noreturn" || isCertainUBWarning(DiagID, Group);
+}
+
+void safeCXXMarkPromotedWarningsUnsilenceable(DiagnosticsEngine &Diags) {
+  DiagnosticIDs &IDs = *Diags.getDiagnosticIDs();
+  std::vector<diag::kind> All;
+  DiagnosticIDs::getAllDiagnostics(diag::Flavor::WarningOrError, All);
+  for (diag::kind ID : All)
+    if (isSafeCXXPromotedWarning(IDs, ID))
+      Diags.setUnsilenceable(ID);
+}
+
 static bool isSafeCSafetyDiag(DiagnosticIDs &IDs, unsigned DiagID) {
   // A result that says whether it worked is used, or cast to (void): reading
   // what a failed call did not set is a memory error.
@@ -87,6 +130,14 @@ static bool isSafeCSafetyDiag(DiagnosticIDs &IDs, unsigned DiagID) {
   if (!IDs.isWarningOrExtension(DiagID))
     return false;
   StringRef Group = IDs.getWarningOptionForDiag(DiagID);
+  if (isCertainUBWarning(DiagID, Group))
+    return true;
+  // A constant index outside an array would trap at run time; two
+  // unsequenced writes to one object are undefined in C and no sanitizer
+  // catches them. Not in Safe C++: C arrays are refused there, and since
+  // C++17 the cases this warns on are only indeterminately sequenced.
+  if (Group == "array-bounds" || Group == "unsequenced")
+    return true;
   // Indexing a local that came from a single-element pointer traps unless the
   // index is 0: say so at compile time rather than at the trap.
   // Reading a variable that may not be initialized: Rust's definite
@@ -153,7 +204,30 @@ Sema::SemaDiagnosticBuilder SemaBase::Diag(SourceLocation Loc,
   if (getLangOpts().SafeCXX && isSafeCXXDiag(DiagID) &&
       !(Loc.isValid() && SemaRef.getSourceManager().isInSystemHeader(Loc)))
     ++SemaRef.NumSafeCSafetyErrors;
-  if (getLangOpts().SafeC) {
+  if (getLangOpts().SafeCXX &&
+      isSafeCXXPromotedWarning(*getDiagnostics().getDiagnosticIDs(), DiagID) &&
+      !(Loc.isValid() && SemaRef.getSourceManager().isInSystemHeader(Loc))) {
+    // Re-issued under a custom ID with no warning group, as Safe C does, so
+    // no -Wno-* or pragma lowers it. An `__unsafe` function keeps the
+    // warning: the programmer vouches for it, but the bug is still worth
+    // seeing.
+    const Decl *Ctx = SemaRef.safeC().AnalyzedBody;
+    if (!Ctx)
+      Ctx = dyn_cast<Decl>(SemaRef.CurContext);
+    bool InUnsafe = SafeCXXIsUnsafeFunction(Ctx);
+    DiagnosticIDs &IDs = *getDiagnostics().getDiagnosticIDs();
+    DiagID = IDs.getCustomDiagID(DiagnosticIDs::CustomDiagDesc(
+        InUnsafe ? diag::Severity::Warning : diag::Severity::Error,
+        std::string(IDs.getDescription(DiagID)),
+        InUnsafe ? DiagnosticIDs::CLASS_WARNING : DiagnosticIDs::CLASS_ERROR));
+    if (!InUnsafe)
+      ++SemaRef.NumSafeCSafetyErrors;
+  }
+  // A note attached to a Safe C error is not another error: counting it made
+  // the count exceed the errors issued, or match them when another error was
+  // not a safety one.
+  if (getLangOpts().SafeC &&
+      !getDiagnostics().getDiagnosticIDs()->isNote(DiagID)) {
     DiagnosticIDs &IDs = *getDiagnostics().getDiagnosticIDs();
     if (isSafeCSafetyDiag(IDs, DiagID) &&
         !(Loc.isValid() && SemaRef.getSourceManager().isInSystemHeader(Loc))) {

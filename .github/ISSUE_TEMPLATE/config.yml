@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: What requests we take
+    url: https://github.com/safe-c-project/safe-c/blob/main/safe-c-docs/trust-model.md#requests
+    about: Bugs and plain library entries are fixed; new rules and new trusted code get a rewrite suggestion instead.

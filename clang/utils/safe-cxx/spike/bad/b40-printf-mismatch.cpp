@@ -1,3 +1,4 @@
+// expect: format specifies type 'char *' but the argument has type 'int'
 #include <cstdio>
 #include <cstring>
 #include <memory>

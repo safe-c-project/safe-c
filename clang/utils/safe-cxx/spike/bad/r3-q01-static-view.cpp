@@ -1,3 +1,4 @@
+// expect: a static that holds a pointer or reference to something other than a static const table, a string literal or null
 #include <string>
 #include <string_view>
 std::string_view first(std::string_view in) {

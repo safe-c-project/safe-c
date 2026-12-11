@@ -4,7 +4,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 safec=${SAFEC:-$here/../../build.noindex/bin/clang}
-sdk=$(xcrun --show-sdk-path)
+sdk=$(xcrun --show-sdk-path 2>/dev/null)
 out=$(mktemp -d)
 fail=0
 # The vendored safec.h copies (for compilers without Safe C) must match the
@@ -18,11 +18,11 @@ done
 # larger frames need more than the default 8 MB stack.
 ulimit -s 65520
 # cJSON.c under ownership (its tests include a test framework, so they run without).
-"$safec" -fsafe-c -w -isysroot "$sdk" -fsyntax-only "$here/cjson/cJSON.c" || { echo "cJSON.c: ownership errors"; fail=1; }
-"$safec" -fsafe-c -w -isysroot "$sdk" -fsyntax-only "$here/parson/parson.c" || { echo "parson.c: ownership errors"; fail=1; }
-"$safec" -fsafe-c -w -isysroot "$sdk" -fsyntax-only "$here/stb_image/stb_image.c" || { echo "stb_image.c: ownership errors"; fail=1; }
+"$safec" -fsafe-c -w ${sdk:+-isysroot "$sdk"} -fsyntax-only "$here/cjson/cJSON.c" || { echo "cJSON.c: ownership errors"; fail=1; }
+"$safec" -fsafe-c -w ${sdk:+-isysroot "$sdk"} -fsyntax-only "$here/parson/parson.c" || { echo "parson.c: ownership errors"; fail=1; }
+"$safec" -fsafe-c -w ${sdk:+-isysroot "$sdk"} -fsyntax-only "$here/stb_image/stb_image.c" || { echo "stb_image.c: ownership errors"; fail=1; }
 for t in "$here"/../../safe-c-std/tests/*.c "$here"/../../safe-c-std/programs/*.c; do
-  "$safec" -fsafe-c -w -isysroot "$sdk" -fsyntax-only "$t" || { echo "$t: ownership errors"; fail=1; }
+  "$safec" -fsafe-c -w ${sdk:+-isysroot "$sdk"} -fsyntax-only "$t" || { echo "$t: ownership errors"; fail=1; }
 done
 # Unity (the test framework) is not ported code: build it once, unchecked.
 /usr/bin/clang -c -o "$out/unity.o" "$here/cjson/tests/unity/src/unity.c" || exit 1
@@ -30,7 +30,7 @@ done
   "$here/cjson/tests/unity/src/unity.c" || exit 1
 
 configs=(
-  "safec|$safec -fsafe-c -mllvm -safe-c-ownership=false -isysroot $sdk"
+  "safec|$safec -fsafe-c -mllvm -safe-c-ownership=false ${sdk:+-isysroot $sdk}"
   "system|/usr/bin/clang"
   "asan|/usr/bin/clang -fsanitize=address,undefined -fno-sanitize-recover=all"
 )
@@ -117,7 +117,7 @@ for spec in "${configs[@]}"; do
 done
 # puff: the Safe C build against the original (orig/) and zlib, on streams from
 # zlib, cut short and with bits flipped.
-r=; "$safec" -fsafe-c -isysroot "$sdk" -O2 -c -o "$out/puff-safe.o" "$here/puff/puff.c" &&
+r=; "$safec" -fsafe-c ${sdk:+-isysroot "$sdk"} -O2 -c -o "$out/puff-safe.o" "$here/puff/puff.c" &&
   /usr/bin/clang -O2 -Dpuff=orig_puff -c -o "$out/puff-orig.o" "$here/puff/orig/puff.c" &&
   /usr/bin/clang -O2 -o "$out/puff-diff" "$here/puff/test/diff.c" "$out/puff-safe.o" "$out/puff-orig.o" -lz &&
   r=$("$out/puff-diff" 20000 1) && echo "puff: $r" || { echo "puff: FAILED $r"; fail=1; }

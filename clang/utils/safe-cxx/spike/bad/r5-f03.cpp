@@ -1,3 +1,4 @@
+// expect: 'e' points into 'v', which a later call may move or free before 'e' is used
 #include <vector>
 int main() {
   std::vector<int> v(100, 1);

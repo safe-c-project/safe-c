@@ -55,6 +55,7 @@ public:
   void VisitCXXOperatorCallExpr(const CXXOperatorCallExpr *OCE);
   void VisitCXXFunctionalCastExpr(const CXXFunctionalCastExpr *FCE);
   void VisitInitListExpr(const InitListExpr *ILE);
+  void VisitCXXStdInitializerListExpr(const CXXStdInitializerListExpr *E);
   void VisitCXXBindTemporaryExpr(const CXXBindTemporaryExpr *BTE);
   void VisitMaterializeTemporaryExpr(const MaterializeTemporaryExpr *MTE);
   void VisitLambdaExpr(const LambdaExpr *LE);
@@ -82,12 +83,30 @@ private:
   void flow(OriginList *Dst, OriginList *Src, bool Kill,
             const CFGBlock *Block = nullptr);
 
+  /// Safe C++: copies each fact of \p Facts that sets the loans of a value of
+  /// a class with several lifetime parameters (its "all" origin) onto the
+  /// origin of each parameter, unless it is in ParamExempt: a fact that does
+  /// not know which parameter a loan belongs to gives it to all of them.
+  void spreadToParamOrigins(llvm::SmallVectorImpl<Fact *> &Facts);
+  /// The origin of lifetime parameter \p I in the value whose origin is
+  /// \p All; \p All itself for a class with one parameter.
+  OriginID paramOrigin(OriginID All, unsigned I) const;
+  /// Safe C++: binds the lifetime parameters of a call's result (or the
+  /// constructed object) per its [[clang::lifetimes]] contract.
+  void bindContractParams(const Expr *Call, const FunctionDecl *FD,
+                          OriginList *CallList, unsigned Arg,
+                          size_t FirstFact);
+
   /// Handles assignment for both BinaryOperator and CXXOperatorCallExpr.
   ///
   /// LHSExpr is the destination whose stored loans are replaced by RHSExpr's
   /// loans. TargetExpr is the assignment expression itself; it receives
   /// LHSExpr's origins so chained assignments like `a = b = c` can propagate
   /// through the result of `b = c`.
+  /// An assignment written as a call (operator or member syntax). Returns
+  /// false if \p Call is an ordinary call for the analysis.
+  bool handleAssignmentCall(const CallExpr *Call, const Expr *LHSExpr,
+                            const Expr *RHSExpr);
   void handleAssignment(const Expr *TargetExpr, const Expr *LHSExpr,
                         const Expr *RHSExpr);
 
@@ -96,10 +115,21 @@ private:
   bool handlePlacementNew(const CXXNewExpr *NE, OriginList *NewList);
 
   void handleCXXCtorInitializer(const CXXCtorInitializer *CII);
+  // A base or delegating initializer flowed into *this, whose borrows must
+  // then outlive the constructor (a view class's too).
+  bool BaseOrDelegatingEscape = false;
 
   void handleLifetimeEnds(const CFGLifetimeEnds &LifetimeEnds);
+  bool destructorMayUseBorrows(QualType Ty) const;
+  void registerDropCheck(const VarDecl *VD);
+  void invalidateAtTrustedDestructor(QualType Ty, OriginList *L,
+                                     const Expr *At);
+  void invalidateAtTrustedDestructor(const VarDecl *VD, SourceLocation Loc);
+  void handleTemporaryDtor(const CFGTemporaryDtor &Dtor);
 
-  void handleFullExprCleanup(const CFGFullExprCleanup &FullExprCleanup);
+  void handleFullExprCleanup(
+      const CFGFullExprCleanup &FullExprCleanup,
+      const llvm::SmallPtrSetImpl<const CXXBindTemporaryExpr *> &LaterDtors);
 
   void handleExitBlock();
 
@@ -127,6 +157,10 @@ private:
   /// \param IsGslConstruction True if this is a GSL construction where all
   ///   argument origins should flow to the returned origin.
   void handleFunctionCall(const Expr *Call, bool IsGslConstruction = false);
+  bool handleSafeCXXTrustedCall(const Expr *Call, const FunctionDecl *FD,
+                                ArrayRef<const Expr *> Args,
+                                OriginList *CallList);
+  OriginList *getSafeCXXTrustedTarget(const Expr *E);
 
   // Handles calls that allocate memory (e.g. functions annotated with
   // `ownership_returns`): the call result is a fresh allocation, so a new
@@ -142,6 +176,24 @@ private:
   // For instance methods, Args[0] is the implicit 'this' pointer.
   void handleSafeCXXCallArgs(const Expr *Call, const FunctionDecl *FD,
                              ArrayRef<const Expr *> Args);
+  /// Safe C++: a call into the standard library that puts views into a
+  /// container of views (push_back, emplace, operator=, a constructor) adds
+  /// their borrows to the container's; one that takes a view out (value(),
+  /// v[i], an iterator) gives the result the container's. Replace runs
+  /// before the call's uses (operator=, clear and reset drop the old
+  /// borrows), Add after them, Result once the result has its origins.
+  enum class ViewContainerStep { Replace, Add, Result };
+  /// Safe C++: ends every borrow of a container of views (a reference to it,
+  /// or into it) when \p Change gives it new borrows.
+  void invalidateViewContainer(const Expr *Container, const Expr *Change);
+  /// Safe C++: ties the result of a call to a span or iterator argument over
+  /// views of type \p E. False if the argument does not have that shape.
+  bool flowFromElementView(const Expr *Call, OriginList *CallList,
+                           OriginList *ArgList, QualType E, bool Interior,
+                           bool AnyDepth, bool Kill);
+  void handleSafeCXXViewContainerCall(const Expr *Call, const FunctionDecl *FD,
+                                      ArrayRef<const Expr *> Args,
+                                      ViewContainerStep Step);
   void handleInvalidatingCall(const Expr *Call, const FunctionDecl *FD,
                               ArrayRef<const Expr *> Args);
 
@@ -195,10 +247,27 @@ private:
   // appended at the end of CurrentBlockFacts to ensure they appear after
   // ExpireFact entries.
   llvm::SmallVector<Fact *> EscapesInCurrentBlock;
+  // Safe C++: the begin()/end() calls range-for statements make on their
+  // range, when both are isSafeCXXRangeForAccessor. They do not invalidate the
+  // range (each other's iterators); calls in the loop body still do.
+  llvm::SmallPtrSet<const Expr *, 4> RangeForAccessorCalls;
+  // Facts that set the "all" origin of a value with several lifetime
+  // parameters and already set the parameters' own origins.
+  llvm::DenseSet<const Fact *> ParamExempt;
   // Lifetime-extended temporaries, keyed by the variable they expire with.
   llvm::DenseMap<const ValueDecl *,
                  llvm::SmallVector<const MaterializeTemporaryExpr *, 1>>
       ExtendedTemporaries;
+  // Full-expression temporaries whose storage ends after their destructor,
+  // which comes later in the CFG than the full-expression's cleanup.
+  llvm::DenseMap<const CXXBindTemporaryExpr *,
+                 std::pair<const MaterializeTemporaryExpr *, SourceLocation>>
+      ExpireAtDtor;
+  // Full-expression temporaries given to code that may add to what they
+  // borrow after construction (Tag(a).set(s)), by the object they are
+  // materialized as, whose origins receive those borrows.
+  llvm::DenseMap<const CXXBindTemporaryExpr *, const MaterializeTemporaryExpr *>
+      ChangedTemporaries;
   const CFGBlock *CurrentBlock;
   bool IsCMode = false;
 };

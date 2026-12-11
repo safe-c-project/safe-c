@@ -158,6 +158,12 @@ public:
   /// can refer to a single level of an existing OriginList.
   OriginList *createSingleOriginList(OriginID OID);
 
+  /// A new origin of its own for \p E, in no OriginList of E: it holds a loan
+  /// on an object no expression names (a library call's parameter copy).
+  OriginID createDetachedOrigin(const Expr *E) {
+    return createNode(E, E->getType())->getOuterOriginID();
+  }
+
   /// Returns the OriginList for the implicit 'this' parameter if the current
   /// declaration is an instance method.
   std::optional<OriginList *> getThisOrigins() const { return ThisOrigins; }
@@ -192,6 +198,27 @@ public:
   ///     LifetimeAnnotatedOriginTypes during function body analysis.
   bool hasOrigins(QualType QT, bool IntrinsicOnly = false) const;
   bool hasOrigins(const Expr *E) const;
+
+  /// Safe C++: for the origin of a value of a class with N >= 2 lifetime
+  /// parameters (the origin holding all its loans), N; else 0. The origin of
+  /// parameter I holds the loans of that parameter only, a subset; the N
+  /// follow the value's origin in its OriginList, so a flow between two
+  /// values of the class pairs them up.
+  bool hasParamOrigins() const { return !ParamOriginCount.empty(); }
+  unsigned getNumParamOrigins(OriginID All) const {
+    return ParamOriginCount.lookup(All.Value);
+  }
+  OriginID getParamOrigin(OriginID All, unsigned I) const {
+    assert(I < getNumParamOrigins(All));
+    return OriginID{All.Value + 1 + I};
+  }
+  /// If \p O is the origin of lifetime parameter I of some value, I.
+  std::optional<unsigned> getParamIndexOf(OriginID O) const {
+    auto It = ParamOriginIndex.find(O.Value);
+    if (It == ParamOriginIndex.end())
+      return std::nullopt;
+    return It->second;
+  }
 
   void dump(OriginID OID, llvm::raw_ostream &OS) const;
 
@@ -231,6 +258,8 @@ private:
   /// because of lifetime annotations (currently [[clang::lifetimebound]]) on
   /// functions that return them.
   llvm::DenseSet<const Type *> LifetimeAnnotatedOriginTypes;
+  llvm::DenseMap<unsigned, unsigned> ParamOriginCount;
+  llvm::DenseMap<unsigned, unsigned> ParamOriginIndex;
 };
 } // namespace clang::lifetimes::internal
 

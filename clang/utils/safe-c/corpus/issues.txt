@@ -1,0 +1,75 @@
+// Programs from GitHub issues (safe-c-project/safe-c). Each must be refused on macOS and on glibc.
+//// p/i6_snprintf.c
+#include <stdio.h>
+int main(void) {
+  char b[4];
+  snprintf(b, 64, "%s", "0123456789");
+  printf("%c\n", b[0]);
+  return 0;
+}
+//// p/i6_strndup.c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+int main(void) {
+  char b[3] = { 'a', 'b', 'c' };
+  char *_Owned _Nullable d = strndup(b, 16);
+  if (!d) return 1;
+  printf("%c\n", d[0]);
+  free(d);
+  return 0;
+}
+//// p/i7_readdir_callee.c
+#include <dirent.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static size_t name_len(const struct dirent *e, DIR *_Owned d) {
+  closedir(d);
+  return strlen(e->d_name);
+}
+int main(void) {
+  DIR *_Owned _Nullable d = opendir(".");
+  if (!d) return 1;
+  struct dirent *_Nullable e = readdir(d);
+  if (!e) { closedir(d); return 1; }
+  printf("%d\n", name_len(e, d) > 0);
+  return 0;
+}
+//// p/i7_readdir_closed.c
+#include <dirent.h>
+#include <string.h>
+int main(void) {
+  DIR *_Owned _Nullable d = opendir(".");
+  if (!d) return 1;
+  struct dirent *_Nullable e = readdir(d);
+  if (!e) { closedir(d); return 1; }
+  closedir(d);
+  return (int)strlen(e->d_name);
+}
+//// p/i6_fgets.c
+#include <stdio.h>
+#include <stdlib.h>
+int main(void) {
+  FILE *_Owned _Nullable f = tmpfile();
+  if (!f) return 1;
+  fputs("0123456789abcdefghij\n", f);
+  rewind(f);
+  char b[8];
+  if (fgets(b, 64, f)) printf("%c\n", b[0]);
+  fclose(f);
+  return 0;
+}
+//// p/i6_fread.c
+#include <stdio.h>
+int main(void) {
+  FILE *_Owned _Nullable f = tmpfile();
+  if (!f) return 1;
+  fputs("0123456789abcdef", f);
+  rewind(f);
+  char b[4];
+  size_t n = fread(b, 1, 16, f);
+  printf("%zu %c\n", n, b[0]);
+  fclose(f);
+  return 0;
+}

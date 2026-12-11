@@ -1072,6 +1072,33 @@ static void handleConsumableAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   D->addAttr(::new (S.Context) ConsumableAttr(S.Context, AL, DefaultState));
 }
 
+static void handleSafeCXXThreadAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
+  if (!AL.isArgIdent(0)) {
+    S.Diag(AL.getLoc(), diag::err_attribute_argument_type)
+        << AL << AANT_ArgumentIdentifier;
+    return;
+  }
+  IdentifierLoc *IL = AL.getArgAsIdent(0);
+  SafeCXXThreadAttr::ThreadKind Kind;
+  if (!SafeCXXThreadAttr::ConvertStrToThreadKind(
+          IL->getIdentifierInfo()->getName(), Kind)) {
+    S.Diag(IL->getLoc(), diag::warn_attribute_type_not_supported)
+        << AL << IL->getIdentifierInfo();
+    return;
+  }
+  // Only a library's API notes may state it for now: in checked code it would
+  // be an unchecked claim, and trusted classes are where such claims will go.
+  if (S.getLangOpts().SafeCXX &&
+      !S.getSourceManager().isInSystemHeader(
+          S.getSourceManager().getExpansionLoc(AL.getLoc()))) {
+    S.Diag(AL.getLoc(), diag::err_safe_cxx_banned)
+        << "[[clang::safe_cxx_thread]] in checked code"
+        << "state it for a library class in the library's API notes";
+    return;
+  }
+  D->addAttr(::new (S.Context) SafeCXXThreadAttr(S.Context, AL, Kind));
+}
+
 static bool checkForConsumableClass(Sema &S, const CXXMethodDecl *MD,
                                     const ParsedAttr &AL) {
   QualType ThisType = MD->getFunctionObjectParameterType();
@@ -4652,6 +4679,142 @@ LifetimeCaptureByAttr *Sema::ParseLifetimeCaptureByAttr(const ParsedAttr &AL,
       LifetimeCaptureByAttr::Create(Context, FakeParamIndices.data(), N, AL);
   CapturedBy->setArgs(ParamIdents, ParamLocs);
   return CapturedBy;
+}
+
+static void handleLifetimeParamsAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
+  SmallVector<const IdentifierInfo *, 4> Params;
+  for (unsigned I = 0; I < AL.getNumArgs(); ++I) {
+    if (!AL.isArgIdent(I)) {
+      S.Diag(AL.getLoc(), diag::err_attribute_argument_n_type)
+          << AL << I + 1 << AANT_ArgumentIdentifier;
+      return;
+    }
+    IdentifierLoc *IL = AL.getArgAsIdent(I);
+    if (llvm::is_contained(Params, IL->getIdentifierInfo())) {
+      S.Diag(IL->getLoc(), diag::err_lifetime_params_duplicate)
+          << IL->getIdentifierInfo();
+      continue;
+    }
+    Params.push_back(IL->getIdentifierInfo());
+  }
+  D->addAttr(::new (S.Context)
+                 LifetimeParamsAttr(S.Context, AL, Params.data(), Params.size()));
+  // Safe C++ tracks a class with lifetime parameters as a view class
+  // ([[gsl::Pointer]]), with one loan set per parameter.
+  if (S.getLangOpts().SafeCXX) {
+    Decl *Canon = D->getCanonicalDecl();
+    if (!Canon->hasAttr<PointerAttr>() && !Canon->hasAttr<OwnerAttr>())
+      for (Decl *Redecl : Canon->redecls())
+        Redecl->addAttr(
+            PointerAttr::CreateImplicit(S.Context, nullptr, AL.getRange()));
+  }
+}
+
+static const LifetimeParamsAttr *lifetimeParamsOf(const CXXRecordDecl *RD) {
+  if (!RD)
+    return nullptr;
+  if (const auto *A = RD->getAttr<LifetimeParamsAttr>())
+    return A;
+  if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD))
+    return CTSD->getSpecializedTemplate()
+        ->getTemplatedDecl()
+        ->getAttr<LifetimeParamsAttr>();
+  return nullptr;
+}
+
+static void handleLifetimeFieldAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
+  IdentifierLoc *IL = AL.isArgIdent(0) ? AL.getArgAsIdent(0) : nullptr;
+  if (!IL) {
+    S.Diag(AL.getLoc(), diag::err_attribute_argument_n_type)
+        << AL << 1 << AANT_ArgumentIdentifier;
+    return;
+  }
+  const auto *RD = dyn_cast<CXXRecordDecl>(D->getDeclContext());
+  const LifetimeParamsAttr *Params = lifetimeParamsOf(RD);
+  if (!Params) {
+    S.Diag(AL.getLoc(), diag::err_lifetime_field_no_params) << RD;
+    return;
+  }
+  if (!llvm::is_contained(Params->params(), IL->getIdentifierInfo())) {
+    S.Diag(IL->getLoc(), diag::err_lifetime_unknown_param)
+        << IL->getIdentifierInfo() << RD;
+    return;
+  }
+  D->addAttr(::new (S.Context)
+                 LifetimeFieldAttr(S.Context, AL, IL->getIdentifierInfo()));
+}
+
+static void handleLifetimeContractAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
+  auto *FD = cast<FunctionDecl>(D);
+  const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+  bool Ctor = isa<CXXConstructorDecl>(FD);
+  // Whose lifetime parameters the targets name: the constructed class, or the
+  // class the function returns by value.
+  const CXXRecordDecl *TargetRD =
+      Ctor ? MD->getParent()
+           : FD->getReturnType()->getAsCXXRecordDecl();
+  const LifetimeParamsAttr *TargetParams = lifetimeParamsOf(TargetRD);
+  const LifetimeParamsAttr *ClassParams =
+      MD && MD->isImplicitObjectMemberFunction() && !Ctor
+          ? lifetimeParamsOf(MD->getParent())
+          : nullptr;
+  IdentifierInfo *Return = S.PP.getIdentifierInfo("return");
+  IdentifierInfo *This = S.PP.getIdentifierInfo("this");
+  SmallVector<const IdentifierInfo *, 8> Bindings;
+  bool Bad = false;
+  for (unsigned I = 0; I + 1 < AL.getNumArgs(); I += 2) {
+    IdentifierLoc *T = AL.getArgAsIdent(I), *Src = AL.getArgAsIdent(I + 1);
+    IdentifierInfo *TI = T->getIdentifierInfo(), *SI = Src->getIdentifierInfo();
+    if (TI == Return) {
+      if (Ctor) {
+        S.Diag(T->getLoc(), diag::err_lifetimes_return_in_ctor);
+        Bad = true;
+      }
+    } else if (!TargetParams) {
+      S.Diag(T->getLoc(), diag::err_lifetimes_target_not_class) << TI;
+      Bad = true;
+    } else if (!llvm::is_contained(TargetParams->params(), TI)) {
+      S.Diag(T->getLoc(), diag::err_lifetime_unknown_param) << TI << TargetRD;
+      Bad = true;
+    }
+    for (unsigned J = 0; J < Bindings.size(); J += 2)
+      if (Bindings[J] == TI) {
+        S.Diag(T->getLoc(), diag::err_lifetimes_duplicate_target) << TI;
+        Bad = true;
+      }
+    const ParmVarDecl *P = nullptr;
+    for (const ParmVarDecl *Q : FD->parameters())
+      if (Q->getIdentifier() == SI)
+        P = Q;
+    bool IsClassParam =
+        ClassParams && llvm::is_contained(ClassParams->params(), SI);
+    bool IsThis = SI == This && MD && MD->isImplicitObjectMemberFunction() &&
+                  !Ctor;
+    if (P && IsClassParam) {
+      S.Diag(Src->getLoc(), diag::err_lifetimes_ambiguous_source) << SI;
+      Bad = true;
+    } else if (!P && !IsClassParam && !IsThis) {
+      unsigned Kind = !MD || !MD->isImplicitObjectMemberFunction() || Ctor ? 0
+                      : ClassParams                                       ? 2
+                                                                          : 1;
+      S.Diag(Src->getLoc(), diag::err_lifetimes_unknown_source)
+          << SI << FD << Kind;
+      Bad = true;
+    } else if (P && !P->getType()->isDependentType()) {
+      QualType PT = P->getType();
+      if (PT->isScalarType() && !PT->isPointerType() &&
+          !PT->isNullPtrType() && !PT->isMemberPointerType()) {
+        S.Diag(Src->getLoc(), diag::err_lifetimes_source_no_borrow) << SI;
+        Bad = true;
+      }
+    }
+    Bindings.push_back(TI);
+    Bindings.push_back(SI);
+  }
+  if (Bad)
+    return;
+  D->addAttr(::new (S.Context) LifetimeContractAttr(
+      S.Context, AL, Bindings.data(), Bindings.size()));
 }
 
 static void handleLifetimeCaptureByAttr(Sema &S, Decl *D,
@@ -9343,10 +9506,30 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
     case ParsedAttr::AT_WeakImport:
     case ParsedAttr::AT_Alias:
     case ParsedAttr::AT_IFunc:
-    case ParsedAttr::AT_Naked:
-      S.Diag(AL.getLoc(), diag::warn_safe_c_escape)
-          << ("'" + AL.getAttrName()->getName() + "'").str();
+    case ParsedAttr::AT_Naked: {
+      StringRef Hint;
+      switch (AL.getKind()) {
+      case ParsedAttr::AT_ReturnsNonNull:
+        // The optimizer believes it unchecked and deletes null checks.
+        Hint = "write '_Nonnull' on the return type instead, which is checked";
+        break;
+      case ParsedAttr::AT_AssertCapability:
+        Hint = "remove it, and take the lock where the code needs it held";
+        break;
+      case ParsedAttr::AT_Naked:
+        Hint = "remove it, and write the function in an assembly file";
+        break;
+      case ParsedAttr::AT_Section:
+        Hint = "remove it";
+        break;
+      default: // weak, weakref, weak_import, alias, ifunc
+        Hint = "remove it, and call the function by its own name";
+        break;
+      }
+      S.SafeCDiag(AL.getLoc(), "escape-always")
+          << ("'" + AL.getAttrName()->getName() + "'").str() << Hint;
       break;
+    }
     // Known: checked by their own rules, or no promise about memory.
     case ParsedAttr::AT_Annotate:
     case ParsedAttr::AT_AnnotateType:
@@ -9696,6 +9879,9 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_EnumExtensibility:
     handleEnumExtensibilityAttr(S, D, AL);
     break;
+  case ParsedAttr::AT_SafeCXXThread:
+    handleSafeCXXThreadAttr(S, D, AL);
+    break;
   case ParsedAttr::AT_SYCLKernel:
     S.SYCL().handleKernelAttr(D, AL);
     break;
@@ -9722,6 +9908,15 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
     break;
   case ParsedAttr::AT_LifetimeCaptureBy:
     handleLifetimeCaptureByAttr(S, D, AL);
+    break;
+  case ParsedAttr::AT_LifetimeParams:
+    handleLifetimeParamsAttr(S, D, AL);
+    break;
+  case ParsedAttr::AT_LifetimeField:
+    handleLifetimeFieldAttr(S, D, AL);
+    break;
+  case ParsedAttr::AT_LifetimeContract:
+    handleLifetimeContractAttr(S, D, AL);
     break;
   case ParsedAttr::AT_CalledOnce:
     handleCalledOnceAttr(S, D, AL);

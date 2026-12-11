@@ -7,7 +7,7 @@
    this one. The function it runs takes the job and frees it:
      int work(struct job *_Owned j);
      struct workers w;
-     workers_spawn(&w, work, _Take(j));   j moves into the new thread
+     workers_spawn(&w, work, j);          j moves into the new thread
      int r = workers_join(&w);           waits for it; work's result
    A spawned thread must be joined: the compiler says so if a handle in a
    variable is not, but not for handles in an array, so join each of those.
@@ -30,8 +30,20 @@
 #include "safec.h"
 #include <pthread.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "mutex.h"
+
+/* A pthread_t local: an integer on glibc, a pointer on macOS and musl, where
+   pthread_create wants it '__single' (a local pointer would be
+   '__bidi_indexable'). */
+#ifndef THREAD_PTHREAD_T_
+#ifdef __GLIBC__
+#define THREAD_PTHREAD_T_ pthread_t
+#else
+#define THREAD_PTHREAD_T_ pthread_t __single
+#endif
+#endif
 
 #define THREAD_JOIN_(a, b) a##_##b
 #define THREAD_JOIN(a, b) THREAD_JOIN_(a, b)
@@ -48,7 +60,9 @@ struct _Private THREAD_(run) {
 };
 struct _Private THREAD_NAME {
   struct THREAD_(run) *_Owned _Nullable run;
-  pthread_t _Unchecked _Nullable id;
+  /* The pthread_t, as bytes: a pointer on macOS and musl, an integer on glibc
+     (issue 5). Set only while run is. */
+  unsigned char id[sizeof(pthread_t)];
   int result; /* when the job ran on this thread */
 };
 
@@ -65,7 +79,6 @@ __unsafe static inline void THREAD_(spawn)(struct THREAD_NAME *t,
                                            int (*fn)(THREAD_JOB *_Owned),
                                            THREAD_JOB *_Owned _Send job) {
   t->run = NULL;
-  t->id = NULL;
   struct THREAD_(run) *_Owned _Nullable r = calloc(1, sizeof *r);
   if (!r) {
     t->result = fn(job);
@@ -74,13 +87,13 @@ __unsafe static inline void THREAD_(spawn)(struct THREAD_NAME *t,
   r->fn = fn;
   r->job = job;
   __unsafe {
-    pthread_t __single id;
+    THREAD_PTHREAD_T_ id;
     if (pthread_create(&id, NULL, THREAD_(start), (void *)r) != 0) {
       t->result = fn(_Take(r->job));
       free(r);
       return;
     }
-    t->id = id;
+    memcpy(t->id, &id, sizeof id);
   }
   t->run = r;
 }
@@ -90,8 +103,11 @@ __unsafe static inline int THREAD_(join)(struct THREAD_NAME *_Empties t) {
   struct THREAD_(run) *_Owned _Nullable r = _Take(t->run);
   if (!r)
     return t->result;
-  __unsafe { pthread_join(t->id, NULL); }
-  t->id = NULL;
+  __unsafe {
+    THREAD_PTHREAD_T_ id;
+    memcpy(&id, t->id, sizeof id);
+    pthread_join(id, NULL);
+  }
   int result = r->result;
   free(r);
   return result;

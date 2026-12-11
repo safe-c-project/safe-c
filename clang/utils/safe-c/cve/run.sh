@@ -4,7 +4,7 @@
 #           The bad input must be rejected at compile time or trap (exit 133 or 132, see ../trapped.sh). (XML003, TIF014, SQL012 are not memory bugs.)
 #  uaf.txt: every bug whose CVE is called a use after free (4). The bad version must be rejected at compile time.
 # In both, the fixed version (-DGOOD) must compile and exit 0. Fails if any program fails, or if the count is not the expected one.
-H=$(cd "$(dirname "$0")" && pwd); C=${SAFEC:-$H/../../../../build.noindex/bin/clang}; export SDKROOT=$(xcrun --show-sdk-path)
+H=$(cd "$(dirname "$0")" && pwd); C=${SAFEC:-$H/../../../../build.noindex/bin/clang}; export SDKROOT=$(xcrun --show-sdk-path 2>/dev/null)
 T=$(mktemp -d /tmp/cve.XXXXXX); bad=0; n=0
 mkdir $T/all $T/uaf
 awk -v d=$T/all 'BEGIN{h="#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <stdint.h>\n#ifdef GOOD\n#define V(a, b) (b)\n#else\n#define V(a, b) (a)\n#endif\n"} /^\/\/\/\//{f=d"/"$2".c"; printf "%s",h > f; next}{print > f}' "$H/all.txt"

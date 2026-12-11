@@ -1,7 +1,7 @@
 #!/bin/bash
 # Every C99 library function in c99.txt either works in Safe C or is an error that says what to use instead.
 # break/: misuse of the ones that work; judged by ../holes/blind3/judge.sh.
-H=$(cd "$(dirname "$0")" && pwd); C=${SAFEC:-$H/../../../../build.noindex/bin/clang}; export SDKROOT=$(xcrun --show-sdk-path)
+H=$(cd "$(dirname "$0")" && pwd); C=${SAFEC:-$H/../../../../build.noindex/bin/clang}; export SDKROOT=$(xcrun --show-sdk-path 2>/dev/null)
 export CC_SAFEC=$C; T=$(mktemp -d /tmp/libc.XXXXXX); w=0; f=0; bad=0
 while IFS='|' read -r n b; do
   { printf '#include <%s.h>\n' stdio stdlib string time ctype math signal locale setjmp wchar; printf 'static void h(void){}\nstatic int cmp(const void*a,const void*b){return 0;}\nvoid t(void){ %s }\n' "$b"; } > $T/$n.c

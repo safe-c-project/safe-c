@@ -17,11 +17,14 @@
 
 namespace clang {
 class AnalysisDeclContext;
+class CXXConstructorDecl;
 class CXXRecordDecl;
 class Decl;
 class Expr;
 class FieldDecl;
+class FunctionDecl;
 class Sema;
+class SourceLocation;
 class VarDecl;
 
 /// A Safe C++ error. These leave the AST valid, so the analyses keep running
@@ -32,14 +35,34 @@ bool isSafeCXXDiag(unsigned DiagID);
 bool SafeCXXIsUnsafeFunction(const Decl *D);
 /// Makes every lifetime-safety finding a hard error.
 void SafeCXXInitialize(Sema &S);
+/// Checks every std::any and std::function the translation unit built.
+void SafeCXXCheckErasedStores(Sema &S);
+/// Safe C++'s bounds checks are libc++'s hardening: refuse a translation unit
+/// that uses another standard library, where they would silently be absent.
+void SafeCXXCheckStdLib(Sema &S);
+void SafeCXXCheckContractRedecls(Sema &S);
 /// Bans and the use-after-move check for one function body.
 void SafeCXXCheckFunction(Sema &S, const Decl *D, AnalysisDeclContext &AC);
+void SafeCXXCheckUseAfterMove(Sema &S, AnalysisDeclContext &AC);
 /// Unions, raw pointer, reference, view and mutable fields.
 void SafeCXXCheckRecord(Sema &S, const CXXRecordDecl *RD);
+// A copy or move defaulted outside its class, which the record check cannot
+// see.
+void SafeCXXCheckDefaulted(Sema &S, const FunctionDecl *FD,
+                           SourceLocation DefaultLoc);
+/// A default or inherited constructor the compiler wrote, at its first use:
+/// its non-null smart pointer members must start non-null.
+void SafeCXXCheckImplicitCtor(Sema &S, const CXXConstructorDecl *Ctor,
+                              SourceLocation UseLoc);
 /// A default member initializer, which runs in every constructor.
 void SafeCXXCheckFieldInit(Sema &S, const FieldDecl *Field, const Expr *Init);
+/// A default argument, which runs in every call that leaves it out.
+void SafeCXXCheckDefaultArg(Sema &S, const Expr *Arg);
 /// A global whose initializer is not constant (after clang has decided).
 void SafeCXXCheckGlobalInit(Sema &S, const VarDecl *VD);
+/// A static that holds borrows: each must be of an immutable static built at
+/// compile time (after clang has decided whether the initializer is constant).
+void SafeCXXCheckStaticTable(Sema &S, const VarDecl *VD);
 /// Mutable globals and statics.
 void SafeCXXCheckVar(Sema &S, const VarDecl *VD);
 } // namespace clang

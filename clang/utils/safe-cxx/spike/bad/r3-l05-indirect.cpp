@@ -1,3 +1,4 @@
+// expect: std::valarray
 #include <cstddef>
 #include <valarray>
 int main() {

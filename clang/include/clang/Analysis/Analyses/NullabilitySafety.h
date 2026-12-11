@@ -137,6 +137,10 @@ struct NullabilitySafetyOptions {
   /// -fsafe-c: also apply the rules that are sound but too strict for
   /// gradual adoption (e.g. out-parameters must declare a _Nullable pointee).
   bool SafeC = false;
+  /// -fsafe-cxx: smart pointer members are Safe C++'s own check
+  /// (SemaSafeCXX.cpp), which refuses emptying a non-null one where it
+  /// happens, so the end-of-method report would repeat it.
+  bool SafeCXX = false;
   /// Definitions whose body began inside a `#pragma clang assume_nonnull`
   /// region (recorded by Sema; the pragma state is gone by the time the TU is
   /// analyzed). May be null.

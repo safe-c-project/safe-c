@@ -122,8 +122,12 @@ public:
   // a mutable reference argument; 1, an iterator may not come from the
   // container the call is on; 2, the ends of an iterator range may come from
   // different containers; 3, a call invalidates a borrow of this object
-  // that is used later.
+  // that is used later; 4, a view class method returning a view by value
+  // returns a borrow of the object itself (Arg is the returned expression);
+  // 5, a function hands out the storage of a view its caller passed by
+  // reference, where the caller keeps only what the view points into.
   virtual void reportSafeCXXCall(const Expr *Arg, unsigned Which) {}
+  virtual void reportSafeCXXAt(SourceLocation Loc, unsigned Which) {}
 
   virtual void reportInvalidatedField(const Expr *IssueExpr,
                                       const FieldDecl *Field,

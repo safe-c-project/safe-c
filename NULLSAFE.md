@@ -6,7 +6,7 @@ This is a fork of Clang that adds **Nullability Safety**, a flow-sensitive analy
 
 The name follows Clang's existing `-Wthread-safety` analysis: it is named for the property it checks. Like thread safety analysis, it is not a soundness proof; see [Limitations](#limitations).
 
-> **[Try it in the online playground](https://cs01.github.io/llvm-project/)**
+> **[Try it in the online playground](https://safe-c-project.github.io/)**
 
 ## The problem
 
@@ -62,12 +62,11 @@ The design is discussed in the [RFC on Discourse](https://discourse.llvm.org/t/r
 
 ## Installation
 
-Try it without installing in the [online playground](https://cs01.github.io/llvm-project/), or build from source:
+Try it without installing in the [online playground](https://safe-c-project.github.io/), or build from source:
 
 ```bash
-git clone git@github.com:cs01/llvm-project.git
-cd llvm-project
-git checkout nullability-safety
+git clone git@github.com:safe-c-project/safe-c.git
+cd safe-c
 cmake -S llvm -B build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DLLVM_ENABLE_PROJECTS="clang;clang-tools-extra" \

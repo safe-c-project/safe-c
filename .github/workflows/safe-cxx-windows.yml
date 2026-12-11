@@ -1,0 +1,48 @@
+name: Safe C++ Windows
+
+# Builds the Windows checker package on release tags and on demand; building
+# clang on a Windows runner takes over an hour, so not on every push.
+on:
+  push:
+    tags: ['safe-c-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  check-package:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and check Windows package
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          pwsh -NoProfile -File clang/utils/safe-cxx/package-windows.ps1 -BuildRoot "%RUNNER_TEMP%\safe-cxx-windows"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: safecxx-windows-x64
+          path: ${{ runner.temp }}/safe-cxx-windows/package/
+          if-no-files-found: error
+      # On a release tag, attach the package to the release so people find it
+      # next to the Linux and macOS ones (an artifact expires and needs a login).
+      # safe-c.yml creates the release; wait for it.
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = "$env:RUNNER_TEMP\safe-cxx-windows-x64.zip"
+          Compress-Archive -Path "$env:RUNNER_TEMP\safe-cxx-windows\package\*" -DestinationPath $zip
+          for ($i = 0; $i -lt 60; $i++) {
+            gh release view $env:GITHUB_REF_NAME -R $env:GITHUB_REPOSITORY *> $null
+            if ($LASTEXITCODE -eq 0) { break }
+            Start-Sleep -Seconds 60
+          }
+          gh release upload $env:GITHUB_REF_NAME $zip -R $env:GITHUB_REPOSITORY --clobber

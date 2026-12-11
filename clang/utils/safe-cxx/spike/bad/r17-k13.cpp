@@ -1,3 +1,4 @@
+// expect: a structured binding through a get<> of our own
 #include <cstdio>
 #include <tuple>
 #include <vector>

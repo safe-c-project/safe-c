@@ -45,6 +45,8 @@ int main(void) {
   return 0;
 }
 
+// The file has ordinary errors: the flow checks skip the bodies that hold them and say so.
+// expected-note@* {{1 function body with errors was not checked for nullable pointers, locks or lifetimes}}
 //--- redeclare.c
 #include <stdlib.h>
 #include <clock.h>

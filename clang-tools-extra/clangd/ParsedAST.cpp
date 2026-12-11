@@ -38,7 +38,12 @@
 #include "clang/Basic/TokenKinds.h"
 #include "clang/Frontend/CompilerInstance.h"
 #include "clang/Frontend/CompilerInvocation.h"
+#include "clang/Config/config.h"
 #include "clang/Frontend/FrontendActions.h"
+#include "clang/Frontend/MultiplexConsumer.h"
+#if CLANG_ENABLE_CIR
+#include "clang/CIR/FrontendAction/SafeCOwnership.h"
+#endif
 #include "clang/Frontend/FrontendOptions.h"
 #include "clang/Frontend/PrecompiledPreamble.h"
 #include "clang/Lex/Lexer.h"
@@ -108,7 +113,19 @@ public:
 protected:
   std::unique_ptr<ASTConsumer>
   CreateASTConsumer(CompilerInstance &CI, llvm::StringRef InFile) override {
-    return std::make_unique<DeclTrackingASTConsumer>(/*ref*/ TopLevelDecls);
+    auto Tracking = std::make_unique<DeclTrackingASTConsumer>(TopLevelDecls);
+#if CLANG_ENABLE_CIR
+    // Safe C checks ownership on ClangIR after parsing (use after move, leaks,
+    // double free), as the compiler does with -fsafe-c; without this, clangd
+    // showed every Safe C error but those.
+    if (CI.getLangOpts().SafeC) {
+      std::vector<std::unique_ptr<ASTConsumer>> Both;
+      Both.push_back(std::move(Tracking));
+      Both.push_back(cir::createSafeCOwnershipConsumer(CI));
+      return std::make_unique<MultiplexConsumer>(std::move(Both));
+    }
+#endif
+    return Tracking;
   }
 
 private:

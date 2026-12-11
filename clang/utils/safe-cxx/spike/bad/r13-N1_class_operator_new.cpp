@@ -1,3 +1,4 @@
+// expect: an operator new or operator delete of our own
 #include <array>
 #include <cstdio>
 #include <memory>

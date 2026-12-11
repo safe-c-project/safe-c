@@ -1,3 +1,4 @@
+// expect: a static or global whose destructor may run user code
 #include <cstdio>
 #include <memory>
 #include <string>

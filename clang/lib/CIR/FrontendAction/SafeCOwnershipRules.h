@@ -587,7 +587,7 @@ public:
       if (ownerOut(T) && pointerKind(T) == "empties" && FD->hasBody() &&
           !trusted(FD))
         Bad(P->getLocation(),
-            "an '_Empties' owner out parameter is not yet checked in a "
+            "an '_Empties' owner out parameter is not checked in a "
             "function body; mark the function '__unsafe', or free '*" +
                 P->getName() + "' and set it to NULL in the caller");
       if (T->isFunctionPointerType()) {
@@ -764,7 +764,13 @@ public:
             (C->getType()->getPointeeType()->isArithmeticType() ||
              C->getType()->isVoidPointerType()))
           return true;
-        if (C->getType()->isPointerType() && !Invalid && *P == '(' &&
+        // A made-up cast covers exactly its operand, so when the operand is
+        // parenthesized it also starts at a '('; a written cast starts before it.
+        bool Written =
+            !Invalid && *P == '(' &&
+            R.Ctx.getSourceManager().getSpellingLoc(
+                C->getSubExpr()->getBeginLoc()) != L;
+        if (C->getType()->isPointerType() && Written &&
             !C->getSubExpr()->isNullPointerConstant(
                 R.Ctx, Expr::NPC_ValueDependentIsNotNull))
           R.error(C->getExprLoc(),

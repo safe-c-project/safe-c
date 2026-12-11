@@ -1,3 +1,4 @@
+// expect: a base class of a view class
 #include <algorithm>
 #include <cstdio>
 #include <map>

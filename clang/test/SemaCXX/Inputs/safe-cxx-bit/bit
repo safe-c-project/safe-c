@@ -1,0 +1,13 @@
+// A libc++ stand-in for <bit>, with std::byte and std::array.
+#define _LIBCPP_VERSION 210000
+namespace std {
+using size_t = decltype(sizeof(0));
+enum class byte : unsigned char {};
+template <class T, size_t N> struct array {
+  T __elems_[N];
+};
+template <class To, class From> constexpr To bit_cast(const From &from) noexcept {
+  return __builtin_bit_cast(To, from);
+}
+template <class T> constexpr int popcount(T x) noexcept { return __builtin_popcountg(x); }
+} // namespace std

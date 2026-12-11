@@ -350,7 +350,9 @@ static Attr *handleAlwaysInlineAttr(Sema &S, Stmt *St, const ParsedAttr &A,
 
 static Attr *handleCXXAssumeAttr(Sema &S, Stmt *St, const ParsedAttr &A,
                                  SourceRange Range) {
-  if (S.getLangOpts().SafeC)
+  // Safe C++ too: the optimizer would delete a hardened bounds check on the
+  // strength of an assumption nothing checks.
+  if (S.getLangOpts().SafeC || S.getLangOpts().SafeCXX)
     S.Diag(A.getLoc(), diag::warn_safe_c_escape) << "'assume'";
   ExprResult Res = S.ActOnCXXAssumeAttr(St, A, Range);
   if (!Res.isUsable())

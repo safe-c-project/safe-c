@@ -1,3 +1,4 @@
+// expect: a call through a function pointer that passes or returns a borrow
 #include <vector>
 int f(std::vector<int> &v, const int &x) {
   v.clear();

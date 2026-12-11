@@ -1,3 +1,4 @@
+// expect: 'x' points into 's', which a later call may move or free before 'x' is used
 #include <string>
 #include <string_view>
 int main() {

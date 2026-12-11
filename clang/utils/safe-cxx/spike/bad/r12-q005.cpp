@@ -1,3 +1,4 @@
+// expect: a global built at run time
 #include <stdexcept>
 #include <string>
 std::string read();

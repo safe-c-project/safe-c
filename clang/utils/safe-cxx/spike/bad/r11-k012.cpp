@@ -1,3 +1,4 @@
+// expect: base class 'C' is uninitialized when used here to access 'C::x'
 #include <string>
 struct C {
   std::string x = "hi";

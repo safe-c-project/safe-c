@@ -793,6 +793,10 @@ unsigned Parser::ParseClangAttributeArgs(
     ParseTypeTagForDatatypeAttribute(*AttrName, AttrNameLoc, Attrs, EndLoc,
                                      ScopeName, ScopeLoc, Form);
     break;
+  case ParsedAttr::AT_LifetimeContract:
+    ParseLifetimeContractAttribute(*AttrName, AttrNameLoc, Attrs, EndLoc,
+                                   ScopeName, ScopeLoc, Form);
+    break;
 
   case ParsedAttr::AT_CXXAssume:
     ParseCXXAssumeAttributeArg(Attrs, AttrName, AttrNameLoc, ScopeName,
@@ -1749,6 +1753,59 @@ void Parser::ParseObjCBridgeRelatedAttribute(
                SourceRange(ObjCBridgeRelatedLoc, T.getCloseLocation()),
                AttributeScopeInfo(ScopeName, ScopeLoc), RelatedClass,
                ClassMethod, InstanceMethod, Form);
+}
+
+void Parser::ParseLifetimeContractAttribute(
+    IdentifierInfo &AttrName, SourceLocation AttrNameLoc,
+    ParsedAttributes &Attrs, SourceLocation *EndLoc, IdentifierInfo *ScopeName,
+    SourceLocation ScopeLoc, ParsedAttr::Form Form) {
+  BalancedDelimiterTracker T(*this, tok::l_paren);
+  if (T.consumeOpen()) {
+    Diag(Tok, diag::err_expected) << tok::l_paren;
+    return;
+  }
+  // `return` and `this` are keywords; they are kept as identifiers so the
+  // attribute stores a flat list of names.
+  auto Name = [&]() -> IdentifierLoc * {
+    IdentifierInfo *II = nullptr;
+    if (Tok.is(tok::identifier))
+      II = Tok.getIdentifierInfo();
+    else if (Tok.is(tok::kw_return))
+      II = PP.getIdentifierInfo("return");
+    else if (Tok.is(tok::kw_this))
+      II = PP.getIdentifierInfo("this");
+    if (!II)
+      return nullptr;
+    auto *Loc = new (Actions.Context) IdentifierLoc(Tok.getLocation(), II);
+    ConsumeAnyToken();
+    return Loc;
+  };
+  SmallVector<ArgsUnion, 8> Args;
+  while (true) {
+    IdentifierLoc *Target = Name();
+    if (!Target || !TryConsumeToken(tok::equal)) {
+      Diag(Tok, diag::err_lifetimes_expected_binding);
+      T.skipToEnd();
+      return;
+    }
+    IdentifierLoc *Source = Name();
+    if (!Source) {
+      Diag(Tok, diag::err_lifetimes_expected_binding);
+      T.skipToEnd();
+      return;
+    }
+    Args.push_back(Target);
+    Args.push_back(Source);
+    if (!TryConsumeToken(tok::comma))
+      break;
+  }
+  if (T.consumeClose())
+    return;
+  if (EndLoc)
+    *EndLoc = T.getCloseLocation();
+  Attrs.addNew(&AttrName, SourceRange(AttrNameLoc, T.getCloseLocation()),
+               AttributeScopeInfo(ScopeName, ScopeLoc), Args.data(),
+               Args.size(), Form);
 }
 
 void Parser::ParseSwiftNewTypeAttribute(

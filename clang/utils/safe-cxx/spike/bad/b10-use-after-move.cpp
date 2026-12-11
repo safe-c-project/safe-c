@@ -1,3 +1,4 @@
+// expect: 'p' is used after it was moved from; assign it a new value first
 #include <functional>
 #include <map>
 #include <memory>

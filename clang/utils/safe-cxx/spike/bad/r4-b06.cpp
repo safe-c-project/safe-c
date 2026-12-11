@@ -1,3 +1,4 @@
+// expect: local variable 'e' does not live long enough
 #include <cstdio>
 #include <stdexcept>
 #include <string>

@@ -467,7 +467,23 @@ static void visitFunctionCallArguments(IndirectLocalPath &Path, Expr *Call,
                     !Callee->hasAttr<CoroDisableLifetimeBoundAttr>();
   }
 
-  if (ObjectArg) {
+  // A view class method's view result borrows what the object borrows, not
+  // the object; the flow analysis tracks that.
+  // So does a standard view's (sv.substr(1), sp.first(2)): Safe C++ makes
+  // its object lifetimebound by the elision rule, but the view is copied
+  // into the result, so what the object views is what the result borrows.
+  const auto *ViewMD = dyn_cast<CXXMethodDecl>(Callee);
+  const auto *ViewRes = Callee->getReturnType()->getAsCXXRecordDecl();
+  if (ObjectArg && ViewMD && ViewRes &&
+      ViewMD->getASTContext().getLangOpts().SafeCXX &&
+      ViewMD->isImplicitObjectMemberFunction() &&
+      ViewMD->getParent()->hasAttr<PointerAttr>() &&
+      lifetimes::isInStlNamespace(ViewMD->getParent()) &&
+      ViewRes->hasAttr<PointerAttr>() &&
+      !lifetimes::getImplicitObjectParamLifetimeBoundAttr(Callee) &&
+      lifetimes::implicitObjectParamIsLifetimeBound(Callee)) {
+    visitLocalsRetainedByInitializer(Path, ObjectArg, Visit, true);
+  } else if (ObjectArg && !lifetimes::safeCXXResultBorrowsViewTargets(Callee)) {
     bool CheckCoroObjArg = CheckCoroCall;
     // Coroutine lambda objects with empty capture list are not lifetimebound.
     if (auto *LE = dyn_cast<LambdaExpr>(ObjectArg->IgnoreImplicit());

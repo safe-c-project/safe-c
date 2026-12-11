@@ -1,0 +1,23 @@
+// expect: returning a borrow the function's [[clang::lifetimes]] does not bind to the result there
+#include <cstdio>
+#include <string>
+#include <string_view>
+// key() promises the key and returns the value.
+struct [[clang::lifetime_params(key, val)]] Entry {
+  [[clang::lifetime(key)]] std::string_view k;
+  [[clang::lifetime(val)]] std::string_view v;
+  [[clang::lifetimes(key = a, val = b)]]
+  Entry(std::string_view a, std::string_view b) : k(a), v(b) {}
+  [[clang::lifetimes(return = key)]] std::string_view key() const { return v; }
+};
+int main() {
+  std::string owner = "key";
+  std::string_view k;
+  {
+    std::string val = "a value long enough to live on the heap";
+    Entry e(owner, val);
+    k = e.key();
+  }
+  std::string copy(k);
+  std::puts(copy.c_str());
+}

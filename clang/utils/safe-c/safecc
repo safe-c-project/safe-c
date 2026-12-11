@@ -29,4 +29,15 @@ fi
 # directory comes first, so it can add or replace one.
 types=
 [ -d "$HOME/.safe-c/types" ] && types="-I $HOME/.safe-c/types"
-exec "$root/bin/clang" -fsafe-c -iquote "$root/share/safe-c-std" $types -I "$root/share/safe-c-types" "$@"
+# Linux packages bring their own linker and runtimes (lld, compiler-rt, a static
+# libc++), so a program builds with only the C library's dev files installed:
+# no gcc, no binutils. Only when linking: -c or -fsyntax-only would warn that
+# a link flag went unused.
+link=
+if [ "$(uname)" != Darwin ] && [ -x "$root/bin/ld.lld" ]; then
+  link="-fuse-ld=lld --rtlib=compiler-rt --unwindlib=none"
+  for a in "$@"; do
+    case $a in -c | -S | -E | -fsyntax-only | -M | -MM) link= ;; esac
+  done
+fi
+exec "$root/bin/clang" -fsafe-c -iquote "$root/share/safe-c-std" $types -I "$root/share/safe-c-types" $link "$@"

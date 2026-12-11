@@ -1,0 +1,33 @@
+# Safe C on Apple: the C library functions Apple's SDK leaves without sizes, so
+# Safe C refused every call to them. The rest of safec-libc.apinotes is stated
+# in the SDK's own headers. Same format; BoundedBy "$N" is parameter N from 0.
+Name: SafeCLibcDarwin
+Functions:
+  - Name: recv
+    Parameters:
+      - Position: 1
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: send
+    Parameters:
+      - Position: 1
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: recvfrom
+    Parameters:
+      - Position: 1
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: sendto
+    Parameters:
+      - Position: 1
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"

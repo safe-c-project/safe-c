@@ -1,3 +1,4 @@
+// expect: a char_traits or allocator of our own
 #include <cstdio>
 #include <string>
 struct T : std::char_traits<char> {

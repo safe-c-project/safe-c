@@ -1,3 +1,4 @@
+// expect: 'data' is not allowed in Safe C++
 #include <algorithm>
 #include <array>
 #include <cstdio>

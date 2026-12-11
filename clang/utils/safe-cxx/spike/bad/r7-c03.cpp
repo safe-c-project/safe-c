@@ -1,3 +1,4 @@
+// expect: 'r' points into 'p', which a later call may move or free before 'r' is used
 #include <cstdio>
 #include <memory>
 #include <span>

@@ -1,3 +1,4 @@
+// expect: a monitor field of another instance
 #include <atomic>
 #include <condition_variable>
 #include <memory>

@@ -1,3 +1,4 @@
+// expect: an iterator range that is not X.begin(), X.end()
 #include <algorithm>
 #include <cstdio>
 #include <numeric>

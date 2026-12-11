@@ -1,3 +1,4 @@
+// expect: capturing 'this' in a non-const method
 #include <cstdio>
 #include <vector>
 int grow(std::vector<int> &v, const int &r) {

@@ -9,6 +9,7 @@
 //
 //===----------------------------------------------------------------------===/
 
+#include "SemaSafeCXX.h"
 #include "TreeTransform.h"
 #include "clang/AST/ASTConsumer.h"
 #include "clang/AST/ASTContext.h"
@@ -3458,6 +3459,11 @@ bool Sema::SubstDefaultArgument(
 
   // Remember the instantiated default argument.
   Param->setDefaultArg(Result.getAs<Expr>());
+
+  // Safe C++ checked a pattern that did not depend on the template where it
+  // was written; one that did is checked now, for these arguments.
+  if (getLangOpts().SafeCXX && PatternExpr->isInstantiationDependent())
+    SafeCXXCheckDefaultArg(*this, Result.getAs<Expr>());
 
   return false;
 }

@@ -1,3 +1,4 @@
+// expect: 'it' points into 'v', which a later call may move or free before 'it' is used
 #include <algorithm>
 #include <string>
 #include <string_view>

@@ -43,6 +43,7 @@
 #include "mlir/Pass/PassManager.h"
 #include "clang/CIR/Dialect/Passes.h"
 #include "clang/CIR/FrontendAction/CIRGenAction.h"
+#include "clang/CIR/FrontendAction/SafeCInferBounds.h"
 #include "clang/CIR/FrontendAction/SafeCOwnership.h"
 #endif
 
@@ -207,6 +208,13 @@ static llvm::cl::opt<bool> SafeCOwnership(
     "safe-c-ownership",
     llvm::cl::desc("Safe C: check ownership on ClangIR"), llvm::cl::init(false));
 
+// safec-migrate runs plain C (no -fsafe-c) with this, to read the bounds
+// annotations ClangIR shows the code needs (SafeCInferBounds.cpp).
+static llvm::cl::opt<bool> SafeCInferBounds(
+    "safe-c-infer-bounds",
+    llvm::cl::desc("Safe C: print the bounds annotations inferred on ClangIR"),
+    llvm::cl::init(false));
+
 std::unique_ptr<FrontendAction>
 CreateFrontendAction(CompilerInstance &CI) {
   // Create the underlying action.
@@ -225,6 +233,11 @@ CreateFrontendAction(CompilerInstance &CI) {
        FEOpts.ProgramAction == frontend::EmitBC)) {
     CI.getCodeGenOpts().ClearASTBeforeBackend = false;
     Act = cir::wrapWithSafeCOwnership(std::move(Act));
+  }
+  if (SafeCInferBounds && !CI.getLangOpts().CPlusPlus &&
+      FEOpts.ProgramAction == frontend::ParseSyntaxOnly) {
+    CI.getCodeGenOpts().ClearASTBeforeBackend = false;
+    Act = cir::wrapWithSafeCInferBounds(std::move(Act));
   }
 #endif
 

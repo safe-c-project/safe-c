@@ -1,3 +1,4 @@
+// expect: an iterator range whose ends may come from different containers
 #include <algorithm>
 #include <vector>
 struct T {

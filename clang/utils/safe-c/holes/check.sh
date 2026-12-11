@@ -7,10 +7,10 @@
 H=$(cd "$(dirname "$0")" && pwd); R=$(cd "$H/../../../.." && pwd)
 export CC_SAFEC=${SC:-${SAFEC:-$R/build.noindex/bin/clang}}
 T=$(mktemp -d); cd "$T" || exit 1
-# The judges only see a memory error ASan reports; check the reference flags still report one.
+# The judges only see a memory error ASan reports; check the reference flags still report one. (symbolize=0: macOS atos can hang after the report, as the judges already avoid.)
 read -ra REF <<< "$(grep -v '^#' "$H/../ref-flags")"
 for o in -O0 -O1; do
-  /usr/bin/clang "${REF[@]}" $o "$H/ref-selftest.c" -o ref 2>/dev/null && ./ref 2>&1 | grep -q "ERROR: AddressSanitizer: [a-z-]*-buffer-overflow" ||
+  /usr/bin/clang "${REF[@]}" $o "$H/ref-selftest.c" -o ref 2>/dev/null && ASAN_OPTIONS=symbolize=0 ./ref 2>&1 | grep -q "ERROR: AddressSanitizer: [a-z-]*-buffer-overflow" ||
     { echo "ref-flags at $o: no ASan report on ref-selftest.c"; exit 1; }
 done
 # And the judge: a double free that Safe C did not stop must be a HOLE, not STOPPED.
@@ -44,5 +44,21 @@ total2=$(echo "$out2" | grep -c .); holes2=$(echo "$out2" | grep -cE "^(HOLE|CRA
 # Multi-file programs: a struct one file sees only declared (link/check.sh).
 link=$(bash "$H/link/check.sh" 2>&1); linkrc=$?
 echo "$link" | grep -v '^link:'
-echo "$total programs, $holes holes; blind2: $total2 programs, $holes2 holes; $(echo "$link" | tail -1)"
-[ "$total" -gt 100 ] && [ "$holes" -eq 0 ] && [ "$total2" -ge 105 ] && [ "$holes2" -eq 0 ] && [ $linkrc = 0 ]
+# Programs the judge cannot rule on (it calls __unsafe a CHEAT, and it ignores a program
+# that traps with no memory error): each runs/*-traps.c must trap at -O0 and -O2, every
+# other runs/*.c must exit 0 at both.
+. "$H/../trapped.sh"; nruns=0; badruns=0; sdk=$(xcrun --show-sdk-path 2>/dev/null)
+for f in "$H"/runs/*.c; do b=$(basename "$f" .c)
+  for o in -O0 -O2; do nruns=$((nruns + 1))
+    "$CC_SAFEC" -fsafe-c -w $o ${sdk:+-isysroot "$sdk"} "$f" -o "runs-$b" 2>/dev/null ||
+      { echo "runs: $b $o does not build"; badruns=$((badruns + 1)); continue; }
+    perl -e 'alarm 10; exec @ARGV' "./runs-$b" </dev/null >/dev/null 2>"runs-$b.err"; x=$?
+    case $b in
+      *-traps) trapped $x "runs-$b.err" || { echo "runs: $b $o did not trap (exit $x)"; badruns=$((badruns + 1)); } ;;
+      *) [ $x = 0 ] || { echo "runs: $b $o exit $x"; badruns=$((badruns + 1)); } ;;
+    esac
+  done
+done
+echo "$total programs, $holes holes; blind2: $total2 programs, $holes2 holes; $(echo "$link" | tail -1); runs: $nruns runs, $badruns wrong"
+[ "$total" -gt 100 ] && [ "$holes" -eq 0 ] && [ "$total2" -ge 105 ] && [ "$holes2" -eq 0 ] && [ $linkrc = 0 ] &&
+  [ "$nruns" -ge 4 ] && [ "$badruns" -eq 0 ]

@@ -100,7 +100,7 @@ public:
     Json(bool value);               // BOOL
     Json(const std::string &value); // STRING
     Json(std::string &&value);      // STRING
-    Json(const char * value);       // STRING
+    __unsafe Json(const char * value); // STRING
     Json(const array &values);      // ARRAY
     Json(array &&values);           // ARRAY
     Json(const object &values);     // OBJECT

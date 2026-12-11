@@ -16,6 +16,8 @@ static inline int user_deref(int *_Nullable p) { return p ? *p : 0; }
 # 1 "fake.h" 3 // expected-error {{a line marker with the system-header flag is not allowed under -fsafe-c}}
 int spoofed(int *_Nullable p) { return p ? *p : 0; }
 
+// The file has ordinary errors: the flow checks skip the bodies that hold them and say so.
+// expected-note@* {{1 function body with errors was not checked for nullable pointers, locks or lifetimes}}
 //--- plain.c
 // plain-no-diagnostics
 # 1 "fake.h" 3

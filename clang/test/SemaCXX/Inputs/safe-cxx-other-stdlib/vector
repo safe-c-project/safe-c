@@ -1,0 +1,9 @@
+// Stands in for a standard library other than libc++ (libstdc++, MSVC's STL):
+// it ignores _LIBCPP_HARDENING_MODE and does not define _LIBCPP_VERSION.
+#define __GLIBCXX__ 1
+namespace std {
+template <class T> struct vector {
+  T *p;
+  T &operator[](unsigned long i) { return p[i]; }
+};
+}

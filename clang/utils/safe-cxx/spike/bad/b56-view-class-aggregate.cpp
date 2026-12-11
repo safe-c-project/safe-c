@@ -1,3 +1,4 @@
+// expect: building a view class without its constructor
 #include <string>
 #include <string_view>
 #include <vector>

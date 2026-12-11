@@ -358,6 +358,8 @@ def executeBuiltinUlimit(cmd, shenv):
         shenv.ulimit["RLIMIT_STACK"] = new_limit
     elif cmd.args[1] == "-f":
         shenv.ulimit["RLIMIT_FSIZE"] = new_limit
+    elif cmd.args[1] == "-t":
+        shenv.ulimit["RLIMIT_CPU"] = new_limit
     else:
         raise InternalShellError(
             cmd, "'ulimit' does not support option: %s" % cmd.args[1]

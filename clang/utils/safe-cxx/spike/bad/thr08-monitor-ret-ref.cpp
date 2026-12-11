@@ -1,3 +1,4 @@
+// expect: a monitor method that returns a borrow or a shared object
 #include <atomic>
 #include <condition_variable>
 #include <memory>

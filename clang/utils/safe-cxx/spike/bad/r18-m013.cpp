@@ -1,3 +1,4 @@
+// expect: 'counted' is not allowed in Safe C++
 #include <cstdio>
 #include <ranges>
 #include <vector>

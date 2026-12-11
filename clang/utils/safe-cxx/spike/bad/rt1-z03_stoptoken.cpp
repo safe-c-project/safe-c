@@ -1,3 +1,4 @@
+// expect: a thread given something it does not own
 #include <thread>
 #include <memory>
 #include <stop_token>

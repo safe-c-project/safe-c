@@ -1,3 +1,4 @@
+// expect: a monitor method that does not lock first
 #include <memory>
 #include <mutex>
 class M {

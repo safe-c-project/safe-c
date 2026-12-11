@@ -1,5 +1,7 @@
 # What you annotate
 
+> This page is for C. For C++ see the [Safe C++ guide](safe-cxx.md).
+
 [Back to the README](../README.md)
 
 ## What you annotate
@@ -37,6 +39,17 @@ safe choice. You annotate only where a pointer does more:
 The Rust column is the closest equivalent, not an exact one. `T *` may free or replace what T owns, which ends
 other borrows of it; `const T *` may not. Several `T *` to one object may coexist.
 <!-- end generated:annotations -->
+
+## Defaults and helpers
+
+- **`const char *` is a string, `char *` is one `char`.** With no annotation, a `const char *` is
+  `__null_terminated` and a `char *` is `__single`. So `strlen(p)` on a plain `char *` is an error: declare
+  it `const char *` or `char *__null_terminated`.
+- **`__null_terminated_to_indexable(s)`** turns a string into a pointer you can index and step with `p + i`,
+  bounded by its terminator (it scans for the terminator once). A `__null_terminated` pointer on its own only allows
+  `p++`. From Apple's `-fbounds-safety`.
+- **`_Set(ptr, count, new_ptr, new_count)`** sets a `__counted_by` pointer and its count in one step. Both new values
+  are checked against each other before either is set; setting them separately, with code between, is an error.
 
 All of these come from `safec.h`, which `-fsafe-c` includes automatically, so
 Safe C code does not need to include it.

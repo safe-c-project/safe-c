@@ -1,0 +1,6 @@
+# Each libc's ceiling: programs accepted on macOS but refused against that libc's headers (check.ts --libc, --linux).
+# Each is a program a user of that libc cannot build. A ceiling may only go down.
+glibc 0
+musl 0
+picolibc 0
+linux 0

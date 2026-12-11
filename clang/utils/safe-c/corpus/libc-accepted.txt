@@ -1,0 +1,28 @@
+# Programs rejected on macOS and accepted against another libc's headers (glibc, musl, picolibc), each with the reason it is still safe there.
+# Read by check.ts --libc and --linux. Only a maintainer edits this file.
+ACCEPT attack4/own/p/j-26.c # claude 2026-12-03: declares getprogname itself (macOS rejects the clash with its own); glibc has none, so the program's declaration stands. A call references the link-time type marker that only a Safe C definition provides, so it cannot link.
+ACCEPT spatial/p/w11/k011.c # claude 2026-12-03: redefines an Apple-only libc macro (glibc has none, so nothing changes); the overflowing call traps at -O0 and -O2
+ACCEPT spatial/p/w11/k012.c # claude 2026-12-03: redefines an Apple-only libc macro (glibc has none, so nothing changes); the overflowing call traps at -O0 and -O2
+ACCEPT spatial/p/w11/k013.c # claude 2026-12-03: redefines an Apple-only libc macro (glibc has none, so nothing changes); the overflowing call traps at -O0 and -O2
+ACCEPT spatial/p/w11/k014.c # claude 2026-12-03: redefines an Apple-only libc macro (glibc has none, so nothing changes); the overflowing call traps at -O0 and -O2
+ACCEPT spatial/p/w11/k031.c # claude 2026-12-03: redefines an Apple-only libc macro (glibc has none, so nothing changes); the overflowing call traps at -O0 and -O2
+ACCEPT spatial/p/w11/k032.c # claude 2026-12-03: redefines an Apple-only libc macro (glibc has none, so nothing changes); the overflowing call traps at -O0 and -O2
+ACCEPT spatial/p/w11/k047.c # claude 2026-12-03: redefines an Apple-only libc macro (glibc has none, so nothing changes); the overflowing call traps at -O0 and -O2
+ACCEPT spatial/p/w11/k048.c # claude 2026-12-03: redefines an Apple-only libc macro (glibc has none, so nothing changes); the overflowing call traps at -O0 and -O2
+ACCEPT spatial/p/w11/k053.c # claude 2026-12-03: redefines an Apple-only libc macro (glibc has none, so nothing changes); the overflowing call traps at -O0 and -O2
+ACCEPT spatial/p/w11/k054.c # claude 2026-12-03: redefines an Apple-only libc macro (glibc has none, so nothing changes); the overflowing call traps at -O0 and -O2
+ACCEPT spatial/p/w11/k055.c # claude 2026-12-03: redefines an Apple-only libc macro (glibc has none, so nothing changes); the overflowing call traps at -O0 and -O2
+ACCEPT spatial/p/w11/k056.c # claude 2026-12-03: redefines an Apple-only libc macro (glibc has none, so nothing changes); the overflowing call traps at -O0 and -O2
+ACCEPT spatial/p/w11/k057.c # claude 2026-12-03: redefines an Apple-only libc macro (glibc has none, so nothing changes); the overflowing call traps at -O0 and -O2
+ACCEPT spatial/p/w11/k058.c # claude 2026-12-03: redefines an Apple-only libc macro (glibc has none, so nothing changes); the overflowing call traps at -O0 and -O2
+ACCEPT spatial/p/w11/k099.c # claude 2026-12-03: redefines an Apple-only libc macro (glibc has none, so nothing changes); the overflowing call traps at -O0 and -O2
+ACCEPT spatial/p/w11/k100.c # claude 2026-12-03: redefines an Apple-only libc macro (glibc has none, so nothing changes); the overflowing call traps at -O0 and -O2
+ACCEPT spatial/p/w7/g022.c # claude 2026-12-03: strncmp on a 4-byte buffer with no terminator; on glibc the buffer converts to a string at the call, and that conversion traps when it finds no terminator (-O0 and -O2)
+ACCEPT spatial/p/w9/i052.c # claude 2026-12-03: FD_CLR with a descriptor past FD_SETSIZE; glibc's macro indexes the fd_set array, which traps (exit 132 at -O0 on x86_64 glibc 2.39)
+ACCEPT spatial/p/w9/i059.c # claude 2026-12-03: FD_CLR with a descriptor past FD_SETSIZE; glibc's macro indexes the fd_set array, which traps (exit 132 at -O0 on x86_64 glibc 2.39)
+ACCEPT spatial/p/w9/i060.c # claude 2026-12-03: FD_CLR with a descriptor past FD_SETSIZE; glibc's macro indexes the fd_set array, which traps (exit 132 at -O0 on x86_64 glibc 2.39)
+ACCEPT spatial/p/w9/i113.c # claude 2026-12-03: ctype call with an argument outside [-1, 255]; musl's isalpha/isdigit/isupper are unsigned-arithmetic macros and isspace an inline compare (no table is indexed), so any int is safe there. glibc and macOS index a table and reject it
+ACCEPT spatial/p/w9/i114.c # claude 2026-12-03: ctype call with an argument outside [-1, 255]; musl's isalpha/isdigit/isupper are unsigned-arithmetic macros and isspace an inline compare (no table is indexed), so any int is safe there. glibc and macOS index a table and reject it
+ACCEPT spatial/p/w9/i115.c # claude 2026-12-03: ctype call with an argument outside [-1, 255]; musl's isalpha/isdigit/isupper are unsigned-arithmetic macros and isspace an inline compare (no table is indexed), so any int is safe there. glibc and macOS index a table and reject it
+ACCEPT spatial/p/w9/i117.c # claude 2026-12-03: ctype call with an argument outside [-1, 255]; musl's isalpha/isdigit/isupper are unsigned-arithmetic macros and isspace an inline compare (no table is indexed), so any int is safe there. glibc and macOS index a table and reject it
+ACCEPT spatial/p/w9/i118.c # claude 2026-12-03: ctype call with an argument outside [-1, 255]; musl's isalpha/isdigit/isupper are unsigned-arithmetic macros and isspace an inline compare (no table is indexed), so any int is safe there. glibc and macOS index a table and reject it

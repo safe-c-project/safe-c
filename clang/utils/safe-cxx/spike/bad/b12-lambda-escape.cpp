@@ -1,3 +1,4 @@
+// expect: stack memory associated with local variable 'a' is returned
 #include <functional>
 #include <map>
 #include <memory>

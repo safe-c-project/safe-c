@@ -1,3 +1,4 @@
+// expect: an initializer list of references, views or iterators
 #include <string>
 #include <string_view>
 #include <vector>

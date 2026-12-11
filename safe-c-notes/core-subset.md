@@ -186,3 +186,5 @@ function pointers; void * and struct casts.
 `_Taken_if_true` and `_Taken_if_zero` (rule 10) are gone from the compiler (user: too indirect). A function that can fail takes the owner and frees it,
 or hands it back as its `_Owned` result. The Lean model still has rule 10; the compiler checks a subset. The script `check.ts` and its
 cases are deleted: the checker in the compiler replaced it. parson_core.c was converted; its callers got shorter.
+
+(The prototype files under `clang/utils/safe-c/core/` were removed on 2026-12-03 after they stopped compiling; they are in git history before that date.)

@@ -1,3 +1,4 @@
+// expect: stack memory associated with local variable 'x' is returned
 #include <string>
 #include <string_view>
 #include <vector>

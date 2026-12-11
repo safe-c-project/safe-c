@@ -401,8 +401,9 @@ public:
       case AttributeCommonInfo::AT_PtrUnsafeIndexable:
         // Safe C: an unchecked default ABI for every pointer in the file.
         if (S->getLangOpts().SafeC)
-          S->Diag(Loc, diag::warn_safe_c_escape)
-              << "'#pragma clang abi_ptr_attr set(unsafe_indexable)'";
+          S->SafeCDiag(Loc, "escape-always")
+              << "'#pragma clang abi_ptr_attr set(unsafe_indexable)'"
+              << "remove it, and mark only the pointers that need it";
         FAttr.setUnsafeIndexable();
         break;
       case AttributeCommonInfo::AT_PtrSingle:
@@ -547,6 +548,8 @@ Sema::Sema(Preprocessor &pp, ASTContext &ctxt, ASTConsumer &consumer,
 
   if (getLangOpts().SafeC)
     safeCMarkSafetyDiagsUnsilenceable(Diags);
+  else if (getLangOpts().SafeCXX)
+    safeCXXMarkPromotedWarningsUnsilenceable(Diags);
 
   // Tell diagnostics how to render things from the AST library.
   Diags.SetArgToStringFn(&FormatASTNodeDiagnosticArgument, &Context);
@@ -1139,8 +1142,14 @@ Sema::ImpCastExprToType(Expr *E, QualType Ty, CastKind Kind, ExprValueKind VK,
         if (E->getType()->isIncompleteArrayType() &&
             !E->getType()->isCountAttributedType() &&
             DiagnoseBoundsSafetyIncompleteArrayPromotion) {
-          Diag(E->getExprLoc(),
-               diag::warn_bounds_safety_promoting_incomplete_array_without_count);
+          // Under Safe C this is an error: with no count the array has no
+          // elements, so every use of it traps, whatever the program does.
+          if (getLangOpts().SafeC && !inSafeCUnsafeParse() &&
+              !isInSafeCUnsafeRegion(E->getExprLoc()))
+            SafeCDiag(E->getExprLoc(), "flex-no-count");
+          else
+            Diag(E->getExprLoc(),
+                 diag::warn_bounds_safety_promoting_incomplete_array_without_count);
         }
         Ty = PreservingAttributes(Ty, [=](QualType QT) {
           auto PT = QT->getAs<PointerType>();
@@ -1617,6 +1626,12 @@ void Sema::ActOnEndOfTranslationUnitFragment(TUFragmentKind Kind) {
   {
     llvm::TimeTraceScope TimeScope("PerformPendingInstantiations");
     PerformPendingInstantiations();
+  }
+
+  if (getLangOpts().SafeCXX) {
+    SafeCXXCheckErasedStores(*this);
+    SafeCXXCheckStdLib(*this);
+    SafeCXXCheckContractRedecls(*this);
   }
 
   emitDeferredDiags();

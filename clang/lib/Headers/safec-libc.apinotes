@@ -1,0 +1,332 @@
+# Safe C: what the C library functions Safe C trusts read and write, for a libc whose headers do not say
+# (glibc, musl, picolibc, newlib, a vendor libc). Loaded for every system header under -fsafe-c off Apple,
+# whose SDK states the same in its headers. Keyed by name, so it fits any libc that declares the function.
+# BoundedBy: $N is parameter N, counted from 0, so the names a libc gives its parameters do not matter.
+# Return types (malloc, strdup) are in safec.h: those declarations use only size_t, so they fit any libc too.
+Name: SafeCLibc
+Functions:
+  - Name: memcpy
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"
+      - Position: 1
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: memmove
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"
+      - Position: 1
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: memset
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: memcmp
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"
+      - Position: 1
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: memchr
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: memccpy
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$3"
+      - Position: 1
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$3"
+  - Name: memmem
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$1"
+      - Position: 2
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$3"
+  - Name: bzero
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$1"
+  - Name: explicit_bzero
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$1"
+  - Name: bcopy
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"
+      - Position: 1
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: snprintf
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: counted_by
+          Level: 0
+          BoundedBy: "$1"
+  - Name: vsnprintf
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: counted_by
+          Level: 0
+          BoundedBy: "$1"
+  - Name: fgets
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: counted_by
+          Level: 0
+          BoundedBy: "$1"
+  - Name: fread
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$1 * $2"
+  - Name: fwrite
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$1 * $2"
+  - Name: setvbuf
+    Parameters:
+      - Position: 1
+        BoundsSafety:
+          Kind: sized_by_or_null
+          Level: 0
+          BoundedBy: "$3"
+  - Name: strlcpy
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: counted_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: strlcat
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: counted_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: strnlen
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: counted_by
+          Level: 0
+          BoundedBy: "$1"
+  - Name: wmemcpy
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: counted_by
+          Level: 0
+          BoundedBy: "$2"
+      - Position: 1
+        BoundsSafety:
+          Kind: counted_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: wmemmove
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: counted_by
+          Level: 0
+          BoundedBy: "$2"
+      - Position: 1
+        BoundsSafety:
+          Kind: counted_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: wmemset
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: counted_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: wmemcmp
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: counted_by
+          Level: 0
+          BoundedBy: "$2"
+      - Position: 1
+        BoundsSafety:
+          Kind: counted_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: wmemchr
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: counted_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: mbstowcs
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: counted_by_or_null
+          Level: 0
+          BoundedBy: "$2"
+  - Name: wcstombs
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: sized_by_or_null
+          Level: 0
+          BoundedBy: "$2"
+  - Name: read
+    Parameters:
+      - Position: 1
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: write
+    Parameters:
+      - Position: 1
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: pread
+    Parameters:
+      - Position: 1
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: pwrite
+    Parameters:
+      - Position: 1
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: recv
+    Parameters:
+      - Position: 1
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: send
+    Parameters:
+      - Position: 1
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: recvfrom
+    Parameters:
+      - Position: 1
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: sendto
+    Parameters:
+      - Position: 1
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: getcwd
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: counted_by_or_null
+          Level: 0
+          BoundedBy: "$1"
+  - Name: readlink
+    Parameters:
+      - Position: 1
+        BoundsSafety:
+          Kind: counted_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: ttyname_r
+    Parameters:
+      - Position: 1
+        BoundsSafety:
+          Kind: counted_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: getlogin_r
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: counted_by
+          Level: 0
+          BoundedBy: "$1"
+  - Name: gethostname
+    Parameters:
+      - Position: 0
+        BoundsSafety:
+          Kind: counted_by
+          Level: 0
+          BoundedBy: "$1"
+  - Name: strerror_r
+    Parameters:
+      - Position: 1
+        BoundsSafety:
+          Kind: counted_by
+          Level: 0
+          BoundedBy: "$2"

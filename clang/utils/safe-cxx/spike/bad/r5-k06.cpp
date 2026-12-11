@@ -1,3 +1,4 @@
+// expect: an argument that overlaps a mutable reference argument
 #include <span>
 #include <vector>
 void f(std::vector<int> &v, std::span<const int> x) {

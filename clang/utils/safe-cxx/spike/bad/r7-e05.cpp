@@ -1,3 +1,4 @@
+// expect: an __unsafe function that returns a reference, pointer or view without saying what it borrows from
 #include <cstdio>
 #include <string>
 #include <string_view>

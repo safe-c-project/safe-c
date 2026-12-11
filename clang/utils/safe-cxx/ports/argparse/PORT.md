@@ -9,7 +9,7 @@ safe code in a real library. `argparse.hpp` is the port; `port.diff` is the chan
 |---|---|
 | Lines changed | 24.9% of upstream lines removed or replaced (674 of 2,709), 832 added |
 | Public API | changed: see "API changes" below |
-| `__unsafe` | 4 of about 170 functions in the header, 1 in the driver (see below) |
+| `__unsafe` | 4 of about 170 functions in the header, none in the driver (see below) |
 | Driver, 43 command lines, upstream vs port | identical output and exit code, for the port built plain, with ASan and UBSan, and with `-fsafe-cxx` |
 | argparse's own tests (doctest, 34 files, 280 cases), port built with ASan and UBSan | 26 files build; 180 of 190 cases pass. 3 more files build after `auto &group =` becomes `auto group =`: 34 of 37 pass. The 13 failures are the API changes below (12 expect the parent to use the caller's subparser object, 1 expects `std::bad_any_cast`). 5 files use removed API (`store_into`, the `std::ostream` constructor argument, `std::format`, member-pointer actions) |
 
@@ -20,7 +20,8 @@ safe code in a real library. `argparse.hpp` is the port; `port.diff` is the chan
 | `details::strtod_prefix` | `strtod` reports where it stopped through a `char **` and overflow through `errno`; `std::stod`'s `size_t *` out-parameter is rejected the same way (taking an address). A false positive: see below |
 | `details::exit_process` | `std::exit`, which help and version call as upstream does. Not on the library list, rightly: it runs static destructors while other threads may still run |
 | `parse_args(int, const char *const[])`, `parse_known_args(int, const char *const[])` | `argv` is a raw array of C strings, read by index and `strlen` |
-| `main` in the driver | the same, for `argv` |
+
+`main` in the driver needs no `__unsafe`: Safe C++ lets `main` read `argv[i]`, checked against `argc` when it runs.
 
 ## Every diagnostic, classified
 

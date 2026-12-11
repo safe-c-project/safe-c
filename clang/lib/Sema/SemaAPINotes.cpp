@@ -560,6 +560,33 @@ static void applyBoundsSafety(Sema &S, ValueDecl *D,
     }
     assert(*Info.getKind() >= BoundsSafetyKind::CountedBy);
     assert(*Info.getKind() <= BoundsSafetyKind::EndedBy);
+    // `$N` names parameter N by position: libcs name their parameters
+    // differently, and musl leaves many unnamed, so one notes file can serve
+    // them all (Safe C's safec-libc.apinotes). An unnamed parameter gets a
+    // name so the expression can refer to it.
+    std::string Bounds = Info.ExternalBounds;
+    if (auto *FD = dyn_cast_or_null<FunctionDecl>(ScopeDecl);
+        FD && Bounds.find('$') != std::string::npos) {
+      std::string Out;
+      for (size_t I = 0; I < Bounds.size(); ++I) {
+        if (Bounds[I] != '$' || I + 1 == Bounds.size() ||
+            !llvm::isDigit(Bounds[I + 1])) {
+          Out += Bounds[I];
+          continue;
+        }
+        unsigned N = 0;
+        while (I + 1 < Bounds.size() && llvm::isDigit(Bounds[I + 1]))
+          N = N * 10 + (Bounds[++I] - '0');
+        if (N >= FD->getNumParams())
+          return;
+        ParmVarDecl *P = FD->getParamDecl(N);
+        if (!P->getIdentifier())
+          P->setDeclName(
+              &S.Context.Idents.get("__safec_param" + std::to_string(N)));
+        Out += P->getName();
+      }
+      Bounds = std::move(Out);
+    }
     AttributeCommonInfo::Kind Kind;
     switch (*Info.getKind()) {
     case BoundsSafetyKind::CountedBy:
@@ -579,7 +606,7 @@ static void applyBoundsSafety(Sema &S, ValueDecl *D,
       break;
     }
     S.ParseBoundsAttributeArgFromStringCallback(
-        Info.ExternalBounds, "<API Notes>", ScopeDecl, D->getLocation(),
+        Bounds, "<API Notes>", ScopeDecl, D->getLocation(),
         {Kind, Info.getLevel().value_or(0), D});
   }
 }
@@ -841,6 +868,18 @@ static void ProcessAPINotes(Sema &S, TagDecl *D, const api_notes::TagInfo &Info,
     addSwiftAttrIfAbsent(S, D, "release:" + ReleaseOp.value());
   if (auto DestroyOp = Info.SwiftDestroyOp)
     addSwiftAttrIfAbsent(S, D, "destroy:" + DestroyOp.value());
+  // An owner or view class, as if [[gsl::Owner]] or [[gsl::Pointer]] were
+  // written on it (a class template's entry covers its specializations).
+  if (auto Kind = Info.SafeCXXKindInfo;
+      Kind && !D->hasAttr<OwnerAttr>() && !D->hasAttr<PointerAttr>()) {
+    if (*Kind == api_notes::SafeCXXKind::Owner)
+      D->addAttr(OwnerAttr::CreateImplicit(S.Context, nullptr));
+    else
+      D->addAttr(PointerAttr::CreateImplicit(S.Context, nullptr));
+  }
+  if (auto Thread = Info.SafeCXXThread; Thread && !D->hasAttr<SafeCXXThreadAttr>())
+    D->addAttr(SafeCXXThreadAttr::CreateImplicit(
+        S.Context, static_cast<SafeCXXThreadAttr::ThreadKind>(*Thread)));
   if (auto DefaultOwnership = Info.SwiftDefaultOwnership)
     addSwiftAttrIfAbsent(
         S, D, "returned_as_" + DefaultOwnership.value() + "_by_default");

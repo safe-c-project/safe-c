@@ -1,3 +1,4 @@
+// expect: a class derived from a monitor
 #include <atomic>
 #include <condition_variable>
 #include <memory>

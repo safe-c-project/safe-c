@@ -1,0 +1,8 @@
+Name: SafeCXXThread
+Namespaces:
+  - Name: lib
+    Tags:
+      - Name: Shared
+        SafeCXXThread: shared-owner
+      - Name: Erased
+        SafeCXXThread: not-send

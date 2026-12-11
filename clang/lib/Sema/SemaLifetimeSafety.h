@@ -213,6 +213,10 @@ public:
   LifetimeSafetySemaHelperImpl(Sema &S) : S(S) {}
 
   void reportSafeCXXCall(const Expr *Arg, unsigned Which) override {
+    reportSafeCXXAt(Arg->getExprLoc(), Which);
+  }
+
+  void reportSafeCXXAt(SourceLocation Loc, unsigned Which) override {
     static const char *const What[][2] = {
         {"an argument that overlaps a mutable reference argument",
          "pass the object once, or copy what the call needs first"},
@@ -221,9 +225,31 @@ public:
         {"an iterator range whose ends may come from different containers",
          "take both ends from the same container"},
         {"a call that may change memory a borrow still in use points into",
-         "take the borrow again after the call"}};
-    S.Diag(Arg->getExprLoc(), diag::err_safe_cxx_banned)
-        << What[Which][0] << What[Which][1];
+         "take the borrow again after the call"},
+        {"a view class method returning by value a view of the object itself",
+         "a view class method returning a view may only return what the "
+         "class borrows; return a reference to borrow the object itself"},
+        {"handing out the view object a reference parameter refers to, "
+         "rather than what that view borrows",
+         "callers keep only what the view borrows alive; return a copy of "
+         "the value instead"},
+        {"a view class field that points into the object itself",
+         "a view class is copied and returned freely, so its fields may only "
+         "borrow what the constructor is given; store an index instead"},
+        {"storing in a [[clang::lifetime(p)]] field a borrow the "
+         "constructor's [[clang::lifetimes]] does not bind to p",
+         "bind the parameter it comes from to the field's lifetime "
+         "parameter, as in [[clang::lifetimes(p = arg)]]"},
+        {"returning a borrow the function's [[clang::lifetimes]] does not "
+         "bind to the result there",
+         "name where it comes from in the contract, as in "
+         "[[clang::lifetimes(return = arg)]] or (p = arg) for lifetime "
+         "parameter p of the result"},
+        {"a variable whose destructor may read what it borrows, holding a "
+         "borrow of a variable declared after it",
+         "on every exit from the scope, an exception's included, the later "
+         "variable is destroyed first; declare what it borrows before it"}};
+    S.Diag(Loc, diag::err_safe_cxx_banned) << What[Which][0] << What[Which][1];
   }
 
   void reportUseAfterScope(const Expr *IssueExpr, const UseSite &Use,
@@ -342,7 +368,8 @@ public:
                              llvm::ArrayRef<const Expr *> ExprChain) override {
     reportUseAfterInvalidationImpl(
         IssueExpr->getExprLoc(), IssueExpr->getSourceRange(),
-        getDiagSubjectDescription(IssueExpr), InvalidationExpr, ExprChain, Use);
+        getDiagSubjectDescription(IssueExpr), InvalidationExpr, ExprChain, Use,
+        getShortSubject(IssueExpr));
   }
   void
   reportUseAfterInvalidation(const ParmVarDecl *PVD, const UseSite &Use,
@@ -350,7 +377,8 @@ public:
                              llvm::ArrayRef<const Expr *> ExprChain) override {
     reportUseAfterInvalidationImpl(
         PVD->getSourceRange().getBegin(), PVD->getSourceRange(),
-        getDiagSubjectDescription(PVD), InvalidationExpr, ExprChain, Use);
+        getDiagSubjectDescription(PVD), InvalidationExpr, ExprChain, Use,
+        "'" + PVD->getNameAsString() + "'");
   }
 
   void reportInvalidatedField(const Expr *IssueExpr,
@@ -477,6 +505,12 @@ public:
       S.Diag(EscapeField->getLocation(),
              diag::note_lifetime_safety_escapes_to_field_here)
           << EscapeField->getSourceRange();
+    // Safe C++ infers the contract of an internal function from its body;
+    // only a function other files may call needs the annotation.
+    if (const auto *Fn = dyn_cast<FunctionDecl>(ParmToAnnotate->getDeclContext());
+        S.getLangOpts().SafeCXX && Fn && Fn->isExternallyVisible() &&
+        !isa<CXXMethodDecl>(Fn) && isa<const Expr *>(Target))
+      S.Diag(Fn->getLocation(), diag::note_safe_cxx_make_internal_to_infer);
   }
 
   void reportLifetimeboundViolation(
@@ -833,19 +867,114 @@ private:
                                       StringRef InvalidatedSubject,
                                       const Expr *InvalidationExpr,
                                       llvm::ArrayRef<const Expr *> ExprChain,
-                                      const UseSite &Use) {
+                                      const UseSite &Use,
+                                      StringRef ShortSubject) {
     auto WarnDiag =
         getInvalidationWarnDiag(isFreeingExpr(InvalidationExpr), Use.getKind());
     // Don't enable this via -Weverything - see rdar://190623069.
     if (!IsDiagEnabledExcludingWeverything(WarnDiag, IssueLoc))
       return;
 
+    if (S.getLangOpts().SafeCXX && Use.getKind() == UseKind::Explicit &&
+        !isFreeingExpr(InvalidationExpr)) {
+      reportSafeCXXInvalidation(IssueLoc, IssueRange, ShortSubject,
+                                InvalidationExpr, ExprChain, Use);
+      return;
+    }
     S.Diag(IssueLoc, getInvalidationWarnDiag(isFreeingExpr(InvalidationExpr),
                                              Use.getKind()))
         << InvalidatedSubject << IssueRange;
     reportInvalidationSite(InvalidationExpr, InvalidatedSubject);
     reportAliasingChain(ExprChain);
     reportUseNote(Use);
+  }
+
+  // Safe C++ users meet this error first and most: say what dangles (the
+  // reference, not the container), what the call may do, and the fix, in
+  // plain words instead of "is later invalidated".
+  void reportSafeCXXInvalidation(SourceLocation IssueLoc, SourceRange IssueRange,
+                                 StringRef Container,
+                                 const Expr *InvalidationExpr,
+                                 llvm::ArrayRef<const Expr *> ExprChain,
+                                 const UseSite &Use) {
+    DiagnosticIDs &IDs = *S.getDiagnostics().getDiagnosticIDs();
+    auto Custom = [&](DiagnosticIDs::Class C, StringRef Text) {
+      return IDs.getCustomDiagID(DiagnosticIDs::CustomDiagDesc(
+          C == DiagnosticIDs::CLASS_NOTE ? diag::Severity::Fatal
+                                         : diag::Severity::Error,
+          Text.str(), C));
+    };
+    // The borrow by name: 'r', 'it', 'sv'. A view passed by value is used
+    // through its copy, so look through the copy to the variable. Range-for's
+    // iterators are compiler-made (__begin1, __end1): name the loop instead.
+    std::string Borrow = "this";
+    std::string Fix = "keep an index instead of a reference, iterator or "
+                      "view, or take it again after the call";
+    const Expr *E = Use.getExpr();
+    while (E) {
+      E = E->IgnoreParenImpCasts();
+      if (const auto *CE = dyn_cast<CXXConstructExpr>(E);
+          CE && CE->getNumArgs() == 1) {
+        E = CE->getArg(0);
+        continue;
+      }
+      if (const auto *MTE = dyn_cast<MaterializeTemporaryExpr>(E)) {
+        E = MTE->getSubExpr();
+        continue;
+      }
+      break;
+    }
+    if (const auto *DRE = dyn_cast_or_null<DeclRefExpr>(E)) {
+      const ValueDecl *D = DRE->getDecl();
+      if (D->isImplicit() && D->getName().starts_with("__")) {
+        Borrow = "the range-for loop's iterator";
+        Fix = "loop over indexes instead, or collect the changes and make "
+              "them after the loop";
+      } else {
+        Borrow = "'" + D->getNameAsString() + "'";
+      }
+    }
+    // A parameter used after a call that changes it, where what it holds is
+    // only known as "somewhere under the parameter": its elements' borrows,
+    // say, once the function adds to a container of views it was given.
+    if (Borrow == Container) {
+      S.Diag(IssueLoc, Custom(DiagnosticIDs::CLASS_ERROR,
+                              "the borrows %0 holds are not followed across "
+                              "a call that changes %0; a function may not add "
+                              "a view to a container it takes by reference"))
+          << Borrow << IssueRange;
+      Fix = "return the new view and add it in the caller";
+    } else
+      S.Diag(IssueLoc, Custom(DiagnosticIDs::CLASS_ERROR,
+                              "%0 points into %1, which a later call may move "
+                              "or free before %0 is used"))
+          << Borrow << Container << IssueRange;
+    // An implicit destructor call has no expression of its own: the analysis
+    // hands over the destroyed variable (a DeclRefExpr at its scope's end)
+    // or the temporary, which no call ever is.
+    if (const auto *DRE = dyn_cast<DeclRefExpr>(InvalidationExpr))
+      S.Diag(DRE->getLocation(),
+             Custom(DiagnosticIDs::CLASS_NOTE,
+                    "%0 is destroyed here, and its destructor may change "
+                    "what %1 holds"))
+          << DRE->getDecl() << Container;
+    else if (isa<CXXBindTemporaryExpr, MaterializeTemporaryExpr>(
+                 InvalidationExpr))
+      S.Diag(InvalidationExpr->getExprLoc(),
+             Custom(DiagnosticIDs::CLASS_NOTE,
+                    "this temporary's destructor may change what %0 holds "
+                    "when it runs"))
+          << Container << InvalidationExpr->getSourceRange();
+    else
+      S.Diag(InvalidationExpr->getExprLoc(),
+             Custom(DiagnosticIDs::CLASS_NOTE,
+                    "this call may move or free what %0 holds"))
+          << Container << InvalidationExpr->getSourceRange();
+    reportAliasingChain(ExprChain);
+    S.Diag(Use.getLoc(),
+           Custom(DiagnosticIDs::CLASS_NOTE,
+                  "%0 is used here; %1"))
+        << Borrow << Fix << Use.getRange();
   }
 
   static unsigned getInvalidationWarnDiag(bool IsFree, UseKind Kind) {
@@ -982,6 +1111,17 @@ private:
     return Res;
   }
 
+  // The container by name alone ('v', 'obj.items'), for Safe C++'s shorter
+  // wording; anything else falls back to the full description.
+  std::string getShortSubject(const Expr *E) {
+    const Expr *Inner = ignoreParensAndImpCasts(E);
+    if (const auto *DRE = dyn_cast<DeclRefExpr>(Inner))
+      return "'" + DRE->getDecl()->getNameAsString() + "'";
+    if (const auto *ME = dyn_cast<MemberExpr>(Inner))
+      return "'" + ME->getMemberDecl()->getNameAsString() + "'";
+    return getDiagSubjectDescription(E);
+  }
+
   std::string getDiagSubjectDescription(const Expr *E) {
     E = ignoreParensAndImpCasts(E);
     if (const auto *DAE = dyn_cast<CXXDefaultArgExpr>(E))
@@ -990,6 +1130,23 @@ private:
       return "temporary object";
     if (isa<CXXNewExpr>(E))
       return "allocated object";
+    // Safe C++ issues a loan on a callee's by-value parameter (a library
+    // algorithm's copy of a callable, an __unsafe class member's by-value
+    // argument) at the argument that initializes it.
+    if (const auto *FC = dyn_cast<CXXFunctionalCastExpr>(E))
+      E = FC->getSubExpr()->IgnoreParenImpCasts();
+    if (const auto *BTE = dyn_cast<CXXBindTemporaryExpr>(E))
+      E = BTE->getSubExpr()->IgnoreParenImpCasts();
+    if (isa<LambdaExpr, CXXConstructExpr, InitListExpr>(E))
+      if (const auto *RD = E->getType()->getAsCXXRecordDecl()) {
+        bool Callable =
+            RD->isLambda() ||
+            !RD->lookup(RD->getASTContext().DeclarationNames.getCXXOperatorName(
+                            OO_Call))
+                 .empty();
+        return Callable ? "the call's copy of the callable"
+                        : "the call's copy of the argument";
+      }
     if (const auto *DRE = dyn_cast<DeclRefExpr>(E))
       return getDiagSubjectDescription(DRE->getDecl());
     if (const auto *ME = dyn_cast<MemberExpr>(E))

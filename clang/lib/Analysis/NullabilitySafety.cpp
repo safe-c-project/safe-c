@@ -141,9 +141,16 @@ static std::optional<MemberAccessPath> decomposeAccess(const Expr *E) {
       },
       // A local smart pointer reference roots its paths at its referent, as
       // PtrRef::fromExpr does for the reference itself.
-      [](const VarDecl *VD) { return resolveSmartPtrReference(VD); });
+      [](const VarDecl *VD) { return resolveSmartPtrReference(VD); },
+      /*AllowSubscripts=*/true);
 }
 
+/// Whether Path starts at VD or indexes an element with it.
+static bool pathMentions(const MemberAccessPath &Path, const VarDecl *VD) {
+  return Path.Root == VD || llvm::any_of(Path.Subscripts, [VD](const auto &S) {
+           return S.Var == VD;
+         });
+}
 
 //===----------------------------------------------------------------------===//
 // Lattice
@@ -520,6 +527,13 @@ static const Expr *ignoreExplicitBoolCast(const Expr *E) {
 /// yield a null result and dynamic_cast<T*>(p)->f must still warn.
 static const Expr *lookThroughPtrToPtrCasts(const Expr *E) {
   while (true) {
+    // (check(p), p): the CFG runs the left side first, so the value is p
+    // as the flow knows it after the check.
+    if (const auto *BO = dyn_cast<BinaryOperator>(E);
+        BO && BO->getOpcode() == BO_Comma) {
+      E = BO->getRHS()->IgnoreParenImpCasts();
+      continue;
+    }
     // Bounds-safety terminator conversions keep the pointer value (null in,
     // null out), so a narrowed operand stays narrowed through them.
     if (const auto *TI = dyn_cast<TerminatedByToIndexableExpr>(E)) {
@@ -1298,6 +1312,44 @@ static bool analyzeNegatedAnd(const Expr *E, bool Negated, ASTContext &Ctx,
   return false;
 }
 
+/// In a chained assignment a = b = x tested for null, every target holds the
+/// tested value once the expression is done. Pushes a fact for each inner
+/// target (the outermost one is the caller's). An inner member path counts
+/// only when no outer target writes its root or a field it is reached
+/// through: in e = e->left = x the store to e makes e->left name another
+/// field.
+static void pushInnerAssignTargets(const BinaryOperator *Outer, bool Negated,
+                                   SmallVectorImpl<ConditionResult> &Results) {
+  SmallVector<const Expr *, 4> OuterTargets{
+      Outer->getLHS()->IgnoreParenImpCasts()};
+  const Expr *Inner =
+      lookThroughPtrToPtrCasts(Outer->getRHS()->IgnoreParenImpCasts());
+  while (const auto *BO = dyn_cast<BinaryOperator>(Inner)) {
+    if (BO->getOpcode() != BO_Assign)
+      break;
+    const Expr *LHS = BO->getLHS()->IgnoreParenImpCasts();
+    auto R = PtrRef::fromExpr(LHS);
+    bool Stable = R && R->getType()->isPointerType();
+    if (Stable && R->Path) {
+      for (const Expr *T : OuterTargets) {
+        if (auto OR = PtrRef::fromExpr(T); OR && OR->VD) {
+          Stable &= OR->VD != R->Path->Root;
+        } else if (OR && OR->Path) {
+          ArrayRef<const FieldDecl *> Through(R->Path->Fields);
+          Stable &=
+              !llvm::is_contained(Through.drop_back(), OR->Path->leafField());
+        } else {
+          Stable = false;
+        }
+      }
+    }
+    if (Stable)
+      Results.push_back({std::move(*R), Negated});
+    OuterTargets.push_back(LHS);
+    Inner = lookThroughPtrToPtrCasts(BO->getRHS()->IgnoreParenImpCasts());
+  }
+}
+
 /// p != nullptr / p == nullptr on a raw pointer, and flag == true / flag != 0
 /// on a guard variable. Returns true when BO was such a comparison.
 static bool analyzeNullCompare(const BinaryOperator *BO, bool Negated,
@@ -1352,8 +1404,10 @@ static bool analyzeNullCompare(const BinaryOperator *BO, bool Negated,
 
       // An assignment in the condition, (p = f()) != nullptr, narrows p.
       if (const auto *AssignBO = dyn_cast<BinaryOperator>(PtrExpr)) {
-        if (AssignBO->getOpcode() == BO_Assign)
+        if (AssignBO->getOpcode() == BO_Assign) {
+          pushInnerAssignTargets(AssignBO, EqNegated, Results);
           PtrExpr = AssignBO->getLHS()->IgnoreParenImpCasts();
+        }
       }
 
       // As on the dereference side, (T*)p != nullptr narrows p.
@@ -1495,8 +1549,10 @@ static void analyzeCondition(const Expr *Cond, ASTContext &Ctx,
 
   // An assignment tested for truth, while ((p = f())), narrows p.
   if (const auto *AssignBO = dyn_cast<BinaryOperator>(E)) {
-    if (AssignBO->getOpcode() == BO_Assign)
+    if (AssignBO->getOpcode() == BO_Assign) {
+      pushInnerAssignTargets(AssignBO, Negated, Results);
       E = AssignBO->getLHS()->IgnoreParenImpCasts();
+    }
   }
 
   if (auto R = smartPtrGetRef(E)) {
@@ -1782,6 +1838,21 @@ public:
     if (auto LhsPath = decomposeAccess(LHS))
       handleMemberAssign(BO, *LhsPath);
 
+    // A struct stored through a pointer (*pc = s) may be any element.
+    if (LHS->getType()->isRecordType() && !isa<DeclRefExpr>(LHS))
+      invalidateElementPaths(nullptr);
+    // A whole element stored, d->a[j] = s: any index may be j, so facts
+    // reached through d->a go, and d->a itself keeps its own.
+    if (const auto *ASE = dyn_cast<ArraySubscriptExpr>(LHS);
+        ASE && ASE->getType()->isRecordType()) {
+      const Expr *Base = ignoreBoundsSafetyWrappers(ASE->getBase());
+      if (auto BasePath = decomposeAccess(Base))
+        forgetSmartPtrFacts(PtrRef{nullptr, *BasePath});
+      else if (const auto *DRE = dyn_cast<DeclRefExpr>(Base))
+        if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl()))
+          invalidateMembersFor(VD);
+    }
+
     if (const auto *DRE = dyn_cast<DeclRefExpr>(LHS))
       if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl()))
         handleVarAssign(BO, VD);
@@ -1791,6 +1862,15 @@ public:
   void VisitUnaryOperator(const UnaryOperator *UO) {
     if (UO->getOpcode() == UO_Deref)
       checkPointerOperandDeref(UO, UO->getSubExpr());
+
+    // &i lets a store the flow does not see change an index: elements it
+    // picked are no longer known.
+    if (UO->getOpcode() == UO_AddrOf)
+      if (const auto *DRE =
+              dyn_cast<DeclRefExpr>(UO->getSubExpr()->IgnoreParenImpCasts()))
+        if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl());
+            VD && VD->getType()->isIntegerType())
+          invalidateMembersFor(VD);
 
     // p++ / --p: arithmetic on a nullable pointer warns, and the pointer now
     // points elsewhere so every fact about its old value is dropped.
@@ -1805,6 +1885,8 @@ public:
           } else if (VD->getType()->isIntegerType()) {
             // A guard flag that changes value no longer encodes the check.
             State.BoolGuards.erase(PtrRef::var(VD));
+            // An index that changes names another element.
+            invalidateMembersFor(VD);
           }
         }
       } else if (auto Path = decomposeAccess(SubExpr)) {
@@ -2797,7 +2879,13 @@ private:
   void handleMemberAssign(const BinaryOperator *BO,
                           const MemberAccessPath &LhsPath) {
     const FieldDecl *FD = LhsPath.leafField();
+    // The value is read before the store, so classify it before the store
+    // drops facts it relied on (p->next = p->next->next).
+    std::optional<StoredValue> Value;
+    if (BO->getOpcode() == BO_Assign && FD->getType()->isPointerType())
+      Value = classifyStoredValue(BO->getRHS());
     invalidateMembersWithPrefix(LhsPath);
+    invalidateElementPaths(FD);
     if (BO->getOpcode() != BO_Assign)
       return;
     // A guard field (d.ok = p != nullptr) records its facts like a guard
@@ -2811,7 +2899,8 @@ private:
     }
     if (!FD->getType()->isPointerType())
       return;
-    bool Narrowed = storePointer(PtrRef{nullptr, LhsPath}, BO->getRHS(), BO);
+    bool Narrowed =
+        storePointer(PtrRef{nullptr, LhsPath}, BO->getRHS(), BO, Value);
     if (Reporting)
       Handler.handleMemberAssignEvidence(
           BO, FD, classifyEvidence(BO->getRHS(), Narrowed));
@@ -2825,6 +2914,7 @@ private:
     // new value encodes (ok = p != NULL), or nothing.
     if (VD->getType()->isIntegerType()) {
       State.BoolGuards.erase(PtrRef::var(VD));
+      invalidateMembersFor(VD);
       if (BO->getOpcode() == BO_Assign) {
         SmallVector<ConditionResult, 2> Facts;
         computeGuardFacts(BO->getRHS(), Ctx, State.BoolGuards, Facts);
@@ -2858,6 +2948,11 @@ private:
         if (RHSDRE->getDecl() == VD)
           return;
     }
+    // The value is read before the store, so classify it before the store
+    // drops facts it relied on (e = e->left after a test of e->left).
+    std::optional<StoredValue> Value;
+    if (BO->getOpcode() == BO_Assign)
+      Value = classifyStoredValue(BO->getRHS());
     State.NarrowedVars.erase(VD);
     State.NullableVars.erase(VD);
     forgetFactsAbout(VD);
@@ -2866,35 +2961,37 @@ private:
       recordPointerSource(VD, BO->getRHS());
       recordTernaryPointerGuard(VD, BO->getRHS());
       recordPointerImplication(VD, BO->getRHS());
-      storeToVar(VD, BO->getRHS(), BO);
+      storeToVar(VD, BO->getRHS(), BO, Value);
     }
   }
 
   /// Store RHS into a pointer variable. &local additionally records the
   /// target so a later store through VD can invalidate it.
-  void storeToVar(const VarDecl *VD, const Expr *RHS, const Expr *DiagExpr) {
+  void storeToVar(const VarDecl *VD, const Expr *RHS, const Expr *DiagExpr,
+                  std::optional<StoredValue> Value = std::nullopt) {
     if (const auto *UO = dyn_cast<UnaryOperator>(RHS->IgnoreParenImpCasts()))
       if (UO->getOpcode() == UO_AddrOf) {
         narrowAsAddrOf(VD, UO);
         return;
       }
-    storePointer(PtrRef{VD, std::nullopt}, RHS, DiagExpr);
+    storePointer(PtrRef{VD, std::nullopt}, RHS, DiagExpr, Value);
   }
 
   /// Record Target's facts after it is assigned or initialized from RHS, and
-  /// report a nullable value stored into a declared _Nonnull target. The
+  /// report a nullable value stored into a declared _Nonnull target. Value,
+  /// when given, is RHS classified before the store. The
   /// caller has already dropped Target's old facts. Returns whether Target is
   /// now known non-null: from the value, or, when the value is unknown, from
   /// a _Nonnull declaration.
-  bool storePointer(const PtrRef &Target, const Expr *RHS,
-                    const Expr *DiagExpr) {
+  bool storePointer(const PtrRef &Target, const Expr *RHS, const Expr *DiagExpr,
+                    std::optional<StoredValue> Value = std::nullopt) {
     bool DeclaredNonnull =
         isNonnullType(Target.getType()) ||
         (!Target.VD && Target.Path &&
          unannotatedMeansNonnull(Target.getType(), Target.Path->leafField())) ||
         (Target.VD && !Target.Path && Target.VD->hasGlobalStorage() &&
          unannotatedMeansNonnull(Target.getType(), Target.VD));
-    switch (classifyStoredValue(RHS)) {
+    switch (Value ? *Value : classifyStoredValue(RHS)) {
     case StoredValue::Nullable:
       // A provably nullable value overrides the declared _Nonnull.
       State.markNullable(Target);
@@ -3202,7 +3299,8 @@ private:
   void invalidateBoolGuardsFor(const VarDecl *VD) {
     State.BoolGuards.remove_if([VD](const auto &Entry) {
       return llvm::any_of(Entry.second, [VD](const ConditionResult &CR) {
-        return CR.Ref.VD == VD || (CR.Ref.Path && CR.Ref.Path->Root == VD);
+        return CR.Ref.VD == VD ||
+               (CR.Ref.Path && pathMentions(*CR.Ref.Path, VD));
       });
     });
   }
@@ -3292,10 +3390,11 @@ private:
     return It != State.Aliases.end() ? It->second : VD;
   }
 
-  /// Drop every narrowed/nullable member path and member alias rooted at VD.
+  /// Drop every narrowed/nullable member path and member alias rooted at VD
+  /// or indexed by it.
   void invalidateMembersFor(const VarDecl *VD) {
     auto RootedAtVD = [VD](const MemberAccessPath &Path) {
-      return Path.Root == VD;
+      return pathMentions(Path, VD);
     };
     State.NarrowedMembers.remove_if(RootedAtVD);
     State.NullableMembers.remove_if(RootedAtVD);
@@ -3355,6 +3454,26 @@ private:
 
   /// Drop every narrowed/nullable member path under Prefix: assigning
   /// var.inner invalidates var.inner.x, var.inner.y, and so on.
+  /// Drop facts about element paths (d->a[i].z) that go through FD, or all
+  /// of them when FD is null. Another pointer to the same element (pc =
+  /// &d->a[i]; pc->z = 0) shares no root with the path, so a store is matched
+  /// by field instead.
+  void invalidateElementPaths(const FieldDecl *FD) {
+    auto Reaches = [FD](const MemberAccessPath &P) {
+      return !P.Subscripts.empty() && (!FD || llvm::is_contained(P.Fields, FD));
+    };
+    State.NarrowedMembers.remove_if(Reaches);
+    State.NullableMembers.remove_if(Reaches);
+    State.MemberAliases.remove_if(
+        [&](const auto &Entry) { return Reaches(Entry.second); });
+    State.BoolGuards.remove_if([&](const auto &Entry) {
+      return (Entry.first.Path && Reaches(*Entry.first.Path)) ||
+             llvm::any_of(Entry.second, [&](const ConditionResult &CR) {
+               return CR.Ref.Path && Reaches(*CR.Ref.Path);
+             });
+    });
+  }
+
   void invalidateMembersWithPrefix(const MemberAccessPath &Prefix) {
     auto HasPrefix = [&Prefix](const MemberAccessPath &Path) {
       return pathHasPrefix(Path, Prefix);
@@ -3555,6 +3674,10 @@ private:
       return isExprNullable(TI->getPointer(), ExplicitOnly, MustOnly);
     if (const auto *TF = dyn_cast<TerminatedByFromIndexableExpr>(E))
       return isExprNullable(TF->getPointer(), ExplicitOnly, MustOnly);
+    // (check(p), p) has the value of p; see lookThroughPtrToPtrCasts.
+    if (const auto *BO = dyn_cast<BinaryOperator>(E);
+        BO && BO->getOpcode() == BO_Comma)
+      return isExprNullable(BO->getRHS(), ExplicitOnly, MustOnly);
     // Null pointer constants (nullptr, NULL, (T*)0) are always nullable.
     // The common type of a ternary like cond ? p : (T*)0 may strip the
     // qualifier, so the arm is judged directly rather than by the
@@ -4215,6 +4338,7 @@ NullabilitySafetyOptions::fromLangOptions(const LangOptions &LO) {
   Options.LibcNullableReturns = LO.NullabilityLibcNullableReturns;
   Options.LibcNonnullParams = LO.NullabilityLibcNonnullParams;
   Options.SafeC = LO.SafeC;
+  Options.SafeCXX = LO.SafeCXX;
   return Options;
 }
 
@@ -4434,6 +4558,8 @@ void clang::runNullabilitySafetyAnalysis(
           TF.Visit(S);
   }
 
-  reportNonnullMembersNullAtExit(AC.getDecl(), *Cfg, BlockEntryStates, Handler);
+  if (!Options.SafeCXX)
+    reportNonnullMembersNullAtExit(AC.getDecl(), *Cfg, BlockEntryStates,
+                                   Handler);
   emitAllReturnsNonnullSummary(AC.getDecl(), HitVisitCap, Returns, Handler);
 }

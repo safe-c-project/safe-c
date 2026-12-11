@@ -6161,14 +6161,26 @@ Sema::CreateBuiltinArraySubscriptExpr(Expr *Base, SourceLocation LLoc,
             << SourceRange(LHSExp->getBeginLoc(), RHSExp->getEndLoc());
         // Under -fsafe-c the pointer is single only because it is
         // unannotated; say so, and say what to write.
-        if (getLangOpts().SafeC && !Ty->isValueTerminatedType())
+        // The fix-it goes on its own note at the declaration: on the use's
+        // note, clang printed every line from the declaration down to the
+        // use, under the use's line number (issue 8: jsmn 292 vs 269).
+        if (getLangOpts().SafeC && !Ty->isValueTerminatedType()) {
           Diag(BaseExpr->getExprLoc(), diag::note_safe_c_single_pointer)
-              << BaseExpr << safeCCountedByFixIt(BaseExpr);
+              << BaseExpr;
+          FixItHint FH = safeCCountedByFixIt(BaseExpr);
+          if (!FH.isNull())
+            SafeCDiag(FH.RemoveRange.getBegin(), "counted-by-here") << FH;
+        }
         // A string parameter: say how to read it (usability round 2).
         else if (getLangOpts().SafeC)
           Diag(BaseExpr->getExprLoc(), diag::note_safe_c_terminated_subscript)
               << BaseExpr;
-        return false;
+        // Safe C counts this error as one that leaves the AST valid, so the
+        // analyses keep running (Sema::hasUncompilableErrorOccurred). Keep the
+        // subscript, a plain C one, in the AST: dropping it dropped the
+        // enclosing return too, and the fall-off check then reported a
+        // missing return.
+        return getLangOpts().SafeC;
       }
     } else if (getLangOpts().SafeC && PTy->isUnsafeIndexable()) {
       Diag(LLoc, diag::warn_safe_c_escape)
@@ -7285,8 +7297,15 @@ bool Sema::GatherArgumentsForCall(SourceLocation CallLoc, FunctionDecl *FDecl,
       // but the bounds type can be implicit in -fbounds-safety, which is the
       // target of this (normal C is way more lax with type errors)
       if (getLangOpts().BoundsSafety && Arg->containsErrors() &&
-          !isa<DeclRefExpr>(Arg->IgnoreParenCasts()))
+          !isa<DeclRefExpr>(Arg->IgnoreParenCasts())) {
+        // Still record the argument, as a prvalue: skipping it shifted every
+        // later argument down one slot, and left an lvalue where constant
+        // evaluation (run by warnings on the enclosing expression) expects a
+        // value, which hit an assertion in ExprConstant.
+        ExprResult Conv = DefaultFunctionArrayLvalueConversion(Arg);
+        AllArgs.push_back(Conv.isUsable() ? Conv.get() : Arg);
         continue;
+      }
       /*TO_UPSTREAM(BoundsSafety) OFF*/
 
       if (RequireCompleteType(Arg->getBeginLoc(), ProtoArgType,
@@ -14743,7 +14762,9 @@ static void emitBoundsSafetySinglePointerArithmeticError(Sema &S, Expr *Operand)
   Expr *declRef = nullptr;
   std::tie(decl, declRef) = shouldSuggestBoundsSafetyCountedBy(Operand);
 
-  if (!declRef) {
+  // A function name (`cos + n`) is not a pointer that could take the
+  // attribute.
+  if (!declRef || !declRef->getType()->isPointerType()) {
     // Didn't find a suitable a decl so emit error without suggesting the
     // attribute.
     S.Diag(Operand->getExprLoc(), diag::err_bounds_safety_single_pointer_arithmetic)
@@ -14755,7 +14776,6 @@ static void emitBoundsSafetySinglePointerArithmeticError(Sema &S, Expr *Operand)
   }
 
   // Emit error suggesting the attribute.
-  assert(declRef->getType()->isPointerType());
   auto qualifiedName = decl->getQualifiedNameAsString();
   S.Diag(Operand->getExprLoc(), diag::err_bounds_safety_single_pointer_arithmetic)
       << Operand << /* %2 */ 1 << qualifiedName << Operand->getSourceRange();

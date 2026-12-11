@@ -4193,6 +4193,10 @@ void Sema::checkSafeCVoidPointerConversion(const Expr *Src, QualType DestTy,
   }
   Diag(Loc, diag::warn_safe_c_void_pointer_cast)
       << Src->getType() << DestTy << Src->getSourceRange();
-  Diag(Loc, S->isVoidType() ? diag::note_safe_c_void_pointer_cast_fix
-                            : diag::note_safe_c_pointer_cast_fix);
+  // The .td note for 'void *' suggested __attribute__((callback)), which
+  // Safe C refuses (issue 8); the table's note does not.
+  if (S->isVoidType())
+    SafeCDiag(Loc, "void-cast-fix");
+  else
+    Diag(Loc, diag::note_safe_c_pointer_cast_fix);
 }

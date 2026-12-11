@@ -1754,8 +1754,13 @@ void CodeGenFunction::EmitFlexibleArrayCountCheck(
     // get the element count by dividing the byte count with the element type
     // size.
     if (llvm::Value *divisor = getPtrSubDivisor(*this, ElemTy)) {
+      // Under Safe C the room after a cast need not be a whole number of
+      // elements; an exact sdiv would make the count poison.
       PointerDerivedCount =
-          Builder.CreateExactSDiv(diffInChars, divisor, "flex.avail.count.div");
+          getLangOpts().SafeC || getLangOpts().SafeCXX
+              ? Builder.CreateSDiv(diffInChars, divisor, "flex.avail.count.div")
+              : Builder.CreateExactSDiv(diffInChars, divisor,
+                                        "flex.avail.count.div");
     }
     assert(PointerDerivedCount->getType() == IntPtrTy);
     // It's safe to zero extend the count because we previously ensured `Count
@@ -6250,6 +6255,43 @@ LValue CodeGenFunction::EmitArraySubscriptExpr(const ArraySubscriptExpr *E,
     if (SanOpts.has(SanitizerKind::ArrayBounds))
       EmitBoundsCheck(E, E->getBase(), Idx, IdxTy, Accessed);
 
+    // Safe C++ lets main read argv[i] (SemaSafeCXX: isMainArgv); i must be
+    // below the argc main was called with, which the program cannot change.
+    if (getLangOpts().SafeCXX && CurFn && CurFn->arg_size() >= 2)
+      if (const auto *FD = dyn_cast_or_null<FunctionDecl>(CurFuncDecl);
+          FD && FD->isMain() && FD->getNumParams() >= 2)
+        if (const auto *DRE = dyn_cast<DeclRefExpr>(
+                E->getBase()->IgnoreParenImpCasts());
+            DRE && DRE->getDecl() == FD->getParamDecl(1)) {
+          llvm::Value *Argc = CurFn->getArg(0);
+          llvm::Value *I64 = Builder.CreateIntCast(Idx, Int64Ty, IdxSigned);
+          llvm::Value *N64 = Builder.CreateIntCast(Argc, Int64Ty, true);
+          EmitTrapCheck(Builder.CreateICmpULT(I64, N64),
+                        SanitizerHandler::OutOfBounds);
+        }
+
+    // Safe C++ lets a const table with static storage be read by a run-time
+    // index (SemaSafeCXX: constTable); the index must be below its
+    // bound. This covers every static array named directly, a superset of what
+    // Sema accepts, so the two cannot drift into an unchecked read.
+    if (getLangOpts().SafeCXX)
+      if (const auto *Decay =
+              dyn_cast<ImplicitCastExpr>(E->getBase()->IgnoreParens());
+          Decay && Decay->getCastKind() == CK_ArrayToPointerDecay)
+        if (const auto *DRE =
+                dyn_cast<DeclRefExpr>(Decay->getSubExpr()->IgnoreParens()))
+          if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl());
+              VD && VD->getStorageDuration() == SD_Static)
+            if (const ConstantArrayType *AT =
+                    getContext().getAsConstantArrayType(
+                        Decay->getSubExpr()->getType())) {
+              llvm::Value *I64 = Builder.CreateIntCast(Idx, Int64Ty, IdxSigned);
+              EmitTrapCheck(
+                  Builder.CreateICmpULT(
+                      I64, llvm::ConstantInt::get(Int64Ty, AT->getZExtSize())),
+                  SanitizerHandler::OutOfBounds);
+            }
+
     // Extend or truncate the index type to 32 or 64-bits.
     if (Promote && Idx->getType() != IntPtrTy)
       Idx = Builder.CreateIntCast(Idx, IntPtrTy, IdxSigned, "idxprom");
@@ -7786,6 +7828,37 @@ RValue CodeGenFunction::EmitCallExpr(const CallExpr *E,
           EmitNounwindRuntimeCall(Calloc, {llvm::ConstantInt::get(SizeTy, 1),
                                            Size});
       Call->addRetAttr(llvm::Attribute::NoAlias);
+      *CallOrInvoke = Call;
+      return RValue::get(Call);
+    }
+
+  // Safe C: a <ctype.h> function's argument must be EOF or an unsigned char's
+  // value (C17 7.4p1); glibc's indexes a table with whatever it gets, so
+  // isalpha(10000000) reads far out of bounds (Apple's handles any value). The
+  // check is by name, so it holds for every libc.
+  if (getLangOpts().SafeC && E->getNumArgs() == 1)
+    if (const FunctionDecl *FD = E->getDirectCallee();
+        FD && FD->getIdentifier() && FD->isExternC() &&
+        FD->getNumParams() == 1 &&
+        FD->getParamDecl(0)->getType()->isSpecificBuiltinType(
+            BuiltinType::Int) &&
+        FD->getReturnType()->isSpecificBuiltinType(BuiltinType::Int) &&
+        llvm::is_contained({"isalnum", "isalpha", "isblank", "iscntrl",
+                            "isdigit", "isgraph", "islower", "isprint",
+                            "ispunct", "isspace", "isupper", "isxdigit",
+                            "tolower", "toupper"},
+                           FD->getName())) {
+      llvm::Value *C = EmitScalarExpr(E->getArg(0));
+      BoundsSafetyOptRemarkScope Scope(
+          this, GetBoundsSafetyOptRemarkForTrap(BNS_TRAP_GENERAL));
+      // -1 <= c <= 255: c + 1 as unsigned is at most 256.
+      llvm::Value *Ok = Builder.CreateICmpULE(
+          Builder.CreateAdd(C, llvm::ConstantInt::get(C->getType(), 1)),
+          llvm::ConstantInt::get(C->getType(), 256));
+      EmitBoundsSafetyTrapCheck(Ok, BNS_TRAP_GENERAL);
+      llvm::FunctionCallee Fn = CGM.CreateRuntimeFunction(
+          llvm::FunctionType::get(IntTy, {IntTy}, false), FD->getName());
+      llvm::CallInst *Call = EmitNounwindRuntimeCall(Fn, {C});
       *CallOrInvoke = Call;
       return RValue::get(Call);
     }

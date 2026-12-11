@@ -13,6 +13,7 @@
 | stb_image | 6968 | 1 | 438 | 62.86 | 7 | 1 | 15 | 313 | 102 | 0 | 0 | 0 | 0 | 0 | 0 | one-line TU |
 | cmark | 16449 | 19 | 889 | 54.05 | 1 | 3 | 35 | 768 | 5 | 0 | 77 | 0 | 0 | 0 | 0 | cmake configure into build/cmark |
 | lz4 | 12002 | 5 | 587 | 48.91 | 7 | 0 | 142 | 398 | 3 | 0 | 34 | 0 | 0 | 1 | 2 |  |
+| ffmpeg | 98228 | 109 | 5296 | 53.92 | 0 | 86 | 620 | 3300 | 201 | 0 | 829 | 4 | 24 | 21 | 211 | n9.1, libavutil + mov demuxer; ./configure --disable-everything --enable-demuxer=mov --enable-protocol=file --disable-programs --disable-doc; tx_template.c is #included, not a TU (13 TUs failed plain C, skipped) |
 | zstd | 49540 | 30 | 2294 | 46.31 | 5 | 0 | 35 | 2086 | 41 | 0 | 1 | 0 | 0 | 73 | 53 | library only (no legacy/deprecated) |
 | redis | 16783 | 7 | 638 | 38.01 | 7 | 0 | 43 | 545 | 29 | 0 | 4 | 0 | 1 | 0 | 9 | 7 files only |
 | inih | 461 | 1 | 12 | 26.03 | 0 | 0 | 5 | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |  |

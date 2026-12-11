@@ -1461,8 +1461,18 @@ static void CollectARMPACBTIOptions(const ToolChain &TC, const ArgList &Args,
                                            HardenPACRetArg->getValue()));
   };
 
+  // Safe C and Safe C++ (aarch64 Linux): signed return addresses and branch
+  // targets by default. Checked code cannot write a code pointer; this limits
+  // what a bug in unchecked code (legacy files, __unsafe members) can do with
+  // one. Linux loaders ignore the BTI note on objects that lack it.
+  bool SafeDefault = isAArch64 && Triple.isOSLinux() &&
+                     (Args.hasFlagNoClaim(options::OPT_fsafe_c,
+                                          options::OPT_fno_safe_c, false) ||
+                      Args.hasFlagNoClaim(options::OPT_fsafe_cxx,
+                                          options::OPT_fno_safe_cxx, false));
   if (!A) {
-    if ((Triple.isOSOpenBSD() || Triple.isAndroid()) && isAArch64) {
+    if (((Triple.isOSOpenBSD() || Triple.isAndroid()) && isAArch64) ||
+        SafeDefault) {
       CmdArgs.push_back("-msign-return-address=non-leaf");
       CmdArgs.push_back("-msign-return-address-key=a_key");
       CmdArgs.push_back("-mbranch-target-enforce");
@@ -7809,6 +7819,14 @@ void Clang::ConstructJob(Compilation &C, const JobAction &Job,
     if (Arg *SA = Args.getLastArg(options::OPT_mcf_branch_label_scheme_EQ))
       CmdArgs.push_back(Args.MakeArgString(Twine("-mcf-branch-label-scheme=") +
                                            SA->getValue()));
+  } else if (Triple.isOSLinux() && Triple.getArch() == llvm::Triple::x86_64 &&
+             (Args.hasFlagNoClaim(options::OPT_fsafe_c, options::OPT_fno_safe_c,
+                                  false) ||
+              Args.hasFlagNoClaim(options::OPT_fsafe_cxx,
+                                  options::OPT_fno_safe_cxx, false))) {
+    // Safe C and Safe C++: Intel CET (endbr64 branch targets, shadow stack
+    // compatible) by default, for the same reason as PAC/BTI on aarch64.
+    CmdArgs.push_back("-fcf-protection=full");
   } else if (Triple.isOSOpenBSD() && Triple.getArch() == llvm::Triple::x86_64) {
     // Emit IBT endbr64 instructions by default
     CmdArgs.push_back("-fcf-protection=branch");
@@ -8610,6 +8628,14 @@ void Clang::ConstructJob(Compilation &C, const JobAction &Job,
     // the first write is a defined zero, not undefined behavior.
     CmdArgs.push_back("-ftrivial-auto-var-init=zero");
     CmdArgs.push_back("-fwrapv");
+    // A loop with no side effects that never ends is not assumed to end:
+    // with the assumption, 'while (i);' compiles to nothing and the program
+    // runs into whatever code follows. Code the optimizer proves unreachable
+    // (the end of such a loop, a missing return) traps instead of falling
+    // through into the next function.
+    CmdArgs.push_back("-fno-finite-loops");
+    CmdArgs.push_back("-mllvm");
+    CmdArgs.push_back("-trap-unreachable");
     // Probe every page of a large stack frame, so a huge local cannot jump
     // the guard page into other memory. Passed to cc1 directly: the driver
     // flag is limited to some targets, and AArch64 Darwin probes fine.
@@ -8635,14 +8661,32 @@ void Clang::ConstructJob(Compilation &C, const JobAction &Job,
     CmdArgs.push_back("-fstack-clash-protection");
     CmdArgs.push_back("-ftrivial-auto-var-init=zero");
     CmdArgs.push_back("-fwrapv");
+    // A loop with no side effects that never ends is not assumed to end:
+    // with the assumption, 'while (i);' compiles to nothing and the program
+    // runs into whatever code follows. Code the optimizer proves unreachable
+    // (the end of such a loop, a missing return) traps instead of falling
+    // through into the next function.
+    CmdArgs.push_back("-fno-finite-loops");
+    CmdArgs.push_back("-mllvm");
+    CmdArgs.push_back("-trap-unreachable");
     // enum: loading a value outside an enum's range (static_cast<E>(7)).
     CmdArgs.push_back("-fsanitize=integer-divide-by-zero,signed-integer-"
                       "overflow,shift-exponent,null,vla-bound,enum,bool");
     CmdArgs.push_back("-fsanitize-trap=integer-divide-by-zero,signed-integer-"
                       "overflow,shift-exponent,null,vla-bound,enum,bool");
   }
+  // Safe C++ runs the nullability analysis too (its findings are errors, see
+  // SemaBase.cpp), but keeps raw pointers unspecified: C++ code assigns null
+  // to unannotated pointer members too often for a nonnull default.
+  const bool SafeCXXOn =
+      Args.hasFlag(options::OPT_fsafe_cxx, options::OPT_fno_safe_cxx, false) &&
+      types::isCXX(Input.getType());
+  if (SafeCXXOn)
+    if (const Arg *A = Args.getLastArg(options::OPT_fno_nullability_safety))
+      D.Diag(diag::err_drv_argument_not_allowed_with)
+          << A->getAsString(Args) << "-fsafe-cxx";
   if (Args.hasFlag(options::OPT_fnullability_safety,
-                   options::OPT_fno_nullability_safety, SafeC))
+                   options::OPT_fno_nullability_safety, SafeC || SafeCXXOn))
     CmdArgs.push_back("-fnullability-safety");
   // The built-in libc lists (nullable returns, nonnull parameters) are on by
   // default, so only the -fno- forms need to be forwarded to cc1.

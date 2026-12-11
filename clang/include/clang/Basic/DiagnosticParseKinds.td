@@ -447,6 +447,8 @@ def err_for_range_expected_decl : Error<
   "%select{for range|expansion statement}0 declaration must declare a variable">;
 def err_argument_required_after_attribute : Error<
   "argument required after attribute">;
+def err_lifetimes_expected_binding : Error<
+  "expected 'name = parameter' in 'lifetimes'">;
 def err_missing_param : Error<"expected parameter declarator">;
 def err_function_scope_depth_exceeded : Error<
   "function scope depth exceeded maximum of %0">, DefaultFatal;

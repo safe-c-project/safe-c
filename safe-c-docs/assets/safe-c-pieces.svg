@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 608" width="1400" height="608" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <rect width="1400" height="608" fill="#ffffff"/>
+  <path d="M700 92 C 700 128, 160 112, 160 150" stroke="#c4ccd5" stroke-width="2" fill="none"/>
+  <rect x="40" y="150" width="240" height="394" rx="14" fill="#f6f8fa"/>
+  <text x="60" y="190" font-size="19" font-weight="700" fill="#1f2328">Lifetimes</text>
+  <text x="60" y="214" font-size="13.5" fill="#59636e">no use after free,</text><text x="60" y="232" font-size="13.5" fill="#59636e">no double free</text>
+  <line x1="60" y1="252" x2="260" y2="252" stroke="#d1d9e0"/>
+  <path fill="#0969da" d="M66 274 l7 7 l-7 7 l-7 -7 z"/>
+  <text x="82" y="286" font-size="14" font-weight="600" fill="#1f2328">ClangIR</text>
+  <text x="82" y="305" font-size="12.5" fill="#59636e">where the ownership check runs</text>
+  <text x="82" y="322" font-size="11.5" font-weight="600" fill="#0969da">(upstream Clang, 2024)</text>
+  <path fill="#2da44e" d="M66 336 l7 7 l-7 7 l-7 -7 z"/>
+  <text x="82" y="348" font-size="14" font-weight="600" fill="#1f2328">_Owned and moves</text>
+  <text x="82" y="367" font-size="12.5" fill="#59636e">an owner frees, it is never copied</text>
+  <text x="82" y="384" font-size="11.5" font-weight="600" fill="#1a7f37">(new)</text>
+  <path fill="#2da44e" d="M66 398 l7 7 l-7 7 l-7 -7 z"/>
+  <text x="82" y="410" font-size="14" font-weight="600" fill="#1f2328">borrows</text>
+  <text x="82" y="429" font-size="12.5" fill="#59636e">end when their owner changes</text>
+  <text x="82" y="446" font-size="11.5" font-weight="600" fill="#1a7f37">(new)</text>
+  <path fill="#2da44e" d="M66 460 l7 7 l-7 7 l-7 -7 z"/>
+  <text x="82" y="472" font-size="14" font-weight="600" fill="#1f2328">_Noescape, _Static, _View</text>
+  <text x="82" y="491" font-size="12.5" fill="#59636e">say how long a borrow lives</text>
+  <text x="82" y="508" font-size="11.5" font-weight="600" fill="#1a7f37">(new)</text>
+  <path d="M700 92 C 700 128, 430 112, 430 150" stroke="#c4ccd5" stroke-width="2" fill="none"/>
+  <rect x="310" y="150" width="240" height="394" rx="14" fill="#f6f8fa"/>
+  <text x="330" y="190" font-size="19" font-weight="700" fill="#1f2328">Bounds</text>
+  <text x="330" y="214" font-size="13.5" fill="#59636e">no access outside</text><text x="330" y="232" font-size="13.5" fill="#59636e">an object</text>
+  <line x1="330" y1="252" x2="530" y2="252" stroke="#d1d9e0"/>
+  <path fill="#6e7781" d="M331 274 l12 7 l-12 7 z"/>
+  <text x="352" y="286" font-size="14" font-weight="600" fill="#1f2328">-fbounds-safety</text>
+  <text x="352" y="305" font-size="12.5" fill="#59636e">__counted_by on interfaces</text>
+  <text x="352" y="322" font-size="11.5" font-weight="600" fill="#6e7781">(Apple's Clang, 2024)</text>
+  <path fill="#2da44e" d="M336 336 l7 7 l-7 7 l-7 -7 z"/>
+  <text x="352" y="348" font-size="14" font-weight="600" fill="#1f2328">locked on</text>
+  <text x="352" y="367" font-size="12.5" fill="#59636e">no file can turn it off</text>
+  <text x="352" y="384" font-size="11.5" font-weight="600" fill="#1a7f37">(new)</text>
+  <path d="M700 92 C 700 128, 700 112, 700 150" stroke="#c4ccd5" stroke-width="2" fill="none"/>
+  <rect x="580" y="150" width="240" height="394" rx="14" fill="#f6f8fa"/>
+  <text x="600" y="190" font-size="19" font-weight="700" fill="#1f2328">Undefined behavior</text>
+  <text x="600" y="214" font-size="13.5" fill="#59636e">no silent overflow,</text><text x="600" y="232" font-size="13.5" fill="#59636e">null or garbage reads</text>
+  <line x1="600" y1="252" x2="800" y2="252" stroke="#d1d9e0"/>
+  <path fill="#0969da" d="M601 274 l12 7 l-12 7 z"/>
+  <text x="622" y="286" font-size="14" font-weight="600" fill="#1f2328">UBSan trap mode</text>
+  <text x="622" y="305" font-size="12.5" fill="#59636e">divide by zero, shift</text>
+  <text x="622" y="322" font-size="11.5" font-weight="600" fill="#0969da">(upstream Clang, Google, 2015)</text>
+  <path fill="#0969da" d="M601 336 l12 7 l-12 7 z"/>
+  <text x="622" y="348" font-size="14" font-weight="600" fill="#1f2328">zero-initialized locals</text>
+  <text x="622" y="367" font-size="12.5" fill="#59636e">no reads of garbage</text>
+  <text x="622" y="384" font-size="11.5" font-weight="600" fill="#0969da">(upstream Clang, Apple, 2018)</text>
+  <path fill="#2da44e" d="M606 398 l7 7 l-7 7 l-7 -7 z"/>
+  <text x="622" y="410" font-size="14" font-weight="600" fill="#1f2328">null checks</text>
+  <text x="622" y="429" font-size="12.5" fill="#59636e">non-null unless _Nullable</text>
+  <text x="622" y="446" font-size="11.5" font-weight="600" fill="#1a7f37">(new)</text>
+  <path fill="#2da44e" d="M606 460 l7 7 l-7 7 l-7 -7 z"/>
+  <text x="622" y="472" font-size="14" font-weight="600" fill="#1f2328">no pointers from bytes</text>
+  <text x="622" y="491" font-size="12.5" fill="#59636e">casts, unions, memcpy</text>
+  <text x="622" y="508" font-size="11.5" font-weight="600" fill="#1a7f37">(new)</text>
+  <path d="M700 92 C 700 128, 970 112, 970 150" stroke="#c4ccd5" stroke-width="2" fill="none"/>
+  <rect x="850" y="150" width="240" height="394" rx="14" fill="#f6f8fa"/>
+  <text x="870" y="190" font-size="19" font-weight="700" fill="#1f2328">Threads</text>
+  <text x="870" y="214" font-size="13.5" fill="#59636e">shared data is used</text><text x="870" y="232" font-size="13.5" fill="#59636e">only under its lock</text>
+  <line x1="870" y1="252" x2="1070" y2="252" stroke="#d1d9e0"/>
+  <path fill="#0969da" d="M876 274 l7 7 l-7 7 l-7 -7 z"/>
+  <text x="892" y="286" font-size="14" font-weight="600" fill="#1f2328">thread safety analysis</text>
+  <text x="892" y="305" font-size="12.5" fill="#59636e">_Guarded_by, _Requires</text>
+  <text x="892" y="322" font-size="11.5" font-weight="600" fill="#0969da">(upstream Clang, Google, 2011)</text>
+  <path fill="#2da44e" d="M876 336 l7 7 l-7 7 l-7 -7 z"/>
+  <text x="892" y="348" font-size="14" font-weight="600" fill="#1f2328">_Send</text>
+  <text x="892" y="367" font-size="12.5" fill="#59636e">an owner that may move threads</text>
+  <text x="892" y="384" font-size="11.5" font-weight="600" fill="#1a7f37">(new)</text>
+  <path d="M700 92 C 700 128, 1240 112, 1240 150" stroke="#c4ccd5" stroke-width="2" fill="none"/>
+  <rect x="1120" y="150" width="240" height="394" rx="14" fill="#f6f8fa"/>
+  <text x="1140" y="190" font-size="19" font-weight="700" fill="#1f2328">Across files</text>
+  <text x="1140" y="214" font-size="13.5" fill="#59636e">contracts hold across</text><text x="1140" y="232" font-size="13.5" fill="#59636e">files and libraries</text>
+  <line x1="1140" y1="252" x2="1340" y2="252" stroke="#d1d9e0"/>
+  <path fill="#2da44e" d="M1146 274 l7 7 l-7 7 l-7 -7 z"/>
+  <text x="1162" y="286" font-size="14" font-weight="600" fill="#1f2328">library contracts</text>
+  <text x="1162" y="305" font-size="12.5" fill="#59636e">what each libc call frees</text>
+  <text x="1162" y="322" font-size="11.5" font-weight="600" fill="#1a7f37">(new)</text>
+  <path fill="#2da44e" d="M1146 336 l7 7 l-7 7 l-7 -7 z"/>
+  <text x="1162" y="348" font-size="14" font-weight="600" fill="#1f2328">refused functions</text>
+  <text x="1162" y="367" font-size="12.5" fill="#59636e">71 unsafe libc calls</text>
+  <text x="1162" y="384" font-size="11.5" font-weight="600" fill="#1a7f37">(new)</text>
+  <g transform="translate(1146,405) rotate(-45)" fill="none" stroke="#2da44e" stroke-width="2.2"><rect x="-8.5" y="-3.3" width="10" height="6.6" rx="3.3"/><rect x="-1.5" y="-3.3" width="10" height="6.6" rx="3.3"/></g>
+  <text x="1162" y="410" font-size="14" font-weight="600" fill="#1f2328">link check</text>
+  <text x="1162" y="429" font-size="12.5" fill="#59636e">files agree on types</text>
+  <text x="1162" y="446" font-size="11.5" font-weight="600" fill="#1a7f37">(new)</text>
+  <path fill="#2da44e" d="M1146 460 l7 7 l-7 7 l-7 -7 z"/>
+  <text x="1162" y="472" font-size="14" font-weight="600" fill="#1f2328">__unsafe</text>
+  <text x="1162" y="491" font-size="12.5" fill="#59636e">the code to audit</text>
+  <text x="1162" y="508" font-size="11.5" font-weight="600" fill="#1a7f37">(new)</text>
+  <rect x="560" y="22" width="280" height="70" rx="35" fill="#00599C"/>
+  <svg x="486" y="23" width="62" height="68" viewBox="0 0 330 360">
+<!-- hexagon and C from the ISO C++ logo (Standard C++ Foundation) without the ++, plus a padlock -->
+<path fill="#00599C" d="M302.107,258.262c2.401-4.159,3.893-8.845,3.893-13.053V99.14c0-4.208-1.49-8.893-3.892-13.052L153,172.175L302.107,258.262z"/>
+<path fill="#004482" d="M166.25,341.193l126.5-73.034c3.644-2.104,6.956-5.737,9.357-9.897L153,172.175L3.893,258.263c2.401,4.159,5.714,7.793,9.357,9.896l126.5,73.034C147.037,345.401,158.963,345.401,166.25,341.193z"/>
+<path fill="#659AD2" d="M302.108,86.087c-2.402-4.16-5.715-7.793-9.358-9.897L166.25,3.156c-7.287-4.208-19.213-4.208-26.5,0L13.25,76.19C5.962,80.397,0,90.725,0,99.14v146.069c0,4.208,1.491,8.894,3.893,13.053L153,172.175L302.108,86.087z"/>
+<path fill="#FFFFFF" d="M153,274.175c-56.243,0-102-45.757-102-102s45.757-102,102-102c36.292,0,70.139,19.53,88.331,50.968l-44.143,25.544c-9.105-15.736-26.038-25.512-44.188-25.512c-28.122,0-51,22.878-51,51c0,28.121,22.878,51,51,51c18.152,0,35.085-9.776,44.191-25.515l44.143,25.543C223.142,254.644,189.294,274.175,153,274.175z"/>
+<g transform="translate(262 282)">
+  <path d="M -26 -8 V -34 A 26 26 0 0 1 26 -34 V -8" fill="none" stroke="#fff" stroke-width="24"/>
+  <path d="M -26 -8 V -34 A 26 26 0 0 1 26 -34 V -8" fill="none" stroke="#8a8f96" stroke-width="12"/>
+  <rect x="-48" y="-14" width="96" height="74" rx="12" fill="#f7931e" stroke="#fff" stroke-width="8"/>
+  <circle cx="0" cy="16" r="10" fill="#5a3a12"/>
+  <rect x="-4.5" y="18" width="9" height="22" rx="4" fill="#5a3a12"/>
+</g>
+</svg>
+  <text x="700" y="53" font-size="19" font-weight="700" text-anchor="middle" fill="#ffffff">safecc</text>
+  <text x="700" y="76" font-size="13.5" text-anchor="middle" fill="#ffffff" opacity="0.8">clang -fsafe-c</text>
+  <g transform="translate(40,584)" font-size="14">
+    <path fill="#59636e" d="M8 -12 l7 7 l-7 7 l-7 -7 z"/><text x="22" y="0" fill="#59636e">compile time</text>
+    <path fill="#59636e" d="M123 -12 l12 7 l-12 7 z"/><text x="141" y="0" fill="#59636e">run time</text>
+    <g transform="translate(228,-5) rotate(-45)" fill="none" stroke="#59636e" stroke-width="2.2"><rect x="-8.5" y="-3.3" width="10" height="6.6" rx="3.3"/><rect x="-1.5" y="-3.3" width="10" height="6.6" rx="3.3"/></g><text x="242" y="0" fill="#59636e">link time</text>
+    <text x="338" y="0" fill="#818b98">|</text>
+    <text x="362" y="0" font-weight="600" fill="#0969da">upstream</text><text x="446" y="0" font-weight="600" fill="#6e7781">Apple&#39;s Clang</text><text x="566" y="0" font-weight="600" fill="#1a7f37">new in this fork</text>
+  </g>
+</svg>

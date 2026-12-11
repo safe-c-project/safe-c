@@ -2254,6 +2254,35 @@ public:
 }];
 }
 
+// Safe C++ lifetime parameters (strawman spelling from the upstream
+// lifetime-annotations RFC).
+def LifetimeParams : InheritableAttr {
+  let Spellings = [Clang<"lifetime_params", 0>];
+  let Subjects = SubjectList<[CXXRecord], ErrorDiag>;
+  let Args = [VariadicIdentifierArgument<"Params">];
+  let Documentation = [LifetimeParamsDocs];
+  let PragmaAttributeSupport = 0;
+}
+
+def LifetimeField : InheritableAttr {
+  let Spellings = [Clang<"lifetime", 0>];
+  let Subjects = SubjectList<[Field], ErrorDiag>;
+  let Args = [IdentifierArgument<"Param">];
+  let Documentation = [LifetimeParamsDocs];
+  let PragmaAttributeSupport = 0;
+}
+
+// Arguments are pairs: the lifetime bound (a lifetime parameter of the result
+// or of the constructed class, or 'return') and its source (a parameter,
+// 'this', or a lifetime parameter of the method's class).
+def LifetimeContract : InheritableAttr {
+  let Spellings = [Clang<"lifetimes", 0>];
+  let Subjects = SubjectList<[Function], ErrorDiag>;
+  let Args = [VariadicIdentifierArgument<"Bindings">];
+  let Documentation = [LifetimeParamsDocs];
+  let PragmaAttributeSupport = 0;
+}
+
 def TrivialABI : InheritableAttr {
   // This attribute does not have a C [[]] spelling because it requires the
   // CPlusPlus language option.
@@ -3419,6 +3448,18 @@ def SwiftAsyncName : InheritableAttr {
   let Args = [StringArgument<"Name">];
   let Subjects = SubjectList<[ObjCMethod, Function], ErrorDiag>;
   let Documentation = [SwiftAsyncNameDocs];
+}
+
+// Safe C++: what threads may do with an object of this class, stated where it
+// cannot be computed from the fields: on an __unsafe class (audited, like
+// Rust's unsafe impl Send/Sync), or for a library type through API notes.
+def SafeCXXThread : InheritableAttr {
+  let Spellings = [Clang<"safe_cxx_thread">];
+  let Subjects = SubjectList<[Record]>;
+  let Args = [EnumArgument<"Kind", "ThreadKind", /*is_string=*/false,
+                           ["not_send", "shared_owner", "send", "sync"],
+                           ["NotSend", "SharedOwner", "Send", "Sync"]>];
+  let Documentation = [Undocumented];
 }
 
 def SwiftAttr : DeclOrTypeAttr {

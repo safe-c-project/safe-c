@@ -1,5 +1,7 @@
 # Library functions that are errors
 
+> This page is for C. For C++ see the [Safe C++ guide](safe-cxx.md).
+
 Safe C keeps the C library. The compiler knows what each function frees, keeps and returns; of 118 C99 functions, 98 are checked as
 they are (`clang/utils/safe-c/libc/check.sh`). These are errors that say what to use instead. The table is made from the compiler's
 own list.

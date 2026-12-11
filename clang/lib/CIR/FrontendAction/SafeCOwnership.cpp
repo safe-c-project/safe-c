@@ -52,11 +52,13 @@ StringRef tableCloser(StringRef N) {
       .Default("");
 }
 
-
-/// The name written in C: macOS renames some symbols ("\01_open$NOCANCEL").
+/// The name written in C: macOS renames some symbols ("\01_open$NOCANCEL"),
+/// and glibc others by C standard ("__isoc99_sscanf", "__isoc23_strtol").
 StringRef cName(StringRef N) {
   if (N.consume_front("\01"))
     N.consume_front("_");
+  if (!N.consume_front("__isoc99_"))
+    N.consume_front("__isoc23_");
   return N.split('$').first;
 }
 
@@ -2895,11 +2897,18 @@ void FunctionCheck::call(cir::CallOp Op) {
       return NewOwner(Name == "malloc", Name != "malloc");
     case Lib::ZeroedOwner:
       return NewOwner(true, false);
-    case Lib::UntilNextCall:
-      setNode(Res, borrow(Value(), false));
+    case Lib::UntilNextCall: {
+      // readdir's entry is also inside its DIR, so closing or giving away the
+      // DIR ends it, in the same call too (issue 7: f(e, d) closes d, reads e).
+      Node N = borrow(Value(), false);
+      if (Name == "readdir" && !Args.empty())
+        if (std::optional<Value> B = base(Args[0], "passed"); B && *B)
+          N = borrow(*B, false);
+      setNode(Res, std::move(N));
       Temporaries.insert(Res);
       Vals[Res] = mk(Val::Pointer, Res);
       return;
+    }
     case Lib::EndOut:
     case Lib::OwnerOut: {
       if (ResPtr)
@@ -3242,9 +3251,10 @@ void FunctionCheck::ret(cir::ReturnOp Op) {
         Value Root = rootOf(*S, *B);
         if (FirstBorrow < 0 || Root != Fn.getArgument(FirstBorrow))
           return fail("a borrow may only be returned from inside the first "
-                      "parameter that is not '_Owned'; if the caller frees it, "
-                      "mark the result '_Owned'; if it is a literal or a "
-                      "global, '_Static'");
+                      "parameter that is not '_Owned'; put the parameter it "
+                      "borrows from first, or return an index into it; if "
+                      "the caller frees it, mark the result '_Owned'; if it "
+                      "is a literal or a global, '_Static'");
       }
     }
     if (Failed())
@@ -3942,11 +3952,21 @@ void Consumer::HandleTranslationUnit(ASTContext &Ctx) {
   // (glibc's 'struct _IO_FILE', which is FILE) holds the library's pointers;
   // one of the program's own may hold owners, defined in another file.
   SmallVector<const RecordDecl *, 8> Opaque;
+  // Block-scope extern declarations: globals like the file-scope ones, but
+  // not in a top-level declaration group.
+  SmallVector<const VarDecl *, 4> LocalExterns;
   struct Collect : RecursiveASTVisitor<Collect> {
     SmallVectorImpl<const RecordDecl *> &Defs, &Opaque;
+    SmallVectorImpl<const VarDecl *> &LocalExterns;
     Collect(SmallVectorImpl<const RecordDecl *> &D,
-            SmallVectorImpl<const RecordDecl *> &O)
-        : Defs(D), Opaque(O) {}
+            SmallVectorImpl<const RecordDecl *> &O,
+            SmallVectorImpl<const VarDecl *> &L)
+        : Defs(D), Opaque(O), LocalExterns(L) {}
+    bool VisitVarDecl(VarDecl *VD) {
+      if (VD->isLocalVarDecl() && VD->hasExternalStorage())
+        LocalExterns.push_back(VD);
+      return true;
+    }
     llvm::SmallPtrSet<const RecordDecl *, 32> Seen;
     void add(const RecordDecl *RD) {
       if (RD->isThisDeclarationADefinition() && Seen.insert(RD).second)
@@ -3967,7 +3987,7 @@ void Consumer::HandleTranslationUnit(ASTContext &Ctx) {
           add(RD);
       return true;
     }
-  } C(Defs, Opaque);
+  } C(Defs, Opaque, LocalExterns);
   C.TraverseDecl(Ctx.getTranslationUnitDecl());
 
   for (DeclGroupRef G : Groups)
@@ -3983,6 +4003,9 @@ void Consumer::HandleTranslationUnit(ASTContext &Ctx) {
         R.global(VD);
       }
     }
+  for (const VarDecl *VD : LocalExterns)
+    if (R.mine(VD))
+      R.global(VD);
   for (const RecordDecl *RD : Defs)
     if (R.mine(RD))
       for (const FieldDecl *F : RD->fields())
@@ -4180,4 +4203,9 @@ protected:
 std::unique_ptr<FrontendAction>
 cir::wrapWithSafeCOwnership(std::unique_ptr<FrontendAction> Inner) {
   return std::make_unique<Action>(std::move(Inner));
+}
+
+std::unique_ptr<ASTConsumer>
+cir::createSafeCOwnershipConsumer(CompilerInstance &CI) {
+  return std::make_unique<Consumer>(CI);
 }

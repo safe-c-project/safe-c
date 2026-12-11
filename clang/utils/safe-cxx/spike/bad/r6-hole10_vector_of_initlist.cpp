@@ -1,3 +1,4 @@
+// expect: temporary object does not live long enough
 #include <initializer_list>
 #include <vector>
 int main() {

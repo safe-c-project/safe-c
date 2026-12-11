@@ -77,16 +77,91 @@ void FactsGenerator::flow(OriginList *Dst, OriginList *Src, bool Kill,
   assert(Dst->getLength() == Src->getLength() &&
          "Lists must have the same length");
 
-  while (Dst && Src) {
-    Fact *F = FactMgr.createFact<OriginFlowFact>(Dst->getOuterOriginID(),
-                                                 Src->getOuterOriginID(), Kill);
+  auto Emit = [&](Fact *F) {
     if (Block)
       FactMgr.appendBlockFact(Block, F);
     else
       CurrentBlockFacts.push_back(F);
+  };
+  const OriginManager &OM = FactMgr.getOriginMgr();
+  // Levels left that must add to, not replace, what a spread put there.
+  unsigned NoKill = 0;
+  while (Dst && Src) {
+    OriginID D = Dst->getOuterOriginID(), S = Src->getOuterOriginID();
+    bool K = Kill && NoKill == 0;
+    if (NoKill)
+      --NoKill;
+    Fact *F = FactMgr.createFact<OriginFlowFact>(D, S, K);
+    Emit(F);
+    if (OM.getParamIndexOf(D))
+      ParamExempt.insert(F);
+    // Safe C++: a value with several lifetime parameters flows parameter by
+    // parameter from one of its own class (the levels that follow pair up).
+    // From anything else (lists of equal length but another shape) each
+    // parameter gets everything, and the levels that follow only add.
+    if (unsigned N = OM.getNumParamOrigins(D)) {
+      ParamExempt.insert(F);
+      if (OM.getNumParamOrigins(S) != N) {
+        for (unsigned I = 0; I < N; ++I) {
+          Fact *P = FactMgr.createFact<OriginFlowFact>(
+              OM.getParamOrigin(D, I), S, K);
+          ParamExempt.insert(P);
+          Emit(P);
+        }
+        NoKill = N;
+      }
+    }
     Dst = Dst->peelOuterOrigin();
     Src = Src->peelOuterOrigin();
   }
+}
+
+OriginID FactsGenerator::paramOrigin(OriginID All, unsigned I) const {
+  const OriginManager &OM = FactMgr.getOriginMgr();
+  return OM.getNumParamOrigins(All) ? OM.getParamOrigin(All, I) : All;
+}
+
+void FactsGenerator::spreadToParamOrigins(llvm::SmallVectorImpl<Fact *> &Facts) {
+  const OriginManager &OM = FactMgr.getOriginMgr();
+  llvm::SmallVector<Fact *> Out;
+  for (Fact *F : Facts) {
+    Out.push_back(F);
+    if (ParamExempt.contains(F))
+      continue;
+    if (const auto *IF = F->getAs<IssueFact>()) {
+      OriginID O = IF->getOriginID();
+      for (unsigned I = 0, N = OM.getNumParamOrigins(O); I < N; ++I)
+        Out.push_back(FactMgr.createFact<IssueFact>(IF->getLoanID(),
+                                                    OM.getParamOrigin(O, I)));
+    } else if (const auto *OF = F->getAs<OriginFlowFact>()) {
+      OriginID O = OF->getDestOriginID();
+      // A flow that pairs up levels without knowing the shapes match (the
+      // result of a call shaped like an argument) may not replace what the
+      // flow into the value gave this parameter.
+      if (OM.getParamIndexOf(O) && OF->getKillDest()) {
+        Out.back() = FactMgr.createFact<OriginFlowFact>(
+            O, OF->getSrcOriginID(), /*KillDest=*/false, OF->isInterior(),
+            OF->getField(), OF->isAnyDepth());
+        continue;
+      }
+      for (unsigned I = 0, N = OM.getNumParamOrigins(O); I < N; ++I)
+        Out.push_back(FactMgr.createFact<OriginFlowFact>(
+            OM.getParamOrigin(O, I), OF->getSrcOriginID(), OF->getKillDest(),
+            OF->isInterior(), OF->getField(), OF->isAnyDepth()));
+    } else if (const auto *KF = F->getAs<KillOriginFact>()) {
+      OriginID O = KF->getKilledOrigin();
+      for (unsigned I = 0, N = OM.getNumParamOrigins(O); I < N; ++I)
+        Out.push_back(
+            FactMgr.createFact<KillOriginFact>(OM.getParamOrigin(O, I)));
+    } else if (const auto *EF = F->getAs<ExpireFact>()) {
+      // A variable's own origins end with it.
+      if (std::optional<OriginID> O = EF->getOriginID())
+        for (unsigned I = 0, N = OM.getNumParamOrigins(*O); I < N; ++I)
+          Out.push_back(
+              FactMgr.createFact<KillOriginFact>(OM.getParamOrigin(*O, I)));
+    }
+  }
+  Facts.assign(Out.begin(), Out.end());
 }
 
 /// Creates a loan for the storage path of a given declaration.
@@ -135,6 +210,34 @@ void FactsGenerator::run() {
   llvm::TimeTraceScope TimeProfile("FactGenerator");
   const CFG &Cfg = *AC.getCFG();
   llvm::SmallVector<Fact *> PlaceholderLoanFacts = issuePlaceholderLoans();
+  if (AC.getASTContext().getLangOpts().SafeCXX && AC.getBody()) {
+    struct RangeFors : RecursiveASTVisitor<RangeFors> {
+      llvm::SmallPtrSetImpl<const Expr *> &Calls;
+      RangeFors(llvm::SmallPtrSetImpl<const Expr *> &Calls) : Calls(Calls) {}
+      bool TraverseLambdaExpr(LambdaExpr *) { return true; }
+      static const CXXMemberCallExpr *accessorCall(const DeclStmt *DS) {
+        const auto *VD = DS && DS->isSingleDecl()
+                             ? dyn_cast<VarDecl>(DS->getSingleDecl())
+                             : nullptr;
+        const auto *Call =
+            VD && VD->getInit()
+                ? dyn_cast<CXXMemberCallExpr>(VD->getInit()->IgnoreImplicit())
+                : nullptr;
+        const CXXMethodDecl *MD = Call ? Call->getMethodDecl() : nullptr;
+        return MD && isSafeCXXRangeForAccessor(*MD) ? Call : nullptr;
+      }
+      bool VisitCXXForRangeStmt(CXXForRangeStmt *S) {
+        const auto *B = accessorCall(S->getBeginStmt());
+        const auto *E = accessorCall(S->getEndStmt());
+        if (B && E) {
+          Calls.insert(B);
+          Calls.insert(E);
+        }
+        return true;
+      }
+    } V(RangeForAccessorCalls);
+    V.TraverseStmt(const_cast<Stmt *>(AC.getBody()));
+  }
   // Iterate through the CFG blocks in reverse post-order to ensure that
   // initializations and destructions are processed in the correct sequence.
   for (const CFGBlock *Block : *AC.getAnalysis<PostOrderCFGView>()) {
@@ -158,6 +261,8 @@ void FactsGenerator::run() {
           } L;
           L.TraverseStmt(const_cast<CompoundStmt *>(Try->getTryBlock()));
           for (const VarDecl *VD : L.Vars)
+            invalidateAtTrustedDestructor(VD, Catch->getBeginLoc());
+          for (const VarDecl *VD : L.Vars)
             CurrentBlockFacts.push_back(FactMgr.createFact<ExpireFact>(
                 AccessPath(VD), Catch->getBeginLoc(), std::nullopt));
         }
@@ -176,7 +281,19 @@ void FactsGenerator::run() {
         handleLifetimeEnds(*LifetimeEnds);
       else if (std::optional<CFGFullExprCleanup> FullExprCleanup =
                    Element.getAs<CFGFullExprCleanup>()) {
-        handleFullExprCleanup(*FullExprCleanup);
+        // Temporaries are destroyed in reverse order of construction, each
+        // one's storage ending after its destructor, so a temporary's
+        // destructor that runs later in this block may still use the ones
+        // built after it: those expire at their own destructor.
+        llvm::SmallPtrSet<const CXXBindTemporaryExpr *, 4> LaterDtors;
+        for (unsigned J = I + 1; J < Block->size(); ++J)
+          if (std::optional<CFGTemporaryDtor> TD =
+                  Block->Elements[J].getAs<CFGTemporaryDtor>())
+            LaterDtors.insert(TD->getBindTemporaryExpr());
+        handleFullExprCleanup(*FullExprCleanup, LaterDtors);
+      } else if (std::optional<CFGTemporaryDtor> TemporaryDtor =
+                     Element.getAs<CFGTemporaryDtor>()) {
+        handleTemporaryDtor(*TemporaryDtor);
       }
     }
     if (Block == &Cfg.getExit())
@@ -184,6 +301,8 @@ void FactsGenerator::run() {
 
     CurrentBlockFacts.append(EscapesInCurrentBlock.begin(),
                              EscapesInCurrentBlock.end());
+    if (FactMgr.getOriginMgr().hasParamOrigins())
+      spreadToParamOrigins(CurrentBlockFacts);
     FactMgr.addBlockFacts(Block, CurrentBlockFacts);
   }
   FactMgr.computePersistentOrigins(Cfg);
@@ -199,7 +318,25 @@ OriginList *FactsGenerator::readValue(const Expr *E) {
   return List->peelOuterOrigin();
 }
 
+// Safe C++: an exception leaving the function destroys the locals in reverse
+// order without the cleanup the normal path does first (w.reset()), so a
+// local whose destructor may read its borrows may only ever borrow what is
+// declared before it. The checker holds every origin of it to that, at every
+// point. Registered at the declaration: a scope left only by a throw has no
+// lifetime-end element in the CFG.
+void FactsGenerator::registerDropCheck(const VarDecl *VD) {
+  if (!AC.getASTContext().getLangOpts().SafeCXX || !VD->isLocalVarDecl() ||
+      VD->hasGlobalStorage() ||
+      !(VD->hasAttr<CleanupAttr>() || destructorMayUseBorrows(VD->getType())))
+    return;
+  for (OriginList *L = getOriginsList(*VD); L; L = L->peelOuterOrigin())
+    FactMgr.addDropCheckOrigin(VD, L->getOuterOriginID());
+}
+
 void FactsGenerator::VisitDeclStmt(const DeclStmt *DS) {
+  for (const Decl *D : DS->decls())
+    if (const auto *VD = dyn_cast<VarDecl>(D))
+      registerDropCheck(VD);
   for (const Decl *D : DS->decls())
     if (const auto *VD = dyn_cast<VarDecl>(D))
       if (const Expr *InitExpr = VD->getInit()) {
@@ -212,18 +349,23 @@ void FactsGenerator::VisitDeclStmt(const DeclStmt *DS) {
       }
 }
 
-// The variable X when E is X.begin(), X.end() (or c-, r- forms) or
-// std::begin(X) / std::end(X), possibly copied.
-static const VarDecl *rangeBaseVar(const Expr *E) {
+// X for X.begin(), X.end(), std::begin(X) (and c-, r-, cr- forms).
+static const Expr *rangeBaseExpr(const Expr *E) {
   E = E->IgnoreImplicit();
   if (const auto *CE = dyn_cast<CXXConstructExpr>(E);
       CE && CE->getNumArgs() == 1)
     E = CE->getArg(0)->IgnoreImplicit();
-  const Expr *Base = nullptr;
   if (const auto *MC = dyn_cast<CXXMemberCallExpr>(E))
-    Base = MC->getImplicitObjectArgument();
-  else if (const auto *C = dyn_cast<CallExpr>(E); C && C->getNumArgs() == 1)
-    Base = C->getArg(0);
+    return MC->getImplicitObjectArgument();
+  if (const auto *C = dyn_cast<CallExpr>(E); C && C->getNumArgs() == 1)
+    return C->getArg(0);
+  return nullptr;
+}
+
+// The variable X when E is X.begin(), X.end() (or c-, r- forms) or
+// std::begin(X) / std::end(X), possibly copied.
+static const VarDecl *rangeBaseVar(const Expr *E) {
+  const Expr *Base = rangeBaseExpr(E);
   if (!Base)
     return nullptr;
   // up->begin(), (*up).begin(): the object behind a smart pointer variable.
@@ -242,7 +384,7 @@ static bool viewIsConst(QualType T) {
   if (T->isPointerType())
     return T->getPointeeType().isConstQualified();
   const auto *RD = T->getAsCXXRecordDecl();
-  if (!RD)
+  if (!RD || isSafeCXXTrustedClass(RD))
     return false;
   // A view class of our own only reads if every borrow it holds only reads.
   if (isSafeCXXViewClass(RD)) {
@@ -264,8 +406,239 @@ static bool viewIsConst(QualType T) {
       CTSD->getTemplateArgs()[0].getKind() != TemplateArgument::Type)
     return false;
   QualType A = CTSD->getTemplateArgs()[0].getAsType();
+  // An initializer_list's elements are always const.
+  if (RD->getIdentifier() && RD->getName() == "initializer_list" &&
+      isInStlNamespace(RD) && !A->isPointerType())
+    return true;
   return A->isPointerType() ? A->getPointeeType().isConstQualified()
                             : A.isConstQualified();
+}
+
+// Safe C++: whether destroying, copying, moving or assigning a value of T
+// may run an __unsafe class's own destructor, copy, move or assignment,
+// which may change what the object borrows (a flusher, a logging copy). It
+// may: through a field, a base, an array element, or a std class's type
+// arguments (a vector, optional or unique_ptr of one). A raw pointer or
+// reference to one runs nothing.
+static bool
+mayRunTrustedSpecialMembers(QualType T,
+                            llvm::SmallPtrSetImpl<const CXXRecordDecl *> &Seen,
+                            bool DtorOnly = false) {
+  T = T.getNonReferenceType();
+  while (const ArrayType *AT = T->getAsArrayTypeUnsafe())
+    T = AT->getElementType();
+  const auto *RD = T->getAsCXXRecordDecl();
+  if (!RD || !(RD = RD->getDefinition()) || !Seen.insert(RD).second)
+    return false;
+  if (isSafeCXXTrustedClass(RD)) {
+    // A virtual destructor, even a defaulted one, may be a derived class's
+    // written destructor: unique_ptr<Base> runs whatever the object is.
+    if (const CXXDestructorDecl *D = RD->getDestructor();
+        D && (D->isUserProvided() || D->isVirtual()))
+      return true;
+    for (const CXXConstructorDecl *C : RD->ctors())
+      if (!DtorOnly && C->isCopyOrMoveConstructor() && C->isUserProvided())
+        return true;
+    for (const CXXMethodDecl *M : RD->methods())
+      if (!DtorOnly &&
+          (M->isCopyAssignmentOperator() || M->isMoveAssignmentOperator()) &&
+          M->isUserProvided())
+        return true;
+  }
+  for (const FieldDecl *F : RD->fields())
+    if (mayRunTrustedSpecialMembers(F->getType(), Seen, DtorOnly))
+      return true;
+  for (const CXXBaseSpecifier &B : RD->bases())
+    if (mayRunTrustedSpecialMembers(B.getType(), Seen, DtorOnly))
+      return true;
+  if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD);
+      CTSD && isInStlNamespace(CTSD))
+    for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray())
+      if (A.getKind() == TemplateArgument::Type &&
+          mayRunTrustedSpecialMembers(A.getAsType(), Seen, DtorOnly))
+        return true;
+  return false;
+}
+
+static bool mayRunTrustedSpecialMembers(QualType T) {
+  llvm::SmallPtrSet<const CXXRecordDecl *, 8> Seen;
+  return mayRunTrustedSpecialMembers(T, Seen);
+}
+
+// Whether destroying a T runs an __unsafe class's own destructor, directly or
+// through a field, base, array element or library holder.
+static bool mayRunTrustedDestructor(QualType T) {
+  llvm::SmallPtrSet<const CXXRecordDecl *, 8> Seen;
+  return mayRunTrustedSpecialMembers(T, Seen, /*DtorOnly=*/true);
+}
+
+// Safe C++: an __unsafe class's destructor may change what the object borrows
+// (T14), so destroying one, at scope end, at the end of a full-expression or
+// on any jump or unwind out of its scope, is a non-const call on it and
+// everything it holds (T10), as an explicit reset() or clear() is. At is the
+// object (a DeclRefExpr made for a named variable, else the temporary), which
+// the error names as the destructor's site.
+void FactsGenerator::invalidateAtTrustedDestructor(QualType Ty, OriginList *L,
+                                                   const Expr *At) {
+  if (!AC.getASTContext().getLangOpts().SafeCXX || !At ||
+      !mayRunTrustedDestructor(Ty))
+    return;
+  for (; L; L = L->peelOuterOrigin())
+    CurrentBlockFacts.push_back(FactMgr.createFact<InvalidateOriginFact>(
+        L->getOuterOriginID(), At, /*InteriorOnly=*/true));
+}
+
+void FactsGenerator::invalidateAtTrustedDestructor(const VarDecl *VD,
+                                                   SourceLocation Loc) {
+  if (!AC.getASTContext().getLangOpts().SafeCXX ||
+      !mayRunTrustedDestructor(VD->getType()))
+    return;
+  ASTContext &Ctx = AC.getASTContext();
+  auto *DRE = DeclRefExpr::Create(
+      Ctx, NestedNameSpecifierLoc(), SourceLocation(),
+      const_cast<VarDecl *>(VD), /*RefersToEnclosingVariableOrCapture=*/false,
+      Loc, VD->getType().getNonReferenceType(), VK_LValue);
+  invalidateAtTrustedDestructor(VD->getType(), getOriginsList(*VD), DRE);
+}
+
+// Safe C++: whether a constructor of RD that is not a copy or move one may be
+// chosen for a single argument of type Arg. Overload resolution is not
+// redone here; instead: when a copy or move constructor binds the argument
+// directly (an exact match), only a constructor template (N(T&) beats
+// N(const N&) for a non-const lvalue) or an inherited one can win over it,
+// since any other constructor needs a conversion. When unsure, it may.
+static bool mayBuildFromSameClassWithoutCopy(const CXXRecordDecl *RD,
+                                             QualType Arg, bool IsLValue) {
+  const CXXRecordDecl *Def = RD->getDefinition();
+  if (!Def)
+    return true;
+  auto Binds = [&](QualType P) {
+    const auto *Ref = P->getAs<ReferenceType>();
+    if (!Ref)
+      return false;
+    QualType To = Ref->getPointeeType();
+    if (To->getAsCXXRecordDecl() == nullptr ||
+        To->getAsCXXRecordDecl()->getCanonicalDecl() !=
+            Def->getCanonicalDecl() ||
+        !To.isAtLeastAsQualifiedAs(Arg, Def->getASTContext()))
+      return false;
+    if (isa<RValueReferenceType>(Ref))
+      return !IsLValue;
+    return IsLValue || (To.isConstQualified() && !To.isVolatileQualified());
+  };
+  ASTContext &Ctx = Def->getASTContext();
+  QualType Self = Ctx.getCanonicalTagType(Def);
+  bool CopyBinds = false;
+  if (Def->needsImplicitCopyConstructor())
+    CopyBinds |= Binds(Def->implicitCopyConstructorHasConstParam()
+                           ? Ctx.getLValueReferenceType(Self.withConst())
+                           : Ctx.getLValueReferenceType(Self));
+  if (Def->needsImplicitMoveConstructor())
+    CopyBinds |= Binds(Ctx.getRValueReferenceType(Self));
+  for (const Decl *D : Def->decls()) {
+    if (const auto *FTD = dyn_cast<FunctionTemplateDecl>(D)) {
+      const auto *C = dyn_cast<CXXConstructorDecl>(FTD->getTemplatedDecl());
+      if (C && C->getMinRequiredArguments() <= 1 &&
+          (C->getNumParams() >= 1 || C->isVariadic()))
+        return true;
+    } else if (isa<UsingDecl, ConstructorUsingShadowDecl>(D)) {
+      if (cast<NamedDecl>(D)->getDeclName().getNameKind() ==
+          DeclarationName::CXXConstructorName)
+        return true;
+    } else if (const auto *C = dyn_cast<CXXConstructorDecl>(D)) {
+      if (C->isCopyOrMoveConstructor() && C->getNumParams() >= 1)
+        CopyBinds |= Binds(C->getParamDecl(0)->getType());
+    }
+  }
+  return !CopyBinds;
+}
+
+// Whether parameter P of a library function template forwards its argument
+// (Args&&... args, U&& v) to whatever the function builds, rather than taking
+// a position or a tag (vector::emplace's iterator, std::in_place).
+static bool isForwardingParam(const FunctionDecl &FD, const ParmVarDecl *P) {
+  const FunctionTemplateDecl *FTD = FD.getPrimaryTemplate();
+  if (!FTD || !P)
+    return false;
+  const FunctionDecl *Pattern = FTD->getTemplatedDecl();
+  unsigned Idx = P->getFunctionScopeIndex(), PIdx = Idx;
+  for (unsigned K = 0; K < Pattern->getNumParams(); ++K)
+    if (Pattern->getParamDecl(K)->isParameterPack() && Idx >= K) {
+      unsigned PackLen = FD.getNumParams() + 1 - Pattern->getNumParams();
+      PIdx = Idx < K + PackLen ? K : Idx + 1 - PackLen;
+      break;
+    }
+  if (PIdx >= Pattern->getNumParams())
+    return true;
+  QualType T = Pattern->getParamDecl(PIdx)->getType();
+  if (const auto *PE = T->getAs<PackExpansionType>())
+    T = PE->getPattern();
+  const auto *TT = T.getNonReferenceType()->getAs<TemplateTypeParmType>();
+  return TT && TT->getDepth() == FTD->getTemplateParameters()->getDepth();
+}
+
+// Safe C++: whether the library building an element of type E from argument
+// I of FD (emplace, make_unique, in_place) may run an __unsafe class's
+// constructor written to take the argument by reference, which may keep its
+// address (T9). Only a copy or move promises not to (T6 d), so this asks
+// which constructor overload resolution must pick, not just the argument's
+// type: a single forwarded argument of E's own class that a copy or move
+// constructor binds exactly, with no constructor template that could win.
+static bool buildsTrustedFromAddress(QualType E, const FunctionDecl &FD,
+                                     ArrayRef<const Expr *> Args, unsigned I) {
+  const auto *ERD = E->getAsCXXRecordDecl();
+  if (!ERD || !isSafeCXXTrustedClass(ERD))
+    return false;
+  QualType T = Args[I]->getType().getNonReferenceType();
+  const auto *ARD = T->getAsCXXRecordDecl();
+  if (!ARD || ARD->getCanonicalDecl() != ERD->getCanonicalDecl())
+    return true;
+  for (unsigned J = 0; J < Args.size(); ++J)
+    if (isForwardingParam(FD, getParamForArg(FD, J)) != (J == I))
+      return true;
+  return mayBuildFromSameClassWithoutCopy(ERD, T, Args[I]->isLValue());
+}
+
+// The objects a container expression may denote: both arms of a ?:, the
+// right of a comma, under parentheses, casts that keep the same object and
+// std::move or std::forward. Borrows added through the expression go to each
+// of them; the expression's own origins are a copy nothing reads later.
+static void collectDenotedObjects(const Expr *E,
+                                  llvm::SmallVectorImpl<const Expr *> &Out) {
+  E = E->IgnoreParens();
+  if (const auto *CE = dyn_cast<CastExpr>(E);
+      CE &&
+      (CE->getCastKind() == CK_NoOp || CE->getCastKind() == CK_DerivedToBase ||
+       CE->getCastKind() == CK_UncheckedDerivedToBase))
+    return collectDenotedObjects(CE->getSubExpr(), Out);
+  if (const auto *CO = dyn_cast<ConditionalOperator>(E);
+      CO && CO->isGLValue()) {
+    collectDenotedObjects(CO->getTrueExpr(), Out);
+    return collectDenotedObjects(CO->getFalseExpr(), Out);
+  }
+  if (const auto *BO = dyn_cast<BinaryOperator>(E);
+      BO && BO->getOpcode() == BO_Comma)
+    return collectDenotedObjects(BO->getRHS(), Out);
+  if (const auto *Call = dyn_cast<CallExpr>(E);
+      Call && Call->getNumArgs() == 1 &&
+      isStdReferenceCast(Call->getDirectCallee()))
+    return collectDenotedObjects(Call->getArg(0), Out);
+  Out.push_back(E);
+}
+
+// The temporary an expression materializes, under the casts that keep the
+// same object (Tag(x) as a functional cast, a no-op const).
+static const CXXBindTemporaryExpr *getBoundTemporary(const Expr *E) {
+  while (true) {
+    if (const auto *ICE = dyn_cast<ImplicitCastExpr>(E))
+      E = ICE->getSubExpr();
+    else if (const auto *FC = dyn_cast<CXXFunctionalCastExpr>(E))
+      E = FC->getSubExpr();
+    else if (const auto *PE = dyn_cast<ParenExpr>(E))
+      E = PE->getSubExpr();
+    else
+      return dyn_cast<CXXBindTemporaryExpr>(E);
+  }
 }
 
 // Whether a callee may write through a view or iterator it is given. Library
@@ -296,8 +669,14 @@ static bool viewHasPlainFields(const CXXRecordDecl *RD) {
 
 static bool isSafeCXXElementStep(const FunctionDecl *FD,
                                  bool IsGslConstruction) {
-  if (!isInStlNamespace(FD))
-    return false;
+  // A [[gsl::Owner]] class of our own vouches for its element accessors as
+  // the library does for its own (isSafeCXXElementAccessor): v[0] is one
+  // step in, so a write to a field of the element keeps the reference.
+  if (!isInStlNamespace(FD)) {
+    const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+    return MD && isSafeCXXOwnerClass(MD->getParent()) &&
+           isSafeCXXElementAccessor(*MD);
+  }
   if (IsGslConstruction)
     return true;
   if (const auto *MD = dyn_cast<CXXMethodDecl>(FD))
@@ -308,24 +687,20 @@ static bool isSafeCXXElementStep(const FunctionDecl *FD,
              FD->getName());
 }
 
-// The name of a library algorithm (std::sort, or std::ranges::__sort's
-// operator()).
+// The name of a library algorithm (std::sort, or std::ranges::sort, an
+// object), not a container's member.
 static StringRef libraryAlgorithmName(const FunctionDecl *FD) {
   if (!isInStlNamespace(FD))
     return {};
-  if (const auto *MD = dyn_cast<CXXMethodDecl>(FD)) {
-    if (MD->getOverloadedOperator() != OO_Call ||
-        !MD->getParent()->getIdentifier())
-      return {};
-    StringRef N = MD->getParent()->getName();
-    return N.consume_front("__") ? N : StringRef();
-  }
-  return FD->getIdentifier() ? FD->getName() : StringRef();
+  if (const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+      MD && MD->getOverloadedOperator() != OO_Call)
+    return {};
+  return getLibraryCallName(FD);
 }
 
 // Library algorithms that change the elements of their input range in place.
 // Every other algorithm only reads its inputs and writes only through its
-// output iterator (__result).
+// output iterator (result).
 static bool algorithmWritesInputs(StringRef N) {
   static const llvm::StringSet<> Names = {
       "sort",          "stable_sort", "partial_sort",     "nth_element",
@@ -339,17 +714,21 @@ static bool algorithmWritesInputs(StringRef N) {
   return Names.contains(N);
 }
 
-static bool isOutputParam(const ParmVarDecl *P) {
-  return P && P->getIdentifier() &&
-         (P->getName().starts_with("__result") ||
-          P->getName().starts_with("__out") ||
-          P->getName().starts_with("__d_first"));
-}
-
-static bool isStdIteratorType(QualType T) {
-  const auto *RD = T.getNonReferenceType()->getAsCXXRecordDecl();
-  return RD && RD->getIdentifier() && isInStlNamespace(RD) &&
-         RD->getName().contains("iter");
+// An algorithm also changes its input elements when it hands them to a
+// callable (predicate, function, projection) that takes them by non-const
+// reference: all_of with such a predicate writes as for_each does.
+static bool algorithmWritesInputs(const FunctionDecl *FD,
+                                  ArrayRef<const Expr *> Args) {
+  StringRef N = libraryAlgorithmName(FD);
+  if (N.empty())
+    return false;
+  if (algorithmWritesInputs(N))
+    return true;
+  // The object of std::ranges::all_of(...) is no callable it is given.
+  for (unsigned I = 0; I < Args.size(); ++I)
+    if (getParamForArg(*FD, I) && callableMayWriteArgs(Args[I]->getType()))
+      return true;
+  return false;
 }
 
 // The container or stream a sink argument (std::back_inserter(v),
@@ -394,7 +773,8 @@ static bool isSafeCXXPositionArg(const FunctionDecl *FD, unsigned I) {
       MD->getOverloadedOperator() == OO_Call)
     return false;
   const ParmVarDecl *P = getParamForArg(*FD, I);
-  if (!P || !isStdIteratorType(P->getType()) || P->getType()->isReferenceType())
+  if (!P || !isLibraryIteratorType(P->getType()) ||
+      P->getType()->isReferenceType())
     return false;
   const FunctionDecl *Pattern = FD->getTemplateInstantiationPattern();
   const ParmVarDecl *PP =
@@ -417,12 +797,43 @@ static bool isSafeCXXOwnerReplace(const FunctionDecl *FD) {
 }
 
 // A lambda that captures by reference: like a view class, a call (its
-// operator() is const) can write through every capture.
+// operator() is const) can write through every capture. So can one that
+// captures this, or a copy of a view (*this in a view class's method).
 static bool isSafeCXXBorrowingClosure(const CXXRecordDecl *RD) {
   return RD && RD->isLambda() &&
          llvm::any_of(RD->fields(), [](const FieldDecl *F) {
-           return F->getType()->isReferenceType();
+           QualType T = F->getType();
+           return T->isReferenceType() || T->isPointerType() ||
+                  (isPointerLikeType(T) && !viewIsConst(T));
          });
+}
+
+// std::format, std::print and std::println take their arguments as Args&&,
+// but only read the ones the library formats itself: a scalar, a std::string
+// or a std::string_view. A user-written std::formatter may take its argument
+// by mutable reference and change it mid-call, so other types keep the rule.
+static bool isSafeCXXReadOnlyFormatArg(const FunctionDecl &FD,
+                                       const ParmVarDecl &P) {
+  if (!isInStlNamespace(&FD) || !FD.getIdentifier() ||
+      !llvm::is_contained({"format", "print", "println"}, FD.getName()))
+    return false;
+  QualType T = P.getType().getNonReferenceType().getUnqualifiedType();
+  if (T->isScalarType())
+    return !T->isAnyPointerType();
+  const auto *RD = T->getAsCXXRecordDecl();
+  return RD && isInStlNamespace(RD) && RD->getIdentifier() &&
+         (RD->getName() == "basic_string" ||
+          RD->getName() == "basic_string_view");
+}
+
+// isInPlaceTransform with the call's arguments lined up with FD's parameters.
+static bool isInPlaceTransformCall(const FunctionDecl *FD,
+                                   ArrayRef<const Expr *> Args) {
+  llvm::SmallVector<const Expr *, 6> ParamArgs(FD->getNumParams(), nullptr);
+  for (unsigned I = 0; I < Args.size(); ++I)
+    if (const ParmVarDecl *P = getParamForArg(*FD, I))
+      ParamArgs[P->getFunctionScopeIndex()] = Args[I];
+  return isInPlaceTransform(FD, ParamArgs);
 }
 
 void FactsGenerator::handleSafeCXXCallArgs(const Expr *Call,
@@ -431,14 +842,49 @@ void FactsGenerator::handleSafeCXXCallArgs(const Expr *Call,
   using K = SafeCXXCallFact::ArgKind;
   if (isSafeCXXOwnerReplace(FD))
     return;
+  // vector<string>(argv, argv + argc): the two ends of main's argument array,
+  // only read. Its pointers are not library iterators, so nothing pairs them.
+  if (isa<CXXConstructExpr>(Call) && Args.size() == 2 &&
+      isMainArgvRange(Args[0], Args[1]))
+    return;
   const auto *MD = dyn_cast<CXXMethodDecl>(FD);
   bool Library = isInStlNamespace(FD);
   llvm::SmallVector<SafeCXXCallFact::Arg, 4> Out;
-  llvm::SmallVector<StringRef, 4> Names;
-  // condition_variable_any::wait(lock, pred): the predicate runs with the
+  llvm::SmallVector<LibraryParam, 8> ParamRoles = getLibraryParamRoles(FD);
+  // A function outside the library may use any two iterators of one
+  // container type as a range: sort(first, last), (first, n, last),
+  // (first, middle, last), an iterator next to a const_iterator. Its body may
+  // be in a file that is not checked, so all its iterators of one container
+  // type must come from one container: the first is taken as a range's begin
+  // and every later one as an end of that range.
+  if (!Library) {
+    llvm::StringMap<unsigned> Groups;
+    PrintingPolicy PP(AC.getASTContext().getLangOpts());
+    for (unsigned I = 0; I < FD->getNumParams(); ++I) {
+      QualType T = FD->getParamDecl(I)
+                       ->getType()
+                       .getNonReferenceType()
+                       .getUnqualifiedType()
+                       .getCanonicalType();
+      if (!isLibraryIteratorType(T))
+        continue;
+      // iterator and const_iterator differ only in a const on the element.
+      std::string Key = T.getAsString(PP);
+      for (size_t P; (P = Key.find("const ")) != std::string::npos;)
+        Key.erase(P, 6);
+      auto [It, New] = Groups.try_emplace(Key, Groups.size());
+      ParamRoles[I] = {New ? LibraryParamRole::RangeBegin
+                           : LibraryParamRole::RangeEnd,
+                       It->second};
+    }
+  }
+  // The role of each argument in Out.
+  llvm::SmallVector<LibraryParam, 4> Roles;
+  // condition_variable(_any)::wait(lock, pred): the predicate runs with the
   // lock held, between the waits; it is no second name for the cv.
   bool CVWait = MD && Library && MD->getParent()->getIdentifier() &&
-                MD->getParent()->getName() == "condition_variable_any";
+                (MD->getParent()->getName() == "condition_variable_any" ||
+                 MD->getParent()->getName() == "condition_variable");
   int Object = -1;
   for (unsigned I = 0; I < Args.size(); ++I) {
     if (CVWait && isa<LambdaExpr>(Args[I]->IgnoreImplicit()))
@@ -449,7 +895,7 @@ void FactsGenerator::handleSafeCXXCallArgs(const Expr *Call,
       if (OriginList *TL = getOriginsList(*T)) {
         Out.push_back(
             {TL->getOuterOriginID(), T, K::Mutable, -1, false, true, true});
-        Names.push_back(StringRef());
+        Roles.push_back(LibraryParam());
       }
       continue;
     }
@@ -463,6 +909,18 @@ void FactsGenerator::handleSafeCXXCallArgs(const Expr *Call,
         continue;
       Kind = MD->isConst() || isSafeCXXElementAccessor(*MD) ? K::Shared
                                                             : K::Mutable;
+      // An __unsafe class object is an object of its own and a holder of
+      // borrows (T13): compare the object, then what it borrows, which its
+      // member may change (h.extend(v) where h holds &v), as a reference
+      // parameter of that class is compared.
+      if (isSafeCXXTrustedClass(MD->getParent()) &&
+          (Args[I]->isGLValue() || Args[I]->getType()->isPointerType()) &&
+          L->peelOuterOrigin()) {
+        Out.push_back(
+            {L->getOuterOriginID(), Args[I], Kind, -1, false, false, false});
+        Roles.push_back(LibraryParam());
+        L = L->peelOuterOrigin();
+      }
       // A view class's call writes through what it borrows: compare that.
       if (isSafeCXXViewClass(MD->getParent()) ||
           isSafeCXXBorrowingClosure(MD->getParent())) {
@@ -487,18 +945,42 @@ void FactsGenerator::handleSafeCXXCallArgs(const Expr *Call,
           L = L->peelOuterOrigin();
       } else if (T->isReferenceType() &&
                  isPointerLikeType(T.getNonReferenceType())) {
+        // An __unsafe class object is also an object of its own, which a
+        // non-const reference may change (f(b, b), b.Test(b)): compare it
+        // too, then what it borrows below.
+        if (isSafeCXXTrustedClass(
+                T.getNonReferenceType()->getAsCXXRecordDecl()) &&
+            Args[I]->isGLValue()) {
+          Out.push_back({L->getOuterOriginID(), Args[I],
+                         T.getNonReferenceType().isConstQualified()
+                             ? K::Shared
+                             : K::Mutable,
+                         -1, false, false, false});
+          Roles.push_back(LibraryParam());
+        }
         // const span<T>& still writes through: judge by what it points at.
         Kind = viewIsConst(T.getNonReferenceType()) || !mayWriteThroughViews(FD)
                    ? K::Shared
                    : K::Mutable;
         if (Args[I]->isGLValue() && L->peelOuterOrigin())
           L = L->peelOuterOrigin();
+        // An end of a user function's range, taken by reference.
+        if (!Library && ParamRoles[P->getFunctionScopeIndex()].Role !=
+                            LibraryParamRole::None)
+          Kind = K::Other;
       } else if (T->isReferenceType() || T->isPointerType()) {
-        Kind = T->getPointeeType().isConstQualified() ? K::Shared : K::Mutable;
-      } else if (isStdIteratorType(T)) {
-        if (!Library)
-          continue;
-        Kind =
+        Kind = T->getPointeeType().isConstQualified() ||
+                       isSafeCXXReadOnlyFormatArg(*FD, *P)
+                   ? K::Shared
+                   : K::Mutable;
+      } else if (isLibraryIteratorType(T)) {
+        if (!Library) {
+          if (ParamRoles[P->getFunctionScopeIndex()].Role ==
+              LibraryParamRole::None)
+            continue;
+          Kind = K::Other;
+        } else
+          Kind =
             isSafeCXXPositionArg(FD, I) && Object >= 0 ? K::Position : K::Other;
       } else if (isPointerLikeType(T)) {
         // A view or iterator by value can write through itself unless what it
@@ -518,22 +1000,25 @@ void FactsGenerator::handleSafeCXXCallArgs(const Expr *Call,
     // An algorithm writes through an output iterator, and through its input
     // iterators only if it changes elements in place.
     StringRef Alg = libraryAlgorithmName(FD);
-    bool Output = isOutputParam(P);
+    LibraryParam Role = P && P->getFunctionScopeIndex() < ParamRoles.size()
+                            ? ParamRoles[P->getFunctionScopeIndex()]
+                            : LibraryParam();
+    bool Output = Role.Role == LibraryParamRole::Output;
     bool Writes = (Kind == K::Other || Kind == K::Position) &&
                   !viewIsConst(Args[I]->getType()) &&
-                  (Alg.empty() || Output || algorithmWritesInputs(Alg));
+                  (Alg.empty() || Output || algorithmWritesInputs(FD, Args));
     Out.push_back(
         {L->getOuterOriginID(), Args[I], Kind, -1, SameVar, Writes, Output});
-    Names.push_back(P && P->getIdentifier() ? P->getName() : StringRef());
+    Roles.push_back(Role);
   }
-  // libc++ names the ends of each input range __first[N] and __last[N].
+  // The two ends of each input range (first, last; first2, last2).
   for (unsigned I = 0; I < Out.size(); ++I) {
-    if (Out[I].K != K::Other || !Names[I].starts_with("__last"))
+    if (Out[I].K != K::Other || Roles[I].Role != LibraryParamRole::RangeEnd)
       continue;
-    StringRef Suffix = Names[I].drop_front(6);
     for (unsigned J = 0; J < Out.size(); ++J)
-      if (Out[J].K == K::Other && Names[J].starts_with("__first") &&
-          Names[J].drop_front(7) == Suffix) {
+      if (Out[J].K == K::Other &&
+          Roles[J].Role == LibraryParamRole::RangeBegin &&
+          Roles[J].Range == Roles[I].Range) {
         Out[I].K = K::RangeEnd;
         Out[I].Partner = J;
         const VarDecl *A = rangeBaseVar(Out[I].E), *B = rangeBaseVar(Out[J].E);
@@ -543,8 +1028,9 @@ void FactsGenerator::handleSafeCXXCallArgs(const Expr *Call,
   // An input iterator that is neither end of a named range (rotate_copy's
   // middle, replace's j1/j2) must come from the same container as the first
   // input: pair it with the first unpaired input before it.
+  // A user function's iterators were grouped by container type above.
   int FirstInput = -1;
-  for (unsigned I = 0; I < Out.size(); ++I) {
+  for (unsigned I = 0; I < Out.size() && Library; ++I) {
     if (Out[I].K != K::Other || Out[I].Output)
       continue;
     bool IsPartner = false;
@@ -561,6 +1047,19 @@ void FactsGenerator::handleSafeCXXCallArgs(const Expr *Call,
                   *B = rangeBaseVar(Out[FirstInput].E);
     Out[I].SameVar = A && A == B;
   }
+  // transform(X.begin(), X.end(), X.begin(), op), ranges::transform(X,
+  // X.begin(), op): the output may overlap the input it is written over.
+  if (Library && isInPlaceTransformCall(FD, Args))
+    for (unsigned I = 0; I < Out.size(); ++I) {
+      const ParmVarDecl *P = nullptr;
+      for (unsigned J = 0; J < Args.size() && !P; ++J)
+        if (Args[J] == Out[I].E)
+          P = getParamForArg(*FD, J);
+      if (P && (P->getFunctionScopeIndex() == 0 ||
+                Roles[I].Role == LibraryParamRole::Output ||
+                Roles[I].Role == LibraryParamRole::RangeEnd))
+        Out[I].InPlace = true;
+    }
   if (Out.size() < 2 && Object < 0)
     return;
   CurrentBlockFacts.push_back(FactMgr.createFact<SafeCXXCallFact>(
@@ -641,6 +1140,19 @@ void FactsGenerator::VisitDeclRefExpr(const DeclRefExpr *DRE) {
 }
 
 void FactsGenerator::VisitCXXConstructExpr(const CXXConstructExpr *CCE) {
+  // Safe C++: a copy or move may run an __unsafe class's own copy or move
+  // constructor, which may change what the source borrows (T10), even from
+  // a const source, also inside a library copy (optional<T>(o)).
+  if (AC.getASTContext().getLangOpts().SafeCXX &&
+      CCE->getConstructor()->isCopyOrMoveConstructor() &&
+      CCE->getNumArgs() >= 1 && mayRunTrustedSpecialMembers(CCE->getType())) {
+    const Expr *Src = CCE->getArg(0);
+    // From the object itself too: a mutable field may change.
+    OriginList *L = getOriginsList(*Src);
+    for (; L; L = L->peelOuterOrigin())
+      CurrentBlockFacts.push_back(FactMgr.createFact<InvalidateOriginFact>(
+          L->getOuterOriginID(), CCE, /*InteriorOnly=*/true));
+  }
   if (isGslPointerType(CCE->getType())) {
     handleGSLPointerConstruction(CCE);
     return;
@@ -693,8 +1205,34 @@ void FactsGenerator::VisitCXXDefaultInitExpr(const CXXDefaultInitExpr *DIE) {
 void FactsGenerator::handleCXXCtorInitializer(const CXXCtorInitializer *CII) {
   // Flows origins from the initializer expression to the field.
   // Example: `MyObj(std::string s) : view(s) {}`
-  if (const FieldDecl *FD = CII->getAnyMember())
+  if (const FieldDecl *FD = CII->getAnyMember()) {
     killAndFlowOrigin(*FD, *CII->getInit());
+    return;
+  }
+  // Safe C++: a base or delegated-to constructor may keep what it is given
+  // (T9), and that part of *this outlives this constructor as a field does,
+  // so a by-value parameter or a temporary may not escape through it either.
+  if (!AC.getASTContext().getLangOpts().SafeCXX ||
+      !(CII->isBaseInitializer() || CII->isDelegatingInitializer()))
+    return;
+  auto ThisOrigins = FactMgr.getOriginMgr().getThisOrigins();
+  OriginList *Src = getOriginsList(*CII->getInit());
+  if (!ThisOrigins || !Src)
+    return;
+  OriginList *Dst = (*ThisOrigins)->peelOuterOrigin();
+  if (!Dst)
+    return;
+  if (CII->getInit()->isGLValue())
+    Src = Src->peelOuterOrigin();
+  // The base's origins need not line up with the whole object's: level by
+  // level, and any deeper ones into the innermost level of *this.
+  for (; Src; Src = Src->peelOuterOrigin()) {
+    CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+        Dst->getOuterOriginID(), Src->getOuterOriginID(), /*Kill=*/false));
+    if (OriginList *In = Dst->peelOuterOrigin())
+      Dst = In;
+  }
+  BaseOrDelegatingEscape = true;
 }
 
 void FactsGenerator::VisitCXXMemberCallExpr(const CXXMemberCallExpr *MCE) {
@@ -706,6 +1244,13 @@ void FactsGenerator::VisitCXXMemberCallExpr(const CXXMemberCallExpr *MCE) {
     handleFunctionCall(MCE, /*IsGslConstruction=*/true);
     return;
   }
+  // Safe C++: v.operator=(t) is v = t and must rebind v's borrows. Through a
+  // pointer (p->operator=(t), or operator=(t) in the class) Sema refuses it
+  // for a view, as it does *p = t.
+  if (AC.getASTContext().getLangOpts().SafeCXX)
+    if (auto A = getAssignmentOperands(MCE);
+        A && !A->ThroughPointer && handleAssignmentCall(MCE, A->Obj, A->Src))
+      return;
   handleFunctionCall(MCE, /*IsGslConstruction=*/false);
 }
 
@@ -719,6 +1264,42 @@ void FactsGenerator::VisitMemberExpr(const MemberExpr *ME) {
     CurrentBlockFacts.push_back(
         FactMgr.createFact<IssueFact>(L->getID(), List->getOuterOriginID()));
     return;
+  }
+  // Safe C++: a [[clang::lifetime(p)]] field read from a value of a class
+  // with lifetime parameters holds what that value borrows under p. A
+  // reference field names that directly; a view or pointer field is stored
+  // in the value and points there. Inside the class (this->f) each field has
+  // its own origin instead.
+  if (const auto *Field = dyn_cast<FieldDecl>(MD);
+      Field && AC.getASTContext().getLangOpts().SafeCXX &&
+      !isa<CXXThisExpr>(ME->getBase()->IgnoreParenImpCasts()) &&
+      isSafeCXXViewClass(dyn_cast<CXXRecordDecl>(Field->getParent()))) {
+    std::optional<unsigned> Param = getFieldLifetimeParam(Field);
+    OriginList *Dst = getOriginsList(*ME);
+    OriginList *Src = getOriginsList(*ME->getBase());
+    OriginList *Value = Src ? Src->peelOuterOrigin() : nullptr;
+    if (Dst && Value) {
+      // A field without a lifetime parameter (read by the class's own code
+      // from another object of the class) holds what that object borrows,
+      // anywhere inside, as its methods' results do.
+      OriginID P = Param ? paramOrigin(Value->getOuterOriginID(), *Param)
+                         : Value->getOuterOriginID();
+      bool Inside = !Param;
+      if (Field->getType()->isReferenceType()) {
+        CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+            Dst->getOuterOriginID(), P, /*Kill=*/true, Inside, nullptr,
+            /*AnyDepth=*/Inside));
+        return;
+      }
+      CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+          Dst->getOuterOriginID(), Src->getOuterOriginID(),
+          /*Kill=*/true, /*Interior=*/false, Field));
+      for (OriginList *L = Dst->peelOuterOrigin(); L; L = L->peelOuterOrigin())
+        CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+            L->getOuterOriginID(), P, /*Kill=*/true, Inside, nullptr,
+            /*AnyDepth=*/Inside));
+      return;
+    }
   }
   if (isa<FieldDecl>(MD) && doesDeclHaveStorage(MD)) {
     assert(ME->isGLValue() && "Field member should be GL value");
@@ -784,6 +1365,11 @@ void FactsGenerator::VisitCastExpr(const CastExpr *CE) {
     // gsl::Pointer annotations. Skip if their origin shape differ.
     if (Dest && Src && Dest->getLength() == Src->getLength())
       flow(Dest, Src, /*Kill=*/true);
+    // Safe C++: the base is part of the same object, whatever it holds
+    // (o.reset() is a method of std::optional's internal base).
+    else if (Dest && Src && AC.getASTContext().getLangOpts().SafeCXX)
+      CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+          Dest->getOuterOriginID(), Src->getOuterOriginID(), /*Kill=*/true));
     return;
   case CK_ArrayToPointerDecay:
     // va_arg(ap, array_type) is UB and does not provide addressable array
@@ -909,6 +1495,19 @@ void FactsGenerator::handleAssignment(const Expr *TargetExpr,
     LHSList = getOriginsList(*ME_LHS);
     assert(LHSList && "LHS is a MemberExpr and should have an origin list");
   }
+  // Safe C++: o.value() = t, *o = t, v[i] = t replace one element of a
+  // container of views; the container now borrows what t does too. (Sema
+  // allows such an assignment only through the container's variable.)
+  if (!LHSList && RHSList && AC.getASTContext().getLangOpts().SafeCXX)
+    if (const Expr *Obj = getSafeCXXElementContainer(LHSExpr)) {
+      OriginList *Elems = getOriginsList(*Obj);
+      while (Elems && Elems->getLength() > RHSList->getLength())
+        Elems = Elems->peelOuterOrigin();
+      if (Elems && Elems->getLength() == RHSList->getLength())
+        flow(Elems, RHSList, /*Kill=*/false);
+      invalidateViewContainer(Obj, TargetExpr);
+      return;
+    }
   if (!LHSList)
     return;
 
@@ -930,6 +1529,14 @@ void FactsGenerator::handleAssignment(const Expr *TargetExpr,
   if (IsCMode)
     LHSList = LHSList->peelOuterOrigin();
   flow(getOriginsList(*TargetExpr), LHSList, /*Kill=*/true);
+  // Safe C++: a reference to a view variable holds a copy of what the view
+  // borrowed when the reference was made, so `const string_view &r = sv;
+  // sv = s;` would leave r borrowing the old source. Assigning the view ends
+  // every reference into it instead. Raw pointers are left out: their
+  // assignment result is often tested (`(p = next()) != nullptr`).
+  if (AC.getASTContext().getLangOpts().SafeCXX && isa<DeclRefExpr>(LHSExpr) &&
+      LHSExpr->getType()->isRecordType())
+    invalidateViewContainer(LHSExpr, TargetExpr);
 }
 
 void FactsGenerator::handlePointerArithmetic(const BinaryOperator *BO) {
@@ -1033,32 +1640,56 @@ void FactsGenerator::VisitCXXOperatorCallExpr(const CXXOperatorCallExpr *OCE) {
   // Assignment operators have special "kill-then-propagate" semantics
   // and are handled separately.
   if (OCE->getOperator() == OO_Equal && OCE->getNumArgs() == 2 &&
-      hasOrigins(OCE->getArg(0)->getType())) {
-    // Pointer-like types: assignment inherently propagates origins.
-    QualType LHSTy = OCE->getArg(0)->getType();
-    if (LHSTy->isPointerOrReferenceType() || isGslPointerType(LHSTy) ||
-        isGslOwnerType(LHSTy)) {
-      handleAssignment(OCE, OCE->getArg(0), OCE->getArg(1));
-      return;
-    }
-    // Standard library callable wrappers (e.g., std::function) can propagate
-    // the stored lambda's origins.
-    if (const auto *RD = LHSTy->getAsCXXRecordDecl();
-        RD && isStdCallableWrapperType(RD)) {
-      handleAssignment(OCE, OCE->getArg(0), OCE->getArg(1));
-      return;
-    }
-    // Other tracked types: only defaulted operator= propagates origins.
-    // User-defined operator= has opaque semantics, so don't handle them now.
-    if (const auto *MD =
-            dyn_cast_or_null<CXXMethodDecl>(OCE->getDirectCallee());
-        MD && MD->isDefaulted()) {
-      handleAssignment(OCE, OCE->getArg(0), OCE->getArg(1));
-      return;
-    }
-  }
-
+      handleAssignmentCall(OCE, OCE->getArg(0), OCE->getArg(1)))
+    return;
   handleFunctionCall(OCE);
+}
+
+bool FactsGenerator::handleAssignmentCall(const CallExpr *Call,
+                                          const Expr *LHSExpr,
+                                          const Expr *RHSExpr) {
+  if (!hasOrigins(LHSExpr->getType()))
+    return false;
+  // Pointer-like types: assignment inherently propagates origins.
+  QualType LHSTy = LHSExpr->getType();
+  // Safe C++: a container of views may be assigned from anything its
+  // elements can be built from (optional<string_view> = string), which
+  // the library call handles.
+  // An __unsafe class's assignment is its own code, called like its
+  // other members.
+  if (isSafeCXXViewContainer(LHSTy) ||
+      isSafeCXXTrustedClass(LHSTy->getAsCXXRecordDecl())) {
+    handleFunctionCall(Call);
+    return true;
+  }
+  // A view class's own operator= other than a copy or move: Sema refuses it.
+  // Taken as a call, since its argument need not have the view's shape.
+  if (const auto *MD = dyn_cast_or_null<CXXMethodDecl>(Call->getDirectCallee());
+      MD && isSafeCXXViewClass(MD->getParent()) && MD->isUserProvided() &&
+      !MD->isCopyAssignmentOperator() && !MD->isMoveAssignmentOperator()) {
+    handleFunctionCall(Call);
+    return true;
+  }
+  if (LHSTy->isPointerOrReferenceType() || isGslPointerType(LHSTy) ||
+      isGslOwnerType(LHSTy)) {
+    handleAssignment(Call, LHSExpr, RHSExpr);
+    return true;
+  }
+  // Standard library callable wrappers (e.g., std::function) can propagate
+  // the stored lambda's origins.
+  if (const auto *RD = LHSTy->getAsCXXRecordDecl();
+      RD && isStdCallableWrapperType(RD)) {
+    handleAssignment(Call, LHSExpr, RHSExpr);
+    return true;
+  }
+  // Other tracked types: only defaulted operator= propagates origins.
+  // User-defined operator= has opaque semantics, so don't handle them now.
+  if (const auto *MD = dyn_cast_or_null<CXXMethodDecl>(Call->getDirectCallee());
+      MD && MD->isDefaulted()) {
+    handleAssignment(Call, LHSExpr, RHSExpr);
+    return true;
+  }
+  return false;
 }
 
 void FactsGenerator::VisitCXXFunctionalCastExpr(
@@ -1073,6 +1704,25 @@ void FactsGenerator::VisitCXXFunctionalCastExpr(
 void FactsGenerator::VisitInitListExpr(const InitListExpr *ILE) {
   if (!hasOrigins(ILE))
     return;
+  // Safe C++: std::array<Token, 2>{a, b} holds what every element borrows.
+  if (AC.getASTContext().getLangOpts().SafeCXX &&
+      isSafeCXXViewContainer(ILE->getType())) {
+    OriginList *Dst = getOriginsList(*ILE);
+    llvm::SmallVector<const Expr *, 8> Work(ILE->inits());
+    while (!Work.empty()) {
+      const Expr *Init = Work.pop_back_val();
+      if (const auto *Sub = dyn_cast<InitListExpr>(Init->IgnoreParens())) {
+        Work.append(Sub->inits().begin(), Sub->inits().end());
+        continue;
+      }
+      OriginList *Src = getOriginsList(*Init);
+      while (Src && Dst && Src->getLength() > Dst->getLength())
+        Src = Src->peelOuterOrigin();
+      if (Src && Dst && Src->getLength() == Dst->getLength())
+        flow(Dst, Src, /*Kill=*/false);
+    }
+    return;
+  }
   // For list initialization with a single element, like `View{...}`, the
   // origin of the list itself is the origin of its single element.
   if (ILE->getNumInits() == 1) {
@@ -1080,8 +1730,29 @@ void FactsGenerator::VisitInitListExpr(const InitListExpr *ILE) {
     // (e.g., an int). Only flow if the element carries any.
     if (!hasOrigins(ILE->getInit(0)))
       return;
+    // Safe C++: View{span_of_views} has a shape that differs from the view
+    // class's (Sema refuses such a field); keep going without a mismatch.
+    OriginList *Dst = getOriginsList(*ILE);
+    OriginList *Src = getOriginsList(*ILE->getInit(0));
+    if (AC.getASTContext().getLangOpts().SafeCXX && Dst && Src &&
+        Dst->getLength() != Src->getLength())
+      return;
     killAndFlowOrigin(*ILE, *ILE->getInit(0));
   }
+}
+
+void FactsGenerator::VisitCXXStdInitializerListExpr(
+    const CXXStdInitializerListExpr *E) {
+  // Safe C++ tracks initializer_list as a view: it borrows the backing array.
+  // Outside Safe C++ the list keeps its upstream behavior (no loan), which
+  // the plain -Wlifetime-safety tests expect.
+  if (!AC.getASTContext().getLangOpts().SafeCXX)
+    return;
+  OriginList *Dest = getOriginsList(*E);
+  OriginList *Src = getOriginsList(*E->getSubExpr());
+  if (Dest && Src)
+    CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+        Dest->getOuterOriginID(), Src->getOuterOriginID(), /*Kill=*/true));
 }
 
 void FactsGenerator::VisitCXXBindTemporaryExpr(
@@ -1319,6 +1990,42 @@ bool FactsGenerator::escapesViaReturn(OriginID OID) const {
   });
 }
 
+// Whether destroying an object of type Ty may read the borrows it holds: a
+// non-trivial destructor other than an owner's, or (Safe C++) a container or
+// smart pointer of views or __unsafe class objects whose destructor does
+// something (std::lock_guard unlocks its mutex), which runs theirs (one with
+// a trivial destructor reads nothing).
+bool FactsGenerator::destructorMayUseBorrows(QualType Ty) const {
+  QualType Base = AC.getASTContext().getBaseElementType(Ty);
+  QualType Elem = getSafeCXXContainedView(Base);
+  // A user [[gsl::Owner]] template (MyVec<T>) destroys its elements like a
+  // std container: an __unsafe element type with a destructor may read what
+  // it borrows.
+  auto UserOwnerOfTrusted = [&] {
+    const auto *CTSD = dyn_cast_or_null<ClassTemplateSpecializationDecl>(
+        Base->getAsCXXRecordDecl());
+    if (!CTSD || isInStlNamespace(CTSD))
+      return false;
+    return llvm::any_of(CTSD->getTemplateArgs().asArray(),
+                        [](const TemplateArgument &A) {
+                          return A.getKind() == TemplateArgument::Type &&
+                                 isSafeCXXTrustedClass(
+                                     A.getAsType()->getAsCXXRecordDecl()) &&
+                                 A.getAsType().isDestructedType() !=
+                                     QualType::DK_none;
+                        });
+  };
+  // An owner with lifetime parameters (safe::guard) also borrows what its
+  // parameters name, and its destructor may use that borrow (the guard
+  // unlocks its guarded), as std::unique_lock's does.
+  const auto *BaseRD = Base->getAsCXXRecordDecl();
+  return LSOpts.CheckDestructorUses &&
+         Ty.isDestructedType() == QualType::DK_cxx_destructor &&
+         (!isGslOwnerType(Base) || (BaseRD && getLifetimeParams(BaseRD)) ||
+          (!Elem.isNull() && Elem.isDestructedType() != QualType::DK_none) ||
+          UserOwnerOfTrusted());
+}
+
 void FactsGenerator::handleLifetimeEnds(const CFGLifetimeEnds &LifetimeEnds) {
   const VarDecl *LifetimeEndsVD = LifetimeEnds.getVarDecl();
   if (!LifetimeEndsVD)
@@ -1326,19 +2033,33 @@ void FactsGenerator::handleLifetimeEnds(const CFGLifetimeEnds &LifetimeEnds) {
   SourceLocation EndLoc = LifetimeEnds.getTriggerStmt()->getEndLoc();
   // A cleanup callback or a non-trivial destructor (other than an owner's) run
   // at scope exit may read the borrows the variable holds.
-  QualType Ty = LifetimeEndsVD->getType();
   bool HasCleanup = LifetimeEndsVD->hasAttr<CleanupAttr>();
-  bool IsDestructorUse =
-      LSOpts.CheckDestructorUses &&
-      Ty.isDestructedType() == QualType::DK_cxx_destructor &&
-      !isGslOwnerType(AC.getASTContext().getBaseElementType(Ty));
-  if (HasCleanup || IsDestructorUse)
+  if (HasCleanup || destructorMayUseBorrows(LifetimeEndsVD->getType()))
     if (OriginList *List = getOriginsList(*LifetimeEndsVD))
       CurrentBlockFacts.push_back(FactMgr.createFact<UseFact>(
           UseSite::scopeExit(EndLoc, *LifetimeEndsVD,
                              HasCleanup ? UseKind::Cleanup
                                         : UseKind::Destructor),
           List));
+  // A temporary bound to a reference (const Tag& t = Tag(x)) is destroyed
+  // here too, not at the end of its full-expression: its destructor uses
+  // what the object borrows, as a named variable's does.
+  auto Extended = ExtendedTemporaries.find(LifetimeEndsVD);
+  if (Extended != ExtendedTemporaries.end())
+    for (const MaterializeTemporaryExpr *MTE : Extended->second)
+      if (destructorMayUseBorrows(MTE->getType()))
+        if (OriginList *List = getOriginsList(*MTE))
+          if (OriginList *Object = List->peelOuterOrigin())
+            CurrentBlockFacts.push_back(FactMgr.createFact<UseFact>(
+                UseSite::scopeExit(EndLoc, *LifetimeEndsVD,
+                                   UseKind::Destructor),
+                Object));
+  invalidateAtTrustedDestructor(LifetimeEndsVD, EndLoc);
+  if (Extended != ExtendedTemporaries.end())
+    for (const MaterializeTemporaryExpr *MTE : Extended->second)
+      if (OriginList *List = getOriginsList(*MTE))
+        invalidateAtTrustedDestructor(MTE->getType(), List->peelOuterOrigin(),
+                                      MTE);
   // Expire the origin when its variable's lifetime ends to ensure liveness
   // doesn't persist through loop back-edges.
   std::optional<OriginID> ExpiredOID;
@@ -1351,18 +2072,46 @@ void FactsGenerator::handleLifetimeEnds(const CFGLifetimeEnds &LifetimeEnds) {
   }
   CurrentBlockFacts.push_back(FactMgr.createFact<ExpireFact>(
       AccessPath(LifetimeEndsVD), EndLoc, ExpiredOID));
-  if (auto It = ExtendedTemporaries.find(LifetimeEndsVD);
-      It != ExtendedTemporaries.end())
-    for (const MaterializeTemporaryExpr *MTE : It->second)
+  if (Extended != ExtendedTemporaries.end())
+    for (const MaterializeTemporaryExpr *MTE : Extended->second)
       CurrentBlockFacts.push_back(
           FactMgr.createFact<ExpireFact>(AccessPath(MTE), EndLoc));
 }
 
+// A temporary is destroyed at the end of its full-expression, after the rest
+// of it ran ((Tag(*u), u.reset(), 0)): its destructor uses what it borrows
+// there.
+void FactsGenerator::handleTemporaryDtor(const CFGTemporaryDtor &Dtor) {
+  const CXXBindTemporaryExpr *BTE = Dtor.getBindTemporaryExpr();
+  if (!BTE)
+    return;
+  if (destructorMayUseBorrows(BTE->getType())) {
+    if (OriginList *List = getOriginsList(*BTE))
+      CurrentBlockFacts.push_back(FactMgr.createFact<UseFact>(*BTE, List));
+    if (auto It = ChangedTemporaries.find(BTE); It != ChangedTemporaries.end())
+      if (OriginList *List = getOriginsList(*It->second))
+        if (OriginList *Object = List->peelOuterOrigin())
+          CurrentBlockFacts.push_back(
+              FactMgr.createFact<UseFact>(*It->second, Object));
+  }
+  invalidateAtTrustedDestructor(BTE->getType(), getOriginsList(*BTE), BTE);
+  if (auto It = ExpireAtDtor.find(BTE); It != ExpireAtDtor.end())
+    CurrentBlockFacts.push_back(FactMgr.createFact<ExpireFact>(
+        AccessPath(It->second.first), It->second.second));
+}
+
 void FactsGenerator::handleFullExprCleanup(
-    const CFGFullExprCleanup &FullExprCleanup) {
-  for (const auto *MTE : FullExprCleanup.getExpiringMTEs())
+    const CFGFullExprCleanup &FullExprCleanup,
+    const llvm::SmallPtrSetImpl<const CXXBindTemporaryExpr *> &LaterDtors) {
+  for (const auto *MTE : FullExprCleanup.getExpiringMTEs()) {
+    if (const CXXBindTemporaryExpr *BTE = getBoundTemporary(MTE->getSubExpr());
+        BTE && LaterDtors.contains(BTE)) {
+      ExpireAtDtor[BTE] = {MTE, FullExprCleanup.getCleanupLoc()};
+      continue;
+    }
     CurrentBlockFacts.push_back(FactMgr.createFact<ExpireFact>(
         AccessPath(MTE), FullExprCleanup.getCleanupLoc()));
+  }
 }
 
 void FactsGenerator::handleExitBlock() {
@@ -1390,9 +2139,19 @@ void FactsGenerator::handleExitBlock() {
   // every method with a `this` origin, not only those that capture something.
   // Destructors are skipped since the object is being destroyed.
   if (auto ThisOrigins = FactMgr.getOriginMgr().getThisOrigins();
-      ThisOrigins && !IsDestructor)
+      ThisOrigins && !IsDestructor) {
     EscapesInCurrentBlock.push_back(FactMgr.createFact<ThisEscapeFact>(
         (*ThisOrigins)->getOuterOriginID(), AC.getDecl()->getEndLoc()));
+    // Safe C++: what an __unsafe class object was given here (std::swap(
+    // *this, t), Init(s)) is still held when the caller next uses it.
+    if (const auto *MD = dyn_cast<CXXMethodDecl>(AC.getDecl());
+        MD &&
+        (isSafeCXXTrustedClass(MD->getParent()) || BaseOrDelegatingEscape))
+      for (OriginList *L = (*ThisOrigins)->peelOuterOrigin(); L;
+           L = L->peelOuterOrigin())
+        EscapesInCurrentBlock.push_back(FactMgr.createFact<ThisEscapeFact>(
+            L->getOuterOriginID(), AC.getDecl()->getEndLoc()));
+  }
 
   // Storage reachable through a reference parameter, i.e. every origin of the
   // parameter but the outermost, is visible to the caller. A pointer parameter
@@ -1410,6 +2169,20 @@ void FactsGenerator::handleExitBlock() {
     }
 }
 
+// Safe C++: whether Ctor builds a standard lock (lock_guard, scoped_lock,
+// unique_lock, shared_lock) and Arg is a standard mutex.
+static bool isStdLockOfMutex(const CXXConstructorDecl *Ctor, QualType Arg) {
+  auto Named = [](const CXXRecordDecl *RD, std::initializer_list<StringRef> N) {
+    return RD && isInStlNamespace(RD) && RD->getIdentifier() &&
+           llvm::is_contained(N, RD->getName());
+  };
+  return Named(Ctor->getParent(),
+               {"lock_guard", "scoped_lock", "unique_lock", "shared_lock"}) &&
+         Named(Arg.getNonReferenceType()->getAsCXXRecordDecl(),
+               {"mutex", "recursive_mutex", "timed_mutex",
+                "recursive_timed_mutex", "shared_mutex", "shared_timed_mutex"});
+}
+
 void FactsGenerator::handleGSLPointerConstruction(const CXXConstructExpr *CCE) {
   assert(isGslPointerType(CCE->getType()));
   // Only lifetimebound parameters propagate for a constructor taking several
@@ -1421,7 +2194,8 @@ void FactsGenerator::handleGSLPointerConstruction(const CXXConstructExpr *CCE) {
   // Safe C++: a view class built from another view (other than a copy of its
   // own kind) may point deeper into it, so it takes the general path.
   if (AC.getASTContext().getLangOpts().SafeCXX &&
-      isSafeCXXViewClass(CCE->getConstructor()->getParent()) &&
+      (isSafeCXXViewClass(CCE->getConstructor()->getParent()) ||
+       isSafeCXXTrustedClass(CCE->getConstructor()->getParent())) &&
       !CCE->getConstructor()->isCopyOrMoveConstructor()) {
     handleFunctionCall(CCE, /*IsGslConstruction=*/true);
     return;
@@ -1493,6 +2267,40 @@ void FactsGenerator::handleMovedArgsInCall(const FunctionDecl *FD,
   }
 }
 
+// optional<string_view>(s), o = s, o.emplace(s): the library forwards s by
+// non-const reference, but only to build a std view of it, which reads it.
+// (A view class's constructor is user code and may take it to change it.)
+static bool buildsStdViewElement(const Expr *Call, const FunctionDecl *FD,
+                                 ArrayRef<const Expr *> Args, unsigned I) {
+  if (!isInStlNamespace(FD) || !FD->getPrimaryTemplate() ||
+      !getSafeCXXContainedView(Args[I]->getType()).isNull())
+    return false;
+  QualType E = getSafeCXXContainedView(Call->getType());
+  if (E.isNull() && hasImplicitObjectArg(*FD) && !Args.empty())
+    E = getSafeCXXContainedView(Args[0]->getType());
+  const auto *RD = E.isNull() ? nullptr : E->getAsCXXRecordDecl();
+  return RD && isInStlNamespace(RD);
+}
+
+// Where argument I of a library call that forwards a pack to a constructor
+// (emplace, make_unique, optional(in_place, ...)) lands: as the K-th of N
+// constructor arguments. libc++ takes std::in_place as a template parameter
+// too; a tag (an empty std class) is not handed to the constructor.
+static void forwardedPosition(const FunctionDecl &FD,
+                              ArrayRef<const Expr *> Args, unsigned I,
+                              unsigned &K, unsigned &N) {
+  auto IsTag = [](const Expr *A) {
+    const auto *RD = A->getType().getNonReferenceType()->getAsCXXRecordDecl();
+    return RD && isInStlNamespace(RD) && RD->hasDefinition() && RD->isEmpty();
+  };
+  K = N = 0;
+  for (unsigned J = 0; J < Args.size(); ++J)
+    if (isForwardingParam(FD, getParamForArg(FD, J)) && !IsTag(Args[J])) {
+      K += J < I;
+      ++N;
+    }
+}
+
 void FactsGenerator::handleInvalidatingCall(const Expr *Call,
                                             const FunctionDecl *FD,
                                             ArrayRef<const Expr *> Args) {
@@ -1508,7 +2316,7 @@ void FactsGenerator::handleInvalidatingCall(const Expr *Call,
             L->getOuterOriginID(), Call, /*InteriorOnly=*/true));
     };
     if (MD && hasImplicitObjectArg(*MD) && !Args.empty() && !MD->isConst() &&
-        !isSafeCXXElementAccessor(*MD))
+        !isSafeCXXElementAccessor(*MD) && !RangeForAccessorCalls.contains(Call))
       Invalidate(Args[0]);
     // A view class's methods, const or not, can write through the
     // references it holds.
@@ -1516,6 +2324,11 @@ void FactsGenerator::handleInvalidatingCall(const Expr *Call,
                    isSafeCXXBorrowingClosure(MD->getParent());
     bool ViewObject = MD && hasImplicitObjectArg(*MD) && !Args.empty() &&
                       isSafeCXXViewClass(MD->getParent());
+    // An __unsafe class's non-const members may write through what the
+    // object borrows; its const members are trusted to change nothing.
+    bool TrustedWrite = MD && hasImplicitObjectArg(*MD) && !Args.empty() &&
+                        isSafeCXXTrustedClass(MD->getParent()) &&
+                        !MD->isConst();
     // A view or iterator that can write (span<T>, iterator), passed by value
     // or by any reference, lets the callee change what it points into, and
     // that can free what is inside the elements (vv[0][0] after a callee or
@@ -1531,13 +2344,65 @@ void FactsGenerator::handleInvalidatingCall(const Expr *Call,
               L->getOuterOriginID(), Call, /*InteriorOnly=*/true));
       }
     };
-    if ((ViewObject && !viewIsConst(Args[0]->getType())) || Closure)
-      InvalidateTarget(Args[0]);
+    // Through o->grow() or it->grow() the object is a pointer to the view
+    // (operator-> or a raw array iterator): the view's own origin is one level
+    // in, as it is for (*o).grow().
+    QualType ObjT = Args.empty() ? QualType() : Args[0]->getType();
+    bool ObjPtr = !ObjT.isNull() && ObjT->isPointerType();
+    if ((ViewObject && !viewIsConst(ObjPtr ? ObjT->getPointeeType() : ObjT)) ||
+        Closure || TrustedWrite) {
+      if (ObjPtr && !Args[0]->isGLValue()) {
+        if (OriginList *L = getOriginsList(*Args[0]))
+          if ((L = L->peelOuterOrigin()))
+            CurrentBlockFacts.push_back(
+                FactMgr.createFact<InvalidateOriginFact>(
+                    L->getOuterOriginID(), Call, /*InteriorOnly=*/true));
+      } else
+        InvalidateTarget(Args[0]);
+    }
+    // The library destroys, copies, moves and assigns the elements it holds
+    // or is given (clear, reset, o = nullopt, reallocation, a copy of the
+    // container, push_back(t)). For an __unsafe class that runs its own code,
+    // which may change what each element borrows, as a non-const call on
+    // each element would. Only members that hand out elements or read run
+    // none. (A swap of two containers' buffers runs none either, but is
+    // taken as running them: no program needed that exemption.)
+    if (isInStlNamespace(FD)) {
+      bool ObjectArg = hasImplicitObjectArg(*FD);
+      bool Keeps = false;
+      if (MD && ObjectArg)
+        Keeps = MD->isConst() || isSafeCXXElementAccessor(*MD) ||
+                RangeForAccessorCalls.contains(Call);
+      for (unsigned I = 0; I < Args.size(); ++I) {
+        if (I == 0 && ObjectArg && Keeps)
+          continue;
+        QualType T = Args[I]->getType();
+        bool Ptr = I == 0 && ObjectArg && T->isPointerType();
+        if (!mayRunTrustedSpecialMembers(Ptr ? T->getPointeeType() : T))
+          continue;
+        // A method of an internal base (optional::reset) gets the object
+        // through a cast whose origins are a copy: invalidate the object's.
+        const Expr *A = Args[I];
+        while (const auto *ICE = dyn_cast<ImplicitCastExpr>(A)) {
+          CastKind K = ICE->getCastKind();
+          if (K != CK_DerivedToBase && K != CK_UncheckedDerivedToBase &&
+              K != CK_NoOp)
+            break;
+          A = ICE->getSubExpr();
+        }
+        // The object itself too: a mutable field may change.
+        OriginList *L = getOriginsList(*A);
+        for (; L; L = L->peelOuterOrigin())
+          CurrentBlockFacts.push_back(FactMgr.createFact<InvalidateOriginFact>(
+              L->getOuterOriginID(), Call, /*InteriorOnly=*/true));
+      }
+    }
     // std::begin(v) is v.begin(): it takes v by non-const reference only to
-    // hand back a mutable iterator.
+    // hand back a mutable iterator; std::as_const(v) only adds const.
     if (!MD && isInStlNamespace(FD) && FD->getIdentifier() &&
         llvm::is_contained({"begin", "end", "rbegin", "rend", "cbegin", "cend",
-                            "crbegin", "crend", "size", "ssize", "empty"},
+                            "crbegin", "crend", "size", "ssize", "empty",
+                            "as_const"},
                            FD->getName()))
       return;
     for (unsigned I = 0; I < Args.size(); ++I) {
@@ -1546,20 +2411,52 @@ void FactsGenerator::handleInvalidatingCall(const Expr *Call,
         continue;
       QualType T = PVD->getType();
       QualType Target = T->isReferenceType() ? T.getNonReferenceType() : T;
+      // A container of views, a span of them or an iterator into one hands
+      // the callee every element, and a copy of an element can write through
+      // what it borrows (a const one too: a view's constness is shallow). The
+      // elements' borrows are the innermost origin, as for v[i] = t.
+      if (QualType E = getSafeCXXViewSource(Target);
+          !E.isNull() && !viewIsConst(E) && mayWriteThroughViews(FD))
+        if (OriginList *L = getOriginsList(*Args[I])) {
+          while (OriginList *In = L->peelOuterOrigin())
+            L = In;
+          CurrentBlockFacts.push_back(FactMgr.createFact<InvalidateOriginFact>(
+              L->getOuterOriginID(), Call, /*InteriorOnly=*/true));
+        }
       // A named lambda handed to an algorithm: each call can write through
       // its captures.
       if (isSafeCXXBorrowingClosure(Target->getAsCXXRecordDecl())) {
         if (!isa<LambdaExpr>(Args[I]->IgnoreImplicit()))
           InvalidateTarget(Args[I]);
-      } else if ((isPointerLikeType(Target) || isStdIteratorType(Target)) &&
-          !viewIsConst(Target)) {
+      } else if ((isPointerLikeType(Target) || isLibraryIteratorType(Target)) &&
+                 !viewIsConst(Target)) {
         StringRef Alg = libraryAlgorithmName(FD);
         bool Reads =
-            !Alg.empty() && !isOutputParam(PVD) && !algorithmWritesInputs(Alg);
+            !Alg.empty() &&
+            getLibraryParamRoles(FD)[PVD->getFunctionScopeIndex()].Role !=
+                LibraryParamRole::Output &&
+            !algorithmWritesInputs(FD, Args);
         if (mayWriteThroughViews(FD) && !Reads)
           InvalidateTarget(Args[I]);
+        // An __unsafe class object taken by non-const reference can be
+        // changed itself, not only written through.
+        if (T->isReferenceType() && !Target.isConstQualified() &&
+            isSafeCXXTrustedClass(Target->getAsCXXRecordDecl()))
+          Invalidate(Args[I]);
+      } else if (T->isPointerType() && isPointerLikeType(T->getPointeeType()) &&
+                 !viewIsConst(T->getPointeeType())) {
+        // f(this) in a view class's method, even to a const pointer: the
+        // view is one level in, as for o->grow().
+        if (OriginList *L = getOriginsList(*Args[I]))
+          if ((L = Args[I]->isGLValue() ? L->peelOuterOrigin() : L))
+            if ((L = L->peelOuterOrigin()))
+              CurrentBlockFacts.push_back(
+                  FactMgr.createFact<InvalidateOriginFact>(
+                      L->getOuterOriginID(), Call, /*InteriorOnly=*/true));
       } else if ((T->isReferenceType() || T->isPointerType()) &&
-                 !T->getPointeeType().isConstQualified())
+                 !T->getPointeeType().isConstQualified() &&
+                 !isSafeCXXReadOnlyFormatArg(*FD, *PVD) &&
+                 !buildsStdViewElement(Call, FD, Args, I))
         Invalidate(Args[I]);
     }
     return;
@@ -1733,6 +2630,483 @@ void FactsGenerator::handleAllocatingCall(const Expr *Call,
       FactMgr.createFact<IssueFact>(L->getID(), CallList->getOuterOriginID()));
 }
 
+// Whether a view of type E may be built from a scalar: a view class with a
+// reference or pointer field (const int &r) may borrow one; a std view may
+// not.
+static bool viewMayBorrowScalar(QualType E, unsigned Depth = 0) {
+  const auto *RD = E->getAsCXXRecordDecl();
+  if (!RD || !RD->hasDefinition() || isInStlNamespace(RD) || Depth > 4)
+    return false;
+  for (const FieldDecl *F : RD->fields()) {
+    QualType T = F->getType();
+    if (T->isReferenceType() || T->isPointerType() ||
+        (T->isRecordType() && viewMayBorrowScalar(T, Depth + 1)))
+      return true;
+  }
+  for (const CXXBaseSpecifier &B : RD->bases())
+    if (viewMayBorrowScalar(B.getType(), Depth + 1))
+      return true;
+  return false;
+}
+
+// Whether a constructor of E taking N arguments (or, for an aggregate, the
+// field initialized from argument K) binds argument K, of type Src, to a
+// const or rvalue reference of another type. The library then converts Src
+// to a temporary inside its own call (emplace_back(short) for
+// E(const int &)), and the element keeps the address of that temporary,
+// which dies when the call returns.
+static bool ctorBindsConvertedTemporary(QualType E, QualType Src, unsigned K,
+                                        unsigned N, unsigned Depth = 0) {
+  const auto *RD = E->getAsCXXRecordDecl();
+  RD = RD ? RD->getDefinition() : nullptr;
+  if (!RD || Depth > 4)
+    return false;
+  auto Converts = [&](QualType R) {
+    if (!R->isReferenceType() || R->isDependentType() ||
+        (R->isLValueReferenceType() &&
+         !R.getNonReferenceType().isConstQualified()))
+      return false;
+    QualType To =
+        R.getNonReferenceType().getCanonicalType().getUnqualifiedType();
+    QualType From = Src.getCanonicalType().getUnqualifiedType();
+    if (To == From)
+      return false;
+    const auto *FromRD = From->getAsCXXRecordDecl();
+    const auto *ToRD = To->getAsCXXRecordDecl();
+    return !(FromRD && ToRD && FromRD->hasDefinition() &&
+             FromRD->isDerivedFrom(ToRD));
+  };
+  if (RD->isAggregate()) {
+    unsigned J = 0;
+    for (const FieldDecl *F : RD->fields())
+      if (J++ == K)
+        return Converts(F->getType());
+    return false;
+  }
+  for (const Decl *D : RD->decls()) {
+    const auto *CD = dyn_cast<CXXConstructorDecl>(D);
+    if (const auto *FTD = dyn_cast<FunctionTemplateDecl>(D))
+      CD = dyn_cast<CXXConstructorDecl>(FTD->getTemplatedDecl());
+    if (!CD || CD->isCopyOrMoveConstructor() || K >= CD->getNumParams() ||
+        CD->getMinRequiredArguments() > N ||
+        (N > CD->getNumParams() && !CD->isVariadic()))
+      continue;
+    if (Converts(CD->getParamDecl(K)->getType()))
+      return true;
+  }
+  for (const CXXBaseSpecifier &B : RD->bases())
+    if (ctorBindsConvertedTemporary(B.getType(), Src, K, N, Depth + 1))
+      return true;
+  return false;
+}
+
+// What a library construction hands E's constructor from an argument of
+// type T: T itself, or for an iterator, a pointer, or a std::optional the
+// call converts from, the value it holds.
+static QualType libraryValueType(QualType T) {
+  if (T->isPointerType())
+    return T->getPointeeType();
+  const auto *RD = T->getAsCXXRecordDecl();
+  if (!RD || !isInStlNamespace(RD))
+    return {};
+  IdentifierInfo &II = RD->getASTContext().Idents.get("value_type");
+  for (const NamedDecl *D : RD->lookup(&II))
+    if (const auto *TD = dyn_cast<TypedefNameDecl>(D))
+      return TD->getUnderlyingType().getNonReferenceType();
+  return {};
+}
+
+// Whether building E from argument I of the library call FD may bind a
+// conversion temporary the library makes (see ctorBindsConvertedTemporary).
+// A copy or move of E needs none. Forwarded arguments (emplace, make_unique)
+// reach the constructor together; an iterator or an optional to convert
+// from hands it one value.
+static bool libraryBuildConverts(QualType E, const FunctionDecl &FD,
+                                 ArrayRef<const Expr *> Args, unsigned I) {
+  const auto *ERD = E->getAsCXXRecordDecl();
+  if (!ERD)
+    return false;
+  QualType T = Args[I]->getType().getNonReferenceType();
+  auto IsE = [&](QualType S) {
+    const auto *SRD = S.isNull() ? nullptr : S->getAsCXXRecordDecl();
+    return SRD && (SRD->getCanonicalDecl() == ERD->getCanonicalDecl() ||
+                   (SRD->hasDefinition() && SRD->isDerivedFrom(ERD)));
+  };
+  if (isForwardingParam(FD, getParamForArg(FD, I)) && !T->isPointerType() &&
+      !isLibraryIteratorType(T)) {
+    if (IsE(T))
+      return false;
+    unsigned K, N;
+    forwardedPosition(FD, Args, I, K, N);
+    return ctorBindsConvertedTemporary(E, T, K, N);
+  }
+  QualType V = libraryValueType(T);
+  if (V.isNull() || IsE(V))
+    return false;
+  return ctorBindsConvertedTemporary(E, V, 0, 1);
+}
+
+// The innermost Len levels of L: what a value of the element view borrows,
+// under the levels of a reference, an iterator or a variable's storage.
+static OriginList *viewLevels(OriginList *L, unsigned Len) {
+  while (L && L->getLength() > Len)
+    L = L->peelOuterOrigin();
+  return L && L->getLength() == Len ? L : nullptr;
+}
+
+void FactsGenerator::invalidateViewContainer(const Expr *Container,
+                                             const Expr *Change) {
+  if (OriginList *L = getOriginsList(*Container))
+    CurrentBlockFacts.push_back(FactMgr.createFact<InvalidateOriginFact>(
+        L->getOuterOriginID(), Change, /*InteriorOnly=*/false));
+}
+
+bool FactsGenerator::flowFromElementView(const Expr *Call, OriginList *CallList,
+                                         OriginList *ArgList, QualType E,
+                                         bool Interior, bool AnyDepth,
+                                         bool Kill) {
+  unsigned N = getNumLifetimeParams(E);
+  unsigned ELen = 1 + (N >= 2 ? N : 0);
+  OriginList *Elems = viewLevels(ArgList, ELen);
+  OriginList *Target = viewLevels(ArgList, ELen + 1);
+  if (!Elems || !Target)
+    return false;
+  QualType R = Call->getType();
+  QualType RV = getSafeCXXCarriedView(R);
+  OriginID Result = CallList->getOuterOriginID();
+  // A span, iterator, pointer or reference to the elements: it points into
+  // the storage, and its elements still borrow what they did.
+  if (RV == E && CallList->getLength() > ELen) {
+    CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+        Result, Target->getOuterOriginID(), Kill, Interior, nullptr, AnyDepth));
+    if (OriginList *Dst = viewLevels(CallList, ELen))
+      flow(Dst, Elems, /*Kill=*/false);
+    return true;
+  }
+  // An element read out (a copy of a view, or something a view's method
+  // gives) borrows what the elements borrow; the storage only when the
+  // result can point at the element object itself. A user view class with
+  // plain fields may hand out a view of those fields. Clearing the container
+  // then does not end it, but ending what an element viewed does.
+  CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+      Result, Elems->getOuterOriginID(), Kill, /*Interior=*/false, nullptr,
+      /*AnyDepth=*/true));
+  const CXXRecordDecl *ERD = E->getAsCXXRecordDecl();
+  if (Call->isGLValue() || R->isPointerType() || RV.isNull() ||
+      viewMayBorrowScalar(RV) ||
+      (ERD && !isInStlNamespace(ERD) && viewHasPlainFields(ERD)))
+    CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+        Result, Target->getOuterOriginID(), /*KillDest=*/false,
+        /*Interior=*/true, nullptr, /*AnyDepth=*/true));
+  return true;
+}
+
+void FactsGenerator::handleSafeCXXViewContainerCall(
+    const Expr *Call, const FunctionDecl *FD, ArrayRef<const Expr *> RawArgs,
+    ViewContainerStep Step) {
+  if (!FD || !isInStlNamespace(FD))
+    return;
+  // A method of a container's internal base (optional::reset) is called on
+  // the container itself.
+  llvm::SmallVector<const Expr *, 4> Args;
+  for (const Expr *A : RawArgs) {
+    const Expr *C = A;
+    while (const auto *ICE = dyn_cast<ImplicitCastExpr>(C)) {
+      CastKind K = ICE->getCastKind();
+      if (K != CK_DerivedToBase && K != CK_UncheckedDerivedToBase &&
+          K != CK_NoOp)
+        break;
+      C = ICE->getSubExpr();
+    }
+    Args.push_back(getSafeCXXViewSource(C->getType()).isNull() ? A : C);
+  }
+  // The element view: from a container among the arguments, or the
+  // container the call builds or returns.
+  QualType E = getSafeCXXViewSource(Call->getType());
+  for (unsigned I = 0; E.isNull() && I < Args.size(); ++I)
+    E = getSafeCXXViewSource(Args[I]->getType());
+  if (E.isNull())
+    return;
+  // A view with several lifetime parameters has one origin for all it
+  // borrows and one per parameter.
+  unsigned N = getNumLifetimeParams(E);
+  unsigned ELen = 1 + (N >= 2 ? N : 0);
+  const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+  bool ObjectArg = hasImplicitObjectArg(*FD);
+  // A span or an iterator only views the elements: the call cannot add to
+  // a container through it (Sema allows it only where the call permutes).
+  auto IsContainer = [&](const Expr *A) {
+    return isSafeCXXViewContainer(A->getType()) &&
+           getSafeCXXContainedView(A->getType()) == E;
+  };
+  // A container the call may change: a non-const method's object, or a
+  // non-const reference parameter (std::swap, std::ranges::fill).
+  auto IsTarget = [&](unsigned I) {
+    if (!IsContainer(Args[I]) || !Args[I]->isGLValue())
+      return false;
+    if (I == 0 && ObjectArg)
+      return MD && !MD->isConst();
+    const ParmVarDecl *P = getParamForArg(*FD, I);
+    return P && P->getType()->isReferenceType() &&
+           !P->getType().getNonReferenceType().isConstQualified();
+  };
+  // The library's own smart pointer conversion (unique_ptr<Base> from
+  // unique_ptr<Derived>) moves the pointer and runs no constructor of the
+  // element, so the element borrows what the derived object borrows.
+  auto CarriesE = [&](QualType T) {
+    QualType C = getSafeCXXCarriedView(T);
+    if (C == E)
+      return true;
+    const auto *Owner = T.getNonReferenceType()->getAsCXXRecordDecl();
+    const auto *CD = C.isNull() ? nullptr : C->getAsCXXRecordDecl();
+    const auto *ED = E->getAsCXXRecordDecl();
+    auto IsSmart = [](const CXXRecordDecl *RD) {
+      return RD && isInStlNamespace(RD) && RD->getIdentifier() &&
+             (RD->getName() == "unique_ptr" || RD->getName() == "shared_ptr");
+    };
+    return MD && IsSmart(MD->getParent()) && IsSmart(Owner) && CD && ED &&
+           CD->isDerivedFrom(ED) &&
+           getNumLifetimeParams(C) == getNumLifetimeParams(E);
+  };
+  // Loans on what lives only during the call (a callable's by-value copy, a
+  // conversion temporary the library makes): Dst borrows parameter P, which
+  // ends after every flow of the call, so its own uses of the elements are
+  // fine.
+  llvm::SmallVector<const ParmVarDecl *, 2> CallScoped;
+  auto LendCallScoped = [&](OriginList *Dst, const ParmVarDecl *P,
+                            const Expr *A) {
+    OriginID O = FactMgr.getOriginMgr().createDetachedOrigin(A);
+    const Loan *L = FactMgr.getLoanMgr().createLoan(AccessPath(P), A);
+    CurrentBlockFacts.push_back(FactMgr.createFact<IssueFact>(L->getID(), O));
+    CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+        Dst->getOuterOriginID(), O, /*KillDest=*/false, /*Interior=*/true,
+        nullptr, /*AnyDepth=*/true));
+    if (!llvm::is_contained(CallScoped, P))
+      CallScoped.push_back(P);
+  };
+  auto ExpireCallScoped = [&] {
+    for (const ParmVarDecl *P : CallScoped)
+      CurrentBlockFacts.push_back(
+          FactMgr.createFact<ExpireFact>(AccessPath(P), Call->getEndLoc()));
+  };
+  // Adds what argument I may put into the elements to Dst.
+  auto FlowFrom = [&](OriginList *Dst, unsigned I) {
+    OriginList *ArgList = getOriginsList(*Args[I]);
+    if (!ArgList)
+      return;
+    // A view, a container of them, a reference or an iterator to one: its
+    // elements' borrows, level by level. Not an object of the element class
+    // itself that a template forwards to a constructor that may keep its
+    // address (template <class T> N(T&) is no copy constructor).
+    if (CarriesE(Args[I]->getType()) &&
+        !(FD->getPrimaryTemplate() &&
+          Args[I]->getType().getNonReferenceType()->getAsCXXRecordDecl() ==
+              E->getAsCXXRecordDecl() &&
+          buildsTrustedFromAddress(E, *FD, Args, I))) {
+      if (OriginList *Src = viewLevels(ArgList, ELen))
+        flow(Dst, Src, /*Kill=*/false);
+      return;
+    }
+    // Anything else handed to a template (emplace's arguments, optional's
+    // converting constructor, a generator) may become part of an element
+    // inside the library: the elements borrow all of it, at any depth.
+    const ParmVarDecl *P = getParamForArg(*FD, I);
+    if (!P || !FD->getPrimaryTemplate())
+      return;
+    if (libraryBuildConverts(E, *FD, Args, I))
+      LendCallScoped(Dst, P, Args[I]);
+    QualType T = Args[I]->getType().getNonReferenceType();
+    // A scalar lends its address to any element that may borrow a scalar.
+    // Which constructor the library picks, and whether it copies the scalar,
+    // is not worked out: doing so let conversions through (round 20).
+    if (T->isScalarType() && !T->isPointerType() &&
+        !viewMayBorrowScalar(E))
+      return;
+    // A view is copied into the element, which borrows what it points at,
+    // never the view object itself (a view class may not refer to a view).
+    // An __unsafe element class's constructor is its own code and may keep
+    // the argument's address (NameRef(const Name&)), as a direct
+    // construction may (T9), unless it is a copy or move.
+    if (Args[I]->isGLValue() && isGslPointerType(T) &&
+        !buildsTrustedFromAddress(E, *FD, Args, I))
+      ArgList = ArgList->peelOuterOrigin();
+    for (OriginList *L = ArgList; L; L = L->peelOuterOrigin())
+      CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+          Dst->getOuterOriginID(), L->getOuterOriginID(), /*KillDest=*/false,
+          /*Interior=*/true, nullptr, /*AnyDepth=*/true));
+  };
+  if (Step == ViewContainerStep::Replace) {
+    // operator= replaces every element and clear() and reset() leave none,
+    // without reading the old ones: the container's borrows start over
+    // before the call's uses. Not for v = v, whose source is the same
+    // origins.
+    bool Replaces = MD && (MD->isCopyAssignmentOperator() ||
+                           MD->isMoveAssignmentOperator() ||
+                           MD->getOverloadedOperator() == OO_Equal ||
+                           (MD->getIdentifier() && (MD->getName() == "clear" ||
+                                                    MD->getName() == "reset")));
+    if (!Replaces || !ObjectArg || Args.empty() || !IsTarget(0))
+      return;
+    // An element whose own assignment is user code (an __unsafe class's, or
+    // one written by hand) may keep its old borrows, as on a variable: the
+    // container keeps them too. An __unsafe class's destructor may read
+    // them, so clear() and reset() use them first.
+    if (const auto *ERD = E->getAsCXXRecordDecl();
+        ERD && !isInStlNamespace(ERD)) {
+      const CXXRecordDecl *Def = ERD->getDefinition();
+      bool UserAssign =
+          isSafeCXXTrustedClass(ERD) ||
+          (Def && llvm::any_of(Def->methods(), [](const CXXMethodDecl *M) {
+             return (M->isCopyAssignmentOperator() ||
+                     M->isMoveAssignmentOperator()) &&
+                    M->isUserProvided();
+           }));
+      // o = std::nullopt empties o as o.reset() does.
+      const auto *SrcRD =
+          Args.size() == 2
+              ? Args[1]->getType().getNonReferenceType()->getAsCXXRecordDecl()
+              : nullptr;
+      bool Empties = SrcRD && SrcRD->getIdentifier() &&
+                     SrcRD->getName() == "nullopt_t" && isInStlNamespace(SrcRD);
+      if (UserAssign && MD->getOverloadedOperator() == OO_Equal && !Empties)
+        return;
+      if (isSafeCXXTrustedClass(ERD))
+        handleUse(Args[0]);
+    }
+    const auto *Self = dyn_cast<DeclRefExpr>(Args[0]->IgnoreParenImpCasts());
+    for (unsigned J = 1; J < Args.size(); ++J)
+      if (const auto *D = dyn_cast<DeclRefExpr>(Args[J]->IgnoreParenImpCasts());
+          D && Self && D->getDecl() == Self->getDecl())
+        return;
+    OriginList *Dst = getOriginsList(*Args[0]);
+    for (Dst = Dst ? viewLevels(Dst, ELen) : nullptr; Dst;
+         Dst = Dst->peelOuterOrigin())
+      CurrentBlockFacts.push_back(
+          FactMgr.createFact<KillOriginFact>(Dst->getOuterOriginID()));
+    return;
+  }
+  if (Step == ViewContainerStep::Add) {
+    // A callable the algorithm takes by value is copied into its parameter,
+    // which dies when the call returns. Its own state (a by-value capture, a
+    // functor's member, what a std::function holds) can be lent to the
+    // elements as a direct call g(x) lends g's: through a non-const reference
+    // parameter, or through what it returns (generate). That loan is on the
+    // parameter, so it ends with the call. std::ref(g) lends g itself, which
+    // the reference_wrapper's origins already carry.
+    StringRef AlgName = libraryAlgorithmName(FD);
+    bool ResultIntoElements =
+        AlgName == "generate" || AlgName == "generate_n" ||
+        (AlgName == "transform" && isInPlaceTransformCall(FD, Args));
+    // Whether argument J is a callable whose calls may put borrows into the
+    // elements.
+    auto CallableLends = [&](unsigned J) {
+      const ParmVarDecl *P = getParamForArg(*FD, J);
+      if (AlgName.empty() || !P)
+        return false;
+      QualType T = P->getType().getNonReferenceType();
+      if (callableMayWriteArgs(T))
+        return true;
+      const auto *RD = T->getAsCXXRecordDecl();
+      return ResultIntoElements && RD &&
+             (RD->isLambda() || isStdCallableWrapperType(RD) ||
+              !RD->lookup(
+                     AC.getASTContext().DeclarationNames.getCXXOperatorName(
+                         OO_Call))
+                   .empty());
+    };
+    auto LendCallableCopy = [&](OriginList *Dst, unsigned J) {
+      const ParmVarDecl *P = getParamForArg(*FD, J);
+      if (!P || P->getType()->isReferenceType() || !CallableLends(J))
+        return;
+      const auto *RD = P->getType()->getAsCXXRecordDecl();
+      // An empty class (std::identity, a lambda without captures) has no
+      // state to lend, and one holding only references (a lambda capturing
+      // by reference) lends what they refer to, which its origins carry.
+      if (!RD || RD->isEmpty() ||
+          (RD->getIdentifier() && RD->getName() == "reference_wrapper"))
+        return;
+      if (RD->getNumBases() == 0 &&
+          llvm::all_of(RD->fields(), [](const FieldDecl *F) {
+            return F->getType()->isReferenceType();
+          }))
+        return;
+      LendCallScoped(Dst, P, Args[J]);
+    };
+    for (unsigned I = 0; I < Args.size(); ++I) {
+      if (!IsTarget(I))
+        continue;
+      llvm::SmallVector<const Expr *, 2> Objects;
+      collectDenotedObjects(Args[I], Objects);
+      for (const Expr *X : Objects) {
+        OriginList *Dst = getOriginsList(*X);
+        Dst = Dst ? viewLevels(Dst, ELen) : nullptr;
+        if (!Dst)
+          continue;
+        size_t Before = CurrentBlockFacts.size();
+        for (unsigned J = 0; J < Args.size(); ++J)
+          if (J != I) {
+            FlowFrom(Dst, J);
+            LendCallableCopy(Dst, J);
+          }
+        // A reference to the container (const auto &r = v) holds a copy of
+        // its borrows from when it was bound; once the container gains new
+        // ones, that copy is stale, so the reference ends here.
+        if (CurrentBlockFacts.size() != Before)
+          invalidateViewContainer(X, Call);
+      }
+    }
+    // for_each(X.begin(), X.end(), f) hands f each element of X as
+    // ranges::for_each(X, f) does: if f may take one by non-const reference,
+    // X's elements borrow what f lends. Sema allows such a call only on a
+    // container variable X (no span, no reference), which the begin() names.
+    if (libraryAlgorithmName(FD).empty() || !algorithmWritesInputs(FD, Args)) {
+      ExpireCallScoped();
+      return;
+    }
+    llvm::SmallVector<LibraryParam, 8> Roles = getLibraryParamRoles(FD);
+    for (unsigned I = 0; I < Args.size(); ++I) {
+      const ParmVarDecl *P = getParamForArg(*FD, I);
+      if (!P || P->getFunctionScopeIndex() >= Roles.size() ||
+          Roles[P->getFunctionScopeIndex()].Role !=
+              LibraryParamRole::RangeBegin)
+        continue;
+      const Expr *X = rangeBaseExpr(Args[I]);
+      for (const auto *ICE = dyn_cast_or_null<ImplicitCastExpr>(X);
+           ICE && ICE->getCastKind() == CK_NoOp;
+           ICE = dyn_cast<ImplicitCastExpr>(X))
+        X = ICE->getSubExpr();
+      if (!X || !IsContainer(X) || !X->isGLValue())
+        continue;
+      OriginList *Dst = getOriginsList(*X);
+      Dst = Dst ? viewLevels(Dst, ELen) : nullptr;
+      if (!Dst)
+        continue;
+      size_t Before = CurrentBlockFacts.size();
+      for (unsigned J = 0; J < Args.size(); ++J)
+        if (CallableLends(J)) {
+          FlowFrom(Dst, J);
+          LendCallableCopy(Dst, J);
+        }
+      if (CurrentBlockFacts.size() != Before)
+        invalidateViewContainer(X, Call);
+    }
+    ExpireCallScoped();
+    return;
+  }
+  // The result: a container the call builds or returns, or an element, a
+  // reference, pointer or iterator to one, takes the borrows of every
+  // container argument and of what may become an element.
+  if (getSafeCXXCarriedView(Call->getType()) != E)
+    return;
+  OriginList *CallList = getOriginsList(*Call);
+  OriginList *Dst = CallList ? viewLevels(CallList, ELen) : nullptr;
+  if (!Dst)
+    return;
+  for (unsigned I = 0; I < Args.size(); ++I)
+    FlowFrom(Dst, I);
+  ExpireCallScoped();
+}
+
 void FactsGenerator::handleFunctionCall(const Expr *Call,
                                         bool IsGslConstruction) {
   FunctionCallInfo CallInfo(Call);
@@ -1753,7 +3127,25 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
       }
     handleInvalidatingCall(Call, FD, Args);
     handleSafeCXXCallArgs(Call, FD, Args);
+    handleSafeCXXViewContainerCall(Call, FD, Args, ViewContainerStep::Replace);
   }
+  // A temporary that code of its own (a method of it, or a function outside
+  // the library) is given may be made to borrow more than it was built with;
+  // its destructor uses that too. The library only moves or copies from one.
+  if (SafeCXX && FD)
+    for (unsigned I = 0; I < Args.size(); ++I) {
+      // Not IgnoreParenImpCasts, which looks through the temporary itself.
+      const Expr *A = Args[I];
+      while (const auto *ICE = dyn_cast<ImplicitCastExpr>(A->IgnoreParens()))
+        A = ICE->getSubExpr();
+      if (const auto *MTE =
+              dyn_cast<MaterializeTemporaryExpr>(A->IgnoreParens()))
+        if (const CXXBindTemporaryExpr *BTE =
+                getBoundTemporary(MTE->getSubExpr());
+            BTE &&
+            (!isInStlNamespace(FD) || (I == 0 && hasImplicitObjectArg(*FD))))
+          ChangedTemporaries[BTE] = MTE;
+    }
   // The callee may dereference any argument to any depth.
   for (unsigned I = 0; I < Args.size(); ++I)
     if (!UsedEarly[I])
@@ -1772,6 +3164,10 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
   handleLifetimeCaptureBy(FD, Args);
   handleAllocatingCall(Call, FD);
   handleFreeingCall(Call, FD, Args);
+  if (SafeCXX)
+    handleSafeCXXViewContainerCall(Call, FD, Args, ViewContainerStep::Add);
+  if (SafeCXX && handleSafeCXXTrustedCall(Call, FD, Args, CallList))
+    return;
   if (!CallList)
     return;
   if (isStdReferenceCast(FD)) {
@@ -1820,10 +3216,91 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
            (ViewCtor || !isPointerLikeType(T) || T->isPointerType());
   };
   bool KillSrc = true;
-  for (unsigned I = 0; I < Args.size(); ++I) {
+  // Safe C++: a [[clang::lifetimes]] contract says which lifetime parameters
+  // of the result (or the constructed object) each argument binds; they
+  // start empty and each argument adds to the ones it binds.
+  std::optional<llvm::SmallVector<LifetimeBinding, 4>> Contract;
+  const OriginManager &OM = FactMgr.getOriginMgr();
+  OriginID ResultAll = CallList->getOuterOriginID();
+  unsigned ResultParams = 0;
+  if (SafeCXX) {
+    Contract = getLifetimeContract(FD);
+    ResultParams = OM.getNumParamOrigins(ResultAll);
+    if (Contract)
+      for (unsigned J = 0; J < ResultParams; ++J)
+        CurrentBlockFacts.push_back(FactMgr.createFact<KillOriginFact>(
+            OM.getParamOrigin(ResultAll, J)));
+  }
+  auto HandleArg = [&](unsigned I) {
     OriginList *ArgList = getOriginsList(*Args[I]);
     if (!ArgList)
-      continue;
+      return;
+    // Safe C++: the result carries what the view object borrows, wherever it
+    // is (a variable, a temporary, *this), and no borrow of the object. So
+    // does a result (a reference too) whose contract names lifetime
+    // parameters of the class.
+    // `this` on a view class's method names the object and everything it
+    // borrows.
+    bool ClassParamContract =
+        Contract && llvm::any_of(*Contract, [&](const LifetimeBinding &B) {
+          return B.Kind == LifetimeBinding::ClassParam ||
+                 (B.Kind == LifetimeBinding::This &&
+                  isSafeCXXViewClass(cast<CXXMethodDecl>(FD)->getParent()));
+        });
+    if (I == 0 && SafeCXX && hasImplicitObjectArg(*FD) &&
+        (safeCXXResultBorrowsViewTargets(FD) || ClassParamContract)) {
+      OriginList *Target = ArgList->peelOuterOrigin();
+      if (!Target)
+        return;
+      // A contract naming lifetime parameters of the class hands out only
+      // what the object borrows under them.
+      bool Named = false;
+      if (Contract)
+        for (const LifetimeBinding &B : *Contract) {
+          if (B.Kind == LifetimeBinding::Param)
+            continue;
+          Named = true;
+          // `this` borrows the object itself and all it borrows.
+          llvm::SmallVector<OriginID, 2> Srcs;
+          if (B.Kind == LifetimeBinding::This)
+            Srcs = {ArgList->getOuterOriginID(), Target->getOuterOriginID()};
+          else
+            Srcs = {paramOrigin(Target->getOuterOriginID(), B.Index)};
+          for (OriginID Src : Srcs) {
+            Fact *F = FactMgr.createFact<OriginFlowFact>(
+                ResultAll, Src, KillSrc, /*Interior=*/true, nullptr,
+                /*AnyDepth=*/true);
+            ParamExempt.insert(F);
+            CurrentBlockFacts.push_back(F);
+            KillSrc = false;
+            for (unsigned J = 0; J < ResultParams; ++J)
+              if (bindsLifetimeParam(B, J))
+                CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+                    OM.getParamOrigin(ResultAll, J), Src, /*KillDest=*/false,
+                    /*Interior=*/true, nullptr, /*AnyDepth=*/true));
+          }
+        }
+      if (!Named) {
+        CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+            CallList->getOuterOriginID(), Target->getOuterOriginID(), KillSrc,
+            /*Interior=*/true, nullptr, /*AnyDepth=*/true));
+        KillSrc = false;
+      }
+      return;
+    }
+    // A named lambda that captures by reference is a struct of references:
+    // its result may borrow what the captures name (auto f = [&] { return
+    // v[0]; }; int &r = f();), not only the closure object, which the
+    // ordinary rules below add.
+    if (I == 0 && SafeCXX && hasImplicitObjectArg(*FD) &&
+        isSafeCXXBorrowingClosure(cast<CXXMethodDecl>(FD)->getParent()))
+      if (OriginList *Caps =
+              Args[0]->isGLValue() ? ArgList->peelOuterOrigin() : ArgList) {
+        CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+            CallList->getOuterOriginID(), Caps->getOuterOriginID(), KillSrc,
+            /*Interior=*/true, nullptr, /*AnyDepth=*/true));
+        KillSrc = false;
+      }
     bool ShouldTrackArg = getTrackedArgInfo(FD, Args, I).has_value();
     if (IsGslConstruction) {
       // TODO: document with code example.
@@ -1848,9 +3325,20 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
         // destination origin lists may have different lengths.
         // FIXME: Handle origin-shape mismatches gracefully so we can also flow
         // inner origins.
+        // Safe C++: a standard lock built from a standard mutex refers to the
+        // mutex itself, not into it: a call that changes the mutex
+        // (cv.wait(mu)) leaves the lock valid; ending or moving the mutex
+        // still ends it. Only locks and mutexes: this once covered any
+        // library view of a plain object, and a range class slipped through
+        // (round 19).
+        bool WholeObject = SafeCXX && isa<CXXConstructorDecl>(FD) &&
+                           isStdLockOfMutex(cast<CXXConstructorDecl>(FD),
+                                            Args[I]->getType()) &&
+                           Args[I]->isGLValue();
         CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
             CallList->getOuterOriginID(), ArgList->getOuterOriginID(), KillSrc,
-            InteriorFrom(Args[I]), nullptr, AnyDepthCall));
+            InteriorFrom(Args[I]) && !WholeObject, nullptr,
+            AnyDepthCall && !WholeObject));
         KillSrc = false;
       }
     } else if (shouldTrackPointerImplicitObjectArg(I)) {
@@ -1883,9 +3371,25 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
         Outer = false;
       }
       KillSrc = false;
+    } else if (QualType E = ShouldTrackArg && SafeCXX
+                                ? getSafeCXXViewSource(
+                                      Args[I]->getType().getNonReferenceType())
+                                : QualType();
+               !E.isNull() && isGslPointerType(Args[I]->getType()) &&
+               flowFromElementView(Call, CallList, ArgList, E,
+                                   InteriorFrom(Args[I]), AnyDepthCall,
+                                   KillSrc)) {
+      KillSrc = false;
     } else if (ShouldTrackArg && SafeCXX && Args[I]->isGLValue() &&
-               isPointerLikeType(Args[I]->getType()) &&
-               ArgList->getLength() == CallList->getLength() + 1) {
+               (isPointerLikeType(Args[I]->getType()) ||
+                // A container of views lends what its elements borrow.
+                !getSafeCXXContainedView(Args[I]->getType()).isNull()) &&
+               (ArgList->getLength() == CallList->getLength() + 1 ||
+                // A value with several lifetime parameters has more levels
+                // than the result, but the same targets.
+                (ArgList->peelOuterOrigin() &&
+                 OM.getNumParamOrigins(
+                     ArgList->peelOuterOrigin()->getOuterOriginID())))) {
       // Safe C++: a call on a view or iterator variable (sv.substr, it + 1,
       // sp[3]) borrows what the view points into, not the variable. A view
       // class's methods return something inside the whole objects it refers
@@ -1898,6 +3402,19 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
           ArgList->peelOuterOrigin()->getOuterOriginID(), KillSrc, InsideTarget,
           nullptr, /*AnyDepth=*/true));
       KillSrc = false;
+      // A container holds its elements: a reference or pointer result, or a
+      // view that can point at a scalar inside an element, may borrow the
+      // container itself too.
+      if (isSafeCXXViewContainer(Args[I]->getType())) {
+        QualType R = Call->getType();
+        QualType RV = getSafeCXXCarriedView(R);
+        if (Call->isGLValue() || R->isPointerType() || RV.isNull() ||
+            viewMayBorrowScalar(RV))
+          CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+              CallList->getOuterOriginID(), ArgList->getOuterOriginID(),
+              /*KillDest=*/false, /*Interior=*/true, nullptr,
+              /*AnyDepth=*/true));
+      }
       // It may also return one of the view's own plain fields, so it borrows
       // the view object too.
       if (InsideTarget && viewHasPlainFields(ViewMD->getParent()))
@@ -1913,6 +3430,277 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
           InteriorFrom(Args[I]), nullptr, AnyDepthCall));
       KillSrc = false;
     }
+  };
+  for (unsigned I = 0; I < Args.size(); ++I) {
+    size_t First = CurrentBlockFacts.size();
+    HandleArg(I);
+    if (Contract && ResultParams)
+      bindContractParams(Call, FD, CallList, I, First);
+  }
+  if (SafeCXX)
+    handleSafeCXXViewContainerCall(Call, FD, Args, ViewContainerStep::Result);
+}
+
+// Safe C++: whether a by-value parameter of class type T may lend its own
+// state (a by-value capture, a functor's field, what a std::function holds)
+// through a call the callee makes on it: a member that may give a borrow to
+// a non-const reference or pointer argument, or return one. The parameter is
+// a copy that dies when the callee returns, so what it lends ends there.
+// Library types other than the callable wrappers only lend what the callee
+// asks for directly, which T6 (a) leaves to the author.
+static bool byValueParamMayLend(QualType T,
+                                llvm::function_ref<bool(QualType)> MayHold,
+                                unsigned Depth = 0) {
+  const auto *RD = T->getAsCXXRecordDecl();
+  RD = RD ? RD->getDefinition() : nullptr;
+  if (!RD || RD->isEmpty() || Depth > 8)
+    return false;
+  // Only references, or a view class's views: they lend what they refer to,
+  // which their origins carry.
+  if (isSafeCXXViewClass(RD) && !viewHasPlainFields(RD))
+    return false;
+  if (RD->getNumBases() == 0 &&
+      llvm::all_of(RD->fields(), [](const FieldDecl *F) {
+        return F->getType()->isReferenceType();
+      }))
+    return false;
+  auto MayGive = [&](QualType Q) {
+    return Q->isDependentType() || Q->isUndeducedType() ||
+           Q->isReferenceType() || Q->isPointerType() || MayHold(Q);
+  };
+  auto Lends = [&](const FunctionProtoType *FPT) {
+    if (!FPT)
+      return true;
+    if (!FPT->getReturnType()->isVoidType() && MayGive(FPT->getReturnType()))
+      return true;
+    return llvm::any_of(FPT->getParamTypes(), [&](QualType P) {
+      if (!P->isReferenceType() && !P->isPointerType())
+        return P->isDependentType();
+      QualType Pointee = P->getPointeeType();
+      return !Pointee.isConstQualified() && MayGive(Pointee);
+    });
+  };
+  if (isStdCallableWrapperType(RD)) {
+    const auto *TS = dyn_cast<ClassTemplateSpecializationDecl>(RD);
+    if (!TS || TS->getTemplateArgs().size() != 1 ||
+        TS->getTemplateArgs()[0].getKind() != TemplateArgument::Type)
+      return true;
+    return Lends(
+        TS->getTemplateArgs()[0].getAsType()->getAs<FunctionProtoType>());
+  }
+  if (isInStlNamespace(RD))
+    return false;
+  for (const Decl *D : RD->decls()) {
+    const auto *FD = dyn_cast<FunctionDecl>(D);
+    if (const auto *FTD = dyn_cast<FunctionTemplateDecl>(D))
+      FD = FTD->getTemplatedDecl();
+    if (const auto *USD = dyn_cast<UsingShadowDecl>(D))
+      FD =
+          dyn_cast_or_null<FunctionDecl>(USD->getTargetDecl()->getAsFunction());
+    const auto *MD = dyn_cast_or_null<CXXMethodDecl>(FD);
+    if (!MD || MD->isStatic() ||
+        isa<CXXConstructorDecl, CXXDestructorDecl>(MD) ||
+        MD->isCopyAssignmentOperator() || MD->isMoveAssignmentOperator())
+      continue;
+    if (Lends(MD->getType()->getAs<FunctionProtoType>()))
+      return true;
+  }
+  for (const CXXBaseSpecifier &B : RD->bases())
+    if (byValueParamMayLend(B.getType(), MayHold, Depth + 1))
+      return true;
+  return false;
+}
+
+// Safe C++: what an __unsafe class's code may do with borrows is not checked,
+// so calls into it and objects of it are taken at their worst.
+// - A member's result (and an object the constructor builds) may borrow the
+//   object itself, whatever it borrows, and whatever any argument can lend,
+//   at any depth.
+// - An object of the class taken by non-const reference, by any function, may
+//   be given any of those borrows (an assignment, a reset). So may the object
+//   of the class's own assignment operator.
+// - A by-value parameter that may lend its own state (byValueParamMayLend) is
+//   lent as a loan on the parameter, which ends with the call: the object
+//   and the result may not be used after it.
+// Returns true when the call was a member of such a class.
+bool FactsGenerator::handleSafeCXXTrustedCall(const Expr *Call,
+                                              const FunctionDecl *FD,
+                                              ArrayRef<const Expr *> Args,
+                                              OriginList *CallList) {
+  llvm::SmallVector<std::pair<const ParmVarDecl *, OriginID>, 2> ParamLoans;
+  auto LendParams = [&] {
+    if (!ParamLoans.empty())
+      return;
+    auto MayHold = [&](QualType Q) { return hasOrigins(Q); };
+    for (unsigned I = 0; I < Args.size(); ++I) {
+      const ParmVarDecl *P = getParamForArg(*FD, I);
+      if (!P || P->getType()->isReferenceType() ||
+          !byValueParamMayLend(P->getType(), MayHold))
+        continue;
+      OriginID O = FactMgr.getOriginMgr().createDetachedOrigin(Args[I]);
+      const Loan *L = FactMgr.getLoanMgr().createLoan(AccessPath(P), Args[I]);
+      CurrentBlockFacts.push_back(FactMgr.createFact<IssueFact>(L->getID(), O));
+      ParamLoans.push_back({P, O});
+    }
+  };
+  // Every level of every argument but Skip (an object given borrows is not
+  // taken to borrow itself).
+  auto AllLevels = [&](const Expr *Skip, auto &&Each) {
+    for (const Expr *A : Args)
+      if (A != Skip)
+        for (OriginList *L = getOriginsList(*A); L; L = L->peelOuterOrigin())
+          Each(L->getOuterOriginID());
+  };
+  auto FlowAllInto = [&](OriginList *Dst, bool Kill, const Expr *Skip) {
+    if (Dst)
+      LendParams();
+    for (; Dst; Dst = Dst->peelOuterOrigin()) {
+      bool K = Kill;
+      AllLevels(Skip, [&](OriginID Src) {
+        CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+            Dst->getOuterOriginID(), Src, K, /*Interior=*/true, nullptr,
+            /*AnyDepth=*/true));
+        K = false;
+      });
+      for (const auto &[P, O] : ParamLoans)
+        CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+            Dst->getOuterOriginID(), O, /*KillDest=*/false, /*Interior=*/true,
+            nullptr, /*AnyDepth=*/true));
+    }
+  };
+  // After every flow of the call, so its own uses are fine.
+  auto ExpireParams = [&] {
+    for (const auto &[P, O] : ParamLoans)
+      CurrentBlockFacts.push_back(
+          FactMgr.createFact<ExpireFact>(AccessPath(P), Call->getEndLoc()));
+  };
+  const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+  // The class's own copy or move assignment copies what the source borrows,
+  // as its copy constructor does.
+  if (MD &&
+      (MD->isCopyAssignmentOperator() || MD->isMoveAssignmentOperator()) &&
+      hasImplicitObjectArg(*MD) && Args.size() == 2 &&
+      isSafeCXXTrustedClass(MD->getParent())) {
+    OriginList *Dst = getSafeCXXTrustedTarget(Args[0]);
+    OriginList *Src = getOriginsList(*Args[1]);
+    if (Src && Args[1]->isGLValue())
+      Src = Src->peelOuterOrigin();
+    if (Dst && Src)
+      CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+          Dst->getOuterOriginID(), Src->getOuterOriginID(),
+          /*KillDest=*/false));
+    if (CallList)
+      flow(CallList, getOriginsList(*Args[0]), /*Kill=*/true);
+    return true;
+  }
+  for (unsigned I = 0; I < Args.size(); ++I) {
+    const ParmVarDecl *P = getParamForArg(*FD, I);
+    QualType T;
+    if (P)
+      T = P->getType();
+    // The object of a non-const member: the member may store into it
+    // whatever its arguments lend (std::swap(*this, o), an __unsafe Init(s)).
+    else if (I == 0 && MD && hasImplicitObjectArg(*MD) &&
+             isSafeCXXTrustedClass(MD->getParent()))
+      T = AC.getASTContext().getLValueReferenceType(
+          MD->getFunctionObjectParameterType());
+    if (T.isNull() || !T->isReferenceType() ||
+        T.getNonReferenceType().isConstQualified() ||
+        !isSafeCXXTrustedClass(T.getNonReferenceType()->getAsCXXRecordDecl()))
+      continue;
+    FlowAllInto(getSafeCXXTrustedTarget(Args[I]), /*Kill=*/false, Args[I]);
+  }
+  if (!getSafeCXXTrustedClassOf(FD)) {
+    ExpireParams();
+    return false;
+  }
+  FlowAllInto(CallList, /*Kill=*/true, nullptr);
+  ExpireParams();
+  return true;
+}
+
+// Safe C++: the origins holding what the __unsafe class object E (a glvalue,
+// or a pointer to it) borrows, where new borrows given to it must go. An
+// element reached through its container's variable (v[i], *o, o.value(),
+// u->m()) is the container's elements: the container then borrows them too,
+// as for a view (Sema refuses any other reference that could receive them).
+OriginList *FactsGenerator::getSafeCXXTrustedTarget(const Expr *E) {
+  // A cast to a base (d.Reset(s) for an inherited Reset, d passed as Base&)
+  // has origins that are a copy of the object's: the borrows must reach the
+  // object itself.
+  while (const auto *CE = dyn_cast<CastExpr>(E->IgnoreParens())) {
+    CastKind K = CE->getCastKind();
+    if (K != CK_DerivedToBase && K != CK_UncheckedDerivedToBase && K != CK_NoOp)
+      break;
+    E = CE->getSubExpr();
+  }
+  E = E->IgnoreParens();
+  // *this, or this as a member call's object (through a cast to a base):
+  // the method's own 'this', which stays live to the exit (handleExitBlock).
+  const Expr *Bare = E->IgnoreParenImpCasts();
+  if (const auto *UO = dyn_cast<UnaryOperator>(Bare);
+      UO && UO->getOpcode() == UO_Deref)
+    Bare = UO->getSubExpr()->IgnoreParenImpCasts();
+  if (isa<CXXThisExpr>(Bare))
+    E = Bare;
+  OriginList *L = getOriginsList(*E);
+  if (!L)
+    return nullptr;
+  bool Ptr = E->getType()->isPointerType();
+  if (E->isGLValue() || Ptr)
+    L = L->peelOuterOrigin();
+  if (!L)
+    return nullptr;
+  const Expr *Obj = getSafeCXXElementContainer(E);
+  if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(E->IgnoreParenImpCasts());
+      !Obj && Ptr && OC && OC->getOperator() == OO_Arrow &&
+      OC->getNumArgs() == 1 && isSafeCXXViewContainer(OC->getArg(0)->getType()))
+    // A const operator-> (unique_ptr's, shared_ptr's) is given u through a
+    // cast to const, whose origins are a copy of u's: the variable's own.
+    Obj = OC->getArg(0)->IgnoreParenImpCasts();
+  if (!Obj)
+    return L;
+  OriginList *Elems = getOriginsList(*Obj);
+  while (Elems && Elems->getLength() > L->getLength())
+    Elems = Elems->peelOuterOrigin();
+  return Elems && Elems->getLength() == L->getLength() ? Elems : L;
+}
+
+void FactsGenerator::bindContractParams(const Expr *Call,
+                                        const FunctionDecl *FD,
+                                        OriginList *CallList, unsigned Arg,
+                                        size_t FirstFact) {
+  const OriginManager &OM = FactMgr.getOriginMgr();
+  OriginID All = CallList->getOuterOriginID();
+  unsigned N = OM.getNumParamOrigins(All);
+  auto Contract = getLifetimeContract(FD);
+  if (!N || !Contract)
+    return;
+  bool IsObject = Arg == 0 && hasImplicitObjectArg(*FD);
+  const ParmVarDecl *P = getParamForArg(*FD, Arg);
+  llvm::SmallVector<bool, 4> Bound(N, false);
+  for (const LifetimeBinding &B : *Contract) {
+    bool Match = IsObject ? B.Kind == LifetimeBinding::This
+                          : P && B.Kind == LifetimeBinding::Param &&
+                                B.Index == P->getFunctionScopeIndex();
+    if (Match)
+      for (unsigned J = 0; J < N; ++J)
+        Bound[J] |= bindsLifetimeParam(B, J);
+  }
+  // What the argument gave the result as a whole goes to the parameters it
+  // binds, and only those.
+  for (size_t K = FirstFact, End = CurrentBlockFacts.size(); K < End; ++K) {
+    const auto *OF = CurrentBlockFacts[K]->getAs<OriginFlowFact>();
+    if (!OF || OF->getDestOriginID() != All ||
+        ParamExempt.contains(CurrentBlockFacts[K]))
+      continue;
+    ParamExempt.insert(CurrentBlockFacts[K]);
+    for (unsigned J = 0; J < N; ++J)
+      if (Bound[J])
+        CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+            OM.getParamOrigin(All, J), OF->getSrcOriginID(),
+            /*KillDest=*/false, OF->isInterior(), OF->getField(),
+            OF->isAnyDepth()));
   }
 }
 
@@ -1987,6 +3775,16 @@ void FactsGenerator::issueFieldPlaceholderLoans(
       OriginList *FieldList = getOriginsList(*Field);
       if (!FieldList)
         continue;
+      // Safe C++: the origin of a std::unique_ptr or std::vector field of
+      // __unsafe objects is what those objects borrow, not storage the field
+      // points into. Before the call that is only what *this borrows, outside
+      // the object, which the caller keeps alive and from the arguments (T13).
+      // So the field starts empty, as a local of its type does; a placeholder
+      // on the field would make every non-const call through it end a borrow
+      // of the field's own storage.
+      if (isSafeCXXTrustedClass(RD) &&
+          isSafeCXXTrustedOwnerType(Field->getType()))
+        continue;
       const Loan *L = FactMgr.getLoanMgr().createPlaceholderLoan(Field);
       Facts.push_back(FactMgr.createFact<IssueFact>(
           L->getID(), FieldList->getOuterOriginID()));
@@ -2016,6 +3814,50 @@ llvm::SmallVector<Fact *> FactsGenerator::issuePlaceholderLoans() {
         !isa<CXXConstructorDecl>(MD))
       issueFieldPlaceholderLoans(MD->getParent()->getDefinition(),
                                  PlaceholderLoanFacts);
+    // Safe C++: inside a view class's method, what *this borrows is reached
+    // through $this (its field v_ refers to $this.v_). The view object's own
+    // origin holds $this.**, so a call on *this (even a const one: a view's
+    // constness is shallow), a copy of *this or *this passed on counts as
+    // writing through every borrow the view holds, as it does from outside.
+    // Like a parameter's P.**, it stands for the targets, not the object, so
+    // returning a copy of *this returns only what the view borrows.
+    if (AC.getASTContext().getLangOpts().SafeCXX &&
+        isSafeCXXViewClass(MD->getParent()))
+      if (OriginList *Obj = List->peelOuterOrigin()) {
+        const Loan *TL = FactMgr.getLoanMgr().createLoan(AccessPath(
+            AccessPath(L->getAccessPath()), PathElement::getAnyDepth()));
+        FactMgr.getLoanMgr().markThisTargetsLoan(TL->getID());
+        PlaceholderLoanFacts.push_back(FactMgr.createFact<IssueFact>(
+            TL->getID(), Obj->getOuterOriginID()));
+      }
+    // Safe C++: what *this borrows under each lifetime parameter, for a call
+    // on *this or a copy of it. A placeholder for a field of that parameter
+    // stands for all of them; the checker reads a field's loan as its
+    // parameter.
+    const OriginManager &OM = FactMgr.getOriginMgr();
+    if (OriginList *Obj = List->peelOuterOrigin();
+        Obj && !isa<CXXConstructorDecl>(MD) &&
+        OM.getNumParamOrigins(Obj->getOuterOriginID())) {
+      OriginID All = Obj->getOuterOriginID();
+      for (const FieldDecl *F : MD->getParent()->getDefinition()->fields()) {
+        std::optional<unsigned> C = getFieldLifetimeParam(F);
+        if (!C)
+          continue;
+        OriginID P = OM.getParamOrigin(All, *C);
+        if (llvm::any_of(PlaceholderLoanFacts, [&](const Fact *X) {
+              const auto *IF = X->getAs<IssueFact>();
+              return IF && IF->getOriginID() == P;
+            }))
+          continue;
+        const Loan *FL = FactMgr.getLoanMgr().createPlaceholderLoan(F);
+        PlaceholderLoanFacts.push_back(
+            FactMgr.createFact<IssueFact>(FL->getID(), P));
+        Fact *ToAll = FactMgr.createFact<OriginFlowFact>(All, P,
+                                                         /*KillDest=*/false);
+        ParamExempt.insert(ToAll);
+        PlaceholderLoanFacts.push_back(ToAll);
+      }
+    }
   }
   for (const ParmVarDecl *PVD : FD->parameters()) {
     OriginList *List = getOriginsList(*PVD);
@@ -2024,6 +3866,19 @@ llvm::SmallVector<Fact *> FactsGenerator::issuePlaceholderLoans() {
     const Loan *L = FactMgr.getLoanMgr().createPlaceholderLoan(PVD);
     PlaceholderLoanFacts.push_back(
         FactMgr.createFact<IssueFact>(L->getID(), List->getOuterOriginID()));
+    // Safe C++: a reference to a view also gets a loan on what the view points
+    // into (P.**). A view class method returns those targets without the
+    // reference's own loan, so without it returning b.get() for a
+    // const Src& b would not count as returning from b.
+    if (AC.getASTContext().getLangOpts().SafeCXX &&
+        PVD->getType()->isReferenceType())
+      if (OriginList *Inner = List->peelOuterOrigin()) {
+        const Loan *IL = FactMgr.getLoanMgr().createLoan(AccessPath(
+            AccessPath(L->getAccessPath()), PathElement::getAnyDepth()));
+        FactMgr.getLoanMgr().markParamTargetsLoan(IL->getID());
+        PlaceholderLoanFacts.push_back(
+            FactMgr.createFact<IssueFact>(IL->getID(), Inner->getOuterOriginID()));
+      }
   }
   return PlaceholderLoanFacts;
 }

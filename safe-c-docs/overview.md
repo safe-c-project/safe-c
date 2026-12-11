@@ -1,5 +1,7 @@
 # Overview
 
+> This page is for C. For C++ see the [Safe C++ guide](safe-cxx.md).
+
 The long version of the README: what the code looks like, the results, the standard library, how to adopt it, and the limits.
 
 A fork of Clang with one flag, `-fsafe-c`, opted into one file at a time. What it cannot show is safe does not compile, or stops at
@@ -191,7 +193,7 @@ To see it first: [try/](../try) has small programs with one bug each, and the co
    `#include "safec.h"` in each file. Other compilers see the annotations as nothing. Under `-fsafe-c` the compiler's own copy
    comes first, so an outdated copy in the project changes nothing.
 
-Every annotation: [annotations](annotations.md). Every rule: [rules](rules.md) (frozen; ideas wait in
+Every annotation: [annotations](annotations.md). Every rule: [rules](rules.md) (the minimum set; ideas wait in
 [later](later.md)).
 
 ## Limits

@@ -1,3 +1,4 @@
+// expect: a non-const reference to a reference, pointer, view or iterator
 #include <string>
 #include <string_view>
 int main() {

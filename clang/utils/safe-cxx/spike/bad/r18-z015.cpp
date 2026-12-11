@@ -1,3 +1,4 @@
+// expect: 'cdata' is not allowed in Safe C++
 #include <cstdio>
 #include <ranges>
 #include <span>

@@ -15,7 +15,7 @@ void arith(int *p) { // expected-note {{pointer 'p' declared here}}
 // RUN: not %clang_cc1 -fsyntax-only -fsafe-c -fbounds-safety -fnullability-safety \
 // RUN:   -fnullability-default=nonnull -fdiagnostics-parseable-fixits %s 2>&1 | FileCheck %s
 typedef __SIZE_TYPE__ size_t;
-void fill(int *buf, size_t len) {
+void fill(int *buf, size_t len) { // expected-note {{declare the length here}}
   for (size_t i = 0; i < len; i++)
     buf[i] = 0; // expected-error {{array subscript on single pointer 'buf' must use a constant index of 0}} \
                 // expected-note {{in Safe C an unannotated pointer points to exactly one element}}

@@ -1,3 +1,4 @@
+// expect: variable 'd' is uninitialized when used within its own initialization
 #include <string>
 struct S {
   std::string c;

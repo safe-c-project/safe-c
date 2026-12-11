@@ -1,3 +1,4 @@
+// expect: a pointer, string literal or iterator forwarded to a constructor
 #include <algorithm>
 #include <array>
 #include <bitset>

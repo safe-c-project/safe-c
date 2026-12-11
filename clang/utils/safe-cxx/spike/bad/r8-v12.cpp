@@ -1,3 +1,4 @@
+// expect: two fields of a view class borrowing one argument
 #include <algorithm>
 #include <cstdio>
 #include <map>

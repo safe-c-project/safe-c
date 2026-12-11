@@ -4,19 +4,22 @@
 // own redeclarations: every Linux or browser compile failed with 8 errors. Only
 // the resource-directory safec.h is exempt; a project's own one is not.
 // RUN: rm -rf %t && split-file %s %t
-// RUN: %clang -fsafe-c --target=x86_64-unknown-linux-gnu -nostdlibinc -fsyntax-only -Xclang -verify %t/main.c
+// RUN: %clang -fsafe-c --target=x86_64-unknown-linux-gnu -nostdlibinc -isystem %t/usr/include -fsyntax-only -Xclang -verify %t/main.c
 // RUN: %clang -fsafe-c --target=x86_64-unknown-linux-gnu -nostdlibinc -fsyntax-only -Xclang -verify -I %t %t/spoof.c
 
-//--- main.c
+//--- usr/include/stdlib.h
 typedef __SIZE_TYPE__ size_t;
 void *malloc(size_t);
 void free(void *);
+
+//--- main.c
+#include <stdlib.h>
 int main(void) {
   int *_Owned _Nullable p = malloc(4);
   if (!p)
     return 1;
   free(p); // expected-note {{'p' is freed here}}
-  free(p); // expected-error {{'p' is freed after it was freed on line 8}}
+  free(p); // expected-error {{'p' is freed after it was freed on line 6}}
   return 0;
 }
 

@@ -1,20 +1,16 @@
-# The rules
+# Safe C rules
 
-**No new features since 2026-11-25.** The language below changes only to close a hole, and many have been closed since (const `argv`, types files, banned library calls, `alloc_size`). Everything else waits in
-[later.md](later.md) until a real program needs it.
+> This page is for C. For C++ see the [Safe C++ guide](safe-cxx.md).
 
-This is the one place that says what Safe C accepts. It has two kinds of content: the
-rules in words (edit them here, together with the compiler), and lists generated from the
-compiler's source, which cannot drift from it.
+This page says what Safe C accepts. Some of the lists below are generated from the compiler's source, so they always
+match it.
 
-**How to read "Lean":** the model that covers the rule, in
-[safe-c-lean](../safe-c-lean/). A dash means no model covers it. The models are small,
-separate, and leave a lot out; nothing proves that Clang implements them.
+The "Lean" column names the proof in [safe-c-lean](../safe-c-lean/) that covers a rule. A dash means no proof covers it
+yet. The proofs are about a model of the rule, not Clang's code.
 
-Code outside these rules is in `__unsafe`, in a header marked legacy, in a system header,
-or in a directory passed with `-isystem`. All of that is trusted, and so is a [types file](types.md), a header marked `#pragma clang safe_c types`: its
-redeclarations of library functions and restatements of library structs are believed as their contracts. Nowhere else
-are they.
+Some code is trusted instead of checked: `__unsafe` blocks and functions, headers marked legacy, system headers,
+directories passed with `-isystem`, and [types files](types.md) (headers marked `#pragma clang safe_c types`), whose
+declarations are taken as the library's contract.
 
 `__unsafe` marks a block or a function:
 
@@ -69,7 +65,7 @@ shows what they access.
 |---|---|
 | A field pointer is `_Owned`, `_Static`, `_Unchecked` or a function; a struct of borrows is a `_View` | Core (owners) |
 | A global holds no owner and no borrow | GlobalOwn |
-| An owner is moved by use; `_Take` moves one out of a field or variable, leaving null | Core |
+| An owner is moved by use; `_Take` moves one out of a field or variable, leaving null; a counted pointer taken keeps its bounds, and its count stays (null is valid with any count) | Core |
 | An owner is freed, returned or handed on before it ends: at a return, when it is given another value, and when a loop declares it again. A pointer tested null (`if (!p)`, `p == NULL`) holds nothing. `(void)_Take(p)` lets one go on purpose (it leaks, which is not unsafe) | Leak |
 | A struct is freed after what its owning fields hold (each `_Take`n out, set to null, or never set since `calloc`); an owning field is given a value only when it holds nothing (`if (!n->next)`, or after `_Take`); a struct on the stack ends with its owning fields empty. A parameter marked `_Empties` is left that way, which is checked, and its callers know it. On an owner out parameter of a library function (`T *_Owned _Nullable *_Empties p`), the call frees `*p` and leaves it null, as `free(x); x = NULL;` would. Structs the struct embeds count; arrays of owners do not | Leak |
 | A function that takes an owner always takes it | Core |
@@ -135,7 +131,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 
 **Type attributes** (24): `PtrBidiIndexable`, `PtrIndexable`, `PtrSingle`, `PtrUnsafeIndexable`, `PtrTerminatedBy`, `PtrEndedBy`, `CountedBy`, `CountedByOrNull`, `SizedBy`, `SizedByOrNull`, `TypeNonNull`, `TypeNullable`, `TypeNullableResult`, `TypeNullUnspecified`, `AnnotateType`, `LifetimeBound`, `NoEscape`, `VectorSize`, `ExtVectorType`, `NoReturn`, `MayAlias`, `Mode`, `CDecl`, `NoThrow`
 
-**Errors** (109; the bounds, null and lifetime errors of Clang itself are not listed):
+**Errors** (114; the bounds, null and lifetime errors of Clang itself are not listed):
 
 | Rule | Message |
 |---|---|
@@ -145,7 +141,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `alloc-size-differs` | an earlier declaration of %0 gives 'alloc_size' different sizes, and its callers took their bounds from it; give every declaration the same 'alloc_size' |
 | `alloc-size-redecl` | %0 is already defined, and its body was checked against the 'alloc_size' written there; put 'alloc_size' on the definition |
 | `alloca` | 'alloca' is checked only with a constant size and in a function with no variable-length array; use a fixed-size array, or 'malloc' and 'free' |
-| `atomic-bool` | an '_Atomic _Bool' is not supported yet; use an '_Atomic int' holding 0 or 1 |
+| `atomic-bool` | an '_Atomic _Bool' is not supported; use an '_Atomic int' holding 0 or 1 |
 | `atomic-cast` | a pointer to an '_Atomic' object used as a plain pointer makes unsynchronized accesses; keep the '_Atomic' type |
 | `atomic-init` | 'atomic_init' is not an atomic operation, so another thread's atomic access races with it; assign it ('x = 0;' is atomic) or use 'atomic_store' |
 | `atomic-member` | a field of an '_Atomic' struct is accessed without synchronization; load or store the whole struct |
@@ -163,9 +159,11 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `count-behind` | a count behind a pointer can be changed through another name; pass the count by value and return the new one |
 | `count-group-base` | a pointer and its count are set together, through a plain variable ('p->n', 's.n'); make a pointer to the element first |
 | `count-group-between` | a pointer and its count are set together, with nothing between them; move this before or after them, or use '_Set' |
+| `escape-always` | %0 can switch off Safe C's checks wherever the declaration is used, so '__unsafe' does not allow it; %1 |
 | `flex-bytes` | %0 keeps the length of its own array, so writing its bytes can make the length wrong; assign its fields by name |
 | `flex-cast` | nothing says the memory behind this pointer has the array that %0 ends with, or its length; allocate a %0 and fill it field by field |
 | `flex-nested` | %0 ends in an array whose length is a field, and inside another struct that length is not checked; keep a pointer to it |
+| `flex-no-count` | this array has no length, so every access to its elements fails at run time; give it one with '__counted_by(<field>)' on the member or declaration |
 | `fn-library-pointer` | %0 is checked only when called by name; call it inside a function of your own and use that one's address |
 | `fn-promise` | %0 of this function has different ownership or bounds annotations than in %1, so a call through the pointer would not be checked the same way; write the function's annotations in the pointer's type |
 | `format-pointer` | only a function can check its arguments against a format, and this is not one; call the function by name |
@@ -225,7 +223,9 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `tag-unpaired` | after this the tag %0 says one member is live while the union still holds another's bytes; assign a constant tag, and make the very next statement write the member it selects, in the same object |
 | `tagged-member-address` | a pointer to %0 would outlive a change of the tag '%1', after which these bytes may be another member's (one that holds pointers); use the member by name, or copy its value out ('x = s.%2;') |
 | `tagged-pointers` | a tag is not checked for a union that holds pointers; use a struct with one field per member and leave the others null |
+| `take-count-expr` | '_Take' of this field would lose its bounds: its count is an expression the result cannot carry; count it with one field of the same struct, as in '__counted_by(n)' |
 | `take-nonnull` | '_Take' leaves null behind, so '%0' must be declared '_Nullable' |
+| `take-not-pointer` | '_Take' needs a pointer, not %0 |
 | `take-operand` | '_Take' moves a pointer out of a field or global and leaves null behind, so it needs a pointer that can be assigned, such as '_Take(n->next)' |
 | `take-shared-count` | the count of %0 is also the count of another pointer, which '_Take' would change; give each its own count |
 | `terminator-step` | this may overwrite the terminator of a string; assign a character instead |
@@ -244,6 +244,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `vla-pointers` | a variable-length array is not zeroed, and %0 holds pointers, which would be garbage; use a fixed size, or 'calloc' |
 | `vla-type-name` | a run-time array length in a cast or compound literal's type is not checked; give the length to a local variable-length array, or use a pointer to the element |
 | `void-over-pointers` | %0 holds pointers, and as a 'void *' kept here its bytes could be overwritten (memcpy, memset, read), forging them; keep the pointer's own type, use 'const void *' if it is only read, or pass it directly in the call that needs 'void *' |
+| `void-param-holds-pointers` | %0 holds pointers, and passing it as 'void *' lets %1 write any bytes into it, which can forge a pointer; pass a struct without pointers, give the parameter its real type, or convert in a small function marked '__unsafe' that does only the cast (see 'void * callbacks' in adoption.md) |
 | `when-duplicate` | tag value %0 is claimed by both %1 and %2; each value must name one live member |
 | `when-missing` | member %0 of a tagged union does not say when it is live; add '_When(VALUE)' with the tag values for which it holds data |
 | `wide-copy-unchecked` | %0 can write past the end of its destination, which nothing checks; use the size-bounded form, as in 'wcslcat(dst, src, N)' with N the destination's length in wide characters |

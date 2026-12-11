@@ -1,8 +1,9 @@
 # Working on Safe C with an agent
 
 Safe C is a fork of Clang (LLVM) with one flag, `-fsafe-c`: C that does not compile, or stops at run time, if it could use memory
-after freeing it, run off a buffer, follow a null pointer or read the wrong union member. Read [README.md](README.md) first, then
-[safe-c-docs/rules.md](safe-c-docs/rules.md) (the rules) and [safe-c-docs/later.md](safe-c-docs/later.md) (what waits).
+after freeing it, run off a buffer, follow a null pointer or read the wrong union member. A second flag, `-fsafe-cxx` (`safec++`),
+does the same for a subset of C++20. Read [README.md](README.md) first, then [safe-c-docs/rules.md](safe-c-docs/rules.md) (the rules),
+[safe-c-docs/safe-cxx.md](safe-c-docs/safe-cxx.md) (Safe C++) and [safe-c-docs/later.md](safe-c-docs/later.md) (what waits).
 
 This file is for anyone pointing an agent at the repo. It says what is in scope, where the code is, and how a change is judged.
 A change is judged by the gates below.
@@ -18,13 +19,14 @@ A change is judged by the gates below.
 
 | In scope | Out of scope |
 |---|---|
-| Fixing a hole (a program accepted with a memory error) | New language features or annotations: the language is frozen ([rules.md](safe-c-docs/rules.md)) |
+| Fixing a hole (a program accepted with a memory error) | New language features or annotations without a real program that needs them: we keep the language to the minimum set ([rules.md](safe-c-docs/rules.md)) |
 | Fixing a compiler crash | Anything in [later.md](safe-c-docs/later.md), unless a maintainer opens an issue for it |
 | Better error messages | Threads beyond `_Guarded_by` |
-| Wrappers in `safe-c-std` (no `__unsafe` inside) | C++ |
+| Wrappers in `safe-c-std` (no `__unsafe` inside) | |
 | Annotations for glibc and musl headers | Rewriting libc |
-| Porting a small C library (see `safe-c-notes/ports`) | Changing upstream Clang behaviour outside `-fsafe-c` |
+| Porting a small C library (see `safe-c-notes/ports`) | Changing upstream Clang behaviour outside `-fsafe-c` and `-fsafe-cxx` |
 | Lean proofs of rules that exist (`safe-c-lean`) | Making tests pass by editing what they expect |
+| Safe C++ (`-fsafe-cxx`): holes, crashes, false positives on real code, error messages, ports (`clang/utils/safe-cxx/ports`) | |
 | The browser playground (`playground/`) | |
 | Docs, when they say what the compiler does | |
 
@@ -41,24 +43,27 @@ A language change (a new annotation, a rule that accepts more code) starts as an
 | `clang/lib/CIR/FrontendAction/SafeCOwnershipRules.h` | The ownership checks on declarations (annotations, library contracts), used by `SafeCOwnership.cpp` |
 | `clang/lib/Headers/safec.h` | The annotations (`_Owned`, `_Nullable`, ...); `safe-c-std/safec.h` is a copy for other compilers and must stay identical |
 | `safe-c-std/` | Safe library headers (`text.h`, `vec.h`, `json.h`, ...), programs written with them, misuse tests |
-| `safe-c-lean/` | Lean 4 model of the rules and its soundness theorem |
+| `safe-c-lean/` | Lean 4 model of the rules and its soundness theorem (`SafeC/`; Safe C++ in `SafeCxx/`) |
+| `clang/lib/Sema/SemaSafeCXX.cpp` | Safe C++: banned constructs, null, threads (use after move is in `SemaSafeCXXMove.cpp`); lifetimes come from Clang's lifetime analysis (`clang/lib/Analysis/LifetimeSafety`) |
+| `clang/utils/safe-cxx/` | Safe C++ gate (`spike/`: `bad/`, `good/`, `trap/` programs) and ports |
 | `clang/test/*/safe-c-*` | lit tests, one per rule |
 | `clang/utils/safe-c/` | The gates: corpus, holes, CVE replay, libc check, docs check; `ref-flags` is the ASan build every hole judge compares against |
 
-New errors go in the table in `SemaSafeC.cpp` and are issued with `S.SafeCDiag(Loc, "key")`. Do not add Safe C diagnostics to
+New Safe C errors go in the table in `SemaSafeC.cpp` and are issued with `S.SafeCDiag(Loc, "key")`. Do not add Safe C diagnostics to
 `DiagnosticSemaKinds.td` or state to `Sema.h`: an edit there rebuilds most of Clang (10 minutes) where a table entry takes seconds.
+Safe C++ errors are `err_safe_cxx_*` in `DiagnosticSemaKinds.td`.
 
 ## Build
 
 ```sh
 cmake -G Ninja -S llvm -B build.noindex -DCMAKE_BUILD_TYPE=Release -DLLVM_ENABLE_ASSERTIONS=ON \
   -DLLVM_ENABLE_PROJECTS=clang -DCLANG_ENABLE_CIR=ON -DLLVM_TARGETS_TO_BUILD="AArch64;X86"
-ninja -C build.noindex clang FileCheck count not split-file   # llvm-lit is in build.noindex/bin already
+ninja -C build.noindex clang opt FileCheck count not split-file   # llvm-lit is in build.noindex/bin already; two lit tests run opt
 ```
 
 `-DCLANG_ENABLE_CIR=ON` is required: without it there is no ownership checker. The first build takes an hour or more; after that,
 a change to `SemaSafeC.cpp` or `SafeCOwnership.cpp` rebuilds in under a minute. macOS (arm64) with Apple's SDK is where everything
-is tested; Linux builds, but glibc's headers have no annotations yet.
+is developed; Linux (glibc) runs the corpus natively in CI, with libc contracts from `clang/lib/Headers/safec-libc.apinotes`.
 
 ## The gates
 
@@ -80,6 +85,13 @@ clang/utils/safe-c/check-all.sh lit corpus   # just these
 | `headers` | The two copies of `safec.h` match |
 | `lean` | The Lean model builds, every file is imported, and no proof is skipped (`sorry`, `axiom`, ...) |
 | `races` | Thread programs Safe C accepts show no data race under ThreadSanitizer, and racy ones are rejected (and do race when built as plain C) |
+| `fuzz` | 200 generated programs on fixed seeds: none accepted with a memory error, and enough accepted that the run proves something |
+| `types` | Programs using `safe-c-types/` build against the library's own headers and run (or stop where they say they stop) |
+| `std` | Programs using `safe-c-std/` build and pass their own checks |
+| `everyday` | Ordinary programs changed the smallest way Safe C accepts (`clang/utils/safe-c/everyday`) still build and run |
+| `migrate` | `safec-migrate` on each fixture in `clang/utils/safe-c/migrate/tests` writes exactly its `.golden` file, which still builds as plain C |
+| `cxx` | Safe C++: every `bad/` program is valid C++ that `-fsafe-cxx` rejects, `good/` and the ports compile, `trap/` stops at run time |
+| `glibc`, `musl`, `picolibc`, `linux` | The corpus against other libcs' headers (`libc-headers.sh`), and natively on Linux under ASan; CI runs `linux` |
 
 Run the narrowest gate while you work (one lit test: `build.noindex/bin/llvm-lit -v clang/test/Sema/safe-c-union.c`), and every
 gate before you open a pull request.

@@ -90,6 +90,11 @@ private:
   /// also stored in llvm::PointerUnion below.
   APINotesReader *CurrentModuleReaders[2] = {nullptr, nullptr};
 
+  /// API notes for every system header, whatever directory or module it is
+  /// in: Safe C's contracts for C library functions, which apply to any libc
+  /// (glibc, musl, picolibc, newlib) because they are keyed by name.
+  std::unique_ptr<APINotesReader> SystemReader;
+
   /// A mapping from header file directories to the API notes reader for
   /// that directory, or a redirection to another directory entry that may
   /// have more information, or NULL to indicate that there is no API notes
@@ -222,6 +227,14 @@ public:
   /// Find the API notes readers that correspond to the given source location.
   llvm::SmallVector<APINotesReader *, 2> findAPINotes(SourceLocation Loc);
 
+  /// Load API notes that apply to declarations in every system header.
+  /// Returns false if the file cannot be read or compiled.
+  bool loadSystemAPINotes(FileEntryRef File);
+
+private:
+  llvm::SmallVector<APINotesReader *, 2> findAPINotesInDirs(SourceLocation Loc);
+
+public:
   /// Lookup global variable API notes for the given module or source location.
   std::optional<GlobalVariableInfo> lookupGlobalVariable(const Module *M,
                                                          StringRef Name,

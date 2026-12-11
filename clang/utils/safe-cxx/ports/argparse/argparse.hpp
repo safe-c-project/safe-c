@@ -691,7 +691,7 @@ class AnyValue {
     const T value{};
     explicit Holder(T v) : value(std::move(v)) {}
   };
-  std::shared_ptr<const Base> m_ptr;
+  std::shared_ptr<const Base> _Nullable m_ptr;
 
 public:
   AnyValue() = default;
@@ -723,13 +723,13 @@ public:
 class Action {
   struct Base {
     virtual ~Base() = default;
-    virtual std::unique_ptr<Base> clone() const = 0;
+    virtual std::unique_ptr<Base> _Nonnull clone() const = 0;
     virtual AnyValue call(const std::string &s) = 0;
   };
   template <class F> struct Impl final : Base {
     F f;
     explicit Impl(F fn) : f(std::move(fn)) {}
-    std::unique_ptr<Base> clone() const override {
+    std::unique_ptr<Base> _Nonnull clone() const override {
       return std::make_unique<Impl>(f);
     }
     AnyValue call(const std::string &s) override {

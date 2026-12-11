@@ -144,6 +144,18 @@ private:
   llvm::MapVector<std::pair<const ParmVarDecl *, int>, CaptureByViolation>
       CaptureByViolations;
   llvm::DenseSet<const Decl *> VerifiedLiftimeboundEscapes;
+  // Parameters whose borrow reaches a return, moved or not.
+  llvm::SmallPtrSet<const ParmVarDecl *, 4> ReturnedParams;
+  // A return of a view class method under safeCXXResultBorrowsViewTargets
+  // that borrows the object itself.
+  const Expr *ViewSelfReturn = nullptr;
+  // Where the storage of a view passed by reference escapes, when the caller
+  // keeps only what the view points into.
+  SourceLocation ViewParamStorageEscape;
+  SourceLocation ViewSelfField;
+  // Where a body stores or returns a borrow its [[clang::lifetimes]]
+  // contract does not bind there.
+  SourceLocation ContractFieldStore, ContractReturn;
   const LoanPropagationAnalysis &LoanPropagation;
   const MovedLoansAnalysis &MovedLoans;
   const LiveOriginsAnalysis &LiveOrigins;
@@ -163,6 +175,8 @@ private:
         return ReturnEsc->getReturnExpr()->getExprLoc();
       if (auto *FieldEsc = dyn_cast<FieldEscapeFact>(OEF))
         return FieldEsc->getFieldDecl()->getLocation();
+      if (auto *ParamEsc = dyn_cast<ParamEscapeFact>(OEF))
+        return ParamEsc->getParam()->getLocation();
     }
     llvm_unreachable("unhandled causing fact in PointerUnion");
   }
@@ -188,7 +202,22 @@ public:
           checkSafeCXXCall(SCF);
         else if (const auto *OEF = F->getAs<OriginEscapesFact>())
           checkAnnotations(OEF);
+    if (!FactMgr.getDropCheckOrigins().empty())
+      for (const CFGBlock *B : *ADC.getAnalysis<PostOrderCFGView>())
+        for (const Fact *F : FactMgr.getFacts(B))
+          checkDropOrder(F);
     issuePendingWarnings();
+    if (ViewSelfReturn && SemaHelper)
+      SemaHelper->reportSafeCXXCall(ViewSelfReturn, 4);
+    if (ViewParamStorageEscape.isValid() && SemaHelper)
+      SemaHelper->reportSafeCXXAt(ViewParamStorageEscape, 5);
+    if (ViewSelfField.isValid() && SemaHelper)
+      SemaHelper->reportSafeCXXAt(ViewSelfField, 6);
+    if (ContractFieldStore.isValid() && SemaHelper)
+      SemaHelper->reportSafeCXXAt(ContractFieldStore, 7);
+    if (ContractReturn.isValid() && SemaHelper)
+      SemaHelper->reportSafeCXXAt(ContractReturn, 8);
+    inferSafeCXXReturnContract();
     suggestAnnotations();
     if (LSOpts.CheckFieldOriginEscape)
       reportFieldOriginEscapes();
@@ -215,7 +244,20 @@ public:
   void checkAnnotations(const OriginEscapesFact *OEF) {
     OriginID EscapedOID = OEF->getEscapedOriginID();
     LoanSet EscapedLoans = LoanPropagation.getLoans(EscapedOID, OEF);
-    auto CheckParam = [&](const ParmVarDecl *PVD, bool IsMoved) {
+    if (AST.getLangOpts().SafeCXX)
+      checkLifetimeContract(*OEF, EscapedLoans);
+    auto CheckParam = [&](const ParmVarDecl *PVD, bool IsMoved,
+                          bool Targets) {
+      if (isa<ReturnEscapeFact>(OEF))
+        ReturnedParams.insert(PVD);
+      // A parameter's own placeholder loan sits on its outermost origin: for a
+      // reference to a view, the view object itself. Its P.** loan is what the
+      // view points into, which callers that peel keep alive.
+      if (!Targets && callerKeepsOnlyViewTargets(*PVD, *OEF)) {
+        if (ViewParamStorageEscape.isInvalid())
+          ViewParamStorageEscape = escapeLoc(*OEF);
+        return;
+      }
       // NoEscape param should not escape.
       if (PVD->hasAttr<NoEscapeAttr>()) {
         if (auto *ReturnEsc = dyn_cast<ReturnEscapeFact>(OEF))
@@ -255,8 +297,21 @@ public:
       // field!
     };
     auto CheckImplicitThis = [&](const CXXMethodDecl *MD) {
+      // A view class's fields are taken to borrow only from outside the
+      // object (copies and returns carry them), so one may not point into
+      // the object itself.
+      if (isa<FieldEscapeFact>(OEF) && AST.getLangOpts().SafeCXX &&
+          isGslPointerType(AST.getCanonicalTagType(MD->getParent()))) {
+        if (ViewSelfField.isInvalid())
+          ViewSelfField = escapeLoc(*OEF);
+        return;
+      }
       if (auto *ReturnEsc = dyn_cast<ReturnEscapeFact>(OEF)) {
-        if (implicitObjectParamIsLifetimeBound(MD))
+        // Callers take the result to carry only what the object borrows.
+        if (safeCXXResultBorrowsViewTargets(MD)) {
+          if (!ViewSelfReturn)
+            ViewSelfReturn = ReturnEsc->getReturnExpr();
+        } else if (implicitObjectParamIsLifetimeBound(MD))
           VerifiedLiftimeboundEscapes.insert(MD);
         else
           AnnotationWarningsMap.try_emplace(MD, ReturnEsc->getReturnExpr());
@@ -270,6 +325,10 @@ public:
       // Lifetimebound marks the field as owned by *this (e.g., Vector::data()).
       const auto *MD = dyn_cast<CXXMethodDecl>(FD);
       if (MD && implicitObjectParamIsLifetimeBound(MD))
+        return;
+      // A [[clang::lifetimes]] contract says which fields it may return;
+      // checkLifetimeContract holds the body to it.
+      if (MD && getLifetimeContract(MD))
         return;
       if (auto *ReturnEsc = dyn_cast<ReturnEscapeFact>(OEF)) {
         // Ignore field loans in inner origins, e.g., returning a reference to
@@ -287,12 +346,113 @@ public:
       if (!PB)
         continue;
       if (const auto *PVD = PB->getParmVarDecl())
-        CheckParam(PVD, /*IsMoved=*/MovedAtEscape.lookup(LID));
-      else if (const auto *MD = PB->getImplicitThisParent())
-        CheckImplicitThis(MD);
-      else if (const auto *Field = PB->getFieldDecl())
+        CheckParam(PVD, /*IsMoved=*/MovedAtEscape.lookup(LID),
+                   /*Targets=*/FactMgr.getLoanMgr().isParamTargetsLoan(LID));
+      else if (const auto *MD = PB->getImplicitThisParent()) {
+        // $this.** in a view class's method is what the view borrows.
+        if (!FactMgr.getLoanMgr().isThisTargetsLoan(LID))
+          CheckImplicitThis(MD);
+      } else if (const auto *Field = PB->getFieldDecl())
         CheckField(Field);
     }
+  }
+
+  /// Safe C++: a body is checked against its [[clang::lifetimes]] contract.
+  /// A constructor may store into a [[clang::lifetime(p)]] field only what a
+  /// parameter bound to p borrows; a function may return, as lifetime
+  /// parameter p of its result, only what a source bound to p borrows (any
+  /// bound source for the result as a whole).
+  void checkLifetimeContract(const OriginEscapesFact &OEF,
+                             const LoanSet &Loans) {
+    const auto *Fn = dyn_cast<FunctionDecl>(FD);
+    auto Contract = getLifetimeContract(Fn);
+    if (!Contract)
+      return;
+    const auto *FieldEsc = dyn_cast<FieldEscapeFact>(&OEF);
+    std::optional<unsigned> Target;
+    if (FieldEsc) {
+      if (!isa<CXXConstructorDecl>(Fn))
+        return;
+      Target = getFieldLifetimeParam(FieldEsc->getFieldDecl());
+      if (!Target)
+        return;
+    } else if (isa<ReturnEscapeFact>(&OEF)) {
+      Target =
+          FactMgr.getOriginMgr().getParamIndexOf(OEF.getEscapedOriginID());
+    } else {
+      return;
+    }
+    auto Binds = [&](const LifetimeBinding &B) {
+      return !Target || bindsLifetimeParam(B, *Target);
+    };
+    for (LoanID LID : Loans) {
+      const PlaceholderBase *PB =
+          FactMgr.getLoanMgr().getLoan(LID)->getAccessPath().getAsPlaceholderBase();
+      if (!PB)
+        continue;
+      bool Bound;
+      if (const ParmVarDecl *PVD = PB->getParmVarDecl()) {
+        Bound = llvm::any_of(*Contract, [&](const LifetimeBinding &B) {
+          return B.Kind == LifetimeBinding::Param &&
+                 B.Index == PVD->getFunctionScopeIndex() && Binds(B);
+        });
+      } else if (const FieldDecl *F = PB->getFieldDecl()) {
+        std::optional<unsigned> C = getFieldLifetimeParam(F);
+        if (!C)
+          continue;
+        Bound = llvm::any_of(*Contract, [&](const LifetimeBinding &B) {
+          return ((B.Kind == LifetimeBinding::ClassParam && B.Index == *C) ||
+                  B.Kind == LifetimeBinding::This) &&
+                 Binds(B);
+        });
+      } else {
+        continue;
+      }
+      if (Bound)
+        continue;
+      SourceLocation &Loc = FieldEsc ? ContractFieldStore : ContractReturn;
+      if (Loc.isInvalid())
+        Loc = escapeLoc(OEF);
+    }
+  }
+
+  /// Safe C++: whether a caller passing a view or view class by reference as
+  /// \p PVD keeps alive only what the view points into, not the view object.
+  /// FactsGenerator::handleFunctionCall peels such an argument when the
+  /// result has one level of borrow (sv.substr, a Pos or a const T&), and
+  /// for a view class constructor. The escape must then not be the view
+  /// object's own storage.
+  bool callerKeepsOnlyViewTargets(const ParmVarDecl &PVD,
+                                  const OriginEscapesFact &OEF) const {
+    QualType T = PVD.getType();
+    const auto *Fn = dyn_cast<FunctionDecl>(FD);
+    if (!AST.getLangOpts().SafeCXX || !Fn || !T->isReferenceType() ||
+        PVD.getDeclContext() != Fn)
+      return false;
+    QualType Pointee = T.getNonReferenceType();
+    if (isa<FieldEscapeFact>(&OEF)) {
+      const auto *Ctor = dyn_cast<CXXConstructorDecl>(Fn);
+      return Ctor &&
+             isGslPointerType(AST.getCanonicalTagType(Ctor->getParent())) &&
+             isGslPointerType(Pointee);
+    }
+    if (!isa<ReturnEscapeFact>(&OEF) || !isPointerLikeType(Pointee))
+      return false;
+    const OriginManager &OM = FactMgr.getOriginMgr();
+    QualType R = Fn->getReturnType();
+    return OM.hasOrigins(R) && !(R->isPointerOrReferenceType() &&
+                                 OM.hasOrigins(R->getPointeeType()));
+  }
+
+  SourceLocation escapeLoc(const OriginEscapesFact &OEF) const {
+    if (const auto *FieldEsc = dyn_cast<FieldEscapeFact>(&OEF)) {
+      if (const auto *Ctor = dyn_cast<CXXConstructorDecl>(FD))
+        for (const CXXCtorInitializer *I : Ctor->inits())
+          if (I->getMember() == FieldEsc->getFieldDecl() && I->getInit())
+            return I->getInit()->getExprLoc();
+      return FieldEsc->getFieldDecl()->getLocation();
+    }
+    return GetFactLoc(&OEF);
   }
 
   /// An entity that a parameter is captured by.
@@ -367,6 +527,48 @@ public:
   /// if `x` expires, loans to `x`, `x.field`, and `x.field.*` all expire.
   /// This method examines all live origins and reports warnings for loans they
   /// hold that are prefixed by the expired path.
+  /// Safe C++ drop check: a local whose destructor may read what it borrows
+  /// is destroyed after every local declared later, on any exit, an
+  /// exception's included. Holding a borrow of one at any point is refused,
+  /// as Rust's drop check refuses it.
+  llvm::SmallPtrSet<const VarDecl *, 4> DropOrderReported;
+  void checkDropOrder(const Fact *F) {
+    const SourceManager &SM = AST.getSourceManager();
+    for (auto [W, OID] : FactMgr.getDropCheckOrigins()) {
+      if (DropOrderReported.contains(W))
+        continue;
+      for (LoanID LID : LoanPropagation.getLoans(OID, F)) {
+        const AccessPath &P =
+            FactMgr.getLoanMgr().getLoan(LID)->getAccessPath();
+        const auto *S = dyn_cast_or_null<VarDecl>(P.getAsValueDecl());
+        // A temporary lives as long as the reference that extends it (a
+        // range-for's __range included); one not extended dies within its
+        // statement, so before any earlier holder.
+        if (const MaterializeTemporaryExpr *MTE =
+                P.getAsMaterializeTemporaryExpr()) {
+          S = dyn_cast_or_null<VarDecl>(MTE->getExtendingDecl());
+          if (!S || (!S->hasGlobalStorage() && !isa<ParmVarDecl>(S) && S != W &&
+                     !SM.isBeforeInTranslationUnit(S->getLocation(),
+                                                   W->getLocation()))) {
+            DropOrderReported.insert(W);
+            if (SemaHelper)
+              SemaHelper->reportSafeCXXAt(W->getLocation(), 9);
+            break;
+          }
+          continue;
+        }
+        if (!S || S == W || isa<ParmVarDecl>(S) || S->hasGlobalStorage() ||
+            S->getDeclContext() != W->getDeclContext() ||
+            !SM.isBeforeInTranslationUnit(W->getLocation(), S->getLocation()))
+          continue;
+        DropOrderReported.insert(W);
+        if (SemaHelper)
+          SemaHelper->reportSafeCXXAt(W->getLocation(), 9);
+        break;
+      }
+    }
+  }
+
   void checkExpiry(const ExpireFact *EF) {
     const AccessPath &ExpiredPath = EF->getAccessPath();
     LiveOriginSet Origins = LiveOrigins.getLiveOriginsAt(EF);
@@ -430,8 +632,13 @@ public:
     // Rust's rule for &mut: a mutable argument overlaps no other argument.
     for (unsigned I = 0; I < Args.size(); ++I)
       for (unsigned J = I + 1; J < Args.size(); ++J) {
+        // An __unsafe class argument is listed twice (the object, what it
+        // borrows): two views of one argument.
+        if (Args[I].E == Args[J].E)
+          continue;
         if ((!IsMut(I) && !IsMut(J)) || Partners(I, J) ||
-            Args[I].K == K::Position || Args[J].K == K::Position)
+            Args[I].K == K::Position || Args[J].K == K::Position ||
+            (Args[I].InPlace && Args[J].InPlace))
           continue;
         // Positions into one range given together (first, middle, last) are
         // the normal form; only an output iterator must not overlap them.
@@ -493,12 +700,29 @@ public:
     LoanSet DirectlyInvalidatedLoans =
         LoanPropagation.getLoans(InvalidatedOrigin, IOF);
     auto IsInvalidated = [&](const Loan *L) {
+      // $this.** in a view class's method stands for what the view refers
+      // to, which outlives the call; it invalidates borrows into those
+      // targets but is not itself a borrow that can dangle.
+      if (FactMgr.getLoanMgr().isThisTargetsLoan(L->getID()))
+        return false;
       // Safe C++: the call goes through these very borrows, which stay valid
       // (writing through a borrow invalidates the others, as in Rust). A
       // different borrow, even at an equal path, is still judged below.
       if (IOF->isInteriorOnly() &&
           DirectlyInvalidatedLoans.contains(L->getID()))
         return false;
+      // Safe C++: what an __unsafe class object taken by reference borrows
+      // is written P.** but lies outside it: a change to the object leaves
+      // it alone.
+      if (IOF->isInteriorOnly() &&
+          FactMgr.getLoanMgr().isParamTargetsLoan(L->getID()))
+        if (const PlaceholderBase *PB =
+                L->getAccessPath().getAsPlaceholderBase())
+          if (const ParmVarDecl *PVD = PB->getParmVarDecl();
+              PVD &&
+              isSafeCXXTrustedClass(
+                  PVD->getType().getNonReferenceType()->getAsCXXRecordDecl()))
+            return false;
       for (LoanID InvalidID : DirectlyInvalidatedLoans) {
         const Loan *InvalidL = FactMgr.getLoanMgr().getLoan(InvalidID);
         const AccessPath &P = InvalidL->getAccessPath();
@@ -608,13 +832,16 @@ public:
               SemaHelper->reportInvalidatedGlobal(
                   InvalidatedPVD, GlobalEscape->getGlobal(),
                   Warning.InvalidatedByExpr, ExprChain);
-          } else if (isa<ReturnEscapeFact, ThisEscapeFact>(OEF)) {
+          } else if (isa<ReturnEscapeFact, ThisEscapeFact, ParamEscapeFact>(
+                         OEF)) {
             // An invalidated loan is returned, or is still held by the object
-            // at the method's exit.
+            // (or an __unsafe class object taken by reference) at the exit.
             const auto *RetEscape = dyn_cast<ReturnEscapeFact>(OEF);
-            UseSite Use =
-                RetEscape ? UseSite::fromExpr(*RetEscape->getReturnExpr())
-                          : UseSite::at(cast<ThisEscapeFact>(OEF)->getLoc());
+            UseSite Use = RetEscape
+                              ? UseSite::fromExpr(*RetEscape->getReturnExpr())
+                          : isa<ThisEscapeFact>(OEF)
+                              ? UseSite::at(cast<ThisEscapeFact>(OEF)->getLoc())
+                              : UseSite::at(FD->getEndLoc());
             if (IssueExpr)
               SemaHelper->reportUseAfterInvalidation(
                   IssueExpr, Use, Warning.InvalidatedByExpr, ExprChain);
@@ -642,7 +869,14 @@ public:
           SemaHelper->reportDanglingGlobal(IssueExpr, GlobalEscape->getGlobal(),
                                            MovedExpr, ExpiryLoc, ExprChain,
                                            IsMain);
-        } else if (const auto *ThisEscape = dyn_cast<ThisEscapeFact>(OEF))
+        } else if (isa<ParamEscapeFact>(OEF))
+          // Safe C++: a borrow still held at the exit by an __unsafe class
+          // object the caller passed by reference.
+          SemaHelper->reportUseAfterScope(
+              IssueExpr, UseSite::at(FD->getEndLoc()), MovedExpr, ExpiryLoc,
+              getExprChain(
+                  LoanPropagation.buildOriginFlowChain(OEF, LID, Cfg)));
+        else if (const auto *ThisEscape = dyn_cast<ThisEscapeFact>(OEF))
           // A borrow is still held by the object (e.g. captured via
           // lifetime_capture_by_this) when the captured local goes out of
           // scope; reuse the use-after-scope diagnostic at the capturing
@@ -713,6 +947,10 @@ public:
                                   EscapingTarget EscapeTarget) {
     if (llvm::isa<const VarDecl *>(EscapeTarget))
       return;
+    // Safe C++: callers take an __unsafe class member's result to borrow
+    // every argument already, so the annotation would change nothing.
+    if (getSafeCXXTrustedClassOf(cast<FunctionDecl>(FD)))
+      return;
 
     for (auto [Decl, Scope] : getTargetDeclsForAttr(cast<FunctionDecl>(FD))) {
       const auto *ParmToAnnotate =
@@ -727,6 +965,40 @@ public:
     for (auto [Decl, Scope] : getTargetDeclsForAttr(MD)) {
       SemaHelper->suggestLifetimeboundToImplicitThis(
           Scope, cast<CXXMethodDecl>(Decl), EscapeExpr);
+    }
+  }
+
+  // Safe C++: a function whose result borrows by the fixed elision rule gets
+  // the contract its body actually has, so callers stop assuming sources it
+  // never returns from (f(map, key) returning map[key] borrows map, not key).
+  // Narrowing the elided set is always sound: other files, and callers checked
+  // before this body, assume the wider set. A source outside the elided set is
+  // sound only when every caller sees the inferred contract: the function is
+  // internal, first declared at its definition (so no caller came earlier),
+  // not recursive, and not a template instantiation.
+  void inferSafeCXXReturnContract() {
+    const auto *Fn = dyn_cast_or_null<FunctionDecl>(FD);
+    if (!AST.getLangOpts().SafeCXX || !Fn || ReturnedParams.empty())
+      return;
+    if (const auto *MD = dyn_cast<CXXMethodDecl>(Fn); MD && !MD->isStatic())
+      return;
+    if (!safeCXXElidedLifetimeBound(Fn) || isSafeCXXUnsafeDecl(Fn))
+      return;
+    bool Narrowing = llvm::all_of(ReturnedParams, [](const ParmVarDecl *P) {
+      return paramIsLifetimeBound(*P);
+    });
+    if (!Narrowing &&
+        (Fn->isExternallyVisible() || Fn->getPreviousDecl() ||
+         Fn->isReferenced() || Fn->isTemplateInstantiation() ||
+         Fn->getTemplatedKind() != FunctionDecl::TK_NonTemplate))
+      return;
+    const FunctionDecl *Target = getDeclWithMergedLifetimeBoundAttrs(Fn);
+    for (const ParmVarDecl *P : ReturnedParams) {
+      auto *TP = const_cast<ParmVarDecl *>(
+          Target->getParamDecl(P->getFunctionScopeIndex()));
+      if (!TP->hasAttr<LifetimeBoundAttr>())
+        TP->addAttr(LifetimeBoundAttr::CreateImplicit(AST, P->getLocation()));
+      AnnotationWarningsMap.erase(P);
     }
   }
 

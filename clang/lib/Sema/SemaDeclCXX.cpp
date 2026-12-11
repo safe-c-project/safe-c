@@ -415,6 +415,9 @@ Sema::ActOnParamDefaultArgument(Decl *param, SourceLocation EqualLoc,
     }
   }
 
+  if (getLangOpts().SafeCXX)
+    SafeCXXCheckDefaultArg(*this, DefaultArg);
+
   SetParamDefaultArgument(Param, DefaultArg, EqualLoc);
 }
 
@@ -15038,6 +15041,8 @@ void Sema::DefineImplicitDefaultConstructor(SourceLocation CurrentLocation,
   // The synthesized body applies the class's NSDMIs and never reaches the
   // normal IssueWarnings path, so run lifetime safety on it here.
   AnalysisWarnings.IssueWarningsForImplicitFunction(Constructor);
+  if (getLangOpts().SafeCXX)
+    SafeCXXCheckImplicitCtor(*this, Constructor, CurrentLocation);
 }
 
 void Sema::ActOnFinishDelayedMemberInitializers(Decl *D) {
@@ -15223,6 +15228,8 @@ void Sema::DefineInheritingConstructor(SourceLocation CurrentLocation,
   // The synthesized body applies the class's NSDMIs and never reaches the
   // normal IssueWarnings path, so run lifetime safety on it here.
   AnalysisWarnings.IssueWarningsForImplicitFunction(Constructor);
+  if (getLangOpts().SafeCXX)
+    SafeCXXCheckImplicitCtor(*this, Constructor, CurrentLocation);
 }
 
 CXXDestructorDecl *Sema::DeclareImplicitDestructor(CXXRecordDecl *ClassDecl) {
@@ -19599,6 +19606,9 @@ void Sema::SetDeclDefaulted(Decl *Dcl, SourceLocation DefaultLoc, Scope *S) {
     Diag(DefaultLoc, diag::err_default_special_members) << DefaultableKinds;
     return;
   }
+
+  if (getLangOpts().SafeCXX)
+    SafeCXXCheckDefaulted(*this, FD, DefaultLoc);
 
   // Reject if this can't possibly be a defaultable function.
   FunctionDecl::DefaultedFunctionKind DefKind = FD->getDefaultedFunctionKind();

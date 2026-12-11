@@ -1,3 +1,4 @@
+// expect: a thread given something it does not own
 #include <any>
 #include <functional>
 #include <string>

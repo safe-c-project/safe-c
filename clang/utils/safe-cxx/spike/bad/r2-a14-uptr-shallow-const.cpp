@@ -1,3 +1,4 @@
+// expect: reaching a non-const object through a const std::unique_ptr
 #include <memory>
 #include <vector>
 int f(const std::unique_ptr<std::vector<int>> &p, const int &x) {

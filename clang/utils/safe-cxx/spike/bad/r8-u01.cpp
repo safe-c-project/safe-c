@@ -1,3 +1,4 @@
+// expect: [[clang::lifetimebound]] on a parameter passed by value
 #include <algorithm>
 #include <cstdio>
 #include <map>

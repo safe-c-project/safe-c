@@ -48,6 +48,10 @@ The proofs assume, and the heap encodes, that:
   container);
 - library view and iterator access (`sp[i]`, `*it`, `++it`, `substr`) yields another element of the same
   container, never something deeper;
+- the `begin()` and `end()` a range-for calls on its range move or free nothing, so they are not a `modify`
+  of the range, when both are declared in a system header, are `__unsafe` (trusted like the library), or have
+  a body that only returns a member of `*this` or a standard accessor (`v.begin()`) called on one (a
+  copy-on-write `begin()` that detaches stays a `modify`); calls in the loop body are unaffected;
 - different bases never share storage.
 
 ## Theorems

@@ -1,3 +1,4 @@
+// expect: a field holding a raw pointer, reference or view
 #include <initializer_list>
 struct S {
   std::initializer_list<int> il;

@@ -4307,8 +4307,11 @@ static bool mergeFunctionDeclBoundsAttributes(FunctionDecl *New,
     BoundsSafetyPointerAttributes Attributes;
     if (auto *NewPTy = NewTy->getAs<PointerType>())
       Attributes = NewPTy->getPointerAttributes();
-    if (Attributes.isUnspecified())
-      if (auto *OldPTy = NewTy->getAs<PointerType>())
+    // An unannotated pointer takes the earlier declaration's kind, except a
+    // terminated one: mergeFunctionDeclTerminatedByAttribute merges that, and
+    // only into a pointer still unspecified.
+    if (Attributes.isUnspecified() && !OldTy->isValueTerminatedType())
+      if (auto *OldPTy = OldTy->getAs<PointerType>())
         Attributes = OldPTy->getPointerAttributes();
 
     QualType MergeTy = Self.Context.getPointerType(MergePointeeTy, Attributes);
@@ -4419,6 +4422,14 @@ static bool mergeFunctionDeclTerminatedByAttribute(FunctionDecl *New,
         << /*terminated_by_*/ 5 << 0;
     Self.Diag(OldLoc, diag::note_previous_declaration);
   };
+  // Safe C: a types file's declaration is the function's contract, and
+  // safec.h (a types file the driver includes first) comes before the libc
+  // header on glibc, whose declaration then gives its pointers the defaults,
+  // as does a program's own redeclaration ('char *getenv(const char *)'). A
+  // terminated pointer is only stricter than the plain one it replaces.
+  const bool OldIsSafeCContract =
+      Self.getLangOpts().SafeC &&
+      Self.getPreprocessor().isSafeCTypesFile(Old->getLocation());
 
   std::function<QualType(QualType, QualType, QualType, QualType)>
       mergeTerminatedByAttributes = [&](QualType NewTy, QualType OldTy,
@@ -4450,7 +4461,7 @@ static bool mergeFunctionDeclTerminatedByAttribute(FunctionDecl *New,
 
     if (!NewVTTy && OldVTTy) {
       // Take the old type attribute
-      if (NewTy->isUnspecifiedPointerType()) {
+      if (NewTy->isUnspecifiedPointerType() || OldIsSafeCContract) {
         Attributes = OldTy->getAs<PointerType>()->getPointerAttributes();
         QualType MergeTy = Ctx.getPointerType(MergePointeeTy, Attributes);
         return Ctx.getValueTerminatedType(MergeTy,
@@ -9310,7 +9321,9 @@ NamedDecl *Sema::ActOnVariableDeclarator(
     // Safe C: an asm label binds this declaration to any symbol, of any type,
     // bypassing the type the rest of the program sees.
     if (getLangOpts().SafeC && !SourceMgr.isInSystemHeader(E->getExprLoc()))
-      Diag(E->getExprLoc(), diag::warn_safe_c_escape) << "an asm label";
+      SafeCDiag(E->getExprLoc(), "escape-always")
+          << "an asm label"
+          << "remove it, and use the variable by its own name";
     // The parser guarantees this is a string.
     StringLiteral *SE = cast<StringLiteral>(E);
     StringRef Label = SE->getString();
@@ -11801,7 +11814,9 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
     // Safe C: an asm label binds this declaration to any symbol, of any type,
     // bypassing the type the rest of the program sees.
     if (getLangOpts().SafeC && !SourceMgr.isInSystemHeader(E->getExprLoc()))
-      Diag(E->getExprLoc(), diag::warn_safe_c_escape) << "an asm label";
+      SafeCDiag(E->getExprLoc(), "escape-always")
+          << "an asm label"
+          << "remove it, and use the name the function is declared with";
     // The parser guarantees this is a string.
     StringLiteral *SE = cast<StringLiteral>(E);
     NewFD->addAttr(
@@ -16245,6 +16260,11 @@ void Sema::ActOnUninitializedDecl(Decl *RealDecl) {
           !Var->isInvalidDecl())
         ExternalDeclarations.push_back(Var);
 
+      // An extern or in-class declaration names the same object its
+      // definition does, which may sit in a file Safe C++ never checks.
+      if (getLangOpts().SafeCXX && !Var->isTemplated() && !Var->isInvalidDecl())
+        SafeCXXCheckVar(*this, Var);
+
       return;
 
     case VarDecl::TentativeDefinition:
@@ -16752,6 +16772,9 @@ void Sema::CheckCompleteVariableDeclaration(VarDecl *var) {
       EvalProxy SProxy(*this);
       HasConstInit = var->checkForConstantInitialization(Notes, SProxy);
     }
+
+    if (getLangOpts().SafeCXX && !var->isTemplated() && !var->isInvalidDecl())
+      SafeCXXCheckStaticTable(*this, var);
 
     if (HasConstInit) {
       // FIXME: Consider replacing the initializer with a ConstantExpr.
@@ -18499,6 +18522,10 @@ Decl *Sema::ActOnStartOfFunctionDef(Scope *FnBodyScope, Decl *D,
     return D;
   }
 
+  if (getLangOpts().SafeC || getLangOpts().SafeCXX)
+    safeC().BodyErrorMarks[D] = {getDiagnostics().getNumErrors(),
+                                 NumSafeCSafetyErrors};
+
   FunctionDecl *FD = nullptr;
 
   if (FunctionTemplateDecl *FunTmpl = dyn_cast<FunctionTemplateDecl>(D))
@@ -19387,7 +19414,24 @@ Decl *Sema::ActOnFinishFunctionBody(Decl *dcl, Stmt *Body, bool IsInstantiation,
           getDiagnostics().getSuppressAllDiagnostics()) {
         DiscardCleanupsInEvaluationContext();
       }
-      if (!hasUncompilableErrorOccurred() && !isa<FunctionTemplateDecl>(dcl)) {
+      // Safe C: one error in a file must not hide the flow checks' errors in
+      // every other function (it hid 2,400 in one port), so a body with no
+      // error of its own is still checked.
+      bool FlowChecked = false;
+      if (getLangOpts().SafeC || getLangOpts().SafeCXX) {
+        SafeCState &St = safeC();
+        auto Mark = St.BodyErrorMarks.find(dcl);
+        if (Mark == St.BodyErrorMarks.end() ||
+            getDiagnostics().getNumErrors() - Mark->second.first !=
+                NumSafeCSafetyErrors - Mark->second.second)
+          St.BodiesNotFlowChecked.insert(FD ? FD : dcl);
+        if (Mark != St.BodyErrorMarks.end())
+          St.BodyErrorMarks.erase(Mark);
+        FlowChecked = hasUncompilableErrorOccurred() &&
+                      St.flowChecked(*this, FD ? FD : dcl);
+      }
+      if ((!hasUncompilableErrorOccurred() || FlowChecked) &&
+          !isa<FunctionTemplateDecl>(dcl)) {
         // Since the body is valid, issue any analysis-based warnings that are
         // enabled.
         ActivePolicy = &WP;
@@ -23587,7 +23631,9 @@ void Sema::ActOnPragmaWeakID(IdentifierInfo* Name,
                              SourceLocation PragmaLoc,
                              SourceLocation NameLoc) {
   if (getLangOpts().SafeC && !SourceMgr.isInSystemHeader(PragmaLoc))
-    Diag(PragmaLoc, diag::warn_safe_c_escape) << "'#pragma weak'";
+    SafeCDiag(PragmaLoc, "escape-always")
+        << "'#pragma weak'"
+        << "remove it, and call the function by its own name";
   NamedDecl *PrevDecl =
       LookupSingleName(TUScope, Name, NameLoc, LookupOrdinaryName);
 
@@ -23606,7 +23652,9 @@ void Sema::ActOnPragmaWeakAlias(IdentifierInfo* Name,
                                 SourceLocation NameLoc,
                                 SourceLocation AliasNameLoc) {
   if (getLangOpts().SafeC && !SourceMgr.isInSystemHeader(PragmaLoc))
-    Diag(PragmaLoc, diag::warn_safe_c_escape) << "'#pragma weak'";
+    SafeCDiag(PragmaLoc, "escape-always")
+        << "'#pragma weak'"
+        << "remove it, and call the function by its own name";
   Decl *PrevDecl = LookupSingleName(TUScope, AliasName, AliasNameLoc,
                                     LookupOrdinaryName);
   WeakInfo W = WeakInfo(Name, NameLoc);

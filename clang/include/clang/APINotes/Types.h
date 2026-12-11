@@ -51,6 +51,20 @@ enum class RetainCountConventionKind {
 /// The payload for an enum_extensibility attribute. This is a tri-state rather
 /// than just a boolean because the presence of the attribute indicates
 /// auditing.
+/// Safe C++: what a library class is, for the borrow checker.
+enum class SafeCXXKind : uint8_t {
+  Owner, ///< owns what it holds, as [[gsl::Owner]] (a container)
+  View,  ///< borrows what it refers to, as [[gsl::Pointer]] (a view)
+};
+
+/// Safe C++ thread rules for a type (see SafeCXXThreadAttr).
+enum class SafeCXXThreadKind : uint8_t {
+  NotSend,     ///< may not move to another thread (std::function, std::any)
+  SharedOwner, ///< shares its object: Send only if that object is Sync
+  Send,        ///< may move to another thread
+  Sync,        ///< may be reached from several threads at once (and moved)
+};
+
 enum class EnumExtensibilityKind {
   None,
   Open,
@@ -873,6 +887,15 @@ public:
   std::optional<std::string> SwiftDestroyOp;
   std::optional<std::string> SwiftDefaultOwnership;
 
+  /// Safe C++: what a thread may do with an object of this type, where
+  /// computing it from the fields would be wrong (a std::function erases what
+  /// it holds; a shared_ptr shares its object).
+  std::optional<SafeCXXThreadKind> SafeCXXThread;
+
+  /// Safe C++: an owner or view class, as [[gsl::Owner]] or [[gsl::Pointer]]
+  /// written on it; with them its methods may be called from checked code.
+  std::optional<SafeCXXKind> SafeCXXKindInfo;
+
   std::optional<EnumExtensibilityKind> EnumExtensibility;
 
   TagInfo()
@@ -922,6 +945,10 @@ public:
       SwiftDestroyOp = RHS.SwiftDestroyOp;
     if (!SwiftDefaultOwnership)
       SwiftDefaultOwnership = RHS.SwiftDefaultOwnership;
+    if (!SafeCXXThread)
+      SafeCXXThread = RHS.SafeCXXThread;
+    if (!SafeCXXKindInfo)
+      SafeCXXKindInfo = RHS.SafeCXXKindInfo;
 
     if (!HasFlagEnum)
       setFlagEnum(RHS.isFlagEnum());
@@ -950,6 +977,8 @@ inline bool operator==(const TagInfo &LHS, const TagInfo &RHS) {
          LHS.SwiftReleaseOp == RHS.SwiftReleaseOp &&
          LHS.SwiftDestroyOp == RHS.SwiftDestroyOp &&
          LHS.SwiftDefaultOwnership == RHS.SwiftDefaultOwnership &&
+         LHS.SafeCXXThread == RHS.SafeCXXThread &&
+         LHS.SafeCXXKindInfo == RHS.SafeCXXKindInfo &&
          LHS.isFlagEnum() == RHS.isFlagEnum() &&
          LHS.isSwiftCopyable() == RHS.isSwiftCopyable() &&
          LHS.isSwiftEscapable() == RHS.isSwiftEscapable() &&

@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 930 989" width="930" height="989" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <rect width="930" height="989" fill="#ffffff"/>
+  <text x="40" y="56" font-size="26" font-weight="700" fill="#1f2328">Safe C++ compilation flow</text>
+  <text x="40" y="80" font-size="13" fill="#59636e">github.com/safe-c-project/safe-c</text>
+  <text x="40" y="557" font-size="14" font-weight="600" fill="#1f2328">Optional</text><text x="110" y="557" font-size="14" fill="#59636e">check-only mode (<tspan font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">-fsyntax-only</tspan>) stops after step 4 and your own compiler builds the code</text>
+  <path d="M40 615 V605 H236 V615" stroke="#afb8c1" stroke-width="1.5" fill="none"/><text x="138" y="595" font-size="12" font-weight="600" letter-spacing="1.2" text-anchor="middle" fill="#818b98">COMPILE TIME</text>
+  <path d="M258 615 V605 H454 V615" stroke="#afb8c1" stroke-width="1.5" fill="none"/><text x="356" y="595" font-size="12" font-weight="600" letter-spacing="1.2" text-anchor="middle" fill="#818b98">LINK TIME</text>
+  <path d="M476 615 V605 H672 V615" stroke="#afb8c1" stroke-width="1.5" fill="none"/><text x="574" y="595" font-size="12" font-weight="600" letter-spacing="1.2" text-anchor="middle" fill="#818b98">RUN TIME</text>
+  <path d="M258 112 V102 H890 V112" stroke="#2da44e" stroke-width="1.5" fill="none"/><text x="574" y="90" font-size="14" font-weight="600" text-anchor="middle" fill="#1a7f37">the new compile-time safety guarantees occur here</text>
+  <rect x="40" y="136" width="196" height="367" rx="14" fill="#f6f8fa"/>
+  <circle cx="70" cy="170" r="14" fill="#00599C"/><text x="70" y="175" font-size="14" font-weight="700" text-anchor="middle" fill="#ffffff">1</text>
+  <text x="58" y="224" font-size="19" font-weight="700" fill="#1f2328">Parse</text>
+  <text x="58" y="252" font-size="14" fill="#59636e">plain C++</text>
+  <line x1="58" y1="353" x2="218" y2="353" stroke="#d8dee4"/>
+  <text x="58" y="378" font-size="10.5" font-weight="700" letter-spacing="1" fill="#0969da">UPSTREAM</text>
+  <text x="58" y="395" font-size="13" fill="#1f2328">Clang front end</text>
+  <path d="M242 218 l9 6 l-9 6 z" fill="#afb8c1"/>
+  <rect x="258" y="136" width="196" height="367" rx="14" fill="#f0f8f2"/>
+  <circle cx="288" cy="170" r="14" fill="#00599C"/><text x="288" y="175" font-size="14" font-weight="700" text-anchor="middle" fill="#ffffff">2</text>
+  <text x="276" y="224" font-size="19" font-weight="700" fill="#1f2328">Subset check</text>
+  <text x="276" y="252" font-size="14" fill="#59636e">only a verifiably safe</text>
+  <text x="276" y="271" font-size="14" fill="#59636e">subset of C++ is allowed</text>
+  <line x1="276" y1="353" x2="436" y2="353" stroke="#d8dee4"/>
+  <text x="276" y="378" font-size="10.5" font-weight="700" letter-spacing="1" fill="#1a7f37">NEW</text>
+  <text x="276" y="395" font-size="13" fill="#1f2328">subset rules</text>
+  <text x="276" y="414" font-size="13" fill="#1f2328">std allowlist</text>
+  <path d="M460 218 l9 6 l-9 6 z" fill="#afb8c1"/>
+  <rect x="476" y="136" width="196" height="367" rx="14" fill="#f0f8f2"/>
+  <circle cx="506" cy="170" r="14" fill="#00599C"/><text x="506" y="175" font-size="14" font-weight="700" text-anchor="middle" fill="#ffffff">3</text>
+  <text x="494" y="224" font-size="19" font-weight="700" fill="#1f2328">Borrow check</text>
+  <text x="494" y="252" font-size="14" fill="#59636e">use after free and</text>
+  <text x="494" y="271" font-size="14" fill="#59636e">dangling references</text>
+  <text x="494" y="290" font-size="14" fill="#59636e">caught by a borrow</text>
+  <text x="494" y="309" font-size="14" fill="#59636e">checker</text>
+  <line x1="494" y1="353" x2="654" y2="353" stroke="#d8dee4"/>
+  <text x="494" y="378" font-size="10.5" font-weight="700" letter-spacing="1" fill="#0969da">UPSTREAM</text>
+  <text x="494" y="395" font-size="13" fill="#1f2328">lifetime analysis (Google)</text>
+  <text x="494" y="432" font-size="10.5" font-weight="700" letter-spacing="1" fill="#1a7f37">NEW</text>
+  <text x="494" y="449" font-size="13" fill="#1f2328">strict mode, more rules</text>
+  <text x="494" y="468" font-size="13" fill="#1f2328">std library semantics</text>
+  <path d="M678 218 l9 6 l-9 6 z" fill="#afb8c1"/>
+  <rect x="694" y="136" width="196" height="367" rx="14" fill="#f0f8f2"/>
+  <circle cx="724" cy="170" r="14" fill="#00599C"/><text x="724" y="175" font-size="14" font-weight="700" text-anchor="middle" fill="#ffffff">4</text>
+  <text x="712" y="224" font-size="19" font-weight="700" fill="#1f2328">Flow checks</text>
+  <text x="712" y="252" font-size="14" fill="#59636e">no use after std::move,</text>
+  <text x="712" y="271" font-size="14" fill="#59636e">no null dereference, no</text>
+  <text x="712" y="290" font-size="14" fill="#59636e">read before a write, no</text>
+  <text x="712" y="309" font-size="14" fill="#59636e">unsafe sharing between</text>
+  <text x="712" y="328" font-size="14" fill="#59636e">threads</text>
+  <line x1="712" y1="353" x2="872" y2="353" stroke="#d8dee4"/>
+  <text x="712" y="378" font-size="10.5" font-weight="700" letter-spacing="1" fill="#1a7f37">NEW</text>
+  <text x="712" y="395" font-size="13" fill="#1f2328">dataflow rules</text>
+  <rect x="40.75" y="639.75" width="194.5" height="308.5" rx="14" fill="#ffffff" stroke="#afb8c1" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <circle cx="70" cy="673" r="14" fill="#00599C"/><text x="70" y="678" font-size="14" font-weight="700" text-anchor="middle" fill="#ffffff">5</text>
+  <text x="58" y="727" font-size="19" font-weight="700" fill="#1f2328">Hardened build</text>
+  <text x="58" y="755" font-size="14" fill="#59636e">bounds checks and UB</text>
+  <text x="58" y="774" font-size="14" fill="#59636e">traps compiled in</text>
+  <line x1="58" y1="799" x2="218" y2="799" stroke="#d8dee4"/>
+  <text x="58" y="824" font-size="10.5" font-weight="700" letter-spacing="1" fill="#0969da">UPSTREAM</text>
+  <text x="58" y="841" font-size="13" fill="#1f2328">libc++ hardening</text>
+  <text x="58" y="860" font-size="13" fill="#1f2328">UBSan</text>
+  <text x="58" y="897" font-size="10.5" font-weight="700" letter-spacing="1" fill="#1a7f37">NEW</text>
+  <text x="58" y="914" font-size="13" fill="#1f2328">cannot be turned off</text>
+  <path d="M242 721 l9 6 l-9 6 z" fill="#afb8c1"/>
+  <rect x="258.75" y="639.75" width="194.5" height="308.5" rx="14" fill="#ffffff" stroke="#afb8c1" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <circle cx="288" cy="673" r="14" fill="#00599C"/><text x="288" y="678" font-size="14" font-weight="700" text-anchor="middle" fill="#ffffff">6</text>
+  <text x="276" y="727" font-size="19" font-weight="700" fill="#1f2328">Link check</text>
+  <text x="276" y="755" font-size="14" fill="#59636e">files agree on lifetime</text>
+  <text x="276" y="774" font-size="14" fill="#59636e">contracts</text>
+  <line x1="276" y1="799" x2="436" y2="799" stroke="#d8dee4"/>
+  <text x="276" y="824" font-size="10.5" font-weight="700" letter-spacing="1" fill="#1a7f37">NEW</text>
+  <text x="276" y="841" font-size="13" fill="#1f2328">link markers</text>
+  <path d="M460 721 l9 6 l-9 6 z" fill="#afb8c1"/>
+  <rect x="476.75" y="639.75" width="194.5" height="308.5" rx="14" fill="#ffffff" stroke="#afb8c1" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <circle cx="506" cy="673" r="14" fill="#00599C"/><text x="506" y="678" font-size="14" font-weight="700" text-anchor="middle" fill="#ffffff">7</text>
+  <text x="494" y="727" font-size="19" font-weight="700" fill="#1f2328">Run</text>
+  <text x="494" y="755" font-size="14" fill="#59636e">a failed check stops the</text>
+  <text x="494" y="774" font-size="14" fill="#59636e">program at once</text>
+  <line x1="494" y1="799" x2="654" y2="799" stroke="#d8dee4"/>
+  <text x="494" y="824" font-size="10.5" font-weight="700" letter-spacing="1" fill="#0969da">UPSTREAM</text>
+  <text x="494" y="841" font-size="13" fill="#1f2328">trap, no recovery</text>
+</svg>

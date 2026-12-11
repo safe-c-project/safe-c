@@ -1,3 +1,4 @@
+// expect: std::reference_wrapper
 #include <functional>
 #include <vector>
 int f(std::reference_wrapper<std::vector<int>> w, const int &x) {

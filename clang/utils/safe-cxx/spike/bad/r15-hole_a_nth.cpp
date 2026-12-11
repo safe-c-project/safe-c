@@ -1,3 +1,4 @@
+// expect: a callable of two or more writable reference parameters handed to a library function
 // nth_element compares the nth element with itself; the comparator takes two
 // mutable references, so a and b alias and r dangles after a.clear().
 #include <algorithm>

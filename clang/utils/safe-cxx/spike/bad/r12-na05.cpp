@@ -1,3 +1,4 @@
+// expect: a field without a default value ('b')
 #include <memory>
 #include <optional>
 #include <string>

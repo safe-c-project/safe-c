@@ -23,5 +23,7 @@ int write_hi(void) {
 
 struct mine;
 int write_mine(struct mine *m) {
-  return fwrite(m, 1, 8, stdout) == 8; // expected-error {{a pointer conversion between different types has no ownership rule}}
+  // Off Apple fwrite's buffer has a size (safec-libc.apinotes): an incomplete
+  // struct has none to check it against, so Sema refuses the call first.
+  return fwrite(m, 1, 8, stdout) == 8; // expected-error {{with pointee of size 0}}
 }

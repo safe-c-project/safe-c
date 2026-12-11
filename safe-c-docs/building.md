@@ -1,20 +1,36 @@
-# Building Safe C
+# Building Safe C and Safe C++
 
 [Back to the README](../README.md)
+
+## Install
+
+`brew install safe-c-project/tap/safe-c` (macOS arm64, Linux x86_64 and arm64), and `brew upgrade safe-c` for each new
+release. Without Homebrew, unpack a [release package](https://github.com/safe-c-project/safe-c/releases), or run
+[install.sh](../clang/utils/safe-c/install.sh) (again to upgrade). Either gives two commands:
+
+| Command | Language | What it runs |
+|---|---|---|
+| `safecc file.c` | Safe C | `clang -fsafe-c` with the safe-c-std headers and, on macOS, the SDK |
+| `safec++ file.cpp` | Safe C++ | `clang++ -fsafe-cxx -std=c++20` with, on macOS, the SDK and its libc++ |
+
+Checking (`-fsyntax-only`) works on both platforms. Building Safe C++ needs libc++ (the macOS default; on Linux
+pass `-stdlib=libc++`), since its bounds checks are libc++'s.
 
 ## How it is built
 
 - **Base:** Apple's [swiftlang/llvm-project](https://github.com/swiftlang/llvm-project)
   `next` branch, which is LLVM `main` plus Apple's patches, including `-fbounds-safety`.
-- **Null safety:** the [nullability-safety](https://github.com/cs01/llvm-project/tree/nullability-safety)
-  fork, applied on top. Its own docs are in [NULLSAFE.md](../NULLSAFE.md).
+- **Null safety:** the nullability-safety analysis, applied on top. Its own docs are in [NULLSAFE.md](../NULLSAFE.md).
 - **Safe C:** the `-fsafe-c` flag and the rules above.
+- **Safe C++:** the `-fsafe-cxx` flag: an allowlist, Clang's lifetime analysis in a strict mode, and hardened libc++
+  ([Safe C++](safe-cxx.md)).
 
 ```sh
 cmake -G Ninja -S llvm -B build -DCMAKE_BUILD_TYPE=Release -DLLVM_ENABLE_ASSERTIONS=ON \
   -DLLVM_ENABLE_PROJECTS=clang -DCLANG_ENABLE_CIR=ON -DLLVM_TARGETS_TO_BUILD=AArch64
 ninja -C build clang
 build/bin/clang -fsafe-c -isysroot $(xcrun --show-sdk-path) example.c
+build/bin/clang++ -fsafe-cxx -std=c++20 -isysroot $(xcrun --show-sdk-path) example.cpp
 ```
 
 ## What `-fsafe-c` turns on
@@ -27,8 +43,25 @@ One flag; no other flags are needed:
 - Clang's thread-safety analysis (`-Wthread-safety`), for `_Guarded_by`,
   `_Requires`, `_Acquires` and `_Releases`.
 - `_FORTIFY_SOURCE` off: its checks are replaced by the bounds checks.
+- Control-flow integrity on Linux: signed return addresses and branch targets on aarch64
+  (`-mbranch-protection=standard`), CET on x86-64 (`-fcf-protection=full`). Checked code cannot write a code
+  pointer; this limits what a bug in unchecked code can do with one. An explicit `-mbranch-protection=` or
+  `-fcf-protection=` wins. Clang's full `-fsanitize=cfi` (needs `-flto`) is recommended on top.
 - Every memory-safety finding is an error, not a warning, and `-w` or
   `-Wno-...` cannot turn it off. Code inside `__unsafe { }` is exempt.
+
+## What `-fsafe-cxx` turns on
+
+- The Safe C++ allowlist and borrow rules, and Clang's lifetime analysis as errors.
+- Traps on integer divide by zero, signed overflow, bad shifts, null, VLA bounds, bad `enum` and `bool` values;
+  `-fwrapv` is passed too, but the signed overflow check runs first, so signed overflow stops the program
+  rather than wrapping (unsigned arithmetic wraps, as in standard C++).
+- Locals start zeroed, and stack-clash protection.
+- Bounds checks come from libc++'s hardening.
+- Control-flow integrity on Linux: signed return addresses and branch targets on aarch64
+  (`-mbranch-protection=standard`), CET on x86-64 (`-fcf-protection=full`). Checked code cannot write a code
+  pointer; this limits what a bug in unchecked code can do with one. An explicit `-mbranch-protection=` or
+  `-fcf-protection=` wins. Clang's full `-fsanitize=cfi` (needs `-flto`) is recommended on top.
 
 ## Prior work
 

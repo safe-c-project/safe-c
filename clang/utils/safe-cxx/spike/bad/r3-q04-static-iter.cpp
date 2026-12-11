@@ -1,3 +1,4 @@
+// expect: a static that holds a pointer or reference to something other than a static const table, a string literal or null
 #include <vector>
 int first(const std::vector<int> &v) {
   static const std::vector<int>::const_iterator it = v.begin();

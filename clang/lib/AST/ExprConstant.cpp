@@ -18795,10 +18795,14 @@ bool IntExprEvaluator::VisitBuiltinCallExpr(const CallExpr *E,
                      BuiltinOp == Builtin::BI__builtin_memcmp ||
                      BuiltinOp == Builtin::BI__builtin_bcmp;
 
-    assert(IsRawByte ||
-           (Info.Ctx.hasSameUnqualifiedType(
-                CharTy1, E->getArg(0)->getType()->getPointeeType()) &&
-            Info.Ctx.hasSameUnqualifiedType(CharTy1, CharTy2)));
+    // An argument whose conversion was refused (-fbounds-safety rejects
+    // passing 'unsigned char *' as a '__null_terminated' 'const char *') keeps
+    // its own type, so the types can differ here after an error: do not fold.
+    if (!IsRawByte &&
+        (!Info.Ctx.hasSameUnqualifiedType(
+             CharTy1, E->getArg(0)->getType()->getPointeeType()) ||
+         !Info.Ctx.hasSameUnqualifiedType(CharTy1, CharTy2)))
+      return false;
 
     // For memcmp, allow comparing any arrays of '[[un]signed] char' or
     // 'char8_t', but no other types.

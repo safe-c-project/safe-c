@@ -2519,6 +2519,16 @@ private:
                                        SourceLocation ScopeLoc,
                                        ParsedAttr::Form Form);
 
+  /// Parses `[[clang::lifetimes(a = x, return = y)]]`: each binding is two
+  /// identifier arguments; `return` and `this` are spelled as identifiers.
+  void ParseLifetimeContractAttribute(IdentifierInfo &AttrName,
+                                      SourceLocation AttrNameLoc,
+                                      ParsedAttributes &Attrs,
+                                      SourceLocation *EndLoc,
+                                      IdentifierInfo *ScopeName,
+                                      SourceLocation ScopeLoc,
+                                      ParsedAttr::Form Form);
+
   void ParseSwiftNewTypeAttribute(IdentifierInfo &AttrName,
                                   SourceLocation AttrNameLoc,
                                   ParsedAttributes &Attrs,

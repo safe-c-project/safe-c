@@ -7,7 +7,8 @@ import { join } from "path";
 import { tmpdir } from "os";
 const root = join(import.meta.dir, "../../..");
 const cc = process.env.SAFEC || join(root, "build.noindex/bin/clang");
-const sdk = Bun.spawnSync(["xcrun", "--show-sdk-path"]).stdout.toString().trim();
+const sdk = process.platform === "darwin" ? Bun.spawnSync(["xcrun", "--show-sdk-path"]).stdout.toString().trim() : "";
+const sys = sdk ? ["-isysroot", sdk] : [];
 const dir = mkdtempSync(join(tmpdir(), "docs-"));
 const norm = (s: string) => s.replace(/\s+/g, " ").trim();
 const bare = (e: string) => norm(e).replace(/ on line \d+/g, "");
@@ -15,7 +16,7 @@ let bad = 0, n = 0;
 const compile = (name: string, src: string, extra: string[] = []) => {
   const f = join(dir, name);
   writeFileSync(f, src);
-  const r = Bun.spawnSync([cc, "-fsafe-c", "-isysroot", sdk, "-I", join(root, "safe-c-std"), "-fsyntax-only", f, ...extra]);
+  const r = Bun.spawnSync([cc, "-fsafe-c", ...sys, "-I", join(root, "safe-c-std"), "-fsyntax-only", f, ...extra]);
   return (r.stderr.toString().match(/error: .*/g) ?? []).map((e) => e.slice(7));
 };
 const report = (what: string, ok: boolean, detail: string) => {
@@ -66,7 +67,7 @@ const overview = readFileSync(join(root, "safe-c-docs/overview.md"), "utf8");
   const once = src.split(line).length === 2;
   const f = join(dir, "edit.c");
   writeFileSync(f, src.replace(line, planted));
-  const r = Bun.spawnSync([cc, "-fsafe-c", "-isysroot", sdk, "-I", join(root, "safe-c-std/programs"), "-fsyntax-only", "edit.c"], { cwd: dir });
+  const r = Bun.spawnSync([cc, "-fsafe-c", ...sys, "-I", join(root, "safe-c-std/programs"), "-fsyntax-only", "edit.c"], { cwd: dir });
   const diag = (t: string) => [...t.matchAll(/^\S*edit\.c:\d+:\d+: (?:error|note): .*$/gm)].map((m) => m[0].replace(/^\S*edit\.c/, "edit.c"));
   const got = diag(r.stderr.toString()), want = diag(shown);
   report("overview: the editor bug", once && want.length > 0 && JSON.stringify(got) === JSON.stringify(want),
@@ -80,7 +81,7 @@ const prog = rb.find((b) => b.includes("int main"))!;
   const f = join(dir, "readme.c");
   writeFileSync(f, prog);
   writeFileSync(join(dir, "people.json"), '[{"name":"Ada"},{"name":"Linus"}]');
-  const b = Bun.spawnSync([cc, "-fsafe-c", "-isysroot", sdk, "-I", join(root, "safe-c-std"), f, "-o", join(dir, "readme")]);
+  const b = Bun.spawnSync([cc, "-fsafe-c", ...sys, "-I", join(root, "safe-c-std"), f, "-o", join(dir, "readme")]);
   const run = b.exitCode === 0 ? Bun.spawnSync([join(dir, "readme")], { cwd: dir }) : null;
   report("overview: the program", !!run && run.stdout.toString() === "Ada\nLinus\n", b.stderr.toString().slice(0, 200) || run?.stdout.toString() || "");
 }
@@ -105,14 +106,14 @@ for (const name of ["use_after_free", "leak", "double_free", "struct_leaks"]) {
     while (j < lines.length && /^\s*\/\/ (?!error:)/.test(lines[j])) text += " " + lines[j++].replace(/^\s*\/\/ /, "");
     want.push({ under: i, text: norm(text) });
   });
-  const r = Bun.spawnSync([cc, "-fsafe-c", "-isysroot", sdk, "-fsyntax-only", f]);
+  const r = Bun.spawnSync([cc, "-fsafe-c", ...sys, "-fsyntax-only", f]);
   const got = [...r.stderr.toString().matchAll(/^[^\n]*?:(\d+):\d+: error: (.*)$/gm)];
   const ok = got.length === want.length && got.every((g, k) => norm(g[2]) === want[k].text && +g[1] === want[k].under);
   report(`try/${name}.c`, ok, `wanted ${JSON.stringify(want)}, got ${JSON.stringify(got.map((g) => g[1] + ": " + g[2]))}`);
 }
 {
   const exe = join(dir, "overflow");
-  const b = Bun.spawnSync([cc, "-fsafe-c", "-isysroot", sdk, join(root, "try/overflow.c"), "-o", exe]);
+  const b = Bun.spawnSync([cc, "-fsafe-c", ...sys, join(root, "try/overflow.c"), "-o", exe]);
   const run = b.exitCode === 0 ? Bun.spawnSync([exe]) : null;
   report("try/overflow.c", run?.signalCode === "SIGTRAP", b.stderr.toString().slice(0, 200) || String(run?.exitCode));
 }

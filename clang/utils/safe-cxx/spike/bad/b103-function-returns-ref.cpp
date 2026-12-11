@@ -1,3 +1,4 @@
+// expect: std::function returning a reference, pointer or view
 #include <any>
 #include <functional>
 #include <string>

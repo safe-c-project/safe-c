@@ -12,6 +12,7 @@ bindir=${SAFEC_BIN:-$HOME/.local/bin}
 case "$(uname -s)-$(uname -m)" in
   Darwin-arm64) plat=macos-arm64 ;;
   Linux-x86_64) plat=linux-x86_64 ;;
+  Linux-aarch64 | Linux-arm64) plat=linux-arm64 ;;
   *) echo "safe-c: no prebuilt compiler for $(uname -s) $(uname -m); build it: safe-c-docs/building.md" >&2; exit 1 ;;
 esac
 
@@ -42,9 +43,11 @@ mkdir -p "$(dirname "$home")"
 mv "$tmp/safe-c-$plat" "$home"
 mkdir -p "$bindir"
 ln -sf "$home/bin/safecc" "$bindir/safecc"
+# Packages before 0.4 have no safec++.
+[ -e "$home/bin/safec++" ] && ln -sf "$home/bin/safec++" "$bindir/safec++"
 
 echo "safe-c: installed $("$home/bin/clang" --version | head -1)"
 case ":$PATH:" in
-  *":$bindir:"*) echo "safe-c: try it: safecc hello.c" ;;
+  *":$bindir:"*) echo "safe-c: try it: safecc hello.c, or safec++ hello.cpp" ;;
   *) echo "safe-c: add $bindir to PATH, then: safecc hello.c" ;;
 esac

@@ -21,6 +21,8 @@ def main(argv):
                 resource.setrlimit(resource.RLIMIT_STACK, limit)
             elif limit_str == "RLIMIT_FSIZE":
                 resource.setrlimit(resource.RLIMIT_FSIZE, limit)
+            elif limit_str == "RLIMIT_CPU":
+                resource.setrlimit(resource.RLIMIT_CPU, limit)
     process_output = subprocess.run(command_args)
     sys.exit(process_output.returncode)
 

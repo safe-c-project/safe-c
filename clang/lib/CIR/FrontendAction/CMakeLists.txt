@@ -10,6 +10,7 @@ add_clang_library(clangCIRFrontendAction
   CIRGenAction.cpp
   CIRDiagnosticHandler.cpp
   SafeCOwnership.cpp
+  SafeCInferBounds.cpp
 
   DEPENDS
   mlir-headers

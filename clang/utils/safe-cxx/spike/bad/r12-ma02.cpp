@@ -1,3 +1,4 @@
+// expect: raw pointer passed to unchecked library function 'write'; only a string literal 
 #include <cstdio>
 #include <iostream>
 #include <sstream>

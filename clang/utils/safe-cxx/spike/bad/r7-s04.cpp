@@ -1,3 +1,4 @@
+// expect: changing what a view class borrows
 #include <cstdio>
 #include <memory>
 #include <span>
