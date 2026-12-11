@@ -135,7 +135,7 @@ The core borrow rules are proven in Lean ([safe-c-lean/SafeCxx](safe-c-lean/Safe
 Built on:
 
 - Clang's lifetime analysis from Google ([RFC](https://discourse.llvm.org/t/rfc-intra-procedural-lifetime-analysis-in-clang/86291), [docs](https://clang.llvm.org/docs/LifetimeSafety.html))
-- [`[[clang::lifetimebound]]`](https://clang.llvm.org/docs/AttributeReference.html#lifetimebound) and `gsl::Owner`/`gsl::Pointer`
+- [`[[clang::lifetimebound]]`](https://clang.llvm.org/docs/AttributeReference.html#lifetimebound), [`[[gsl::Owner]]`](https://clang.llvm.org/docs/AttributeReference.html#owner) and [`[[gsl::Pointer]]`](https://clang.llvm.org/docs/AttributeReference.html#pointer)
 - [`[[clang::lifetime_capture_by]]`](https://clang.llvm.org/docs/AttributeReference.html#lifetime-capture-by-lifetime-capture-by-this-lifetime-capture-by-global-lifetime-capture-by-unknown) ([RFC](https://discourse.llvm.org/t/rfc-introduce-clang-lifetime-capture-by-x/81371))
 - [`noescape`](https://clang.llvm.org/docs/AttributeReference.html#noescape), [`ownership_takes`, `ownership_holds`, `ownership_returns`](https://clang.llvm.org/docs/AttributeReference.html#ownership-holds-ownership-returns-ownership-takes-clang-static-analyzer) and [`unsafe_buffer_usage`](https://clang.llvm.org/docs/AttributeReference.html#unsafe-buffer-usage) (a function marked with it is refused)
 - lifetime parameters spelled as in the [lifetime annotations RFC](https://discourse.llvm.org/t/rfc-lifetime-annotations-for-c/61377)
@@ -434,6 +434,166 @@ The cost is that a template that forwards its own `first, last` to `std::sort` i
 Pass the range instead. Examples with compiler output: [different containers](https://github.com/safe-c-project/p3390-vs-fsafe-cxx/tree/main/profiles-claims/01-sort-mixed-containers),
 [reversed](https://github.com/safe-c-project/p3390-vs-fsafe-cxx/tree/main/profiles-claims/02-sort-reversed), [dangling](https://github.com/safe-c-project/p3390-vs-fsafe-cxx/tree/main/profiles-claims/03-sort-dangling), [templates](https://github.com/safe-c-project/p3390-vs-fsafe-cxx/tree/main/profiles-claims/04-template-checked-from-body).
 
+### How does Safe C/C++ enforce exclusivity and catch aliasing bugs?
+Aliasing is when the same memory can be reached two ways. After `int &r = v[0];`, `r` and `v[0]` refer to the same `int`.
+That alone is fine. Writing `v[0] = 7` changes what `r` reads, and `r` still points at a live `int`.
+
+It becomes a memory bug when one of them frees, moves or destroys the memory the other points into. `v.push_back(3)` may
+move `v`'s elements to a bigger buffer and free the old one, so `r` now points at freed memory and `r = 5` corrupts
+the heap. The same happens with `v.clear()`, `p.reset()` on a `unique_ptr`, or `opt = std::nullopt`.
+
+Exclusivity is Rust's answer: while a mutable reference exists, nothing else may use that memory. That stops the bug,
+but it also refuses code that can't free anything, like writing `v[1]` while holding `r`:
+
+```rust
+let mut v = vec![1, 2];
+let r = &mut v[0];
+v[1] = 7;
+*r = 5;
+// error[E0499]: cannot borrow `v` as mutable more than once at a time
+```
+
+Safe C++ uses a narrower rule: a borrow ends at any operation that may free, move or destroy what it points into. Using
+it after that is an error. Everything else is allowed.
+
+```cpp
+std::vector<int> v = {1, 2};
+int &r = v[0];
+v[1] = 7;         // ok: changes v while r borrows it, but can't move the buffer (Rust refuses this)
+v.push_back(3);   // may free the buffer r points into
+r = 5;
+// error: 'r' points into 'v', which a later call may move or free before 'r' is used
+```
+
+A function call needs one more rule, because the compiler checks each function on its own and can't see what the
+callee does. So an argument can't overlap another argument passed by mutable reference. In this example from an
+[r/cpp thread](https://www.reddit.com/r/cpp/comments/1x0quoq/comment/pf56ws1/?context=3), `f` could grow `vec` and
+leave `x` dangling:
+
+```cpp
+void f(int &x, std::vector<int> &vec);
+f(vec[0], vec);
+// error: an argument that overlaps a mutable reference argument is not allowed in Safe C++;
+//        pass the object once, or copy what the call needs first
+```
+
+This is the same rule Rust uses at calls, so it isn't stricter. Here's each case in Safe C++ and Rust:
+
+| Code | Safe C++ | Rust |
+|---|---|---|
+| `g(x, x)`: two mutable references to one `int` | error | error |
+| `h(x, x)`: a const and a mutable reference to one `int` | error | error |
+| `c(x, x)`: two const references | ok | ok |
+| `k(s, s.a)`: the whole struct, and one of its fields as mutable | error | error |
+| `g(s.a, s.b)`: two different fields | ok | ok |
+| `g(v[0], v[1])`: two elements of one array | error | error |
+| `int &r = v[0]; v[1] = 7; r = 5;`: not a call | ok | error |
+
+The array rows give the same answers for `std::vector`.
+
+The same rules cover anything that borrows, not just references: iterators, `std::string_view`, `std::span`, and your
+own classes marked `[[gsl::Pointer]]`. When a function returns a borrow, `[[clang::lifetimebound]]` on a parameter says
+what it borrows from, so the compiler can follow it past the call:
+
+```cpp
+int &first(std::vector<int> &v [[clang::lifetimebound]]) { return v[0]; }
+
+int &r = first(v);
+v.push_back(2);
+r = 5;
+// error: 'r' points into 'v', which a later call may move or free before 'r' is used
+```
+
+Two mutable references to the same `int` (`int &a = v[0]; int &b = v[0];`) are allowed, since writing an `int`
+can't free anything. It can still be a logic bug, as in any C++. Clang doesn't assume C++ references don't
+alias, so it can't miscompile it. Rust also refuses it to stop data races. Safe C++ has separate thread rules for
+those.
+
+Safe C uses the same idea, written in terms of owners. Any pointer that isn't `_Owned` is a borrow, and freeing or
+replacing what an object owns ends every borrow into it. At a call, two arguments can't reach the same owner if the
+call may change one:
+
+```c
+struct Buf { int *_Owned _Nullable data; };
+void grow(struct Buf *b, int *x);
+
+grow(b, b->data);
+// error: two arguments of 'grow' reach the same owner and it may change one; make that parameter 'const', or pass a copy
+```
+
+Safe C also refuses `restrict`, since it promises that nothing else reaches the memory and nothing checks it.
+
+These rules are modeled in Lean in [safe-c-lean](safe-c-lean) (Safe C++ in `SafeCxx`), with a proof that a program
+they accept never uses memory that was freed or moved. The model was written from the rules, not from the compiler source, so it
+doesn't prove the compiler implements them.
+
+### What's the difference between the borrow checker and lifetimes?
+They answer two different questions about a reference, pointer, iterator or view.
+
+Lifetimes ask if the thing it points to lives long enough. Returning a reference to a local, or keeping a
+`std::string_view` of a temporary string, is an error because the target dies first.
+
+```cpp
+std::string_view name() { std::string s = load(); return s; }
+// error: stack memory associated with local variable 's' is returned
+```
+
+The borrow checker asks if the target is changed while it's borrowed. The target is still alive, but a call on it
+like `push_back` may reallocate or free the memory the reference points into, so using the reference after that call is an error.
+
+```cpp
+std::vector<int> v = {1, 2, 3};
+int &r = v[0];
+v.push_back(4);   // may reallocate v's buffer
+r = 5;
+// error: 'r' points into 'v', which a later call may move or free before 'r' is used
+```
+
+A reference to the whole object is fine across the call. `const std::string &c = s; s += "x";` leaves `c` valid, but
+`std::string_view c = s; s += "x";` is an error, because the view points into the string's buffer.
+
+Both run inside a function with no annotations, on Clang's [lifetime analysis](https://github.com/llvm/llvm-project/tree/main/clang/lib/Analysis/LifetimeSafety).
+Across a function call the compiler needs to know what a returned reference borrows from. The default is the same as
+Rust's lifetime elision, where a method's returned reference borrows from the object it's called on. When that's wrong
+you say so with `[[clang::lifetimebound]]` on the parameter it borrows from, or `[[clang::lifetime_params]]` for a
+struct that holds a view. In the ports that's about 1% of the changed lines.
+
+### What needs annotations and what doesn't?
+Most code needs none. You only annotate a class that stores a borrow, or a function whose body the compiler can't see
+when you want a looser contract than the safe default.
+
+| What you write | Annotation |
+|---|---|
+| Borrows inside one function (`int &r = v[0]; v.push_back(1);`) | none |
+| Returning a reference to a local, or keeping a view of a temporary | none |
+| A method that returns a reference into its object (`int &get()`) | none, it borrows from the object |
+| A function defined in the same file | none, the compiler works out from the body what the result points into |
+| A function declared in a header, with its body in another file | none: the result is treated as pointing into every reference parameter. Add `[[clang::lifetimebound]]` to the ones it really points into, and you can change the others while holding it |
+| The standard library | none, it's already annotated |
+| A class that holds one view | `[[gsl::Pointer]]` |
+| A struct that holds several borrows with different lifetimes | `[[clang::lifetime_params]]` |
+| Your own container library | `[[gsl::Owner]]` |
+
+`[[clang::lifetimebound]]` on a parameter means the return value points into that parameter. For a function declared
+in a header:
+
+```cpp
+const std::string &pick(const std::string &a, const std::string &b [[clang::lifetimebound]]);
+
+const std::string &r = pick(a, b);
+a += "z";   // ok: r doesn't point into a
+b += "z";
+// error: 'r' points into 'b', which a later call may move or free before 'r' is used
+```
+
+Without the annotation, both lines are errors. A struct that stores a view needs one too. Without it the field is refused:
+
+```cpp
+struct Cursor { std::span<int> s; };
+// error: a field holding a raw pointer, reference or view is not allowed in Safe C++; store an owning type
+//        (std::string, std::vector, std::unique_ptr, std::shared_ptr) or an index
+```
+
 ### How does it work?
 See [How it works](#how-it-works).
 
@@ -457,7 +617,10 @@ Safe C:
 
 Safe C++:
 
-- [Safe C++ guide](safe-c-docs/safe-cxx.md): what is refused and what to write instead
+- [Rules](safe-c-docs/safe-cxx.md#what-is-refused-and-what-to-write-instead): what Safe C++ refuses and what to write instead
+- [Annotations](safe-c-docs/adoption-cxx.md#lifetimes): `[[gsl::Pointer]]`, `[[clang::lifetimebound]]`, `[[clang::lifetime_params]]`, and what each one means
+- [Library functions](safe-c-docs/safe-cxx.md#support-headers-safe-cxx-std): the `safe::` headers to use where a std or C call is refused
+- [Library types](safe-c-docs/safe-cxx.md#your-own-containers): `[[gsl::Owner]]`, telling the compiler which classes own memory in a library you don't control
 - [Adopting Safe C++](safe-c-docs/adoption-cxx.md)
 
 Both:
