@@ -1,4 +1,4 @@
-// expect: 'memcpy'
+// expect: 'memcpy' is not allowed in Safe C++; it is not on the Safe C++ library list
 #include <algorithm>
 #include <cstring>
 #include <string>
