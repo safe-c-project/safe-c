@@ -1,0 +1,6988 @@
+[
+ {
+  "type": "span<int>",
+  "cls": "std::span<int>",
+  "base": "span",
+  "key": "span<int>::operator=(const span<int> &)",
+  "name": "operator=",
+  "sig": "span<int> &(const span<int> &) noexcept",
+  "ret": "span<int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const span<int> &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "span<int>",
+  "cls": "std::span<int>",
+  "base": "span",
+  "key": "span<int>::first() const [template]",
+  "name": "first",
+  "sig": "span<int, _Count> () const noexcept",
+  "ret": "span<int, _Count>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "targs": [
+   "1"
+  ],
+  "implicit": false
+ },
+ {
+  "type": "span<int>",
+  "cls": "std::span<int>",
+  "base": "span",
+  "key": "span<int>::last() const [template]",
+  "name": "last",
+  "sig": "span<int, _Count> () const noexcept",
+  "ret": "span<int, _Count>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "targs": [
+   "1"
+  ],
+  "implicit": false
+ },
+ {
+  "type": "span<int>",
+  "cls": "std::span<int>",
+  "base": "span",
+  "key": "span<int>::first(unsigned long) const",
+  "name": "first",
+  "sig": "span<int, dynamic_extent> (unsigned long) const noexcept",
+  "ret": "span<int, dynamic_extent>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "span<int>",
+  "cls": "std::span<int>",
+  "base": "span",
+  "key": "span<int>::last(unsigned long) const",
+  "name": "last",
+  "sig": "span<int, dynamic_extent> (unsigned long) const noexcept",
+  "ret": "span<int, dynamic_extent>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "span<int>",
+  "cls": "std::span<int>",
+  "base": "span",
+  "key": "span<int>::subspan() const [template]",
+  "name": "subspan",
+  "sig": "span<int, _Count> () const noexcept",
+  "ret": "span<int, _Count>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "targs": [
+   "1"
+  ],
+  "implicit": false
+ },
+ {
+  "type": "span<int>",
+  "cls": "std::span<int>",
+  "base": "span",
+  "key": "span<int>::subspan(unsigned long, unsigned long) const",
+  "name": "subspan",
+  "sig": "span<int, dynamic_extent> (unsigned long, unsigned long) const noexcept",
+  "ret": "span<int, dynamic_extent>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "span<int>",
+  "cls": "std::span<int>",
+  "base": "span",
+  "key": "span<int>::operator[](unsigned long) const",
+  "name": "operator[]",
+  "sig": "int & (unsigned long) const noexcept",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "span<int>",
+  "cls": "std::span<int>",
+  "base": "span",
+  "key": "span<int>::front() const",
+  "name": "front",
+  "sig": "int & () const noexcept",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "span<int>",
+  "cls": "std::span<int>",
+  "base": "span",
+  "key": "span<int>::back() const",
+  "name": "back",
+  "sig": "int & () const noexcept",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "span<int>",
+  "cls": "std::span<int>",
+  "base": "span",
+  "key": "span<int>::data() const",
+  "name": "data",
+  "sig": "int * () const noexcept",
+  "ret": "int *",
+  "retKind": "ptr",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "span<int>",
+  "cls": "std::span<int>",
+  "base": "span",
+  "key": "span<int>::begin() const",
+  "name": "begin",
+  "sig": "std::__bounded_iter<int *> () const noexcept",
+  "ret": "std::__bounded_iter<int *>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "span<int>",
+  "cls": "std::span<int>",
+  "base": "span",
+  "key": "span<int>::end() const",
+  "name": "end",
+  "sig": "std::__bounded_iter<int *> () const noexcept",
+  "ret": "std::__bounded_iter<int *>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "span<int>",
+  "cls": "std::span<int>",
+  "base": "span",
+  "key": "span<int>::rbegin() const",
+  "name": "rbegin",
+  "sig": "std::reverse_iterator<std::__bounded_iter<int *>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__bounded_iter<int *>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "span<int>",
+  "cls": "std::span<int>",
+  "base": "span",
+  "key": "span<int>::rend() const",
+  "name": "rend",
+  "sig": "std::reverse_iterator<std::__bounded_iter<int *>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__bounded_iter<int *>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string_view",
+  "cls": "std::string_view",
+  "base": "basic_string_view",
+  "key": "string_view::operator=(const std::string_view &)",
+  "name": "operator=",
+  "sig": "std::string_view &(const std::string_view &) noexcept",
+  "ret": "std::string_view &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const std::string_view &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string_view",
+  "cls": "std::string_view",
+  "base": "basic_string_view",
+  "key": "string_view::begin() const",
+  "name": "begin",
+  "sig": "std::__bounded_iter<const char *> () const noexcept",
+  "ret": "std::__bounded_iter<const char *>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string_view",
+  "cls": "std::string_view",
+  "base": "basic_string_view",
+  "key": "string_view::end() const",
+  "name": "end",
+  "sig": "std::__bounded_iter<const char *> () const noexcept",
+  "ret": "std::__bounded_iter<const char *>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string_view",
+  "cls": "std::string_view",
+  "base": "basic_string_view",
+  "key": "string_view::cbegin() const",
+  "name": "cbegin",
+  "sig": "std::__bounded_iter<const char *> () const noexcept",
+  "ret": "std::__bounded_iter<const char *>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string_view",
+  "cls": "std::string_view",
+  "base": "basic_string_view",
+  "key": "string_view::cend() const",
+  "name": "cend",
+  "sig": "std::__bounded_iter<const char *> () const noexcept",
+  "ret": "std::__bounded_iter<const char *>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string_view",
+  "cls": "std::string_view",
+  "base": "basic_string_view",
+  "key": "string_view::rbegin() const",
+  "name": "rbegin",
+  "sig": "std::reverse_iterator<std::__bounded_iter<const char *>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__bounded_iter<const char *>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string_view",
+  "cls": "std::string_view",
+  "base": "basic_string_view",
+  "key": "string_view::rend() const",
+  "name": "rend",
+  "sig": "std::reverse_iterator<std::__bounded_iter<const char *>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__bounded_iter<const char *>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string_view",
+  "cls": "std::string_view",
+  "base": "basic_string_view",
+  "key": "string_view::crbegin() const",
+  "name": "crbegin",
+  "sig": "std::reverse_iterator<std::__bounded_iter<const char *>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__bounded_iter<const char *>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string_view",
+  "cls": "std::string_view",
+  "base": "basic_string_view",
+  "key": "string_view::crend() const",
+  "name": "crend",
+  "sig": "std::reverse_iterator<std::__bounded_iter<const char *>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__bounded_iter<const char *>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string_view",
+  "cls": "std::string_view",
+  "base": "basic_string_view",
+  "key": "string_view::operator[](unsigned long) const",
+  "name": "operator[]",
+  "sig": "const char & (unsigned long) const noexcept",
+  "ret": "const char &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string_view",
+  "cls": "std::string_view",
+  "base": "basic_string_view",
+  "key": "string_view::at(unsigned long) const",
+  "name": "at",
+  "sig": "const char & (unsigned long) const",
+  "ret": "const char &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string_view",
+  "cls": "std::string_view",
+  "base": "basic_string_view",
+  "key": "string_view::front() const",
+  "name": "front",
+  "sig": "const char & () const noexcept",
+  "ret": "const char &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string_view",
+  "cls": "std::string_view",
+  "base": "basic_string_view",
+  "key": "string_view::back() const",
+  "name": "back",
+  "sig": "const char & () const noexcept",
+  "ret": "const char &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string_view",
+  "cls": "std::string_view",
+  "base": "basic_string_view",
+  "key": "string_view::data() const",
+  "name": "data",
+  "sig": "const char * () const noexcept",
+  "ret": "const char *",
+  "retKind": "ptr",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string_view",
+  "cls": "std::string_view",
+  "base": "basic_string_view",
+  "key": "string_view::substr(unsigned long, unsigned long) const",
+  "name": "substr",
+  "sig": "std::string_view (unsigned long, unsigned long) const",
+  "ret": "std::string_view",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::operator basic_string_view() const",
+  "name": "operator basic_string_view",
+  "sig": "std::string_view () const noexcept",
+  "ret": "std::string_view",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": true,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::operator=(const std::string &)",
+  "name": "operator=",
+  "sig": "std::string &(const std::string &)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const std::string &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::operator=(const _Tp &) [template]",
+  "name": "operator=",
+  "sig": "std::string &(const _Tp &)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const _Tp &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::operator=(std::string &&)",
+  "name": "operator=",
+  "sig": "std::string &(std::string &&) noexcept(__noexcept_move_assign_container<std::allocator<char>, std::allocator_traits<std::allocator<char>>>::value)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "std::string &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::operator=(std::initializer_list<char>)",
+  "name": "operator=",
+  "sig": "std::string &(initializer_list<char>)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "std::initializer_list<char>",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::operator=(const char *)",
+  "name": "operator=",
+  "sig": "std::string &(const char * _Nonnull)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const char *",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::operator=(char)",
+  "name": "operator=",
+  "sig": "std::string &(char)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "char",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::begin()",
+  "name": "begin",
+  "sig": "std::__bounded_iter<std::__wrap_iter<char *>> () noexcept",
+  "ret": "std::__bounded_iter<std::__wrap_iter<char *>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::begin() const",
+  "name": "begin",
+  "sig": "std::__bounded_iter<std::__wrap_iter<const char *>> () const noexcept",
+  "ret": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::end()",
+  "name": "end",
+  "sig": "std::__bounded_iter<std::__wrap_iter<char *>> () noexcept",
+  "ret": "std::__bounded_iter<std::__wrap_iter<char *>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::end() const",
+  "name": "end",
+  "sig": "std::__bounded_iter<std::__wrap_iter<const char *>> () const noexcept",
+  "ret": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::rbegin()",
+  "name": "rbegin",
+  "sig": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<char *>>> () noexcept",
+  "ret": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<char *>>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::rbegin() const",
+  "name": "rbegin",
+  "sig": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<const char *>>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<const char *>>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::rend()",
+  "name": "rend",
+  "sig": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<char *>>> () noexcept",
+  "ret": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<char *>>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::rend() const",
+  "name": "rend",
+  "sig": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<const char *>>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<const char *>>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::cbegin() const",
+  "name": "cbegin",
+  "sig": "std::__bounded_iter<std::__wrap_iter<const char *>> () const noexcept",
+  "ret": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::cend() const",
+  "name": "cend",
+  "sig": "std::__bounded_iter<std::__wrap_iter<const char *>> () const noexcept",
+  "ret": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::crbegin() const",
+  "name": "crbegin",
+  "sig": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<const char *>>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<const char *>>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::crend() const",
+  "name": "crend",
+  "sig": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<const char *>>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<const char *>>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::operator[](unsigned long) const",
+  "name": "operator[]",
+  "sig": "const char & (unsigned long) const noexcept",
+  "ret": "const char &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::operator[](unsigned long)",
+  "name": "operator[]",
+  "sig": "char & (unsigned long) noexcept",
+  "ret": "char &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::at(unsigned long) const",
+  "name": "at",
+  "sig": "const char & (unsigned long) const",
+  "ret": "const char &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::at(unsigned long)",
+  "name": "at",
+  "sig": "char & (unsigned long)",
+  "ret": "char &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::operator+=(const std::string &)",
+  "name": "operator+=",
+  "sig": "std::string &(const std::string &)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const std::string &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::operator+=(const _Tp &) [template]",
+  "name": "operator+=",
+  "sig": "std::string &(const _Tp &)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const _Tp &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::operator+=(const char *)",
+  "name": "operator+=",
+  "sig": "std::string &(const char * _Nonnull)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const char *",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::operator+=(char)",
+  "name": "operator+=",
+  "sig": "std::string &(char)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "char",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::operator+=(std::initializer_list<char>)",
+  "name": "operator+=",
+  "sig": "std::string &(initializer_list<char>)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "std::initializer_list<char>",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::append(const std::string &)",
+  "name": "append",
+  "sig": "std::string &(const std::string &)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const std::string &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::append(const _Tp &) [template]",
+  "name": "append",
+  "sig": "std::string &(const _Tp &)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const _Tp &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::append(const std::string &, unsigned long, unsigned long)",
+  "name": "append",
+  "sig": "std::string &(const std::string &, unsigned long, unsigned long)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const std::string &",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::append(const _Tp &, unsigned long, unsigned long) [template]",
+  "name": "append",
+  "sig": "std::string &(const _Tp &, unsigned long, unsigned long)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const _Tp &",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::append(const char *, unsigned long)",
+  "name": "append",
+  "sig": "std::string &(const char *, unsigned long)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const char *",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::append(const char *)",
+  "name": "append",
+  "sig": "std::string &(const char * _Nonnull)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const char *",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::append(unsigned long, char)",
+  "name": "append",
+  "sig": "std::string &(unsigned long, char)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "char",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::append(_InputIterator, _InputIterator) [template]",
+  "name": "append",
+  "sig": "std::string &(_InputIterator, _InputIterator)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "_InputIterator",
+    "def": false
+   },
+   {
+    "type": "_InputIterator",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::append(_ForwardIterator, _ForwardIterator) [template]",
+  "name": "append",
+  "sig": "std::string &(_ForwardIterator, _ForwardIterator)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "_ForwardIterator",
+    "def": false
+   },
+   {
+    "type": "_ForwardIterator",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::append(std::initializer_list<char>)",
+  "name": "append",
+  "sig": "std::string &(initializer_list<char>)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "std::initializer_list<char>",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::front()",
+  "name": "front",
+  "sig": "char & () noexcept",
+  "ret": "char &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::front() const",
+  "name": "front",
+  "sig": "const char & () const noexcept",
+  "ret": "const char &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::back()",
+  "name": "back",
+  "sig": "char & () noexcept",
+  "ret": "char &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::back() const",
+  "name": "back",
+  "sig": "const char & () const noexcept",
+  "ret": "const char &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::assign(const _Tp &) [template]",
+  "name": "assign",
+  "sig": "std::string &(const _Tp &)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const _Tp &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::assign(const std::string &)",
+  "name": "assign",
+  "sig": "std::string &(const std::string &)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const std::string &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::assign(std::string &&)",
+  "name": "assign",
+  "sig": "std::string &(std::string &&)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "std::string &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::assign(const std::string &, unsigned long, unsigned long)",
+  "name": "assign",
+  "sig": "std::string &(const std::string &, unsigned long, unsigned long)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const std::string &",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::assign(const _Tp &, unsigned long, unsigned long) [template]",
+  "name": "assign",
+  "sig": "std::string &(const _Tp &, unsigned long, unsigned long)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const _Tp &",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::assign(const char *, unsigned long)",
+  "name": "assign",
+  "sig": "std::string &(const char *, unsigned long)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const char *",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::assign(const char *)",
+  "name": "assign",
+  "sig": "std::string &(const char * _Nonnull)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const char *",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::assign(unsigned long, char)",
+  "name": "assign",
+  "sig": "std::string &(unsigned long, char)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "char",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::assign(_InputIterator, _InputIterator) [template]",
+  "name": "assign",
+  "sig": "std::string &(_InputIterator, _InputIterator)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "_InputIterator",
+    "def": false
+   },
+   {
+    "type": "_InputIterator",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::assign(_ForwardIterator, _ForwardIterator) [template]",
+  "name": "assign",
+  "sig": "std::string &(_ForwardIterator, _ForwardIterator)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "_ForwardIterator",
+    "def": false
+   },
+   {
+    "type": "_ForwardIterator",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::assign(std::initializer_list<char>)",
+  "name": "assign",
+  "sig": "std::string &(initializer_list<char>)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "std::initializer_list<char>",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::insert(unsigned long, const std::string &)",
+  "name": "insert",
+  "sig": "std::string &(unsigned long, const std::string &)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "const std::string &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::insert(unsigned long, const _Tp &) [template]",
+  "name": "insert",
+  "sig": "std::string &(unsigned long, const _Tp &)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "const _Tp &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::insert(unsigned long, const _Tp &, unsigned long, unsigned long) [template]",
+  "name": "insert",
+  "sig": "std::string &(unsigned long, const _Tp &, unsigned long, unsigned long)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "const _Tp &",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::insert(unsigned long, const std::string &, unsigned long, unsigned long)",
+  "name": "insert",
+  "sig": "std::string &(unsigned long, const std::string &, unsigned long, unsigned long)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "const std::string &",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::insert(unsigned long, const char *, unsigned long)",
+  "name": "insert",
+  "sig": "std::string &(unsigned long, const char *, unsigned long)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "const char *",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::insert(unsigned long, const char *)",
+  "name": "insert",
+  "sig": "std::string &(unsigned long, const char * _Nonnull)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "const char *",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::insert(unsigned long, unsigned long, char)",
+  "name": "insert",
+  "sig": "std::string &(unsigned long, unsigned long, char)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "char",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::insert(std::__bounded_iter<std::__wrap_iter<const char *>>, char)",
+  "name": "insert",
+  "sig": "std::__bounded_iter<std::__wrap_iter<char *>> (std::__bounded_iter<std::__wrap_iter<const char *>>, char)",
+  "ret": "std::__bounded_iter<std::__wrap_iter<char *>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+    "def": false
+   },
+   {
+    "type": "char",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::insert(std::__bounded_iter<std::__wrap_iter<const char *>>, unsigned long, char)",
+  "name": "insert",
+  "sig": "std::__bounded_iter<std::__wrap_iter<char *>> (std::__bounded_iter<std::__wrap_iter<const char *>>, unsigned long, char)",
+  "ret": "std::__bounded_iter<std::__wrap_iter<char *>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "char",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::insert(std::__bounded_iter<std::__wrap_iter<const char *>>, _InputIterator, _InputIterator) [template]",
+  "name": "insert",
+  "sig": "std::__bounded_iter<std::__wrap_iter<char *>> (std::__bounded_iter<std::__wrap_iter<const char *>>, _InputIterator, _InputIterator)",
+  "ret": "std::__bounded_iter<std::__wrap_iter<char *>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+    "def": false
+   },
+   {
+    "type": "_InputIterator",
+    "def": false
+   },
+   {
+    "type": "_InputIterator",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::insert(std::__bounded_iter<std::__wrap_iter<const char *>>, _ForwardIterator, _ForwardIterator) [template]",
+  "name": "insert",
+  "sig": "std::__bounded_iter<std::__wrap_iter<char *>> (std::__bounded_iter<std::__wrap_iter<const char *>>, _ForwardIterator, _ForwardIterator)",
+  "ret": "std::__bounded_iter<std::__wrap_iter<char *>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+    "def": false
+   },
+   {
+    "type": "_ForwardIterator",
+    "def": false
+   },
+   {
+    "type": "_ForwardIterator",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::insert(std::__bounded_iter<std::__wrap_iter<const char *>>, std::initializer_list<char>)",
+  "name": "insert",
+  "sig": "std::__bounded_iter<std::__wrap_iter<char *>> (std::__bounded_iter<std::__wrap_iter<const char *>>, initializer_list<char>)",
+  "ret": "std::__bounded_iter<std::__wrap_iter<char *>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+    "def": false
+   },
+   {
+    "type": "std::initializer_list<char>",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::erase(unsigned long, unsigned long)",
+  "name": "erase",
+  "sig": "std::string &(unsigned long, unsigned long)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::erase(std::__bounded_iter<std::__wrap_iter<const char *>>)",
+  "name": "erase",
+  "sig": "std::__bounded_iter<std::__wrap_iter<char *>> (std::__bounded_iter<std::__wrap_iter<const char *>>)",
+  "ret": "std::__bounded_iter<std::__wrap_iter<char *>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::erase(std::__bounded_iter<std::__wrap_iter<const char *>>, std::__bounded_iter<std::__wrap_iter<const char *>>)",
+  "name": "erase",
+  "sig": "std::__bounded_iter<std::__wrap_iter<char *>> (std::__bounded_iter<std::__wrap_iter<const char *>>, std::__bounded_iter<std::__wrap_iter<const char *>>)",
+  "ret": "std::__bounded_iter<std::__wrap_iter<char *>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+    "def": false
+   },
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::replace(unsigned long, unsigned long, const std::string &)",
+  "name": "replace",
+  "sig": "std::string &(unsigned long, unsigned long, const std::string &)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "const std::string &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::replace(unsigned long, unsigned long, const _Tp &) [template]",
+  "name": "replace",
+  "sig": "std::string &(unsigned long, unsigned long, const _Tp &)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "const _Tp &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::replace(unsigned long, unsigned long, const std::string &, unsigned long, unsigned long)",
+  "name": "replace",
+  "sig": "std::string &(unsigned long, unsigned long, const std::string &, unsigned long, unsigned long)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "const std::string &",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::replace(unsigned long, unsigned long, const _Tp &, unsigned long, unsigned long) [template]",
+  "name": "replace",
+  "sig": "std::string &(unsigned long, unsigned long, const _Tp &, unsigned long, unsigned long)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "const _Tp &",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::replace(unsigned long, unsigned long, const char *, unsigned long)",
+  "name": "replace",
+  "sig": "std::string &(unsigned long, unsigned long, const char *, unsigned long)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "const char *",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::replace(unsigned long, unsigned long, const char *)",
+  "name": "replace",
+  "sig": "std::string &(unsigned long, unsigned long, const char * _Nonnull)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "const char *",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::replace(unsigned long, unsigned long, unsigned long, char)",
+  "name": "replace",
+  "sig": "std::string &(unsigned long, unsigned long, unsigned long, char)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "char",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::replace(std::__bounded_iter<std::__wrap_iter<const char *>>, std::__bounded_iter<std::__wrap_iter<const char *>>, const std::string &)",
+  "name": "replace",
+  "sig": "std::string &(std::__bounded_iter<std::__wrap_iter<const char *>>, std::__bounded_iter<std::__wrap_iter<const char *>>, const std::string &)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+    "def": false
+   },
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+    "def": false
+   },
+   {
+    "type": "const std::string &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::replace(std::__bounded_iter<std::__wrap_iter<const char *>>, std::__bounded_iter<std::__wrap_iter<const char *>>, const _Tp &) [template]",
+  "name": "replace",
+  "sig": "std::string &(std::__bounded_iter<std::__wrap_iter<const char *>>, std::__bounded_iter<std::__wrap_iter<const char *>>, const _Tp &)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+    "def": false
+   },
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+    "def": false
+   },
+   {
+    "type": "const _Tp &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::replace(std::__bounded_iter<std::__wrap_iter<const char *>>, std::__bounded_iter<std::__wrap_iter<const char *>>, const char *, unsigned long)",
+  "name": "replace",
+  "sig": "std::string &(std::__bounded_iter<std::__wrap_iter<const char *>>, std::__bounded_iter<std::__wrap_iter<const char *>>, const char *, unsigned long)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+    "def": false
+   },
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+    "def": false
+   },
+   {
+    "type": "const char *",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::replace(std::__bounded_iter<std::__wrap_iter<const char *>>, std::__bounded_iter<std::__wrap_iter<const char *>>, const char *)",
+  "name": "replace",
+  "sig": "std::string &(std::__bounded_iter<std::__wrap_iter<const char *>>, std::__bounded_iter<std::__wrap_iter<const char *>>, const char *)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+    "def": false
+   },
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+    "def": false
+   },
+   {
+    "type": "const char *",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::replace(std::__bounded_iter<std::__wrap_iter<const char *>>, std::__bounded_iter<std::__wrap_iter<const char *>>, unsigned long, char)",
+  "name": "replace",
+  "sig": "std::string &(std::__bounded_iter<std::__wrap_iter<const char *>>, std::__bounded_iter<std::__wrap_iter<const char *>>, unsigned long, char)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+    "def": false
+   },
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "char",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::replace(std::__bounded_iter<std::__wrap_iter<const char *>>, std::__bounded_iter<std::__wrap_iter<const char *>>, _InputIterator, _InputIterator) [template]",
+  "name": "replace",
+  "sig": "std::string &(std::__bounded_iter<std::__wrap_iter<const char *>>, std::__bounded_iter<std::__wrap_iter<const char *>>, _InputIterator, _InputIterator)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+    "def": false
+   },
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+    "def": false
+   },
+   {
+    "type": "_InputIterator",
+    "def": false
+   },
+   {
+    "type": "_InputIterator",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::replace(std::__bounded_iter<std::__wrap_iter<const char *>>, std::__bounded_iter<std::__wrap_iter<const char *>>, std::initializer_list<char>)",
+  "name": "replace",
+  "sig": "std::string &(std::__bounded_iter<std::__wrap_iter<const char *>>, std::__bounded_iter<std::__wrap_iter<const char *>>, initializer_list<char>)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+    "def": false
+   },
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const char *>>",
+    "def": false
+   },
+   {
+    "type": "std::initializer_list<char>",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::c_str() const",
+  "name": "c_str",
+  "sig": "const char *() const noexcept",
+  "ret": "const char *",
+  "retKind": "ptr",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::data() const",
+  "name": "data",
+  "sig": "const char *() const noexcept",
+  "ret": "const char *",
+  "retKind": "ptr",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "string",
+  "cls": "std::string",
+  "base": "basic_string",
+  "key": "string::data()",
+  "name": "data",
+  "sig": "char *() noexcept",
+  "ret": "char *",
+  "retKind": "ptr",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::operator=(const vector<int> &)",
+  "name": "operator=",
+  "sig": "vector<int> &(const vector<int> &)",
+  "ret": "vector<int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const vector<int> &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::operator=(std::initializer_list<int>)",
+  "name": "operator=",
+  "sig": "vector<int> &(initializer_list<int>)",
+  "ret": "vector<int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "std::initializer_list<int>",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::operator=(vector<int> &&)",
+  "name": "operator=",
+  "sig": "vector<int> &(vector<int> &&)",
+  "ret": "vector<int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "vector<int> &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::begin()",
+  "name": "begin",
+  "sig": "std::__bounded_iter<std::__wrap_iter<int *>> () noexcept",
+  "ret": "std::__bounded_iter<std::__wrap_iter<int *>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::begin() const",
+  "name": "begin",
+  "sig": "std::__bounded_iter<std::__wrap_iter<const int *>> () const noexcept",
+  "ret": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::end()",
+  "name": "end",
+  "sig": "std::__bounded_iter<std::__wrap_iter<int *>> () noexcept",
+  "ret": "std::__bounded_iter<std::__wrap_iter<int *>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::end() const",
+  "name": "end",
+  "sig": "std::__bounded_iter<std::__wrap_iter<const int *>> () const noexcept",
+  "ret": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::rbegin()",
+  "name": "rbegin",
+  "sig": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<int *>>> () noexcept",
+  "ret": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<int *>>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::rbegin() const",
+  "name": "rbegin",
+  "sig": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<const int *>>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<const int *>>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::rend()",
+  "name": "rend",
+  "sig": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<int *>>> () noexcept",
+  "ret": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<int *>>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::rend() const",
+  "name": "rend",
+  "sig": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<const int *>>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<const int *>>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::cbegin() const",
+  "name": "cbegin",
+  "sig": "std::__bounded_iter<std::__wrap_iter<const int *>> () const noexcept",
+  "ret": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::cend() const",
+  "name": "cend",
+  "sig": "std::__bounded_iter<std::__wrap_iter<const int *>> () const noexcept",
+  "ret": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::crbegin() const",
+  "name": "crbegin",
+  "sig": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<const int *>>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<const int *>>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::crend() const",
+  "name": "crend",
+  "sig": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<const int *>>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__bounded_iter<std::__wrap_iter<const int *>>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::operator[](unsigned long)",
+  "name": "operator[]",
+  "sig": "int & (unsigned long) noexcept",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::operator[](unsigned long) const",
+  "name": "operator[]",
+  "sig": "const int & (unsigned long) const noexcept",
+  "ret": "const int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::at(unsigned long)",
+  "name": "at",
+  "sig": "int & (unsigned long)",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::at(unsigned long) const",
+  "name": "at",
+  "sig": "const int & (unsigned long) const",
+  "ret": "const int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::front()",
+  "name": "front",
+  "sig": "int & () noexcept",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::front() const",
+  "name": "front",
+  "sig": "const int & () const noexcept",
+  "ret": "const int &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::back()",
+  "name": "back",
+  "sig": "int & () noexcept",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::back() const",
+  "name": "back",
+  "sig": "const int & () const noexcept",
+  "ret": "const int &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::data()",
+  "name": "data",
+  "sig": "int *() noexcept",
+  "ret": "int *",
+  "retKind": "ptr",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::data() const",
+  "name": "data",
+  "sig": "const int *() const noexcept",
+  "ret": "const int *",
+  "retKind": "ptr",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::emplace_back(_Args &&...) [template]",
+  "name": "emplace_back",
+  "sig": "int & (_Args &&...)",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "_Args &&...",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::insert(std::__bounded_iter<std::__wrap_iter<const int *>>, const int &)",
+  "name": "insert",
+  "sig": "std::__bounded_iter<std::__wrap_iter<int *>> (std::__bounded_iter<std::__wrap_iter<const int *>>, const int &)",
+  "ret": "std::__bounded_iter<std::__wrap_iter<int *>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+    "def": false
+   },
+   {
+    "type": "const int &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::insert(std::__bounded_iter<std::__wrap_iter<const int *>>, int &&)",
+  "name": "insert",
+  "sig": "std::__bounded_iter<std::__wrap_iter<int *>> (std::__bounded_iter<std::__wrap_iter<const int *>>, int &&)",
+  "ret": "std::__bounded_iter<std::__wrap_iter<int *>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+    "def": false
+   },
+   {
+    "type": "int &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::emplace(std::__bounded_iter<std::__wrap_iter<const int *>>, _Args &&...) [template]",
+  "name": "emplace",
+  "sig": "std::__bounded_iter<std::__wrap_iter<int *>> (std::__bounded_iter<std::__wrap_iter<const int *>>, _Args &&...)",
+  "ret": "std::__bounded_iter<std::__wrap_iter<int *>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+    "def": false
+   },
+   {
+    "type": "_Args &&...",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::insert(std::__bounded_iter<std::__wrap_iter<const int *>>, unsigned long, const int &)",
+  "name": "insert",
+  "sig": "std::__bounded_iter<std::__wrap_iter<int *>> (std::__bounded_iter<std::__wrap_iter<const int *>>, unsigned long, const int &)",
+  "ret": "std::__bounded_iter<std::__wrap_iter<int *>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "const int &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::insert(std::__bounded_iter<std::__wrap_iter<const int *>>, _InputIterator, _InputIterator) [template]",
+  "name": "insert",
+  "sig": "std::__bounded_iter<std::__wrap_iter<int *>> (std::__bounded_iter<std::__wrap_iter<const int *>>, _InputIterator, _InputIterator)",
+  "ret": "std::__bounded_iter<std::__wrap_iter<int *>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+    "def": false
+   },
+   {
+    "type": "_InputIterator",
+    "def": false
+   },
+   {
+    "type": "_InputIterator",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::insert(std::__bounded_iter<std::__wrap_iter<const int *>>, _ForwardIterator, _ForwardIterator) [template]",
+  "name": "insert",
+  "sig": "std::__bounded_iter<std::__wrap_iter<int *>> (std::__bounded_iter<std::__wrap_iter<const int *>>, _ForwardIterator, _ForwardIterator)",
+  "ret": "std::__bounded_iter<std::__wrap_iter<int *>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+    "def": false
+   },
+   {
+    "type": "_ForwardIterator",
+    "def": false
+   },
+   {
+    "type": "_ForwardIterator",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::insert(std::__bounded_iter<std::__wrap_iter<const int *>>, std::initializer_list<int>)",
+  "name": "insert",
+  "sig": "std::__bounded_iter<std::__wrap_iter<int *>> (std::__bounded_iter<std::__wrap_iter<const int *>>, initializer_list<int>)",
+  "ret": "std::__bounded_iter<std::__wrap_iter<int *>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+    "def": false
+   },
+   {
+    "type": "std::initializer_list<int>",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::erase(std::__bounded_iter<std::__wrap_iter<const int *>>)",
+  "name": "erase",
+  "sig": "std::__bounded_iter<std::__wrap_iter<int *>> (std::__bounded_iter<std::__wrap_iter<const int *>>)",
+  "ret": "std::__bounded_iter<std::__wrap_iter<int *>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>",
+  "cls": "std::vector<int>",
+  "base": "vector",
+  "key": "vector<int>::erase(std::__bounded_iter<std::__wrap_iter<const int *>>, std::__bounded_iter<std::__wrap_iter<const int *>>)",
+  "name": "erase",
+  "sig": "std::__bounded_iter<std::__wrap_iter<int *>> (std::__bounded_iter<std::__wrap_iter<const int *>>, std::__bounded_iter<std::__wrap_iter<const int *>>)",
+  "ret": "std::__bounded_iter<std::__wrap_iter<int *>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+    "def": false
+   },
+   {
+    "type": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>::iterator",
+  "cls": "std::__bounded_iter<std::__wrap_iter<int *>>",
+  "base": "__bounded_iter",
+  "key": "vector<int>::iterator::operator=(const __bounded_iter<std::__wrap_iter<int *>> &)",
+  "name": "operator=",
+  "sig": "__bounded_iter<std::__wrap_iter<int *>> &(const __bounded_iter<std::__wrap_iter<int *>> &)",
+  "ret": "__bounded_iter<std::__wrap_iter<int *>> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const __bounded_iter<std::__wrap_iter<int *>> &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>::iterator",
+  "cls": "std::__bounded_iter<std::__wrap_iter<int *>>",
+  "base": "__bounded_iter",
+  "key": "vector<int>::iterator::operator=(__bounded_iter<std::__wrap_iter<int *>> &&)",
+  "name": "operator=",
+  "sig": "__bounded_iter<std::__wrap_iter<int *>> &(__bounded_iter<std::__wrap_iter<int *>> &&)",
+  "ret": "__bounded_iter<std::__wrap_iter<int *>> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "__bounded_iter<std::__wrap_iter<int *>> &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>::iterator",
+  "cls": "std::__bounded_iter<std::__wrap_iter<int *>>",
+  "base": "__bounded_iter",
+  "key": "vector<int>::iterator::operator*() const",
+  "name": "operator*",
+  "sig": "int & () const noexcept",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>::iterator",
+  "cls": "std::__bounded_iter<std::__wrap_iter<int *>>",
+  "base": "__bounded_iter",
+  "key": "vector<int>::iterator::operator->() const",
+  "name": "operator->",
+  "sig": "int * () const noexcept",
+  "ret": "int *",
+  "retKind": "ptr",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>::iterator",
+  "cls": "std::__bounded_iter<std::__wrap_iter<int *>>",
+  "base": "__bounded_iter",
+  "key": "vector<int>::iterator::operator[](long) const",
+  "name": "operator[]",
+  "sig": "int & (long) const noexcept",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "long",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>::iterator",
+  "cls": "std::__bounded_iter<std::__wrap_iter<int *>>",
+  "base": "__bounded_iter",
+  "key": "vector<int>::iterator::operator++()",
+  "name": "operator++",
+  "sig": "__bounded_iter<std::__wrap_iter<int *>> &() noexcept",
+  "ret": "__bounded_iter<std::__wrap_iter<int *>> &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>::iterator",
+  "cls": "std::__bounded_iter<std::__wrap_iter<int *>>",
+  "base": "__bounded_iter",
+  "key": "vector<int>::iterator::operator++(int)",
+  "name": "operator++",
+  "sig": "__bounded_iter<std::__wrap_iter<int *>> (int) noexcept",
+  "ret": "__bounded_iter<std::__wrap_iter<int *>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "int",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>::iterator",
+  "cls": "std::__bounded_iter<std::__wrap_iter<int *>>",
+  "base": "__bounded_iter",
+  "key": "vector<int>::iterator::operator--()",
+  "name": "operator--",
+  "sig": "__bounded_iter<std::__wrap_iter<int *>> &() noexcept",
+  "ret": "__bounded_iter<std::__wrap_iter<int *>> &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>::iterator",
+  "cls": "std::__bounded_iter<std::__wrap_iter<int *>>",
+  "base": "__bounded_iter",
+  "key": "vector<int>::iterator::operator--(int)",
+  "name": "operator--",
+  "sig": "__bounded_iter<std::__wrap_iter<int *>> (int) noexcept",
+  "ret": "__bounded_iter<std::__wrap_iter<int *>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "int",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>::iterator",
+  "cls": "std::__bounded_iter<std::__wrap_iter<int *>>",
+  "base": "__bounded_iter",
+  "key": "vector<int>::iterator::operator+=(long)",
+  "name": "operator+=",
+  "sig": "__bounded_iter<std::__wrap_iter<int *>> &(long) noexcept",
+  "ret": "__bounded_iter<std::__wrap_iter<int *>> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>::iterator",
+  "cls": "std::__bounded_iter<std::__wrap_iter<int *>>",
+  "base": "__bounded_iter",
+  "key": "vector<int>::iterator::operator-=(long)",
+  "name": "operator-=",
+  "sig": "__bounded_iter<std::__wrap_iter<int *>> &(long) noexcept",
+  "ret": "__bounded_iter<std::__wrap_iter<int *>> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>::const_iterator",
+  "cls": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+  "base": "__bounded_iter",
+  "key": "vector<int>::const_iterator::operator=(const __bounded_iter<std::__wrap_iter<const int *>> &)",
+  "name": "operator=",
+  "sig": "__bounded_iter<std::__wrap_iter<const int *>> &(const __bounded_iter<std::__wrap_iter<const int *>> &)",
+  "ret": "__bounded_iter<std::__wrap_iter<const int *>> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const __bounded_iter<std::__wrap_iter<const int *>> &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>::const_iterator",
+  "cls": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+  "base": "__bounded_iter",
+  "key": "vector<int>::const_iterator::operator=(__bounded_iter<std::__wrap_iter<const int *>> &&)",
+  "name": "operator=",
+  "sig": "__bounded_iter<std::__wrap_iter<const int *>> &(__bounded_iter<std::__wrap_iter<const int *>> &&)",
+  "ret": "__bounded_iter<std::__wrap_iter<const int *>> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "__bounded_iter<std::__wrap_iter<const int *>> &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>::const_iterator",
+  "cls": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+  "base": "__bounded_iter",
+  "key": "vector<int>::const_iterator::operator*() const",
+  "name": "operator*",
+  "sig": "const int & () const noexcept",
+  "ret": "const int &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>::const_iterator",
+  "cls": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+  "base": "__bounded_iter",
+  "key": "vector<int>::const_iterator::operator->() const",
+  "name": "operator->",
+  "sig": "const int * () const noexcept",
+  "ret": "const int *",
+  "retKind": "ptr",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>::const_iterator",
+  "cls": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+  "base": "__bounded_iter",
+  "key": "vector<int>::const_iterator::operator[](long) const",
+  "name": "operator[]",
+  "sig": "const int & (long) const noexcept",
+  "ret": "const int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "long",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>::const_iterator",
+  "cls": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+  "base": "__bounded_iter",
+  "key": "vector<int>::const_iterator::operator++()",
+  "name": "operator++",
+  "sig": "__bounded_iter<std::__wrap_iter<const int *>> &() noexcept",
+  "ret": "__bounded_iter<std::__wrap_iter<const int *>> &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>::const_iterator",
+  "cls": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+  "base": "__bounded_iter",
+  "key": "vector<int>::const_iterator::operator++(int)",
+  "name": "operator++",
+  "sig": "__bounded_iter<std::__wrap_iter<const int *>> (int) noexcept",
+  "ret": "__bounded_iter<std::__wrap_iter<const int *>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "int",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>::const_iterator",
+  "cls": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+  "base": "__bounded_iter",
+  "key": "vector<int>::const_iterator::operator--()",
+  "name": "operator--",
+  "sig": "__bounded_iter<std::__wrap_iter<const int *>> &() noexcept",
+  "ret": "__bounded_iter<std::__wrap_iter<const int *>> &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>::const_iterator",
+  "cls": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+  "base": "__bounded_iter",
+  "key": "vector<int>::const_iterator::operator--(int)",
+  "name": "operator--",
+  "sig": "__bounded_iter<std::__wrap_iter<const int *>> (int) noexcept",
+  "ret": "__bounded_iter<std::__wrap_iter<const int *>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "int",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>::const_iterator",
+  "cls": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+  "base": "__bounded_iter",
+  "key": "vector<int>::const_iterator::operator+=(long)",
+  "name": "operator+=",
+  "sig": "__bounded_iter<std::__wrap_iter<const int *>> &(long) noexcept",
+  "ret": "__bounded_iter<std::__wrap_iter<const int *>> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "vector<int>::const_iterator",
+  "cls": "std::__bounded_iter<std::__wrap_iter<const int *>>",
+  "base": "__bounded_iter",
+  "key": "vector<int>::const_iterator::operator-=(long)",
+  "name": "operator-=",
+  "sig": "__bounded_iter<std::__wrap_iter<const int *>> &(long) noexcept",
+  "ret": "__bounded_iter<std::__wrap_iter<const int *>> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "array<int,4>",
+  "cls": "std::array<int, 4>",
+  "base": "array",
+  "key": "array<int,4>::begin()",
+  "name": "begin",
+  "sig": "std::__static_bounded_iter<int *, 4> () noexcept",
+  "ret": "std::__static_bounded_iter<int *, 4>",
+  "retKind": "view",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "array<int,4>",
+  "cls": "std::array<int, 4>",
+  "base": "array",
+  "key": "array<int,4>::begin() const",
+  "name": "begin",
+  "sig": "std::__static_bounded_iter<const int *, 4> () const noexcept",
+  "ret": "std::__static_bounded_iter<const int *, 4>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "array<int,4>",
+  "cls": "std::array<int, 4>",
+  "base": "array",
+  "key": "array<int,4>::end()",
+  "name": "end",
+  "sig": "std::__static_bounded_iter<int *, 4> () noexcept",
+  "ret": "std::__static_bounded_iter<int *, 4>",
+  "retKind": "view",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "array<int,4>",
+  "cls": "std::array<int, 4>",
+  "base": "array",
+  "key": "array<int,4>::end() const",
+  "name": "end",
+  "sig": "std::__static_bounded_iter<const int *, 4> () const noexcept",
+  "ret": "std::__static_bounded_iter<const int *, 4>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "array<int,4>",
+  "cls": "std::array<int, 4>",
+  "base": "array",
+  "key": "array<int,4>::rbegin()",
+  "name": "rbegin",
+  "sig": "std::reverse_iterator<std::__static_bounded_iter<int *, 4>> () noexcept",
+  "ret": "std::reverse_iterator<std::__static_bounded_iter<int *, 4>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "array<int,4>",
+  "cls": "std::array<int, 4>",
+  "base": "array",
+  "key": "array<int,4>::rbegin() const",
+  "name": "rbegin",
+  "sig": "std::reverse_iterator<std::__static_bounded_iter<const int *, 4>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__static_bounded_iter<const int *, 4>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "array<int,4>",
+  "cls": "std::array<int, 4>",
+  "base": "array",
+  "key": "array<int,4>::rend()",
+  "name": "rend",
+  "sig": "std::reverse_iterator<std::__static_bounded_iter<int *, 4>> () noexcept",
+  "ret": "std::reverse_iterator<std::__static_bounded_iter<int *, 4>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "array<int,4>",
+  "cls": "std::array<int, 4>",
+  "base": "array",
+  "key": "array<int,4>::rend() const",
+  "name": "rend",
+  "sig": "std::reverse_iterator<std::__static_bounded_iter<const int *, 4>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__static_bounded_iter<const int *, 4>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "array<int,4>",
+  "cls": "std::array<int, 4>",
+  "base": "array",
+  "key": "array<int,4>::cbegin() const",
+  "name": "cbegin",
+  "sig": "std::__static_bounded_iter<const int *, 4> () const noexcept",
+  "ret": "std::__static_bounded_iter<const int *, 4>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "array<int,4>",
+  "cls": "std::array<int, 4>",
+  "base": "array",
+  "key": "array<int,4>::cend() const",
+  "name": "cend",
+  "sig": "std::__static_bounded_iter<const int *, 4> () const noexcept",
+  "ret": "std::__static_bounded_iter<const int *, 4>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "array<int,4>",
+  "cls": "std::array<int, 4>",
+  "base": "array",
+  "key": "array<int,4>::crbegin() const",
+  "name": "crbegin",
+  "sig": "std::reverse_iterator<std::__static_bounded_iter<const int *, 4>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__static_bounded_iter<const int *, 4>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "array<int,4>",
+  "cls": "std::array<int, 4>",
+  "base": "array",
+  "key": "array<int,4>::crend() const",
+  "name": "crend",
+  "sig": "std::reverse_iterator<std::__static_bounded_iter<const int *, 4>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__static_bounded_iter<const int *, 4>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "array<int,4>",
+  "cls": "std::array<int, 4>",
+  "base": "array",
+  "key": "array<int,4>::operator[](unsigned long)",
+  "name": "operator[]",
+  "sig": "int & (unsigned long) noexcept",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "array<int,4>",
+  "cls": "std::array<int, 4>",
+  "base": "array",
+  "key": "array<int,4>::operator[](unsigned long) const",
+  "name": "operator[]",
+  "sig": "const int & (unsigned long) const noexcept",
+  "ret": "const int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "array<int,4>",
+  "cls": "std::array<int, 4>",
+  "base": "array",
+  "key": "array<int,4>::at(unsigned long)",
+  "name": "at",
+  "sig": "int & (unsigned long)",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "array<int,4>",
+  "cls": "std::array<int, 4>",
+  "base": "array",
+  "key": "array<int,4>::at(unsigned long) const",
+  "name": "at",
+  "sig": "const int & (unsigned long) const",
+  "ret": "const int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "array<int,4>",
+  "cls": "std::array<int, 4>",
+  "base": "array",
+  "key": "array<int,4>::front()",
+  "name": "front",
+  "sig": "int & () noexcept",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "array<int,4>",
+  "cls": "std::array<int, 4>",
+  "base": "array",
+  "key": "array<int,4>::front() const",
+  "name": "front",
+  "sig": "const int & () const noexcept",
+  "ret": "const int &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "array<int,4>",
+  "cls": "std::array<int, 4>",
+  "base": "array",
+  "key": "array<int,4>::back()",
+  "name": "back",
+  "sig": "int & () noexcept",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "array<int,4>",
+  "cls": "std::array<int, 4>",
+  "base": "array",
+  "key": "array<int,4>::back() const",
+  "name": "back",
+  "sig": "const int & () const noexcept",
+  "ret": "const int &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "array<int,4>",
+  "cls": "std::array<int, 4>",
+  "base": "array",
+  "key": "array<int,4>::data()",
+  "name": "data",
+  "sig": "int *() noexcept",
+  "ret": "int *",
+  "retKind": "ptr",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "array<int,4>",
+  "cls": "std::array<int, 4>",
+  "base": "array",
+  "key": "array<int,4>::data() const",
+  "name": "data",
+  "sig": "const int *() const noexcept",
+  "ret": "const int *",
+  "retKind": "ptr",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<int>",
+  "cls": "std::optional<int>",
+  "base": "optional",
+  "key": "optional<int>::operator=(nullopt_t)",
+  "name": "operator=",
+  "sig": "optional<int> &(nullopt_t) noexcept",
+  "ret": "optional<int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "nullopt_t",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<int>",
+  "cls": "std::optional<int>",
+  "base": "optional",
+  "key": "optional<int>::operator=(const optional<int> &)",
+  "name": "operator=",
+  "sig": "optional<int> &(const optional<int> &)",
+  "ret": "optional<int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const optional<int> &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<int>",
+  "cls": "std::optional<int>",
+  "base": "optional",
+  "key": "optional<int>::operator=(optional<int> &&)",
+  "name": "operator=",
+  "sig": "optional<int> &(optional<int> &&)",
+  "ret": "optional<int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "optional<int> &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<int>",
+  "cls": "std::optional<int>",
+  "base": "optional",
+  "key": "optional<int>::operator=(_Up &&) [template]",
+  "name": "operator=",
+  "sig": "optional<int> &(_Up &&)",
+  "ret": "optional<int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "_Up &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "optional<int>",
+  "cls": "std::optional<int>",
+  "base": "optional",
+  "key": "optional<int>::operator=(const optional<_Up> &) [template]",
+  "name": "operator=",
+  "sig": "optional<int> &(const optional<_Up> &)",
+  "ret": "optional<int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const optional<_Up> &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "optional<int>",
+  "cls": "std::optional<int>",
+  "base": "optional",
+  "key": "optional<int>::operator=(optional<_Up> &&) [template]",
+  "name": "operator=",
+  "sig": "optional<int> &(optional<_Up> &&)",
+  "ret": "optional<int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "optional<_Up> &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "optional<int>",
+  "cls": "std::optional<int>",
+  "base": "optional",
+  "key": "optional<int>::emplace(_Args &&...) [template]",
+  "name": "emplace",
+  "sig": "int &(_Args &&...)",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "_Args &&...",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "optional<int>",
+  "cls": "std::optional<int>",
+  "base": "optional",
+  "key": "optional<int>::emplace(initializer_list<_Up>, _Args &&...) [template]",
+  "name": "emplace",
+  "sig": "int &(initializer_list<_Up>, _Args &&...)",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "initializer_list<_Up>",
+    "def": false
+   },
+   {
+    "type": "_Args &&...",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "optional<int>",
+  "cls": "std::optional<int>",
+  "base": "optional",
+  "key": "optional<int>::operator->() const",
+  "name": "operator->",
+  "sig": "const int * () const noexcept",
+  "ret": "const int *",
+  "retKind": "ptr",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<int>",
+  "cls": "std::optional<int>",
+  "base": "optional",
+  "key": "optional<int>::operator->()",
+  "name": "operator->",
+  "sig": "int * () noexcept",
+  "ret": "int *",
+  "retKind": "ptr",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<int>",
+  "cls": "std::optional<int>",
+  "base": "optional",
+  "key": "optional<int>::operator*() const &",
+  "name": "operator*",
+  "sig": "const int &() const & noexcept",
+  "ret": "const int &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "&",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<int>",
+  "cls": "std::optional<int>",
+  "base": "optional",
+  "key": "optional<int>::operator*() &",
+  "name": "operator*",
+  "sig": "int &() & noexcept",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": false,
+  "refq": "&",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<int>",
+  "cls": "std::optional<int>",
+  "base": "optional",
+  "key": "optional<int>::operator*() &&",
+  "name": "operator*",
+  "sig": "int &&() && noexcept",
+  "ret": "int &&",
+  "retKind": "ref",
+  "params": [],
+  "isConst": false,
+  "refq": "&&",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<int>",
+  "cls": "std::optional<int>",
+  "base": "optional",
+  "key": "optional<int>::operator*() const &&",
+  "name": "operator*",
+  "sig": "const int &&() const && noexcept",
+  "ret": "const int &&",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "&&",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<int>",
+  "cls": "std::optional<int>",
+  "base": "optional",
+  "key": "optional<int>::value() const &",
+  "name": "value",
+  "sig": "const int &() const &",
+  "ret": "const int &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "&",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<int>",
+  "cls": "std::optional<int>",
+  "base": "optional",
+  "key": "optional<int>::value() &",
+  "name": "value",
+  "sig": "int &() &",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": false,
+  "refq": "&",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<int>",
+  "cls": "std::optional<int>",
+  "base": "optional",
+  "key": "optional<int>::value() &&",
+  "name": "value",
+  "sig": "int &&() &&",
+  "ret": "int &&",
+  "retKind": "ref",
+  "params": [],
+  "isConst": false,
+  "refq": "&&",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<int>",
+  "cls": "std::optional<int>",
+  "base": "optional",
+  "key": "optional<int>::value() const &&",
+  "name": "value",
+  "sig": "const int &&() const &&",
+  "ret": "const int &&",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "&&",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<string>",
+  "cls": "std::optional<std::string>",
+  "base": "optional",
+  "key": "optional<string>::operator=(nullopt_t)",
+  "name": "operator=",
+  "sig": "optional<std::string> &(nullopt_t) noexcept",
+  "ret": "optional<std::string> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "nullopt_t",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<string>",
+  "cls": "std::optional<std::string>",
+  "base": "optional",
+  "key": "optional<string>::operator=(const optional<std::string> &)",
+  "name": "operator=",
+  "sig": "optional<std::string> &(const optional<std::string> &)",
+  "ret": "optional<std::string> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const optional<std::string> &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<string>",
+  "cls": "std::optional<std::string>",
+  "base": "optional",
+  "key": "optional<string>::operator=(optional<std::string> &&)",
+  "name": "operator=",
+  "sig": "optional<std::string> &(optional<std::string> &&)",
+  "ret": "optional<std::string> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "optional<std::string> &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<string>",
+  "cls": "std::optional<std::string>",
+  "base": "optional",
+  "key": "optional<string>::operator=(_Up &&) [template]",
+  "name": "operator=",
+  "sig": "optional<std::string> &(_Up &&)",
+  "ret": "optional<std::string> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "_Up &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "optional<string>",
+  "cls": "std::optional<std::string>",
+  "base": "optional",
+  "key": "optional<string>::operator=(const optional<_Up> &) [template]",
+  "name": "operator=",
+  "sig": "optional<std::string> &(const optional<_Up> &)",
+  "ret": "optional<std::string> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const optional<_Up> &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "optional<string>",
+  "cls": "std::optional<std::string>",
+  "base": "optional",
+  "key": "optional<string>::operator=(optional<_Up> &&) [template]",
+  "name": "operator=",
+  "sig": "optional<std::string> &(optional<_Up> &&)",
+  "ret": "optional<std::string> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "optional<_Up> &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "optional<string>",
+  "cls": "std::optional<std::string>",
+  "base": "optional",
+  "key": "optional<string>::emplace(_Args &&...) [template]",
+  "name": "emplace",
+  "sig": "std::string &(_Args &&...)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "_Args &&...",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "optional<string>",
+  "cls": "std::optional<std::string>",
+  "base": "optional",
+  "key": "optional<string>::emplace(initializer_list<_Up>, _Args &&...) [template]",
+  "name": "emplace",
+  "sig": "std::string &(initializer_list<_Up>, _Args &&...)",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "initializer_list<_Up>",
+    "def": false
+   },
+   {
+    "type": "_Args &&...",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "optional<string>",
+  "cls": "std::optional<std::string>",
+  "base": "optional",
+  "key": "optional<string>::operator->() const",
+  "name": "operator->",
+  "sig": "const std::string * () const noexcept",
+  "ret": "const std::string *",
+  "retKind": "ptr",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<string>",
+  "cls": "std::optional<std::string>",
+  "base": "optional",
+  "key": "optional<string>::operator->()",
+  "name": "operator->",
+  "sig": "std::string * () noexcept",
+  "ret": "std::string *",
+  "retKind": "ptr",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<string>",
+  "cls": "std::optional<std::string>",
+  "base": "optional",
+  "key": "optional<string>::operator*() const &",
+  "name": "operator*",
+  "sig": "const std::string &() const & noexcept",
+  "ret": "const std::string &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "&",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<string>",
+  "cls": "std::optional<std::string>",
+  "base": "optional",
+  "key": "optional<string>::operator*() &",
+  "name": "operator*",
+  "sig": "std::string &() & noexcept",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": false,
+  "refq": "&",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<string>",
+  "cls": "std::optional<std::string>",
+  "base": "optional",
+  "key": "optional<string>::operator*() &&",
+  "name": "operator*",
+  "sig": "std::string &&() && noexcept",
+  "ret": "std::string &&",
+  "retKind": "ref",
+  "params": [],
+  "isConst": false,
+  "refq": "&&",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<string>",
+  "cls": "std::optional<std::string>",
+  "base": "optional",
+  "key": "optional<string>::operator*() const &&",
+  "name": "operator*",
+  "sig": "const std::string &&() const && noexcept",
+  "ret": "const std::string &&",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "&&",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<string>",
+  "cls": "std::optional<std::string>",
+  "base": "optional",
+  "key": "optional<string>::value() const &",
+  "name": "value",
+  "sig": "const std::string &() const &",
+  "ret": "const std::string &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "&",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<string>",
+  "cls": "std::optional<std::string>",
+  "base": "optional",
+  "key": "optional<string>::value() &",
+  "name": "value",
+  "sig": "std::string &() &",
+  "ret": "std::string &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": false,
+  "refq": "&",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<string>",
+  "cls": "std::optional<std::string>",
+  "base": "optional",
+  "key": "optional<string>::value() &&",
+  "name": "value",
+  "sig": "std::string &&() &&",
+  "ret": "std::string &&",
+  "retKind": "ref",
+  "params": [],
+  "isConst": false,
+  "refq": "&&",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "optional<string>",
+  "cls": "std::optional<std::string>",
+  "base": "optional",
+  "key": "optional<string>::value() const &&",
+  "name": "value",
+  "sig": "const std::string &&() const &&",
+  "ret": "const std::string &&",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "&&",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::operator=(const map<int, int> &)",
+  "name": "operator=",
+  "sig": "map<int, int> &(const map<int, int> &)",
+  "ret": "map<int, int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const map<int, int> &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::operator=(map<int, int> &&)",
+  "name": "operator=",
+  "sig": "map<int, int> &(map<int, int> &&)",
+  "ret": "map<int, int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "map<int, int> &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::operator=(std::initializer_list<std::pair<const int, int>>)",
+  "name": "operator=",
+  "sig": "map<int, int> &(initializer_list<std::pair<const int, int>>)",
+  "ret": "map<int, int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "std::initializer_list<std::pair<const int, int>>",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::begin()",
+  "name": "begin",
+  "sig": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> () noexcept",
+  "ret": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::begin() const",
+  "name": "begin",
+  "sig": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> () const noexcept",
+  "ret": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::end()",
+  "name": "end",
+  "sig": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> () noexcept",
+  "ret": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::end() const",
+  "name": "end",
+  "sig": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> () const noexcept",
+  "ret": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::rbegin()",
+  "name": "rbegin",
+  "sig": "std::reverse_iterator<std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>> () noexcept",
+  "ret": "std::reverse_iterator<std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::rbegin() const",
+  "name": "rbegin",
+  "sig": "std::reverse_iterator<std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::rend()",
+  "name": "rend",
+  "sig": "std::reverse_iterator<std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>> () noexcept",
+  "ret": "std::reverse_iterator<std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::rend() const",
+  "name": "rend",
+  "sig": "std::reverse_iterator<std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::cbegin() const",
+  "name": "cbegin",
+  "sig": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> () const noexcept",
+  "ret": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::cend() const",
+  "name": "cend",
+  "sig": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> () const noexcept",
+  "ret": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::crbegin() const",
+  "name": "crbegin",
+  "sig": "std::reverse_iterator<std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::crend() const",
+  "name": "crend",
+  "sig": "std::reverse_iterator<std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::operator[](const int &)",
+  "name": "operator[]",
+  "sig": "int &(const int &)",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const int &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::operator[](int &&)",
+  "name": "operator[]",
+  "sig": "int &(int &&)",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "int &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::at(_Arg &&) [template]",
+  "name": "at",
+  "sig": "int &(_Arg &&)",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "_Arg &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::at(_Arg &&) const [template]",
+  "name": "at",
+  "sig": "const int &(_Arg &&) const",
+  "ret": "const int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "_Arg &&",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::at(const int &)",
+  "name": "at",
+  "sig": "int &(const int &)",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const int &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::at(const int &) const",
+  "name": "at",
+  "sig": "const int &(const int &) const",
+  "ret": "const int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const int &",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::emplace_hint(std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>, _Args &&...) [template]",
+  "name": "emplace_hint",
+  "sig": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>, _Args &&...)",
+  "ret": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+    "def": false
+   },
+   {
+    "type": "_Args &&...",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::insert(std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>, _Pp &&) [template]",
+  "name": "insert",
+  "sig": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>, _Pp &&)",
+  "ret": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+    "def": false
+   },
+   {
+    "type": "_Pp &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::insert(std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>, const std::pair<const int, int> &)",
+  "name": "insert",
+  "sig": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>, const std::pair<const int, int> &)",
+  "ret": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+    "def": false
+   },
+   {
+    "type": "const std::pair<const int, int> &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::insert(std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>, std::pair<const int, int> &&)",
+  "name": "insert",
+  "sig": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>, std::pair<const int, int> &&)",
+  "ret": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+    "def": false
+   },
+   {
+    "type": "std::pair<const int, int> &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::try_emplace(std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>, const int &, _Args &&...) [template]",
+  "name": "try_emplace",
+  "sig": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>, const int &, _Args &&...)",
+  "ret": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+    "def": false
+   },
+   {
+    "type": "const int &",
+    "def": false
+   },
+   {
+    "type": "_Args &&...",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::try_emplace(std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>, int &&, _Args &&...) [template]",
+  "name": "try_emplace",
+  "sig": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>, int &&, _Args &&...)",
+  "ret": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+    "def": false
+   },
+   {
+    "type": "int &&",
+    "def": false
+   },
+   {
+    "type": "_Args &&...",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::insert_or_assign(std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>, const int &, _Vp &&) [template]",
+  "name": "insert_or_assign",
+  "sig": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>, const int &, _Vp &&)",
+  "ret": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+    "def": false
+   },
+   {
+    "type": "const int &",
+    "def": false
+   },
+   {
+    "type": "_Vp &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::insert_or_assign(std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>, int &&, _Vp &&) [template]",
+  "name": "insert_or_assign",
+  "sig": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>, int &&, _Vp &&)",
+  "ret": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+    "def": false
+   },
+   {
+    "type": "int &&",
+    "def": false
+   },
+   {
+    "type": "_Vp &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::erase(std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>)",
+  "name": "erase",
+  "sig": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>)",
+  "ret": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::erase(std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>)",
+  "name": "erase",
+  "sig": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>)",
+  "ret": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::erase(std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>, std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>)",
+  "name": "erase",
+  "sig": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>, std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>)",
+  "ret": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+    "def": false
+   },
+   {
+    "type": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::insert(std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>, std::__basic_node_handle<std::__tree_node<std::__value_type<int, int>, void *>, std::allocator<std::pair<const int, int>>, std::__map_node_handle_specifics> &&)",
+  "name": "insert",
+  "sig": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>, std::__basic_node_handle<std::__tree_node<std::__value_type<int, int>, void *>, std::allocator<std::pair<const int, int>>, std::__map_node_handle_specifics> &&)",
+  "ret": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+    "def": false
+   },
+   {
+    "type": "std::__basic_node_handle<std::__tree_node<std::__value_type<int, int>, void *>, std::allocator<std::pair<const int, int>>, std::__map_node_handle_specifics> &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::find(const int &)",
+  "name": "find",
+  "sig": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (const int &)",
+  "ret": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "const int &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::find(const int &) const",
+  "name": "find",
+  "sig": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (const int &) const",
+  "ret": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "const int &",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::find(const _K2 &) [template]",
+  "name": "find",
+  "sig": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (const _K2 &)",
+  "ret": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "const _K2 &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::find(const _K2 &) const [template]",
+  "name": "find",
+  "sig": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (const _K2 &) const",
+  "ret": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "const _K2 &",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::lower_bound(const int &)",
+  "name": "lower_bound",
+  "sig": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (const int &)",
+  "ret": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "const int &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::lower_bound(const int &) const",
+  "name": "lower_bound",
+  "sig": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (const int &) const",
+  "ret": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "const int &",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::lower_bound(const _K2 &) [template]",
+  "name": "lower_bound",
+  "sig": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (const _K2 &)",
+  "ret": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "const _K2 &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::lower_bound(const _K2 &) const [template]",
+  "name": "lower_bound",
+  "sig": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (const _K2 &) const",
+  "ret": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "const _K2 &",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::upper_bound(const int &)",
+  "name": "upper_bound",
+  "sig": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (const int &)",
+  "ret": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "const int &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::upper_bound(const int &) const",
+  "name": "upper_bound",
+  "sig": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (const int &) const",
+  "ret": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "const int &",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::upper_bound(const _K2 &) [template]",
+  "name": "upper_bound",
+  "sig": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (const _K2 &)",
+  "ret": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "const _K2 &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>",
+  "cls": "std::map<int, int>",
+  "base": "map",
+  "key": "map<int,int>::upper_bound(const _K2 &) const [template]",
+  "name": "upper_bound",
+  "sig": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (const _K2 &) const",
+  "ret": "std::__map_const_iterator<std::__tree_const_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "const _K2 &",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>::iterator",
+  "cls": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "base": "__map_iterator",
+  "key": "map<int,int>::iterator::operator*() const",
+  "name": "operator*",
+  "sig": "std::pair<const int, int> & () const",
+  "ret": "std::pair<const int, int> &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>::iterator",
+  "cls": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "base": "__map_iterator",
+  "key": "map<int,int>::iterator::operator->() const",
+  "name": "operator->",
+  "sig": "std::pair<const int, int> * () const",
+  "ret": "std::pair<const int, int> *",
+  "retKind": "ptr",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>::iterator",
+  "cls": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "base": "__map_iterator",
+  "key": "map<int,int>::iterator::operator++()",
+  "name": "operator++",
+  "sig": "__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> &()",
+  "ret": "__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>::iterator",
+  "cls": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "base": "__map_iterator",
+  "key": "map<int,int>::iterator::operator++(int)",
+  "name": "operator++",
+  "sig": "__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (int)",
+  "ret": "__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "int",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>::iterator",
+  "cls": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "base": "__map_iterator",
+  "key": "map<int,int>::iterator::operator--()",
+  "name": "operator--",
+  "sig": "__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> &()",
+  "ret": "__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "map<int,int>::iterator",
+  "cls": "std::__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "base": "__map_iterator",
+  "key": "map<int,int>::iterator::operator--(int)",
+  "name": "operator--",
+  "sig": "__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>> (int)",
+  "ret": "__map_iterator<std::__tree_iterator<std::__value_type<int, int>, std::__tree_node<std::__value_type<int, int>, void *> *, long>>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "int",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "unique_ptr<int>",
+  "cls": "std::unique_ptr<int>",
+  "base": "unique_ptr",
+  "key": "unique_ptr<int>::operator=(unique_ptr<int> &&)",
+  "name": "operator=",
+  "sig": "unique_ptr<int> &(unique_ptr<int> &&) noexcept",
+  "ret": "unique_ptr<int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unique_ptr<int> &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "unique_ptr<int>",
+  "cls": "std::unique_ptr<int>",
+  "base": "unique_ptr",
+  "key": "unique_ptr<int>::operator=(unique_ptr<_Up, _Ep> &&) [template]",
+  "name": "operator=",
+  "sig": "unique_ptr<int> &(unique_ptr<_Up, _Ep> &&) noexcept",
+  "ret": "unique_ptr<int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unique_ptr<_Up, _Ep> &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "unique_ptr<int>",
+  "cls": "std::unique_ptr<int>",
+  "base": "unique_ptr",
+  "key": "unique_ptr<int>::operator=(std::nullptr_t)",
+  "name": "operator=",
+  "sig": "unique_ptr<int> &(nullptr_t) noexcept",
+  "ret": "unique_ptr<int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "std::nullptr_t",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "unique_ptr<int>",
+  "cls": "std::unique_ptr<int>",
+  "base": "unique_ptr",
+  "key": "unique_ptr<int>::operator*() const",
+  "name": "operator*",
+  "sig": "int & () const",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "unique_ptr<int>",
+  "cls": "std::unique_ptr<int>",
+  "base": "unique_ptr",
+  "key": "unique_ptr<int>::operator->() const",
+  "name": "operator->",
+  "sig": "int * () const noexcept",
+  "ret": "int *",
+  "retKind": "ptr",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "unique_ptr<int>",
+  "cls": "std::unique_ptr<int>",
+  "base": "unique_ptr",
+  "key": "unique_ptr<int>::get() const",
+  "name": "get",
+  "sig": "int * () const noexcept",
+  "ret": "int *",
+  "retKind": "ptr",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "unique_ptr<int>",
+  "cls": "std::unique_ptr<int>",
+  "base": "unique_ptr",
+  "key": "unique_ptr<int>::get_deleter()",
+  "name": "get_deleter",
+  "sig": "std::default_delete<int> &() noexcept",
+  "ret": "std::default_delete<int> &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "unique_ptr<int>",
+  "cls": "std::unique_ptr<int>",
+  "base": "unique_ptr",
+  "key": "unique_ptr<int>::get_deleter() const",
+  "name": "get_deleter",
+  "sig": "const std::default_delete<int> &() const noexcept",
+  "ret": "const std::default_delete<int> &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "unique_ptr<int>",
+  "cls": "std::unique_ptr<int>",
+  "base": "unique_ptr",
+  "key": "unique_ptr<int>::release()",
+  "name": "release",
+  "sig": "int * () noexcept",
+  "ret": "int *",
+  "retKind": "ptr",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "unique_ptr<int>",
+  "cls": "std::unique_ptr<int>",
+  "base": "unique_ptr",
+  "key": "unique_ptr<int>::operator=(const unique_ptr<int> &)",
+  "name": "operator=",
+  "sig": "unique_ptr<int> &(const unique_ptr<int> &)",
+  "ret": "unique_ptr<int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const unique_ptr<int> &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": true
+ },
+ {
+  "type": "shared_ptr<int>",
+  "cls": "std::shared_ptr<int>",
+  "base": "shared_ptr",
+  "key": "shared_ptr<int>::operator=(const shared_ptr<int> &)",
+  "name": "operator=",
+  "sig": "shared_ptr<int> &(const shared_ptr<int> &) noexcept",
+  "ret": "shared_ptr<int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const shared_ptr<int> &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "shared_ptr<int>",
+  "cls": "std::shared_ptr<int>",
+  "base": "shared_ptr",
+  "key": "shared_ptr<int>::operator=(const shared_ptr<_Yp> &) [template]",
+  "name": "operator=",
+  "sig": "shared_ptr<int> &(const shared_ptr<_Yp> &) noexcept",
+  "ret": "shared_ptr<int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const shared_ptr<_Yp> &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "shared_ptr<int>",
+  "cls": "std::shared_ptr<int>",
+  "base": "shared_ptr",
+  "key": "shared_ptr<int>::operator=(shared_ptr<int> &&)",
+  "name": "operator=",
+  "sig": "shared_ptr<int> &(shared_ptr<int> &&) noexcept",
+  "ret": "shared_ptr<int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "shared_ptr<int> &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "shared_ptr<int>",
+  "cls": "std::shared_ptr<int>",
+  "base": "shared_ptr",
+  "key": "shared_ptr<int>::operator=(shared_ptr<_Yp> &&) [template]",
+  "name": "operator=",
+  "sig": "shared_ptr<int> &(shared_ptr<_Yp> &&)",
+  "ret": "shared_ptr<int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "shared_ptr<_Yp> &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "shared_ptr<int>",
+  "cls": "std::shared_ptr<int>",
+  "base": "shared_ptr",
+  "key": "shared_ptr<int>::operator=(unique_ptr<_Yp, _Dp> &&) [template]",
+  "name": "operator=",
+  "sig": "shared_ptr<int> &(unique_ptr<_Yp, _Dp> &&)",
+  "ret": "shared_ptr<int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unique_ptr<_Yp, _Dp> &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "shared_ptr<int>",
+  "cls": "std::shared_ptr<int>",
+  "base": "shared_ptr",
+  "key": "shared_ptr<int>::get() const",
+  "name": "get",
+  "sig": "int *() const noexcept",
+  "ret": "int *",
+  "retKind": "ptr",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "shared_ptr<int>",
+  "cls": "std::shared_ptr<int>",
+  "base": "shared_ptr",
+  "key": "shared_ptr<int>::operator*() const",
+  "name": "operator*",
+  "sig": "int & () const noexcept",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "shared_ptr<int>",
+  "cls": "std::shared_ptr<int>",
+  "base": "shared_ptr",
+  "key": "shared_ptr<int>::operator->() const",
+  "name": "operator->",
+  "sig": "int *() const noexcept",
+  "ret": "int *",
+  "retKind": "ptr",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "shared_ptr<int>",
+  "cls": "std::shared_ptr<int>",
+  "base": "shared_ptr",
+  "key": "shared_ptr<int>::operator[](long) const",
+  "name": "operator[]",
+  "sig": "int & (ptrdiff_t) const",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "long",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "pair<int,string>",
+  "cls": "std::pair<int, std::string>",
+  "base": "pair",
+  "key": "pair<int,string>::operator=(const __conditional_t<is_copy_assignable<int>::value && is_copy_assignable<std::string>::value, pair<int, std::string>, __nat> &)",
+  "name": "operator=",
+  "sig": "pair<int, std::string> &(const __conditional_t<is_copy_assignable<int>::value && is_copy_assignable<std::string>::value, pair<int, std::string>, __nat> &)",
+  "ret": "pair<int, std::string> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const __conditional_t<is_copy_assignable<int>::value && is_copy_assignable<std::string>::value, pair<int, std::string>, __nat> &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "pair<int,string>",
+  "cls": "std::pair<int, std::string>",
+  "base": "pair",
+  "key": "pair<int,string>::operator=(__conditional_t<is_move_assignable<int>::value && is_move_assignable<std::string>::value, pair<int, std::string>, __nat> &&)",
+  "name": "operator=",
+  "sig": "pair<int, std::string> &(__conditional_t<is_move_assignable<int>::value && is_move_assignable<std::string>::value, pair<int, std::string>, __nat> &&)",
+  "ret": "pair<int, std::string> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "__conditional_t<is_move_assignable<int>::value && is_move_assignable<std::string>::value, pair<int, std::string>, __nat> &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "pair<int,string>",
+  "cls": "std::pair<int, std::string>",
+  "base": "pair",
+  "key": "pair<int,string>::operator=(const pair<_U1, _U2> &) [template]",
+  "name": "operator=",
+  "sig": "pair<int, std::string> &(const pair<_U1, _U2> &)",
+  "ret": "pair<int, std::string> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const pair<_U1, _U2> &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "pair<int,string>",
+  "cls": "std::pair<int, std::string>",
+  "base": "pair",
+  "key": "pair<int,string>::operator=(pair<_U1, _U2> &&) [template]",
+  "name": "operator=",
+  "sig": "pair<int, std::string> &(pair<_U1, _U2> &&)",
+  "ret": "pair<int, std::string> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "pair<_U1, _U2> &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "pair<int,string>",
+  "cls": "std::pair<int, std::string>",
+  "base": "pair",
+  "key": "pair<int,string>::operator=(const tuple<_U1, _U2> &) [template]",
+  "name": "operator=",
+  "sig": "pair<int, std::string> &(const tuple<_U1, _U2> &)",
+  "ret": "pair<int, std::string> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const tuple<_U1, _U2> &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "pair<int,string>",
+  "cls": "std::pair<int, std::string>",
+  "base": "pair",
+  "key": "pair<int,string>::operator=(tuple<_U1, _U2> &&) [template]",
+  "name": "operator=",
+  "sig": "pair<int, std::string> &(tuple<_U1, _U2> &&)",
+  "ret": "pair<int, std::string> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "tuple<_U1, _U2> &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "pair<int,string>",
+  "cls": "std::pair<int, std::string>",
+  "base": "pair",
+  "key": "pair<int,string>::operator=(const array<_Up, 2> &) [template]",
+  "name": "operator=",
+  "sig": "pair<int, std::string> &(const array<_Up, 2> &)",
+  "ret": "pair<int, std::string> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const array<_Up, 2> &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "pair<int,string>",
+  "cls": "std::pair<int, std::string>",
+  "base": "pair",
+  "key": "pair<int,string>::operator=(array<_Up, 2> &&) [template]",
+  "name": "operator=",
+  "sig": "pair<int, std::string> &(array<_Up, 2> &&)",
+  "ret": "pair<int, std::string> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "array<_Up, 2> &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "source_location",
+  "cls": "std::source_location",
+  "base": "source_location",
+  "key": "source_location::file_name() const",
+  "name": "file_name",
+  "sig": "const char *() const noexcept",
+  "ret": "const char *",
+  "retKind": "ptr",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "source_location",
+  "cls": "std::source_location",
+  "base": "source_location",
+  "key": "source_location::function_name() const",
+  "name": "function_name",
+  "sig": "const char *() const noexcept",
+  "ret": "const char *",
+  "retKind": "ptr",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::operator=(const deque<int> &)",
+  "name": "operator=",
+  "sig": "deque<int> &(const deque<int> &)",
+  "ret": "deque<int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "const deque<int> &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::operator=(std::initializer_list<int>)",
+  "name": "operator=",
+  "sig": "deque<int> &(initializer_list<int>)",
+  "ret": "deque<int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "std::initializer_list<int>",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::operator=(deque<int> &&)",
+  "name": "operator=",
+  "sig": "deque<int> &(deque<int> &&)",
+  "ret": "deque<int> &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "deque<int> &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::begin()",
+  "name": "begin",
+  "sig": "std::__deque_iterator<int, int *, int &, int **, long> () noexcept",
+  "ret": "std::__deque_iterator<int, int *, int &, int **, long>",
+  "retKind": "view",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::begin() const",
+  "name": "begin",
+  "sig": "std::__deque_iterator<int, const int *, const int &, const int *const *, long> () const noexcept",
+  "ret": "std::__deque_iterator<int, const int *, const int &, const int *const *, long>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::end()",
+  "name": "end",
+  "sig": "std::__deque_iterator<int, int *, int &, int **, long> () noexcept",
+  "ret": "std::__deque_iterator<int, int *, int &, int **, long>",
+  "retKind": "view",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::end() const",
+  "name": "end",
+  "sig": "std::__deque_iterator<int, const int *, const int &, const int *const *, long> () const noexcept",
+  "ret": "std::__deque_iterator<int, const int *, const int &, const int *const *, long>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::rbegin()",
+  "name": "rbegin",
+  "sig": "std::reverse_iterator<std::__deque_iterator<int, int *, int &, int **, long>> () noexcept",
+  "ret": "std::reverse_iterator<std::__deque_iterator<int, int *, int &, int **, long>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::rbegin() const",
+  "name": "rbegin",
+  "sig": "std::reverse_iterator<std::__deque_iterator<int, const int *, const int &, const int *const *, long>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__deque_iterator<int, const int *, const int &, const int *const *, long>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::rend()",
+  "name": "rend",
+  "sig": "std::reverse_iterator<std::__deque_iterator<int, int *, int &, int **, long>> () noexcept",
+  "ret": "std::reverse_iterator<std::__deque_iterator<int, int *, int &, int **, long>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::rend() const",
+  "name": "rend",
+  "sig": "std::reverse_iterator<std::__deque_iterator<int, const int *, const int &, const int *const *, long>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__deque_iterator<int, const int *, const int &, const int *const *, long>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::cbegin() const",
+  "name": "cbegin",
+  "sig": "std::__deque_iterator<int, const int *, const int &, const int *const *, long> () const noexcept",
+  "ret": "std::__deque_iterator<int, const int *, const int &, const int *const *, long>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::cend() const",
+  "name": "cend",
+  "sig": "std::__deque_iterator<int, const int *, const int &, const int *const *, long> () const noexcept",
+  "ret": "std::__deque_iterator<int, const int *, const int &, const int *const *, long>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::crbegin() const",
+  "name": "crbegin",
+  "sig": "std::reverse_iterator<std::__deque_iterator<int, const int *, const int &, const int *const *, long>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__deque_iterator<int, const int *, const int &, const int *const *, long>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::crend() const",
+  "name": "crend",
+  "sig": "std::reverse_iterator<std::__deque_iterator<int, const int *, const int &, const int *const *, long>> () const noexcept",
+  "ret": "std::reverse_iterator<std::__deque_iterator<int, const int *, const int &, const int *const *, long>>",
+  "retKind": "view",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::operator[](unsigned long)",
+  "name": "operator[]",
+  "sig": "int & (unsigned long) noexcept",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::operator[](unsigned long) const",
+  "name": "operator[]",
+  "sig": "const int & (unsigned long) const noexcept",
+  "ret": "const int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::at(unsigned long)",
+  "name": "at",
+  "sig": "int & (unsigned long)",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::at(unsigned long) const",
+  "name": "at",
+  "sig": "const int & (unsigned long) const",
+  "ret": "const int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "unsigned long",
+    "def": false
+   }
+  ],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::front()",
+  "name": "front",
+  "sig": "int & () noexcept",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::front() const",
+  "name": "front",
+  "sig": "const int & () const noexcept",
+  "ret": "const int &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::back()",
+  "name": "back",
+  "sig": "int & () noexcept",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::back() const",
+  "name": "back",
+  "sig": "const int & () const noexcept",
+  "ret": "const int &",
+  "retKind": "ref",
+  "params": [],
+  "isConst": true,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::emplace_front(_Args &&...) [template]",
+  "name": "emplace_front",
+  "sig": "int & (_Args &&...)",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "_Args &&...",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::emplace_back(_Args &&...) [template]",
+  "name": "emplace_back",
+  "sig": "int & (_Args &&...)",
+  "ret": "int &",
+  "retKind": "ref",
+  "params": [
+   {
+    "type": "_Args &&...",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::emplace(std::__deque_iterator<int, const int *, const int &, const int *const *, long>, _Args &&...) [template]",
+  "name": "emplace",
+  "sig": "std::__deque_iterator<int, int *, int &, int **, long> (std::__deque_iterator<int, const int *, const int &, const int *const *, long>, _Args &&...)",
+  "ret": "std::__deque_iterator<int, int *, int &, int **, long>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__deque_iterator<int, const int *, const int &, const int *const *, long>",
+    "def": false
+   },
+   {
+    "type": "_Args &&...",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::insert(std::__deque_iterator<int, const int *, const int &, const int *const *, long>, int &&)",
+  "name": "insert",
+  "sig": "std::__deque_iterator<int, int *, int &, int **, long> (std::__deque_iterator<int, const int *, const int &, const int *const *, long>, int &&)",
+  "ret": "std::__deque_iterator<int, int *, int &, int **, long>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__deque_iterator<int, const int *, const int &, const int *const *, long>",
+    "def": false
+   },
+   {
+    "type": "int &&",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::insert(std::__deque_iterator<int, const int *, const int &, const int *const *, long>, std::initializer_list<int>)",
+  "name": "insert",
+  "sig": "std::__deque_iterator<int, int *, int &, int **, long> (std::__deque_iterator<int, const int *, const int &, const int *const *, long>, initializer_list<int>)",
+  "ret": "std::__deque_iterator<int, int *, int &, int **, long>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__deque_iterator<int, const int *, const int &, const int *const *, long>",
+    "def": false
+   },
+   {
+    "type": "std::initializer_list<int>",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::insert(std::__deque_iterator<int, const int *, const int &, const int *const *, long>, const int &)",
+  "name": "insert",
+  "sig": "std::__deque_iterator<int, int *, int &, int **, long> (std::__deque_iterator<int, const int *, const int &, const int *const *, long>, const int &)",
+  "ret": "std::__deque_iterator<int, int *, int &, int **, long>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__deque_iterator<int, const int *, const int &, const int *const *, long>",
+    "def": false
+   },
+   {
+    "type": "const int &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::insert(std::__deque_iterator<int, const int *, const int &, const int *const *, long>, unsigned long, const int &)",
+  "name": "insert",
+  "sig": "std::__deque_iterator<int, int *, int &, int **, long> (std::__deque_iterator<int, const int *, const int &, const int *const *, long>, unsigned long, const int &)",
+  "ret": "std::__deque_iterator<int, int *, int &, int **, long>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__deque_iterator<int, const int *, const int &, const int *const *, long>",
+    "def": false
+   },
+   {
+    "type": "unsigned long",
+    "def": false
+   },
+   {
+    "type": "const int &",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::insert(std::__deque_iterator<int, const int *, const int &, const int *const *, long>, _InputIter, _InputIter) [template]",
+  "name": "insert",
+  "sig": "std::__deque_iterator<int, int *, int &, int **, long> (std::__deque_iterator<int, const int *, const int &, const int *const *, long>, _InputIter, _InputIter)",
+  "ret": "std::__deque_iterator<int, int *, int &, int **, long>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__deque_iterator<int, const int *, const int &, const int *const *, long>",
+    "def": false
+   },
+   {
+    "type": "_InputIter",
+    "def": false
+   },
+   {
+    "type": "_InputIter",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::insert(std::__deque_iterator<int, const int *, const int &, const int *const *, long>, _ForwardIterator, _ForwardIterator) [template]",
+  "name": "insert",
+  "sig": "std::__deque_iterator<int, int *, int &, int **, long> (std::__deque_iterator<int, const int *, const int &, const int *const *, long>, _ForwardIterator, _ForwardIterator)",
+  "ret": "std::__deque_iterator<int, int *, int &, int **, long>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__deque_iterator<int, const int *, const int &, const int *const *, long>",
+    "def": false
+   },
+   {
+    "type": "_ForwardIterator",
+    "def": false
+   },
+   {
+    "type": "_ForwardIterator",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::insert(std::__deque_iterator<int, const int *, const int &, const int *const *, long>, _BiIter, _BiIter) [template]",
+  "name": "insert",
+  "sig": "std::__deque_iterator<int, int *, int &, int **, long> (std::__deque_iterator<int, const int *, const int &, const int *const *, long>, _BiIter, _BiIter)",
+  "ret": "std::__deque_iterator<int, int *, int &, int **, long>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__deque_iterator<int, const int *, const int &, const int *const *, long>",
+    "def": false
+   },
+   {
+    "type": "_BiIter",
+    "def": false
+   },
+   {
+    "type": "_BiIter",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": true,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::erase(std::__deque_iterator<int, const int *, const int &, const int *const *, long>)",
+  "name": "erase",
+  "sig": "std::__deque_iterator<int, int *, int &, int **, long> (std::__deque_iterator<int, const int *, const int &, const int *const *, long>)",
+  "ret": "std::__deque_iterator<int, int *, int &, int **, long>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__deque_iterator<int, const int *, const int &, const int *const *, long>",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ },
+ {
+  "type": "deque<int>",
+  "cls": "std::deque<int>",
+  "base": "deque",
+  "key": "deque<int>::erase(std::__deque_iterator<int, const int *, const int &, const int *const *, long>, std::__deque_iterator<int, const int *, const int &, const int *const *, long>)",
+  "name": "erase",
+  "sig": "std::__deque_iterator<int, int *, int &, int **, long> (std::__deque_iterator<int, const int *, const int &, const int *const *, long>, std::__deque_iterator<int, const int *, const int &, const int *const *, long>)",
+  "ret": "std::__deque_iterator<int, int *, int &, int **, long>",
+  "retKind": "view",
+  "params": [
+   {
+    "type": "std::__deque_iterator<int, const int *, const int &, const int *const *, long>",
+    "def": false
+   },
+   {
+    "type": "std::__deque_iterator<int, const int *, const int &, const int *const *, long>",
+    "def": false
+   }
+  ],
+  "isConst": false,
+  "refq": "",
+  "conv": false,
+  "template": false,
+  "implicit": false
+ }
+]

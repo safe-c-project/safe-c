@@ -1,0 +1,4 @@
+{
+  "std::source_location::file_name": "[support.srcloc.obs]: returns a pointer to an NTBS with static storage duration ([support.srcloc.cons] p2 values are static)",
+  "std::source_location::function_name": "[support.srcloc.obs]: returns a pointer to an NTBS with static storage duration ([support.srcloc.cons] p2 values are static)"
+}
