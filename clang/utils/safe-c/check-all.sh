@@ -37,8 +37,9 @@ GATES=(
   "everyday|bash clang/utils/safe-c/everyday/check.sh"
   "migrate|bash clang/utils/safe-c/migrate/check.sh"
   "lean|bash safe-c-lean/check.sh"
-  # Safe C++: every bad/ program rejected, good/ compiles, trap/ builds and traps.
-  "cxx|CXX=$B/bin/clang++ bash clang/utils/safe-cxx/spike/run.sh"
+  # Safe C++: every bad/ program rejected, good/ compiles, trap/ builds and traps; then the member matrix (no hole,
+  # no wrong lifetime error on a std member beyond known-wrong-errors.txt).
+  "cxx|CXX=$B/bin/clang++ bash clang/utils/safe-cxx/spike/run.sh && SAFECXX=$B/bin/clang++ bun clang/utils/safe-cxx/matrix/matrix.ts --check"
   # Safe C++ across files: disagreeing declarations fail to link or stop at startup.
   "cxxlink|CXX=$B/bin/clang++ bash clang/utils/safe-cxx/link/check.sh"
   # The Safe C++ hole judges still call a known race and a known UBSan error a HOLE (plain clang++ as the checker).

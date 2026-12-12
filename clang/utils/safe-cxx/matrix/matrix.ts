@@ -39,20 +39,22 @@ interface TypeSpec {
   label: string; expr: string; kind: Kind;
   // Reject setup: statements that leave a local named `o` (views view a local `d`).
   data?: string; init: string;
+  // Views only: the caller's container, as a parameter, for the self accept case.
+  dataParam?: string;
   args?: string[];
 }
 const TYPES: TypeSpec[] = [
-  { label: "span<int>", expr: "std::span<int>", kind: "view", data: "std::vector<int> d{1, 2, 3};", init: "(d)" },
-  { label: "string_view", expr: "std::string_view", kind: "view", data: "std::string d = \"abc\";", init: "(d)", args: ["char"] },
+  { label: "span<int>", expr: "std::span<int>", kind: "view", data: "std::vector<int> d{1, 2, 3};", init: "(d)", dataParam: "std::vector<int> &d" },
+  { label: "string_view", expr: "std::string_view", kind: "view", data: "std::string d = \"abc\";", init: "(d)", args: ["char"], dataParam: "const std::string &d" },
   { label: "string", expr: "std::string", kind: "owner", init: " = \"abc\"", args: ["char"] },
   { label: "vector<int>", expr: "std::vector<int>", kind: "owner", init: "{1, 2, 3}" },
-  { label: "vector<int>::iterator", expr: "std::vector<int>::iterator", kind: "view", data: "std::vector<int> d{1, 2, 3};", init: " = d.begin()" },
-  { label: "vector<int>::const_iterator", expr: "std::vector<int>::const_iterator", kind: "view", data: "std::vector<int> d{1, 2, 3};", init: " = d.cbegin()" },
+  { label: "vector<int>::iterator", expr: "std::vector<int>::iterator", kind: "view", data: "std::vector<int> d{1, 2, 3};", init: " = d.begin()", dataParam: "std::vector<int> &d" },
+  { label: "vector<int>::const_iterator", expr: "std::vector<int>::const_iterator", kind: "view", data: "std::vector<int> d{1, 2, 3};", init: " = d.cbegin()", dataParam: "const std::vector<int> &d" },
   { label: "array<int,4>", expr: "std::array<int, 4>", kind: "owner", init: "{1, 2, 3, 4}" },
   { label: "optional<int>", expr: "std::optional<int>", kind: "owner", init: " = 1" },
   { label: "optional<string>", expr: "std::optional<std::string>", kind: "owner", init: " = \"abc\"" },
   { label: "map<int,int>", expr: "std::map<int, int>", kind: "owner", init: "{{1, 2}}" },
-  { label: "map<int,int>::iterator", expr: "std::map<int, int>::iterator", kind: "view", data: "std::map<int, int> d{{1, 2}};", init: " = d.begin()" },
+  { label: "map<int,int>::iterator", expr: "std::map<int, int>::iterator", kind: "view", data: "std::map<int, int> d{{1, 2}};", init: " = d.begin()", dataParam: "std::map<int, int> &d" },
   { label: "unique_ptr<int>", expr: "std::unique_ptr<int>", kind: "owner", init: " = std::make_unique<int>(1)" },
   { label: "shared_ptr<int>", expr: "std::shared_ptr<int>", kind: "owner", init: " = std::make_shared<int>(1)" },
   { label: "pair<int,string>", expr: "std::pair<int, std::string>", kind: "owner", init: "{1, \"abc\"}" },
@@ -326,14 +328,17 @@ function generate(members: Member[]): { cases: Case[]; skipped: { m: Member; cat
     if (probe === null) { skipped.push({ m, cat, why: "argument not fillable: " + m.params.filter(p => !p.def).map(p => p.type).join(", ") }); continue; }
     const R = `__mm_ret<decltype(${probe})>`;
     const e = callExpr(m, t, "o", "o")!;
-    const add = (side: Case["side"], sig: string, body: string, tag = "") => {
+    const add = (side: Case["side"], sig: string, body: string, tag = "", ret = R) => {
       const id = `${m.key} ${side}${tag}`;
-      cases.push({ id, m, cat, side, line: 0, code: `auto __mm_${side[0]}${n++}(${sig}) -> ${R} { ${body} }` });
+      cases.push({ id, m, cat, side, line: 0, code: `auto __mm_${side[0]}${n++}(${sig}) -> ${ret} { ${body} }` });
     };
     const local = `${t.data ?? ""} ${cT} o${t.init};`;
     switch (cat) {
       case "self":
-        add("accept", `${objType} o`, `return ${e};`);
+        // A non-const reference parameter to a view or iterator is banned, so a view's
+        // self member is tested on a local view of the caller's container, used in place.
+        if (t.kind === "view") add("accept", t.dataParam!, `${cT} o${t.init}; const auto &r = ${e}; auto k = r; (void)k; return 0;`, "", "int");
+        else add("accept", `${objType} o`, `return ${e};`);
         add("reject", `${T} o`, `return ${e};`);
         break;
       case "target":
@@ -419,12 +424,19 @@ async function main() {
   const badMember = new Map<Member, Diag[]>();
   for (const c of cases) { const pe = plain.get(c)!.filter(d => d.sev === "error"); if (pe.length) badMember.set(c.m, pe); }
   const wrong: { c: Case; d: Diag[] }[] = [], holes: Case[] = [], other: { c: Case; d: Diag[] }[] = [];
+  const banned: { c: Case; d: Diag[] }[] = [];
   let okAccept = 0, okReject = 0;
   for (const c of cases) {
     const pe = badMember.get(c.m);
     if (pe) { dropped.push({ c, d: pe }); continue; }
     const se = safe.get(c)!.filter(d => d.sev === "error");
-    if (c.side === "accept") { if (se.length) wrong.push({ c, d: se }); else okAccept++; }
+    // An accept case refused by any ban is a shape Safe C++ does not allow, not a wrong
+    // lifetime verdict, even if a lifetime error comes with it.
+    if (c.side === "accept") {
+      if (!se.length) okAccept++;
+      else if (se.every(isLifetime)) wrong.push({ c, d: se });
+      else banned.push({ c, d: se });
+    }
     else if (!se.length) holes.push(c);
     else if (se.some(isLifetime)) okReject++;
     else other.push({ c, d: se });
@@ -441,8 +453,9 @@ async function main() {
     ["cases generated", cases],
     ["members skipped", skipped],
     ["generator bugs dropped", dropped.map(x => x.c)],
-    ["accept ok", cases.filter(c => c.side === "accept" && !wrong.some(w => w.c === c) && !dropped.some(x => x.c === c))],
+    ["accept ok", cases.filter(c => c.side === "accept" && !wrong.some(w => w.c === c) && !banned.some(w => w.c === c) && !dropped.some(x => x.c === c))],
     ["reject ok", cases.filter(c => c.side === "reject" && !holes.includes(c) && !other.some(o => o.c === c) && !dropped.some(x => x.c === c))],
+    ["banned-shape", banned.map(x => x.c)],
     ["wrong errors", wrong.map(x => x.c)],
     ["holes", holes],
     ["refused-other", other.map(x => x.c)],
@@ -458,13 +471,16 @@ async function main() {
   // Group by the first error, with names blanked; lifetime refusals first, then the bans.
   for (const w of wrong) {
     const d = w.d.find(isLifetime) ?? w.d[0];
-    const k = (isLifetime(d) ? "[lifetime] " : "[ban] ") + first([d]).replace(/'[^']*'/g, "'_'");
+    const k = first([d]).replace(/'[^']*'/g, "'_'");
     groups.set(k, [...(groups.get(k) ?? []), w]);
   }
   const lt = (k: string) => (k.startsWith("[lifetime]") ? 0 : 1);
   sec("wrong errors by cause", [...groups].sort((a, b) => lt(a[0]) - lt(b[0]) || b[1].length - a[1].length)
     .map(([k, ws]) => `${ws.length}x ${k}\n      e.g. ${ws[0].c.id}\n      ${ws[0].c.code}` +
       ws[0].d.slice(1).map(d => `\n      also: ${first([d])}`).join("")));
+  const bg = new Map<string, number>();
+  for (const b of banned) { const k = first([b.d.find(d => !isLifetime(d))!]).replace(/'[^']*'/g, "'_'"); bg.set(k, (bg.get(k) ?? 0) + 1); }
+  sec("banned-shape by diagnostic", [...bg].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n}x ${k}`));
   sec("refused-other", other.map(o => `${o.c.id}: ${first(o.d)}`));
   sec("unknown members", unknown.map(m => m.key));
   sec("skipped members", skipped.map(s => `${s.m.key}: ${s.why}`));
@@ -482,6 +498,14 @@ async function main() {
   const wrongIds = new Set(wrong.map(w => w.c.id));
   const allIds = new Set(cases.map(c => c.id));
   const fails: string[] = [];
+  // Fail closed: a generator or parser that stops producing cases must not pass.
+  if (!only) {
+    if (cases.length <= 600) fails.push(`only ${cases.length} cases generated (want > 600)`);
+    const scored = (side: string) => cases.filter(c => c.side === side && !dropped.some(x => x.c === c)).length;
+    if (!scored("accept")) fails.push("no accept cases scored");
+    if (!scored("reject")) fails.push("no reject cases scored");
+    if (!okAccept || !okReject) fails.push(`accept ok ${okAccept}, reject ok ${okReject}: a side passed nothing`);
+  }
   for (const h of holes) fails.push(`HOLE: ${h.id}\n    ${h.code}`);
   for (const w of wrong) if (!known.has(w.c.id)) fails.push(`NEW WRONG ERROR: ${w.c.id}: ${first(w.d)}`);
   if (!only) for (const k of known) if (!wrongIds.has(k))

@@ -13,7 +13,10 @@ bun matrix.ts --check    # gate: fails on a hole, a wrong error not in known-wro
 bun matrix.ts --refresh  # re-read members.json from the headers (diff it when libc++ changes)
 ```
 
-A hole is a reject case that compiles. A wrong error is an accept case that does not. `known-wrong-errors.txt` only shrinks:
-delete a line when its case starts to pass. Cases plain clang refuses are dropped as generator bugs, and a reject case
+A hole is a reject case that compiles. A wrong error is an accept case refused only by lifetime findings; one refused by
+any Safe C++ ban is a banned shape, reported by diagnostic and not gated. A view's self member (`++it`, `sp = o`) is
+accepted on a local view of the caller's container, used in place, since a non-const reference to a view is banned.
+`known-wrong-errors.txt` only shrinks: delete a line when its case starts to pass. `--check` also fails when 600 or fewer
+cases are generated or either side passes nothing. `check-all.sh cxx` runs it. Cases plain clang refuses are dropped as generator bugs, and a reject case
 refused by an unrelated ban is reported as refused-other. `--only <text>` runs the cases whose id contains it, `--dump <dir>`
 keeps the generated files, and `--cxx` (or `SAFECXX`) picks the compiler (default `build.noindex/bin/clang++`).
