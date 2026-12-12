@@ -125,6 +125,16 @@ bool isSourceLocationStaticName(const FunctionDecl *FD) {
          isInStd(RD);
 }
 
+bool returnsRefToOwnClass(const CXXMethodDecl *MD) {
+  if (!MD)
+    return false;
+  QualType R = MD->getReturnType();
+  if (!R->isReferenceType() && !R->isPointerType())
+    return false;
+  const auto *RD = R->getPointeeType()->getAsCXXRecordDecl();
+  return RD && RD->getCanonicalDecl() == MD->getParent()->getCanonicalDecl();
+}
+
 bool safeCXXElidedLifetimeBound(const FunctionDecl *FD) {
   if (!FD || !FD->getASTContext().getLangOpts().SafeCXX ||
       isa<CXXConstructorDecl>(FD) || !canCarryBorrow(FD->getReturnType()) ||

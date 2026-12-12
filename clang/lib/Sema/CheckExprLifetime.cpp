@@ -479,16 +479,10 @@ static void visitFunctionCallArguments(IndirectLocalPath &Path, Expr *Call,
   const auto *ViewMD = dyn_cast<CXXMethodDecl>(Callee);
   QualType ViewResTy = Callee->getReturnType();
   const auto *ViewRes = ViewResTy->getAsCXXRecordDecl();
-  QualType ViewElt = ViewResTy->isPointerType()
-                         ? ViewResTy->getPointeeType()
-                         : ViewResTy.getNonReferenceType();
-  bool ViewEltIsObject = ViewMD && ViewElt->getAsCXXRecordDecl() &&
-                         ViewElt->getAsCXXRecordDecl()->getCanonicalDecl() ==
-                             ViewMD->getParent()->getCanonicalDecl();
   if (ObjectArg && ViewMD &&
       ((ViewRes && ViewRes->hasAttr<PointerAttr>()) ||
        ((ViewResTy->isReferenceType() || ViewResTy->isPointerType()) &&
-        !ViewEltIsObject)) &&
+        !lifetimes::returnsRefToOwnClass(ViewMD))) &&
       ViewMD->getASTContext().getLangOpts().SafeCXX &&
       ViewMD->isImplicitObjectMemberFunction() &&
       ViewMD->getParent()->hasAttr<PointerAttr>() &&
