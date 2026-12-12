@@ -7415,6 +7415,12 @@ public:
         break;
     }
   }
+  bool TraverseAttributedStmt(AttributedStmt *AS) {
+    for (const Attr *A : AS->getAttrs())
+      if (isSuppressed(A))
+        return true;
+    return RecursiveASTVisitor::TraverseAttributedStmt(AS);
+  }
   bool VisitCXXConstructExpr(CXXConstructExpr *CE) {
     StringRef L = stdRecordName(CE->getType());
     if (L == "scoped_lock" || L == "lock_guard" || L == "unique_lock")
@@ -7526,12 +7532,17 @@ static bool swapPlacesMayAlias(ASTContext &Ctx, const FunctionDecl *FD) {
 
 void clang::SafeCXXCheckFunction(Sema &S, const Decl *D,
                                  AnalysisDeclContext &AC) {
-  if (!isTrusted(S, D->getLocation()))
+  // The lock rules are body rules: an __unsafe body is not checked for them.
+  if (!isTrusted(S, D->getLocation()) && !isSuppressed(D))
     if (const auto *FD = dyn_cast<FunctionDecl>(D); FD && FD->hasBody()) {
       const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+      // A method of an __unsafe class that opens with a lock on its own
+      // mutex may wait right after it, as a monitor's method may.
       bool Locked = MD && MD->isInstance() && !isa<CXXConstructorDecl>(MD) &&
                     !isa<CXXDestructorDecl>(MD) &&
-                    isMonitorClass(MD->getParent()) && locksFirst(MD);
+                    (isMonitorClass(MD->getParent()) ||
+                     isTrustedClass(MD->getParent())) &&
+                    locksFirst(MD);
       MonitorAccessVisitor(S, Locked, FD->getBody())
           .TraverseStmt(const_cast<Stmt *>(FD->getBody()));
       if (const auto *Ctor = dyn_cast<CXXConstructorDecl>(FD))
@@ -7574,8 +7585,9 @@ void clang::SafeCXXCheckFunction(Sema &S, const Decl *D,
           "a monitor method that returns a borrow or a shared object",
           "the borrow would outlive the lock; return an owned copy");
     // A method that names no field (it only calls methods, which lock
-    // themselves, or computes from its parameters) needs no lock.
-    if (!locksFirst(MD) && namesOwnField(MD))
+    // themselves, or computes from its parameters) needs no lock. Whether the
+    // body locks is the body's business, which __unsafe vouches for.
+    if (!Unsafe && !locksFirst(MD) && namesOwnField(MD))
       ban(S, MD->getLocation(), "a monitor method that does not lock first",
           "begin it with std::scoped_lock g(m_); on the monitor's mutex");
   }
@@ -8330,8 +8342,16 @@ void clang::SafeCXXCheckErasedStores(Sema &S) {
         // and runs the deleter when the last owner lets go.
         bool Shared = Name == "shared_ptr";
         bool Bad = false;
+        // A lambda written in an __unsafe body, stored right there: that
+        // body is not checked. Stored anywhere else, the call's own check
+        // in that checked body (checkErasedStore) or this one, at a point in
+        // the library, still refuses it.
+        bool InUserCode = !isTrusted(S, Spec->getPointOfInstantiation());
         allTypeArgs(Shared ? TA->asArray() : TA->asArray().take_front(), [&](QualType T) {
           T = T.getNonReferenceType();
+          const auto *L = T->getAsCXXRecordDecl();
+          if (InUserCode && L && L->isLambda() && isSuppressed(L))
+            return true;
           Bad |= stdRecordName(T) != Name && !(Shared && T->isPointerType()) &&
                  containsBorrow(T);
           return true;

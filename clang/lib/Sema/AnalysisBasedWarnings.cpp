@@ -4162,8 +4162,34 @@ void clang::sema::AnalysisBasedWarnings::IssueWarnings(
     NullabilitySafetyTUAnalysis(S, TU, OnlyCleanBodies);
 }
 
+namespace {
+// Safe C++: the analyses' errors (the borrow checker's, the bans') leave the
+// AST valid, so they count as safety errors. A template body instantiated
+// while another body is parsed (an auto return type, an implicit member) is
+// analyzed right then, and an error of its own uncounted would mark that
+// other body as having errors and skip all its checks.
+class AnalysisErrorsAreSafetyErrors {
+  Sema &S;
+  unsigned Errors, SafetyErrors;
+
+public:
+  AnalysisErrorsAreSafetyErrors(Sema &S)
+      : S(S), Errors(S.getDiagnostics().getNumErrors()),
+        SafetyErrors(S.NumSafeCSafetyErrors) {}
+  ~AnalysisErrorsAreSafetyErrors() {
+    if (!S.getLangOpts().SafeCXX)
+      return;
+    unsigned New = S.getDiagnostics().getNumErrors() - Errors;
+    unsigned NewSafety = S.NumSafeCSafetyErrors - SafetyErrors;
+    if (New > NewSafety)
+      S.NumSafeCSafetyErrors += New - NewSafety;
+  }
+};
+} // namespace
+
 void clang::sema::AnalysisBasedWarnings::IssueWarningsForImplicitFunction(
     const Decl *D) {
+  AnalysisErrorsAreSafetyErrors CountAsSafety(S);
   // Currently this runs only lifetime safety: a default member initializer
   // applied by a synthesized constructor can bind a view/pointer member to a
   // temporary that dies at the end of construction -- a dangling field that
@@ -4225,6 +4251,7 @@ void clang::sema::AnalysisBasedWarnings::IssueWarnings(
     flushDiagnostics(S, fscope);
     return;
   }
+  AnalysisErrorsAreSafetyErrors CountAsSafety(S);
 
   const Stmt *Body = D->getBody();
   assert(Body);
