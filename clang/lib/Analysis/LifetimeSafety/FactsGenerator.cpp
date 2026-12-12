@@ -3341,6 +3341,23 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
             AnyDepthCall && !WholeObject));
         KillSrc = false;
       }
+    } else if (shouldTrackPointerImplicitObjectArg(I) && SafeCXX &&
+               returnsRefToOwnClass(cast<CXXMethodDecl>(FD)) &&
+               Args[0]->isGLValue() &&
+               ArgList->getLength() == CallList->getLength()) {
+      // Safe C++: ++it hands back the iterator object itself, so the result
+      // borrows its storage and, one level in, what it points into. Peeling
+      // as below would let const It &f(It it) { return ++it; } return a
+      // reference to the parameter.
+      bool Outer = true;
+      for (OriginList *D = CallList, *Src = ArgList; D && Src;
+           D = D->peelOuterOrigin(), Src = Src->peelOuterOrigin()) {
+        CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+            D->getOuterOriginID(), Src->getOuterOriginID(), KillSrc,
+            Outer && InteriorFrom(Args[I]), nullptr, AnyDepthCall));
+        Outer = false;
+      }
+      KillSrc = false;
     } else if (shouldTrackPointerImplicitObjectArg(I)) {
       assert(ArgList->getLength() >= 2 &&
              "Object arg of pointer type should have at least two origins");

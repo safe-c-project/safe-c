@@ -159,5 +159,5 @@ std::string_view m() {
 }
 
 const std::vector<int>::const_iterator &pre_increment(std::vector<int>::const_iterator it) {
-  return ++it; // expected-warning {{reference to stack memory associated with parameter 'it' returned}}
+  return ++it; // expected-warning {{reference to stack memory associated with parameter 'it' returned}} expected-error {{stack memory associated with parameter 'it' is returned}} expected-note {{returned here}} expected-note {{result of call to 'operator++' aliases the storage of parameter 'it'}}
 }
