@@ -116,9 +116,19 @@ static bool canCarryBorrow(QualType T) {
          !getSafeCXXContainedView(T).isNull();
 }
 
+bool isSourceLocationStaticName(const FunctionDecl *FD) {
+  const auto *MD = dyn_cast_or_null<CXXMethodDecl>(FD);
+  const CXXRecordDecl *RD = MD ? MD->getParent() : nullptr;
+  return MD && MD->getIdentifier() &&
+         (MD->getName() == "file_name" || MD->getName() == "function_name") &&
+         RD->getIdentifier() && RD->getName() == "source_location" &&
+         isInStd(RD);
+}
+
 bool safeCXXElidedLifetimeBound(const FunctionDecl *FD) {
   if (!FD || !FD->getASTContext().getLangOpts().SafeCXX ||
-      isa<CXXConstructorDecl>(FD) || !canCarryBorrow(FD->getReturnType()))
+      isa<CXXConstructorDecl>(FD) || !canCarryBorrow(FD->getReturnType()) ||
+      isSourceLocationStaticName(FD))
     return false;
   // A std container of views handing out an element by value (value_or)
   // gives what the elements borrow, not a borrow of the container: the
@@ -191,10 +201,13 @@ bool implicitObjectParamIsLifetimeBound(const FunctionDecl *FD) {
     });
   // A library function object (std::ranges::next, std::ranges::find) holds
   // nothing: its result comes from the arguments, not from the object.
+  // Nor does a lambda with no captures, so neither its call operator's
+  // result nor its conversion to a function pointer can point into it.
   if (const auto *MD = dyn_cast_or_null<CXXMethodDecl>(FD);
       MD && MD->isInstance() && safeCXXElidedLifetimeBound(FD) &&
       !(MD->getOverloadedOperator() == OO_Call &&
-        isInStlNamespace(MD->getParent())))
+        isInStlNamespace(MD->getParent())) &&
+      !(MD->getParent()->isLambda() && MD->getParent()->capture_size() == 0))
     return true;
   return isNormalAssignmentOperator(FD);
 }

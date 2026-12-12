@@ -330,13 +330,8 @@ static bool isStringLiteralArray(const Expr *E) {
   return Init && isa<StringLiteral>(Init->IgnoreParenImpCasts());
 }
 
-// std::source_location's names point at strings the compiler emitted for
-// the whole program run.
 static bool isSourceLocationName(const CXXMemberCallExpr *MC) {
-  const CXXMethodDecl *MD = MC->getMethodDecl();
-  return MD && MD->getIdentifier() &&
-         (MD->getName() == "file_name" || MD->getName() == "function_name") &&
-         stdRecordName(MD->getParent()) == "source_location";
+  return lifetimes::isSourceLocationStaticName(MC->getMethodDecl());
 }
 
 // C strings the function being checked holds in locals, found by BanVisitor

@@ -472,14 +472,27 @@ static void visitFunctionCallArguments(IndirectLocalPath &Path, Expr *Call,
   // So does a standard view's (sv.substr(1), sp.first(2)): Safe C++ makes
   // its object lifetimebound by the elision rule, but the view is copied
   // into the result, so what the object views is what the result borrows.
+  // The same holds for an element a standard view or iterator hands out
+  // (sp[0], sv.front(), *it, it->second): it holds only a pointer into what
+  // it views, so the element is there, never in the view object.
+  // Not one that refers to the view object itself (sp = o, ++it).
   const auto *ViewMD = dyn_cast<CXXMethodDecl>(Callee);
-  const auto *ViewRes = Callee->getReturnType()->getAsCXXRecordDecl();
-  if (ObjectArg && ViewMD && ViewRes &&
+  QualType ViewResTy = Callee->getReturnType();
+  const auto *ViewRes = ViewResTy->getAsCXXRecordDecl();
+  QualType ViewElt = ViewResTy->isPointerType()
+                         ? ViewResTy->getPointeeType()
+                         : ViewResTy.getNonReferenceType();
+  bool ViewEltIsObject = ViewMD && ViewElt->getAsCXXRecordDecl() &&
+                         ViewElt->getAsCXXRecordDecl()->getCanonicalDecl() ==
+                             ViewMD->getParent()->getCanonicalDecl();
+  if (ObjectArg && ViewMD &&
+      ((ViewRes && ViewRes->hasAttr<PointerAttr>()) ||
+       ((ViewResTy->isReferenceType() || ViewResTy->isPointerType()) &&
+        !ViewEltIsObject)) &&
       ViewMD->getASTContext().getLangOpts().SafeCXX &&
       ViewMD->isImplicitObjectMemberFunction() &&
       ViewMD->getParent()->hasAttr<PointerAttr>() &&
       lifetimes::isInStlNamespace(ViewMD->getParent()) &&
-      ViewRes->hasAttr<PointerAttr>() &&
       !lifetimes::getImplicitObjectParamLifetimeBoundAttr(Callee) &&
       lifetimes::implicitObjectParamIsLifetimeBound(Callee)) {
     visitLocalsRetainedByInitializer(Path, ObjectArg, Visit, true);

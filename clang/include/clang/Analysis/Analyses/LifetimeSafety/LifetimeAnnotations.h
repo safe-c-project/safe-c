@@ -188,6 +188,10 @@ bool isSafeCXXRangeForAccessor(const CXXMethodDecl &MD);
 // but never guessing a narrower source). The body is checked against it.
 bool safeCXXElidedLifetimeBound(const FunctionDecl *FD);
 
+// std::source_location::file_name() or function_name(): they point at strings
+// the compiler emitted for the whole program run, not into the object.
+bool isSourceLocationStaticName(const FunctionDecl *FD);
+
 // Safe C++ lifetime parameters ([[clang::lifetime_params]]) of a class, or
 // null. A class template's specializations take the primary's.
 const LifetimeParamsAttr *getLifetimeParams(const CXXRecordDecl *RD);
