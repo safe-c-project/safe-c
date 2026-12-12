@@ -2,7 +2,7 @@
 
 - Fewer wrong errors on safe code (#247, #248, #249): a lambda with no captures can decay to a function pointer or return a view; `std::source_location::file_name()` and `function_name()` can be returned; an element from a view or iterator (`sp.front()`, `sp[0]`, `sv.front()`, `*it`, `v.begin()->second`) can be returned when the view came from the caller.
 - Hole closed: returning a reference to a by-value iterator through `++it` or `--it` (`const It &f(It it) { return ++it; }`) compiled. It is now an error.
-- Scoped threads: `safe::join` runs threads that borrow from the caller and joins them before it returns (`<safe/thread.hpp>`).
+- Scoped threads: `safe::join` runs threads that borrow from the caller and joins them before it returns (`<safe/join.hpp>`).
 - Lambdas that borrow may be passed to `std::visit`, `std::min`/`std::max` with a comparator, `std::merge` and the set algorithms.
 - Parallel execution policies (`std::execution::par`) are refused: they call a borrowing lambda on several threads at once.
 - Lock rules (mutex fields, condition variable waits) no longer apply inside `__unsafe` code. Callers are still checked.
