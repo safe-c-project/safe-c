@@ -11210,9 +11210,12 @@ checkConditionalObjectPointersCompatibility(Sema &S, ExprResult &LHS,
 
     if (auto RHSVTTy = RHSTy->getAs<ValueTerminatedType>()) {
       // The other type is value terminated. Try to cast this to VTT also.
+      // In an unevaluated operand (_Generic, sizeof, typeof) no code runs, so
+      // a missing terminator is not an error there: only the type is used.
       destType = S.Context.getValueTerminatedType(destType,
                                                   RHSVTTy->getTerminatorExpr());
-      if (!haveCommonTerminator(S.Context, LHS.get(), RHS.get())) {
+      if (!S.isUnevaluatedContext() &&
+          !haveCommonTerminator(S.Context, LHS.get(), RHS.get())) {
         const auto *DstPointerType = destType->getAs<ValueTerminatedType>();
         int SelectIsNullTerm =
             DstPointerType->getTerminatorValue(S.getASTContext()).isZero()
@@ -11241,7 +11244,8 @@ checkConditionalObjectPointersCompatibility(Sema &S, ExprResult &LHS,
       // The other type is value terminated. Try to cast this to VTT also.
       destType = S.Context.getValueTerminatedType(destType,
                                                   LHSVTTy->getTerminatorExpr());
-      if (!haveCommonTerminator(S.Context, LHS.get(), RHS.get())) {
+      if (!S.isUnevaluatedContext() &&
+          !haveCommonTerminator(S.Context, LHS.get(), RHS.get())) {
         const auto *DstPointerType = destType->getAs<ValueTerminatedType>();
         int SelectIsNullTerm =
             DstPointerType->getTerminatorValue(S.getASTContext()).isZero()

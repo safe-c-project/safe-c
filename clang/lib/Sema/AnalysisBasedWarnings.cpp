@@ -4451,9 +4451,14 @@ void clang::sema::AnalysisBasedWarnings::IssueWarnings(
         checkThrowInNonThrowingFunc(S, FD, AC);
 
   /*TO_UPSTREAM(BoundsSafety) ON*/
+  // Safe C keeps analyzing after errors, but only bodies that had none of
+  // their own: error recovery can leave a dependent _Generic in a body that
+  // this walk is not written for (issue #254).
   if (S.getLangOpts().BoundsSafety &&
-      !Diags.isIgnored(diag::warn_bounds_safety_conv_single_to_implicit_indexable,
-                       D->getBeginLoc())) {
+      !(S.hasUncompilableErrorOccurred() && !S.safeC().flowChecked(S, D)) &&
+      !Diags.isIgnored(
+          diag::warn_bounds_safety_conv_single_to_implicit_indexable,
+          D->getBeginLoc())) {
     BoundsSafetySuggestionReporter Reporter(S);
     checkBoundsSafetySuggestions(D, Reporter, S);
   }
