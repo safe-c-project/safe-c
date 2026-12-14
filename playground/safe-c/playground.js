@@ -34,6 +34,7 @@ function setLang(l) {
   }
   for (const o of picker.options) o.hidden = o.value === '' || o.dataset.lang !== l;
   for (const k of ['safe', 'plain']) $(`title-${k}`).textContent = TITLES[l][k];
+  $('logo-safe').src = l === 'c' ? 'logo-c.svg' : 'logo-cxx.svg';
   editor.setMarkers([]);
   showCommands();
 }

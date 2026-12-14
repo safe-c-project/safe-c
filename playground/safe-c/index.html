@@ -82,9 +82,15 @@
   .outputs { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
     min-width: 0; display: flex; flex-direction: column; }
-  .panel h2 { font: 600 13px var(--mono); margin: 0; padding: 8px 10px;
+  .panel h2 { font: 600 14px var(--mono); align-items: center; margin: 0; padding: 8px 10px;
     border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; gap: 8px;
     flex-wrap: wrap; }
+  .panel .title { display: inline-flex; align-items: center; gap: 6px; }
+  .panel .title img { height: 18px; }
+  /* The command is the same long line in both panels; folded, it no longer hides which panel is which. */
+  .cmdbox { border-bottom: 1px solid var(--border); }
+  .cmdbox summary { padding: 4px 10px; font: 11.5px var(--mono); color: var(--dim); cursor: pointer; }
+  .cmdbox .cmd { border-bottom: 0; }
   .verdict { font-weight: 600; }
   /* Safe C rejecting code is it doing its job, so not red; plain clang accepting what Safe C rejects is the danger. */
   .verdict.rejected { color: var(--warn); }
@@ -93,6 +99,8 @@
   .verdict.pending { color: var(--dim); font-weight: 400; }
   .panel pre { margin: 0; padding: 10px; font: 12.5px/1.45 var(--mono); white-space: pre-wrap;
     word-break: break-word; height: 240px; overflow: auto; }
+  /* On a phone the panels stack under the editor: size output to its text so the two verdicts sit close together. */
+  @media (max-width: 860px) { .panel pre { height: auto; min-height: 2.5em; max-height: 45vh; } }
   .loc { font-weight: 700; color: #e6edf3; }
   .k-error { color: var(--error); font-weight: 700; }
   .k-warning { color: var(--warn); font-weight: 700; }
@@ -138,13 +146,13 @@
   </section>
   <section class="outputs">
     <div class="panel safe">
-      <h2><span id="title-safe">Safe C</span><span id="verdict-safe" class="verdict pending">waiting</span></h2>
-      <p class="cmd" id="cmd-safe"></p>
+      <h2><span class="title"><img id="logo-safe" src="logo-cxx.svg" alt=""><span id="title-safe">Safe C</span></span><span id="verdict-safe" class="verdict pending">waiting</span></h2>
+      <details class="cmdbox"><summary>command</summary><p class="cmd" id="cmd-safe"></p></details>
       <pre id="out-safe"></pre>
     </div>
     <div class="panel">
       <h2><span id="title-plain">plain C (same code)</span><span id="verdict-plain" class="verdict pending">waiting</span></h2>
-      <p class="cmd" id="cmd-plain"></p>
+      <details class="cmdbox"><summary>command</summary><p class="cmd" id="cmd-plain"></p></details>
       <pre id="out-plain"></pre>
     </div>
   </section>
