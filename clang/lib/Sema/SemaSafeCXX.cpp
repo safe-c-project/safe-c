@@ -259,8 +259,12 @@ static bool isStringConstant(const Expr *E) {
 }
 
 static bool isStaticConstTableVar(const VarDecl *VD);
-static bool containsBorrow(QualType T, unsigned Depth,
-                           llvm::SmallPtrSetImpl<const CXXRecordDecl *> *Seen);
+static bool containsBorrow(QualType T) {
+  return lifetimes::containsSafeCXXBorrow(T);
+}
+static bool viewPointsAtConst(QualType T) {
+  return lifetimes::isSafeCXXReadOnlyView(T);
+}
 
 // A read of a const table: an array of numbers with static storage and a
 // known bound, named directly ('hexDigits[i]'). It is never freed and never
@@ -293,7 +297,7 @@ static const ConstantArrayType *constTable(const ArraySubscriptExpr *E,
   const auto *RD = Elt->getAsCXXRecordDecl();
   if (!RD || RD->isUnion() || !RD->hasDefinition() || RD->hasMutableFields())
     return nullptr;
-  if (containsBorrow(Elt, 0, nullptr) && !isStaticConstTableVar(VD))
+  if (containsBorrow(Elt) && !isStaticConstTableVar(VD))
     return nullptr;
   return AT;
 }
@@ -586,22 +590,6 @@ static const CXXRecordDecl *ownerOfField(const FieldDecl *F) {
   return lifetimes::isSafeCXXOwnerClass(RD) ? RD : nullptr;
 }
 
-// A base of a system-header owner class that checked code cannot reach: a
-// private one, or a protected one of a final class (no checked subclass can
-// see it). Like the owner's own fields, it is the class's representation, so
-// it does not make the owner hold a borrow. Checked code still cannot touch
-// it: C++ access rules stop outsiders, and BanVisitor refuses a friend that
-// reaches its fields or converts to it.
-static bool isOwnerPrivateBase(const CXXRecordDecl *RD,
-                               const CXXBaseSpecifier &B) {
-  if (!lifetimes::isSafeCXXOwnerClass(RD) ||
-      !RD->getASTContext().getSourceManager().isInSystemHeader(
-          RD->getLocation()))
-    return false;
-  return B.getAccessSpecifier() == AS_private ||
-         (B.getAccessSpecifier() == AS_protected && RD->hasAttr<FinalAttr>());
-}
-
 // Whether T holds an object of a class with lifetime parameters (safe::guard):
 // such a class borrows under its parameters even when it is an owner, so a
 // field holding one stores a borrow, as a std::unique_lock field does.
@@ -657,7 +645,6 @@ static bool hasRawPointerStorage(const CXXRecordDecl *RD) {
   });
 }
 
-static bool viewPointsAtConst(QualType T);
 
 // A container of several views that can write elements owning memory is a
 // multi-borrow value: the borrow checker keeps its elements disjoint by
@@ -680,87 +667,6 @@ static void banOverlappingWritableViews(Sema &S, SourceLocation L) {
 static bool isTrackedBorrow(QualType T) {
   return T->isReferenceType() || lifetimes::isPointerLikeType(T) ||
          !lifetimes::getSafeCXXContainedView(T).isNull();
-}
-
-// Whether a value of type T can hold a borrow: a reference, pointer, view or
-// iterator, or a class that contains one (tuple<int&>, optional<string_view>,
-// vector<string_view>, a proxy like vector<bool>::reference). Standard
-// library internals are trusted to own what they point to, so a std type
-// counts only through its template arguments or by being a known borrower.
-static bool
-containsBorrow(QualType T, unsigned Depth = 0,
-               llvm::SmallPtrSetImpl<const CXXRecordDecl *> *Seen = nullptr);
-static bool containsBorrow(QualType T, unsigned Depth,
-                           llvm::SmallPtrSetImpl<const CXXRecordDecl *> *Seen) {
-  // Seen visits each class once, so this only bounds the recursion. A limit
-  // as low as a real nesting (a class template instance holding a vector of
-  // shared_ptr to a class owning a set) refused classes that hold no borrow.
-  if (Depth > 64)
-    return true;
-  T = T.getCanonicalType();
-  if (T->isReferenceType() || T->isMemberPointerType())
-    return true;
-  if (T->isPointerType())
-    return !T->isFunctionPointerType();
-  if (const auto *AT = dyn_cast<ArrayType>(T.getTypePtr()))
-    return containsBorrow(AT->getElementType(), Depth + 1, Seen);
-  const auto *RD = T->getAsCXXRecordDecl();
-  if (!RD)
-    return false;
-  // A type that contains itself through a template argument (CRTP) is
-  // looked at once.
-  llvm::SmallPtrSet<const CXXRecordDecl *, 8> Local;
-  if (!Seen)
-    Seen = &Local;
-  if (!Seen->insert(RD->getCanonicalDecl()).second)
-    return false;
-  if (lifetimes::isGslPointerType(T))
-    return true;
-  StringRef N = stdRecordName(T);
-  // A node handle owns the node it holds.
-  if (N.contains("node_handle"))
-    return false;
-  // Range views (take_view, ref_view, subrange, ...) refer to their range.
-  if (N == "subrange" || N == "ref_view" ||
-      (N.ends_with("_view") && N != "owning_view" && N != "iota_view" &&
-       N != "empty_view" && N != "single_view" && N != "repeat_view"))
-    return true;
-  if (!N.empty() &&
-      (N == "reference_wrapper" || N == "initializer_list" ||
-       N == "move_only_function" || N == "function_ref" ||
-       N.contains("reference") || lifetimes::isLibraryIteratorType(T)))
-    return true;
-  if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD))
-    for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray()) {
-      if (A.getKind() == TemplateArgument::Type &&
-          containsBorrow(A.getAsType(), Depth + 1, Seen))
-        return true;
-      if (A.getKind() == TemplateArgument::Pack)
-        for (const TemplateArgument &P : A.pack_elements())
-          if (P.getKind() == TemplateArgument::Type &&
-              containsBorrow(P.getAsType(), Depth + 1, Seen))
-            return true;
-    }
-  // An owner holds what Owner(T) names, and what its bases hold.
-  if (lifetimes::isSafeCXXOwnerClass(RD) && RD->hasDefinition()) {
-    if (const auto *OA = RD->getAttr<OwnerAttr>();
-        OA && OA->getDerefTypeLoc() &&
-        containsBorrow(OA->getDerefType(), Depth + 1, Seen))
-      return true;
-    for (const CXXBaseSpecifier &B : RD->bases())
-      if (!isOwnerPrivateBase(RD, B) &&
-          containsBorrow(B.getType(), Depth + 1, Seen))
-        return true;
-  }
-  if (N.empty() && !lifetimes::isSafeCXXOwnerClass(RD) && RD->hasDefinition()) {
-    for (const FieldDecl *F : RD->fields())
-      if (containsBorrow(F->getType(), Depth + 1, Seen))
-        return true;
-    for (const CXXBaseSpecifier &B : RD->bases())
-      if (containsBorrow(B.getType(), Depth + 1, Seen))
-        return true;
-  }
-  return false;
 }
 
 // An object that never changes after it is built: static storage (a
@@ -974,57 +880,6 @@ static bool containsAnyPointer(QualType T, unsigned Depth = 0) {
     if (containsAnyPointer(B.getType(), Depth + 1))
       return true;
   return false;
-}
-
-// Whether a view or iterator only reads, by what it is, not by how it is
-// spelled: const T*, string_view, span<const T>, an iterator whose reference
-// is const, a std holder of such a view, or a checked view class whose
-// borrows all only read. Anything else counts as writing.
-static bool viewPointsAtConst(QualType T, unsigned Depth) {
-  if (Depth > 8)
-    return false;
-  if (T->isReferenceType() || T->isPointerType())
-    return T->getPointeeType().isConstQualified();
-  T = T.getCanonicalType();
-  const auto *RD = T->getAsCXXRecordDecl();
-  if (!RD)
-    return false;
-  if (isInStd(RD)) {
-    StringRef N = stdRecordName(T);
-    if (N == "basic_string_view")
-      return true;
-    if (N == "span") {
-      const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD);
-      return CTSD && CTSD->getTemplateArgs().size() > 0 &&
-             CTSD->getTemplateArgs()[0].getKind() == TemplateArgument::Type &&
-             CTSD->getTemplateArgs()[0].getAsType().isConstQualified();
-    }
-    if (lifetimes::isLibraryIteratorType(T)) {
-      for (const NamedDecl *ND :
-           RD->lookup(&RD->getASTContext().Idents.get("reference")))
-        if (const auto *TD = dyn_cast<TypedefNameDecl>(ND))
-          return viewPointsAtConst(TD->getUnderlyingType(), Depth + 1);
-      return false;
-    }
-    if (QualType In = lifetimes::getSafeCXXContainedView(T); !In.isNull())
-      return viewPointsAtConst(In, Depth + 1);
-    return false;
-  }
-  if (lifetimes::isSafeCXXTrustedClass(RD) || !RD->hasDefinition())
-    return false;
-  const CXXRecordDecl *Def = RD->getDefinition();
-  for (const CXXBaseSpecifier &B : Def->bases())
-    if (containsBorrow(B.getType()) &&
-        !viewPointsAtConst(B.getType(), Depth + 1))
-      return false;
-  for (const FieldDecl *F : Def->fields())
-    if (containsBorrow(F->getType()) &&
-        !viewPointsAtConst(F->getType(), Depth + 1))
-      return false;
-  return true;
-}
-static bool viewPointsAtConst(QualType T) {
-  return viewPointsAtConst(T.getNonReferenceType(), 0);
 }
 
 // A non-const reference to something holding a borrow (string_view&,
@@ -1460,17 +1315,42 @@ static const ValueDecl *rangeEndOf(const Expr *E, StringRef &Name) {
 // A parameter through which a callee can change its argument: a writable
 // reference, or a view taken by value that can write (std::span<T>, a view
 // class with a writable borrow), since a copy of a view writes what it views.
-static bool isWritableParamType(QualType T) {
+// A const reference to a writable view still writes through the view
+// (const std::span<T>& writes T). A deduced parameter (auto, const auto&,
+// auto...) is judged by Elem, the element type the library passes it, when
+// known; otherwise only a writable auto& counts.
+static bool isWritableParamType(QualType T, QualType Elem = QualType()) {
   // auto&... xs: judge the pattern each element of the pack gets.
   if (const auto *PE = T->getAs<PackExpansionType>())
     T = PE->getPattern();
-  if (T->isReferenceType())
-    return !T.getNonReferenceType().isConstQualified();
-  return !T->isDependentType() && lifetimes::isPointerLikeType(T) &&
-         !viewPointsAtConst(T);
+  if (T->isReferenceType()) {
+    if (!T.getNonReferenceType().isConstQualified())
+      return true;
+    T = T.getNonReferenceType().getUnqualifiedType();
+  }
+  if (T->isDependentType()) {
+    if (Elem.isNull())
+      return false;
+    T = Elem.getNonReferenceType().getUnqualifiedType();
+  }
+  return lifetimes::isPointerLikeType(T) && !viewPointsAtConst(T);
 }
 static bool isWritableRefParam(const ParmVarDecl *P) {
   return isWritableParamType(P->getType());
+}
+// The element type a library function hands its callable: the value_type of
+// the first iterator or range argument.
+static QualType libraryElementType(ArrayRef<const Expr *> Args) {
+  for (const Expr *A : Args) {
+    const auto *RD = A->getType().getNonReferenceType()->getAsCXXRecordDecl();
+    if (!RD || !RD->hasDefinition())
+      continue;
+    for (const NamedDecl *ND :
+         RD->lookup(&RD->getASTContext().Idents.get("value_type")))
+      if (const auto *TD = dyn_cast<TypedefNameDecl>(ND))
+        return TD->getUnderlyingType().getCanonicalType();
+  }
+  return QualType();
 }
 
 // The call operators a callable object offers: a lambda's, generic or not,
@@ -3352,7 +3232,7 @@ public:
       if (C.capturesVariable()) {
         QualType VT = C.getCapturedVar()->getType().getNonReferenceType();
         if (lifetimes::isPointerLikeType(VT.getUnqualifiedType()) &&
-            !viewPointsAtConst(VT)) {
+            !lifetimes::isSafeCXXReadOnlyView(VT)) {
           ban(S, Loc, "capturing a view or iterator that can write",
               "capture a view of const elements (span<const T>)");
           continue;
@@ -3654,7 +3534,7 @@ public:
       // The path's first step is a base specifier of RD itself.
       if (RD && E->path_size() && !isMemberOf(RD) &&
           !UsingBaseCasts.contains(E) &&
-          isOwnerPrivateBase(RD, **E->path_begin()))
+          lifetimes::isSafeCXXOwnerPrivateBase(RD, **E->path_begin()))
         ban(S, E->getExprLoc(),
             "converting a [[gsl::Owner]] class to its private base",
             "add a method to the class");
@@ -4165,20 +4045,7 @@ public:
     QualType E = lifetimes::getSafeCXXViewSource(T);
     if (E.isNull() || lifetimes::isSafeCXXViewContainer(T))
       return false;
-    if (lifetimes::getSafeCXXContainedView(T).isNull()) {
-      // An iterator: it writes if its reference type is not const.
-      const auto *RD = T->getAsCXXRecordDecl();
-      if (!RD)
-        return true;
-      for (const NamedDecl *ND :
-           RD->lookup(&RD->getASTContext().Idents.get("reference")))
-        if (const auto *TD = dyn_cast<TypedefNameDecl>(ND))
-          return !TD->getUnderlyingType()
-                      .getNonReferenceType()
-                      .isConstQualified();
-      return true;
-    }
-    return !viewPointsAtConst(T);
+    return !lifetimes::isSafeCXXReadOnlyView(T);
   }
 
   // The library may write elements through an iterator or span it is given
@@ -5120,6 +4987,7 @@ public:
     // (nth_element compares an element with itself) or project one element
     // twice: a comparator, predicate or operation of two parameters, or a
     // projection, cannot take them by writable reference.
+    QualType Elem = isInStd(FD) ? libraryElementType(Args) : QualType();
     if (isInStd(FD))
       for (unsigned I = Shift; I < Args.size(); ++I) {
         bool Proj = RoleOf(I).Role == LibraryParamRole::Projection;
@@ -5133,14 +5001,14 @@ public:
                          : T->getAs<FunctionProtoType>()) {
           bool Bad = false;
           for (QualType PT : FPT->param_types())
-            Bad |= isWritableParamType(PT);
+            Bad |= isWritableParamType(PT, Elem);
           if (Bad && (Proj || FPT->getNumParams() >= 2 || FPT->isVariadic()))
             ban(S, Args[I]->getBeginLoc(),
                 "a function taking writable references handed to a library "
                 "function",
-                "the library may pass the same object twice; take "
-                "parameters by value, by const reference, or as a view of "
-                "const (std::span<const T>)");
+                "the library may pass the same object twice; take views as "
+                "views of const (std::span<const T>) and other parameters by "
+                "value or const reference");
           continue;
         }
         for (const FunctionDecl *Op : Ops)
@@ -5149,15 +5017,17 @@ public:
                             [](const ParmVarDecl *P) {
                               return P->isParameterPack();
                             })) &&
-              llvm::any_of(Op->parameters(), isWritableRefParam)) {
+              llvm::any_of(Op->parameters(), [&](const ParmVarDecl *P) {
+                return isWritableParamType(P->getType(), Elem);
+              })) {
             ban(S, Args[I]->getBeginLoc(),
                 Proj ? "a projection taking a writable reference"
                      : "a callable of two or more writable reference "
                        "parameters handed to a library function",
                 "the library may pass the same object twice (nth_element "
-                "compares an element with itself); take parameters by "
-                "value, by const reference, or as a view of const "
-                "(std::span<const T>)");
+                "compares an element with itself); take views as views of "
+                "const (std::span<const T>) and other parameters by value or "
+                "const reference");
             break;
           }
       }
@@ -8375,9 +8245,32 @@ void clang::SafeCXXCheckVar(Sema &S, const VarDecl *VD) {
       !T.isVolatileQualified() &&
       (T->isArithmeticType() || T->isEnumeralType()))
     return;
+  // A std::atomic of a number, bool or enum (or an atomic_flag) cannot race,
+  // and nothing it holds can be freed: a store replaces the value, and its
+  // destructor is trivial, so exit() on another thread destroys nothing in
+  // use. A synchronized<T> stays refused: a call the caller cannot see could
+  // lock it again while the caller holds its guard. Atomics of pointers stay
+  // refused (they hold a borrow), as does an extern declaration.
+  if (VD->isThisDeclarationADefinition() != VarDecl::DeclarationOnly &&
+      !T.isVolatileQualified() && T->getAsCXXRecordDecl() &&
+      isInStd(T->getAsCXXRecordDecl())) {
+    StringRef N = stdRecordName(T.getCanonicalType());
+    if (N == "atomic_flag")
+      return;
+    if (N == "atomic")
+      if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(
+              T->getAsCXXRecordDecl());
+          CTSD && CTSD->getTemplateArgs().size() == 1 &&
+          CTSD->getTemplateArgs()[0].getKind() == TemplateArgument::Type) {
+        QualType A = CTSD->getTemplateArgs()[0].getAsType();
+        if (A->isArithmeticType() || A->isEnumeralType())
+          return;
+      }
+  }
   // Any function could modify it while a caller holds a borrow into it.
   ban(S, VD->getLocation(), "a mutable global or static variable",
-      "pass it as a parameter, or make it const");
+      "pass it as a parameter, make it const, or for a number, bool or "
+      "enum shared across threads use std::atomic<T>");
 }
 
 bool clang::SafeCXXIsUnsafeFunction(const Decl *D) { return isSuppressed(D); }

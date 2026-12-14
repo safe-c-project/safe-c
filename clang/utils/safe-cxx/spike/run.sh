@@ -5,6 +5,8 @@
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../../.." && pwd)
 CXX=${CXX:-$root/build.noindex/bin/clang++}
+# Ports compile from their own directory, so a relative CXX must not break them.
+case $CXX in /*) ;; */*) CXX=$PWD/$CXX ;; esac
 # -w must not weaken Safe C++.
 # safe-cxx-std is a system header set, as safec++ passes it.
 flags=(-std=c++23 -fsafe-cxx -w -isystem "$here/include" -isystem "$root/safe-cxx-std")
@@ -76,7 +78,7 @@ for d in "$here"/../ports/*/; do
 done
 for f in $notcxx; do fail=$((fail+1)); echo "FAIL bad/$(basename "$f" .cpp): not valid C++ without -fsafe-cxx"; done
 # A glob that stops matching checks nothing: with no filter, expect at least as many programs as exist today.
-n=$((pass + fail + skip)); [ -z "$1" ] && [ $n -lt 2466 ] && { fail=$((fail+1)); echo "FAIL only $n programs found, expected 2466"; }
+n=$((pass + fail + skip)); [ -z "$1" ] && [ $n -lt 2530 ] && { fail=$((fail+1)); echo "FAIL only $n programs found, expected 2530"; }
 # A filter that matches no program checked nothing.
 [ $n = 0 ] && { fail=$((fail+1)); echo "FAIL no program matches '$1'"; }
 for n in "${failed[@]}"; do echo "FAIL $n"; done
