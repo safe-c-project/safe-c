@@ -362,6 +362,13 @@ Status AdbClient::internalShell(const char *command, milliseconds timeout,
                                 std::vector<char> &output_buf) {
   output_buf.clear();
 
+  // After host:transport, adb serves one request on the connection and closes
+  // it when the shell command ends, so a connection an earlier command used
+  // is dead (DownloadSymbolFile runs three commands on one client). Start
+  // each command on a new connection.
+  m_conn = std::make_unique<ConnectionFileDescriptor>();
+  Connect();
+
   auto error = SelectTargetDevice(*m_conn, m_device_id);
   if (error.Fail())
     return Status::FromErrorStringWithFormat(
