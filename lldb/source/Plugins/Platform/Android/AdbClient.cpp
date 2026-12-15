@@ -11,17 +11,15 @@
 #include "lldb/Host/ConnectionFileDescriptor.h"
 #include "lldb/Host/FileSystem.h"
 #include "lldb/Utility/Connection.h"
-#include "lldb/Utility/DataEncoder.h"
-#include "lldb/Utility/DataExtractor.h"
 #include "lldb/Utility/FileSpec.h"
 #include "lldb/Utility/LLDBLog.h"
 #include "lldb/Utility/Log.h"
 #include "lldb/Utility/Status.h"
-#include "lldb/Utility/StreamString.h"
 #include "lldb/Utility/Timeout.h"
-#include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/FileUtilities.h"
+#include <array>
 #include <chrono>
 
 #include <climits>
@@ -35,32 +33,45 @@ using namespace lldb_private::platform_android;
 using namespace std::chrono;
 using namespace llvm;
 
-static const char *kSocketNamespaceAbstract = "localabstract";
-static const char *kSocketNamespaceFileSystem = "localfilesystem";
+static constexpr llvm::StringLiteral kSocketNamespaceAbstract = "localabstract";
+static constexpr llvm::StringLiteral kSocketNamespaceFileSystem =
+    "localfilesystem";
 const seconds kReadTimeout(20);
-static const char *kOKAY = "OKAY";
-static const char *kFAIL = "FAIL";
-static const char *kDATA = "DATA";
-static const char *kDONE = "DONE";
-static const char *kSEND = "SEND";
-static const char *kRECV = "RECV";
-static const char *kSTAT = "STAT";
-static const size_t kSyncPacketLen = 8;
-static const size_t kMaxPushData = 2 * 1024;
-static const uint32_t kDefaultMode = 0100770;
+static constexpr llvm::StringLiteral kOKAY = "OKAY";
+static constexpr llvm::StringLiteral kFAIL = "FAIL";
+static constexpr llvm::StringLiteral kDATA = "DATA";
+static constexpr llvm::StringLiteral kDONE = "DONE";
+static constexpr llvm::StringLiteral kSEND = "SEND";
+static constexpr llvm::StringLiteral kRECV = "RECV";
+static constexpr llvm::StringLiteral kSTAT = "STAT";
+static constexpr size_t kSyncPacketLen = 8;
+static constexpr size_t kMaxPushData = 2 * 1024;
+static constexpr uint32_t kDefaultMode = 0100770;
 
-static Status ReadAllBytes(Connection &conn, void *buffer, size_t size) {
+// Connection takes raw buffers and a Status out-parameter. These pass the
+// bounds of a buffer the caller owns, and a Status it owns.
+static size_t ReadFromConnection(Connection &conn, MutableArrayRef<char> dst,
+                                 const Timeout<std::micro> &timeout,
+                                 ConnectionStatus &status, Status &error) {
+  return conn.Read(dst.data(), dst.size(), timeout, status, &error);
+}
+
+static size_t WriteToConnection(Connection &conn, StringRef src,
+                                ConnectionStatus &status, Status &error) {
+  return conn.Write(src.data(), src.size(), status, &error);
+}
+
+static Status ReadAllBytes(Connection &conn, MutableArrayRef<char> buffer) {
   Status error;
-  ConnectionStatus status;
-  char *read_buffer = static_cast<char *>(buffer);
+  ConnectionStatus status = eConnectionStatusSuccess;
 
   auto now = steady_clock::now();
   const auto deadline = now + kReadTimeout;
   size_t total_read_bytes = 0;
-  while (total_read_bytes < size && now < deadline) {
-    auto read_bytes =
-        conn.Read(read_buffer + total_read_bytes, size - total_read_bytes,
-                  duration_cast<microseconds>(deadline - now), status, &error);
+  while (total_read_bytes < buffer.size() && now < deadline) {
+    auto read_bytes = ReadFromConnection(
+        conn, buffer.drop_front(total_read_bytes),
+        duration_cast<microseconds>(deadline - now), status, error);
     if (error.Fail())
       return error;
     total_read_bytes += read_bytes;
@@ -68,7 +79,7 @@ static Status ReadAllBytes(Connection &conn, void *buffer, size_t size) {
       break;
     now = steady_clock::now();
   }
-  if (total_read_bytes < size)
+  if (total_read_bytes < buffer.size())
     error = Status::FromErrorStringWithFormat(
         "Unable to read requested number of bytes. Connection status: %d.",
         status);
@@ -76,31 +87,66 @@ static Status ReadAllBytes(Connection &conn, void *buffer, size_t size) {
   return error;
 }
 
+// The length prefix of an adb message: four hex digits, parsed as
+// sscanf("%x") does.
+static unsigned ParseAdbLength(const std::array<char, 5> &buffer) {
+  unsigned int packet_len = 0;
+  sscanf(buffer.data(), "%x", &packet_len);
+  return packet_len;
+}
+
+// The length prefix of an adb message, as snprintf("%04x") into a 5-byte
+// buffer wrote it: at least four lowercase hex digits, cut to the first four.
+static std::string FormatAdbLength(size_t size) {
+  static constexpr llvm::StringLiteral kHexDigits = "0123456789abcdef";
+  uint32_t value = static_cast<uint32_t>(static_cast<int>(size));
+  std::string hex;
+  do {
+    hex.insert(0, 1, kHexDigits[value & 0xf]);
+    value >>= 4;
+  } while (value != 0);
+  if (hex.size() < 4)
+    hex.insert(0, 4 - hex.size(), '0');
+  hex.resize(4);
+  return hex;
+}
+
+// Sync protocol numbers are little endian.
+static void AppendU32LE(std::string &out, uint32_t value) {
+  for (int i = 0; i < 4; ++i)
+    out.push_back(static_cast<char>((value >> (8 * i)) & 0xff));
+}
+
+static uint32_t ReadU32LE(const std::vector<char> &bytes, size_t offset) {
+  uint32_t value = 0;
+  for (size_t i = 0; i < 4; ++i)
+    value |= uint32_t(static_cast<uint8_t>(bytes.at(offset + i))) << (8 * i);
+  return value;
+}
+
 static Status ReadAdbMessage(Connection &conn, std::vector<char> &message) {
   message.clear();
 
-  char buffer[5];
-  buffer[4] = 0;
-
-  auto error = ReadAllBytes(conn, buffer, 4);
+  std::array<char, 5> buffer = {};
+  auto error = ReadAllBytes(conn, MutableArrayRef<char>(buffer).take_front(4));
   if (error.Fail())
     return error;
 
-  unsigned int packet_len = 0;
-  sscanf(buffer, "%x", &packet_len);
+  unsigned int packet_len = ParseAdbLength(buffer);
 
   message.resize(packet_len, 0);
-  error = ReadAllBytes(conn, message.data(), packet_len);
+  error = ReadAllBytes(conn, message);
   if (error.Fail())
     message.clear();
 
   return error;
 }
 
-static Status GetResponseError(Connection &conn, const char *response_id) {
-  if (strcmp(response_id, kFAIL) != 0)
+static Status GetResponseError(Connection &conn, StringRef response_id) {
+  if (response_id != kFAIL)
     return Status::FromErrorStringWithFormat(
-        "Got unexpected response id from adb: \"%s\"", response_id);
+        "Got unexpected response id from adb: \"%s\"",
+        response_id.str().c_str());
 
   std::vector<char> error_message;
   auto error = ReadAdbMessage(conn, error_message);
@@ -114,35 +160,30 @@ static Status GetResponseError(Connection &conn, const char *response_id) {
 }
 
 static Status ReadResponseStatus(Connection &conn) {
-  char response_id[5];
+  std::vector<char> response_id(4);
 
-  const size_t packet_len = 4;
-  response_id[packet_len] = 0;
-
-  auto error = ReadAllBytes(conn, response_id, packet_len);
+  auto error = ReadAllBytes(conn, response_id);
   if (error.Fail())
     return error;
 
-  if (strncmp(response_id, kOKAY, packet_len) != 0)
-    return GetResponseError(conn, response_id);
+  // Stop at a NUL, as the C string compare this replaces did.
+  std::string id(response_id.begin(), response_id.end());
+  id.resize(std::min(id.find('\0'), id.size()));
+  if (id != kOKAY)
+    return GetResponseError(conn, id);
 
   return error;
 }
 
-static Status SendAdbMessage(Connection &conn, llvm::StringRef packet) {
+static Status SendAdbMessage(Connection &conn, StringRef packet) {
   Status error;
-
-  char length_buffer[5];
-  snprintf(length_buffer, sizeof(length_buffer), "%04x",
-           static_cast<int>(packet.size()));
-
   ConnectionStatus status;
 
-  conn.Write(length_buffer, 4, status, &error);
+  WriteToConnection(conn, FormatAdbLength(packet.size()), status, error);
   if (error.Fail())
     return error;
 
-  conn.Write(packet.str().c_str(), packet.size(), status, &error);
+  WriteToConnection(conn, packet, status, error);
   return error;
 }
 
@@ -156,7 +197,7 @@ static Status ConnectToAdb(Connection &conn) {
   LLDB_LOGF(log, "Connecting to ADB server at %s", uri.c_str());
 
   Status error;
-  conn.Connect(uri.c_str(), &error);
+  conn.Connect(uri, &error);
   return error;
 }
 
@@ -168,7 +209,7 @@ static Status EnterSyncMode(Connection &conn) {
   return ReadResponseStatus(conn);
 }
 
-static Status SelectTargetDevice(Connection &conn, llvm::StringRef device_id) {
+static Status SelectTargetDevice(Connection &conn, StringRef device_id) {
   Log *log = GetLog(LLDBLog::Platform);
   LLDB_LOG(log, "Selecting device: {0}", device_id);
 
@@ -182,10 +223,34 @@ static Status SelectTargetDevice(Connection &conn, llvm::StringRef device_id) {
   return ReadResponseStatus(conn);
 }
 
+// The device ids in a host:devices reply: the first column of each non-empty
+// line.
+static void ParseDeviceList(const std::string &response,
+                            AdbClient::DeviceIDList &device_list) {
+  size_t start = 0;
+  while (start < response.size()) {
+    size_t end = response.find('\n', start);
+    if (end == std::string::npos)
+      end = response.size();
+    if (end > start) {
+      std::string line = response.substr(start, end - start);
+      device_list.push_back(line.substr(0, line.find('\t')));
+    }
+    start = end + 1;
+  }
+}
+
+static llvm::Error SingleDeviceError(size_t count) {
+  return createStringError(inconvertibleErrorCode(),
+                           "Expected a single connected device, got instead "
+                           "%zu - try setting 'ANDROID_SERIAL'",
+                           count);
+}
+
 Expected<std::string> AdbClient::ResolveDeviceID(StringRef device_id) {
-  StringRef preferred_serial;
+  std::string preferred_serial;
   if (!device_id.empty())
-    preferred_serial = device_id;
+    preferred_serial = device_id.str();
   else if (const char *env_serial = std::getenv("ANDROID_SERIAL"))
     preferred_serial = env_serial;
 
@@ -214,12 +279,8 @@ Expected<std::string> AdbClient::ResolveDeviceID(StringRef device_id) {
       std::vector<char> in_buffer;
       error = ReadAdbMessage(*temp_conn, in_buffer);
 
-      StringRef response(in_buffer.data(), in_buffer.size());
-      SmallVector<StringRef, 4> devices;
-      response.split(devices, "\n", -1, false);
-
-      for (const auto &device : devices)
-        device_list.push_back(std::string(device.split('\t').first));
+      ParseDeviceList(std::string(in_buffer.begin(), in_buffer.end()),
+                      device_list);
       return error;
     };
 
@@ -228,11 +289,7 @@ Expected<std::string> AdbClient::ResolveDeviceID(StringRef device_id) {
       return error.ToError();
 
     if (connected_devices.size() != 1)
-      return createStringError(
-          inconvertibleErrorCode(),
-          "Expected a single connected device, got instead %zu - try "
-          "setting 'ANDROID_SERIAL'",
-          connected_devices.size());
+      return SingleDeviceError(connected_devices.size());
 
     std::string resolved_device_id = std::move(connected_devices.front());
     Log *log = GetLog(LLDBLog::Platform);
@@ -241,29 +298,29 @@ Expected<std::string> AdbClient::ResolveDeviceID(StringRef device_id) {
     return resolved_device_id;
   }
 
-  std::string resolved_device_id = preferred_serial.str();
+  std::string resolved_device_id = preferred_serial;
   Log *log = GetLog(LLDBLog::Platform);
   LLDB_LOGF(log, "AdbClient::ResolveDeviceID Resolved device ID: %s",
             resolved_device_id.c_str());
   return resolved_device_id;
 }
 
-AdbClient::AdbClient(llvm::StringRef device_id) : m_device_id(device_id) {
+AdbClient::AdbClient(llvm::StringRef device_id)
+    : m_device_id(device_id.str()),
+      m_conn(std::make_unique<ConnectionFileDescriptor>()) {
   Log *log = GetLog(LLDBLog::Platform);
   LLDB_LOGF(log,
             "AdbClient::AdbClient(device_id='%s') - Creating AdbClient with "
             "device ID",
             device_id.str().c_str());
-  m_conn = std::make_unique<ConnectionFileDescriptor>();
   Connect();
 }
 
-AdbClient::AdbClient() {
+AdbClient::AdbClient() : m_conn(std::make_unique<ConnectionFileDescriptor>()) {
   Log *log = GetLog(LLDBLog::Platform);
   LLDB_LOGF(
       log,
       "AdbClient::AdbClient() - Creating AdbClient with default constructor");
-  m_conn = std::make_unique<ConnectionFileDescriptor>();
   Connect();
 }
 
@@ -285,9 +342,8 @@ Status AdbClient::Connect() {
 
 Status AdbClient::SetPortForwarding(const uint16_t local_port,
                                     const uint16_t remote_port) {
-  char message[48];
-  snprintf(message, sizeof(message), "forward:tcp:%d;tcp:%d", local_port,
-           remote_port);
+  std::string message = "forward:tcp:" + std::to_string(local_port) +
+                        ";tcp:" + std::to_string(remote_port);
 
   Status error = SendDeviceMessage(message);
   if (error.Fail())
@@ -300,13 +356,17 @@ Status
 AdbClient::SetPortForwarding(const uint16_t local_port,
                              llvm::StringRef remote_socket_name,
                              const UnixSocketNamespace socket_namespace) {
-  char message[PATH_MAX];
-  const char *sock_namespace_str =
+  StringRef sock_namespace_str =
       (socket_namespace == UnixSocketNamespaceAbstract)
           ? kSocketNamespaceAbstract
           : kSocketNamespaceFileSystem;
-  snprintf(message, sizeof(message), "forward:tcp:%d;%s:%s", local_port,
-           sock_namespace_str, remote_socket_name.str().c_str());
+  // The name ends at a NUL, and the message is cut to PATH_MAX - 1 bytes, as
+  // when it was formatted with snprintf into a PATH_MAX buffer.
+  std::string message = "forward:tcp:" + std::to_string(local_port) + ";" +
+                        sock_namespace_str.str() + ":" +
+                        std::string(remote_socket_name.str().c_str());
+  if (message.size() >= PATH_MAX)
+    message.resize(PATH_MAX - 1);
 
   Status error = SendDeviceMessage(message);
   if (error.Fail())
@@ -316,8 +376,7 @@ AdbClient::SetPortForwarding(const uint16_t local_port,
 }
 
 Status AdbClient::DeletePortForwarding(const uint16_t local_port) {
-  char message[32];
-  snprintf(message, sizeof(message), "killforward:tcp:%d", local_port);
+  std::string message = "killforward:tcp:" + std::to_string(local_port);
 
   Status error = SendDeviceMessage(message);
   if (error.Fail())
@@ -342,18 +401,18 @@ Status AdbClient::ReadMessageStream(std::vector<char> &message,
 
   Status error;
   lldb::ConnectionStatus status = lldb::eConnectionStatusSuccess;
-  char buffer[1024];
+  std::array<char, 1024> buffer;
   while (error.Success() && status == lldb::eConnectionStatusSuccess) {
     auto end = steady_clock::now();
     auto elapsed = end - start;
     if (elapsed >= timeout)
       return Status::FromErrorString("Timed out");
 
-    size_t n = m_conn->Read(buffer, sizeof(buffer),
-                            duration_cast<microseconds>(timeout - elapsed),
-                            status, &error);
-    if (n > 0)
-      message.insert(message.end(), &buffer[0], &buffer[n]);
+    size_t n = ReadFromConnection(
+        *m_conn, buffer, duration_cast<microseconds>(timeout - elapsed), status,
+        error);
+    for (size_t i = 0; i < n; ++i)
+      message.push_back(buffer[i]);
   }
   return error;
 }
@@ -374,9 +433,8 @@ Status AdbClient::internalShell(const char *command, milliseconds timeout,
     return Status::FromErrorStringWithFormat(
         "Failed to select target device: %s", error.AsCString());
 
-  StreamString adb_command;
-  adb_command.Printf("shell:%s", command);
-  error = SendAdbMessage(*m_conn, std::string(adb_command.GetString()));
+  std::string command_str(command);
+  error = SendAdbMessage(*m_conn, "shell:" + command_str);
   if (error.Fail())
     return error;
 
@@ -390,12 +448,12 @@ Status AdbClient::internalShell(const char *command, milliseconds timeout,
 
   // ADB doesn't propagate return code of shell execution - if
   // output starts with /system/bin/sh: most likely command failed.
-  static const char *kShellPrefix = "/system/bin/sh:";
-  if (output_buf.size() > strlen(kShellPrefix)) {
-    if (!memcmp(&output_buf[0], kShellPrefix, strlen(kShellPrefix)))
+  static constexpr llvm::StringLiteral kShellPrefix = "/system/bin/sh:";
+  if (output_buf.size() > kShellPrefix.size()) {
+    std::string output(output_buf.begin(), output_buf.end());
+    if (StringRef(output).starts_with(kShellPrefix))
       return Status::FromErrorStringWithFormat(
-          "Shell command %s failed: %s", command,
-          std::string(output_buf.begin(), output_buf.end()).c_str());
+          "Shell command %s failed: %s", command_str.c_str(), output.c_str());
   }
 
   return Status();
@@ -413,6 +471,11 @@ Status AdbClient::Shell(const char *command, milliseconds timeout,
   return error;
 }
 
+// raw_fd_ostream::write takes a raw pointer and a length.
+static void WriteToFile(raw_fd_ostream &dst, const std::vector<char> &bytes) {
+  dst.write(bytes.data(), bytes.size());
+}
+
 Status AdbClient::ShellToFile(const char *command, milliseconds timeout,
                               const FileSpec &output_file_spec) {
   std::vector<char> output_buffer;
@@ -427,7 +490,7 @@ Status AdbClient::ShellToFile(const char *command, milliseconds timeout,
     return Status::FromErrorStringWithFormat("Unable to open local file %s",
                                              output_filename.c_str());
 
-  dst.write(output_buffer.data(), output_buffer.size());
+  WriteToFile(dst, output_buffer);
   dst.close();
   if (dst.has_error())
     return Status::FromErrorStringWithFormat("Failed to write file %s",
@@ -447,8 +510,7 @@ Status AdbSyncService::PullFileImpl(const FileSpec &remote_file,
                                              local_file_path.c_str());
 
   const auto remote_file_path = remote_file.GetPath(false);
-  auto error = SendSyncRequest(kRECV, remote_file_path.length(),
-                               remote_file_path.c_str());
+  auto error = SendSyncRequest(kRECV, remote_file_path);
   if (error.Fail())
     return error;
 
@@ -459,7 +521,7 @@ Status AdbSyncService::PullFileImpl(const FileSpec &remote_file,
     if (error.Fail())
       return error;
     if (!eof)
-      dst.write(chunk.data(), chunk.size());
+      WriteToFile(dst, chunk);
   }
   dst.close();
   if (dst.has_error())
@@ -481,41 +543,40 @@ Status AdbSyncService::PushFileImpl(const FileSpec &local_file,
   std::stringstream file_description;
   file_description << remote_file.GetPath(false).c_str() << "," << kDefaultMode;
   std::string file_description_str = file_description.str();
-  auto error = SendSyncRequest(kSEND, file_description_str.length(),
-                               file_description_str.c_str());
+  auto error = SendSyncRequest(kSEND, file_description_str);
   if (error.Fail())
     return error;
 
-  char chunk[kMaxPushData];
-  while (!src.eof() && !src.read(chunk, kMaxPushData).bad()) {
+  std::vector<char> chunk(kMaxPushData);
+  while (!src.eof() && !src.read(chunk.data(), chunk.size()).bad()) {
     size_t chunk_size = src.gcount();
-    error = SendSyncRequest(kDATA, chunk_size, chunk);
+    error = SendSyncRequest(
+        kDATA, StringRef(chunk.data(), chunk.size()).take_front(chunk_size));
     if (error.Fail())
       return Status::FromErrorStringWithFormat("Failed to send file chunk: %s",
                                                error.AsCString());
   }
-  error = SendSyncRequest(
-      kDONE,
-      llvm::sys::toTimeT(
-          FileSystem::Instance().GetModificationTime(local_file)),
-      nullptr);
+  error = SendSyncHeader(
+      kDONE, llvm::sys::toTimeT(
+                 FileSystem::Instance().GetModificationTime(local_file)));
   if (error.Fail())
     return error;
 
   std::string response_id;
-  uint32_t data_len;
+  uint32_t data_len = 0;
   error = ReadSyncHeader(response_id, data_len);
   if (error.Fail())
     return Status::FromErrorStringWithFormat("Failed to read DONE response: %s",
                                              error.AsCString());
   if (response_id == kFAIL) {
-    std::string error_message(data_len, 0);
-    error = ReadAllBytes(*m_conn, &error_message[0], data_len);
+    std::vector<char> error_message(data_len);
+    error = ReadAllBytes(*m_conn, error_message);
     if (error.Fail())
       return Status::FromErrorStringWithFormat(
           "Failed to read DONE error message: %s", error.AsCString());
-    return Status::FromErrorStringWithFormat("Failed to push file: %s",
-                                             error_message.c_str());
+    return Status::FromErrorStringWithFormat(
+        "Failed to push file: %s",
+        std::string(error_message.begin(), error_message.end()).c_str());
   } else if (response_id != kOKAY)
     return Status::FromErrorStringWithFormat("Got unexpected DONE response: %s",
                                              response_id.c_str());
@@ -531,60 +592,46 @@ Status AdbSyncService::PushFileImpl(const FileSpec &local_file,
 Status AdbSyncService::StatImpl(const FileSpec &remote_file, uint32_t &mode,
                                 uint32_t &size, uint32_t &mtime) {
   const std::string remote_file_path(remote_file.GetPath(false));
-  auto error = SendSyncRequest(kSTAT, remote_file_path.length(),
-                               remote_file_path.c_str());
+  auto error = SendSyncRequest(kSTAT, remote_file_path);
   if (error.Fail())
     return Status::FromErrorStringWithFormat("Failed to send request: %s",
                                              error.AsCString());
 
-  static const size_t stat_len = strlen(kSTAT);
-  static const size_t response_len = stat_len + (sizeof(uint32_t) * 3);
+  static constexpr size_t stat_len = kSTAT.size();
+  static constexpr size_t response_len = stat_len + (sizeof(uint32_t) * 3);
 
   std::vector<char> buffer(response_len);
-  error = ReadAllBytes(*m_conn, &buffer[0], buffer.size());
+  error = ReadAllBytes(*m_conn, buffer);
   if (error.Fail())
     return Status::FromErrorStringWithFormat("Failed to read response: %s",
                                              error.AsCString());
 
-  DataExtractor extractor(&buffer[0], buffer.size(), eByteOrderLittle,
-                          sizeof(void *));
-  offset_t offset = 0;
-
-  const void *command = extractor.GetData(&offset, stat_len);
-  if (!command)
-    return Status::FromErrorStringWithFormat("Failed to get response command");
-  const char *command_str = static_cast<const char *>(command);
   // The response is not NUL-terminated: print only the command id.
-  if (strncmp(command_str, kSTAT, stat_len))
-    return Status::FromErrorStringWithFormat(
-        "Got invalid stat command: %s",
-        std::string(command_str, stat_len).c_str());
+  std::string command(buffer.begin(), buffer.end());
+  command.resize(stat_len);
+  if (command != kSTAT)
+    return Status::FromErrorStringWithFormat("Got invalid stat command: %s",
+                                             command.c_str());
 
-  mode = extractor.GetU32(&offset);
-  size = extractor.GetU32(&offset);
-  mtime = extractor.GetU32(&offset);
+  mode = ReadU32LE(buffer, stat_len);
+  size = ReadU32LE(buffer, stat_len + 4);
+  mtime = ReadU32LE(buffer, stat_len + 8);
   return Status();
 }
 
 Status AdbSyncService::PullFile(const FileSpec &remote_file,
                                 const FileSpec &local_file) {
-  return ExecuteCommand([this, &remote_file, &local_file]() {
-    return PullFileImpl(remote_file, local_file);
-  });
+  return PullFileImpl(remote_file, local_file);
 }
 
 Status AdbSyncService::PushFile(const FileSpec &local_file,
                                 const FileSpec &remote_file) {
-  return ExecuteCommand([this, &local_file, &remote_file]() {
-    return PushFileImpl(local_file, remote_file);
-  });
+  return PushFileImpl(local_file, remote_file);
 }
 
 Status AdbSyncService::Stat(const FileSpec &remote_file, uint32_t &mode,
                             uint32_t &size, uint32_t &mtime) {
-  return ExecuteCommand([this, &remote_file, &mode, &size, &mtime]() {
-    return StatImpl(remote_file, mode, size, mtime);
-  });
+  return StatImpl(remote_file, mode, size, mtime);
 }
 
 bool AdbSyncService::IsConnected() const {
@@ -592,18 +639,13 @@ bool AdbSyncService::IsConnected() const {
 }
 
 AdbSyncService::AdbSyncService(const std::string device_id)
-    : m_device_id(device_id) {
-  m_conn = std::make_unique<ConnectionFileDescriptor>();
+    : m_conn(std::make_unique<ConnectionFileDescriptor>()),
+      m_device_id(device_id) {
   Log *log = GetLog(LLDBLog::Platform);
   LLDB_LOGF(log,
             "AdbSyncService::AdbSyncService() - Creating AdbSyncService for "
             "device: %s",
             m_device_id.c_str());
-}
-
-Status AdbSyncService::ExecuteCommand(const std::function<Status()> &cmd) {
-  Status error = cmd();
-  return error;
 }
 
 AdbSyncService::~AdbSyncService() {
@@ -614,34 +656,37 @@ AdbSyncService::~AdbSyncService() {
             m_device_id.c_str());
 }
 
-Status AdbSyncService::SendSyncRequest(const char *request_id,
-                                       const uint32_t data_len,
-                                       const void *data) {
-  DataEncoder encoder(eByteOrderLittle, sizeof(void *));
-  encoder.AppendData(llvm::StringRef(request_id));
-  encoder.AppendU32(data_len);
-  llvm::ArrayRef<uint8_t> bytes = encoder.GetData();
+Status AdbSyncService::SendSyncHeader(llvm::StringRef request_id,
+                                      const uint32_t data_len) {
+  std::string header = request_id.str();
+  AppendU32LE(header, data_len);
   Status error;
   ConnectionStatus status;
-  m_conn->Write(bytes.data(), kSyncPacketLen, status, &error);
+  WriteToConnection(*m_conn, StringRef(header).take_front(kSyncPacketLen),
+                    status, error);
+  return error;
+}
+
+Status AdbSyncService::SendSyncRequest(llvm::StringRef request_id,
+                                       llvm::StringRef data) {
+  Status error = SendSyncHeader(request_id, data.size());
   if (error.Fail())
     return error;
 
-  if (data)
-    m_conn->Write(data, data_len, status, &error);
+  ConnectionStatus status;
+  WriteToConnection(*m_conn, data, status, error);
   return error;
 }
 
 Status AdbSyncService::ReadSyncHeader(std::string &response_id,
                                       uint32_t &data_len) {
-  char buffer[kSyncPacketLen];
+  std::vector<char> buffer(kSyncPacketLen);
 
-  auto error = ReadAllBytes(*m_conn, buffer, kSyncPacketLen);
+  auto error = ReadAllBytes(*m_conn, buffer);
   if (error.Success()) {
-    response_id.assign(&buffer[0], 4);
-    DataExtractor extractor(&buffer[4], 4, eByteOrderLittle, sizeof(void *));
-    offset_t offset = 0;
-    data_len = extractor.GetU32(&offset);
+    response_id.assign(buffer.begin(), buffer.end());
+    response_id.resize(4);
+    data_len = ReadU32LE(buffer, 4);
   }
 
   return error;
@@ -651,26 +696,27 @@ Status AdbSyncService::PullFileChunk(std::vector<char> &buffer, bool &eof) {
   buffer.clear();
 
   std::string response_id;
-  uint32_t data_len;
+  uint32_t data_len = 0;
   auto error = ReadSyncHeader(response_id, data_len);
   if (error.Fail())
     return error;
 
   if (response_id == kDATA) {
     buffer.resize(data_len, 0);
-    error = ReadAllBytes(*m_conn, buffer.data(), data_len);
+    error = ReadAllBytes(*m_conn, buffer);
     if (error.Fail())
       buffer.clear();
   } else if (response_id == kDONE) {
     eof = true;
   } else if (response_id == kFAIL) {
-    std::string error_message(data_len, 0);
-    error = ReadAllBytes(*m_conn, &error_message[0], data_len);
+    std::vector<char> error_message(data_len);
+    error = ReadAllBytes(*m_conn, error_message);
     if (error.Fail())
       return Status::FromErrorStringWithFormat(
           "Failed to read pull error message: %s", error.AsCString());
-    return Status::FromErrorStringWithFormat("Failed to pull file: %s",
-                                             error_message.c_str());
+    return Status::FromErrorStringWithFormat(
+        "Failed to pull file: %s",
+        std::string(error_message.begin(), error_message.end()).c_str());
   } else
     return Status::FromErrorStringWithFormat(
         "Pull failed with unknown response: %s", response_id.c_str());

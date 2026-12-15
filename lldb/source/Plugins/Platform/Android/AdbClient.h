@@ -12,7 +12,6 @@
 #include "lldb/Utility/Status.h"
 #include "llvm/Support/Error.h"
 #include <chrono>
-#include <functional>
 #include <list>
 #include <memory>
 #include <string>
@@ -97,15 +96,14 @@ public:
   llvm::StringRef GetDeviceId() const { return m_device_id; }
 
 private:
-  Status SendSyncRequest(const char *request_id, const uint32_t data_len,
-                         const void *data);
+  Status SendSyncHeader(llvm::StringRef request_id, const uint32_t data_len);
+  Status SendSyncRequest(llvm::StringRef request_id, llvm::StringRef data);
   Status ReadSyncHeader(std::string &response_id, uint32_t &data_len);
   Status PullFileChunk(std::vector<char> &buffer, bool &eof);
   Status PullFileImpl(const FileSpec &remote_file, const FileSpec &local_file);
   Status PushFileImpl(const FileSpec &local_file, const FileSpec &remote_file);
   Status StatImpl(const FileSpec &remote_file, uint32_t &mode, uint32_t &size,
                   uint32_t &mtime);
-  Status ExecuteCommand(const std::function<Status()> &cmd);
 
   std::unique_ptr<Connection> m_conn;
   std::string m_device_id;
