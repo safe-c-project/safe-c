@@ -246,11 +246,9 @@ Status PlatformAndroid::GetFile(const FileSpec &source,
   if (error.Fail())
     return error;
 
-  char cmd[PATH_MAX];
-  snprintf(cmd, sizeof(cmd), "%scat '%s'", GetRunAs().c_str(),
-           source_file.c_str());
+  std::string cmd = GetRunAs() + "cat '" + source_file + "'";
 
-  return adb->ShellToFile(cmd, minutes(1), destination);
+  return adb->ShellToFile(cmd.c_str(), minutes(1), destination);
 }
 
 Status PlatformAndroid::PutFile(const FileSpec &source,
@@ -308,13 +306,12 @@ Status PlatformAndroid::DownloadModuleSlice(const FileSpec &src_file_spec,
     return error;
 
   // Use 'shell dd' to download the file slice with the offset and size.
-  char cmd[PATH_MAX];
-  snprintf(cmd, sizeof(cmd),
-           "%sdd if='%s' iflag=skip_bytes,count_bytes "
-           "skip=%" PRIu64 " count=%" PRIu64 " status=none",
-           GetRunAs().c_str(), source_file.c_str(), src_offset, src_size);
+  std::string cmd =
+      GetRunAs() + "dd if='" + source_file +
+      "' iflag=skip_bytes,count_bytes skip=" + std::to_string(src_offset) +
+      " count=" + std::to_string(src_size) + " status=none";
 
-  return adb->ShellToFile(cmd, minutes(1), dst_file_spec);
+  return adb->ShellToFile(cmd.c_str(), minutes(1), dst_file_spec);
 }
 
 Status PlatformAndroid::DisconnectRemote() {
