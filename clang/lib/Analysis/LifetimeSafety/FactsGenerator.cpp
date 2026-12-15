@@ -1231,8 +1231,15 @@ void FactsGenerator::handleSafeCXXCallArgs(const Expr *Call,
     } else {
       QualType T = P->getType();
       const auto *LRD = T.getNonReferenceType()->getAsCXXRecordDecl();
+      // Sema allows a lambda that changes what it captures only where the
+      // callee runs it before it returns and keeps no copy: a standard
+      // algorithm, or a template of the program that only calls it. Every
+      // such call is in this set.
       if (const auto *LE = dyn_cast<LambdaExpr>(Args[I]->IgnoreImplicit());
-          LE && Library && changesCaptures(LE)) {
+          LE &&
+          (Library ||
+           (FD->isTemplateInstantiation() && !P->hasAttr<NoEscapeAttr>())) &&
+          changesCaptures(LE)) {
         addAlgorithmCaptures(LE, Out);
         while (Roles.size() < Out.size())
           Roles.push_back(LibraryParam());

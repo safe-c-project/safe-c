@@ -41,6 +41,11 @@ void SafeCXXCheckErasedStores(Sema &S);
 /// that uses another standard library, where they would silently be absent.
 void SafeCXXCheckStdLib(Sema &S);
 void SafeCXXCheckContractRedecls(Sema &S);
+/// Instantiates now the templates of the program that D's body calls with a
+/// capturing closure, so the checks of D can see what their bodies do with it
+/// (otherwise they are instantiated at the end of the file, after D is
+/// checked).
+void SafeCXXInstantiateClosureCallees(Sema &S, const Decl *D);
 /// Bans and the use-after-move check for one function body.
 void SafeCXXCheckFunction(Sema &S, const Decl *D, AnalysisDeclContext &AC);
 void SafeCXXCheckUseAfterMove(Sema &S, AnalysisDeclContext &AC);

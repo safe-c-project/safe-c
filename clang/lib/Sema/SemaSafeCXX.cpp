@@ -204,6 +204,108 @@ static bool callsArgumentSynchronously(const FunctionDecl *FD) {
   return Names.contains(Name);
 }
 
+// A closure whose captures are borrows: one of a lambda that captures
+// anything (by reference, or a copy of something that borrows).
+static bool isCapturingClosureType(QualType T) {
+  const auto *RD = T.getNonReferenceType()->getAsCXXRecordDecl();
+  return RD && RD->isLambda() && RD->capture_size() > 0;
+}
+
+// Whether the program's own function FD (an instantiated template whose
+// definition is visible) does nothing with its parameter P but call it, or
+// hand it on to a call that only calls it (a standard algorithm that calls
+// its argument before it returns, a [[clang::noescape]] parameter, or another
+// such function). Then the call runs the closure only before FD returns and
+// keeps no copy, as [algorithms.requirements] has an algorithm do. Any other
+// use (a copy into a variable, a field, a static, a return value, another
+// lambda's capture, its address) may keep it.
+static bool onlyCallsParam(const FunctionDecl *FD, const ParmVarDecl *P,
+                           llvm::SmallPtrSetImpl<const ParmVarDecl *> &Open) {
+  const FunctionDecl *Def = nullptr;
+  // A constructor's member initializers are outside its body.
+  if (!FD || isInStd(FD) || !FD->isTemplateInstantiation() ||
+      isa<CXXConstructorDecl>(FD) || !FD->isDefined(Def) || !Def->getBody())
+    return false;
+  P = Def->getParamDecl(P->getFunctionScopeIndex());
+  // A parameter whose check is under way: a cycle hands the closure only
+  // among parameters that each pass the rest of their own check.
+  if (!Open.insert(P).second)
+    return true;
+  struct V : RecursiveASTVisitor<V> {
+    const ParmVarDecl *P;
+    llvm::SmallPtrSetImpl<const ParmVarDecl *> *Open;
+    llvm::SmallPtrSet<const DeclRefExpr *, 4> Uses, Allowed;
+    bool Captured = false;
+    const DeclRefExpr *named(const Expr *E) {
+      E = E->IgnoreParenImpCasts();
+      while (true) {
+        if (const auto *MTE = dyn_cast<MaterializeTemporaryExpr>(E))
+          E = MTE->getSubExpr()->IgnoreParenImpCasts();
+        else if (const auto *BTE = dyn_cast<CXXBindTemporaryExpr>(E))
+          E = BTE->getSubExpr()->IgnoreParenImpCasts();
+        else if (const auto *CE = dyn_cast<CXXConstructExpr>(E);
+                 CE && CE->getNumArgs() == 1 &&
+                 CE->getConstructor()->isCopyOrMoveConstructor())
+          E = CE->getArg(0)->IgnoreParenImpCasts();
+        else if (const auto *C = dyn_cast<CallExpr>(E);
+                 C && C->getNumArgs() == 1 &&
+                 lifetimes::isStdReferenceCast(C->getDirectCallee()))
+          E = C->getArg(0)->IgnoreParenImpCasts();
+        else
+          break;
+      }
+      const auto *D = dyn_cast<DeclRefExpr>(E);
+      return D && D->getDecl() == P ? D : nullptr;
+    }
+    bool VisitDeclRefExpr(DeclRefExpr *D) {
+      if (D->getDecl() == P)
+        Uses.insert(D);
+      return true;
+    }
+    bool VisitLambdaExpr(LambdaExpr *LE) {
+      for (const LambdaCapture &C : LE->captures())
+        Captured |= C.capturesVariable() && C.getCapturedVar() == P;
+      return true;
+    }
+    bool VisitCallExpr(CallExpr *CE) {
+      if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(CE);
+          OC && OC->getOperator() == OO_Call) {
+        if (const auto *D =
+                dyn_cast<DeclRefExpr>(OC->getArg(0)->IgnoreParenImpCasts());
+            D && D->getDecl() == P)
+          Allowed.insert(D);
+        return true;
+      }
+      const FunctionDecl *G = CE->getDirectCallee();
+      if (!G)
+        return true;
+      unsigned Shift = isa<CXXOperatorCallExpr>(CE) && isa<CXXMethodDecl>(G);
+      for (unsigned I = Shift; I < CE->getNumArgs(); ++I) {
+        const DeclRefExpr *D = named(CE->getArg(I));
+        if (!D || I - Shift >= G->getNumParams())
+          continue;
+        const ParmVarDecl *Q = G->getParamDecl(I - Shift);
+        if (callsArgumentSynchronously(G) || Q->hasAttr<NoEscapeAttr>() ||
+            onlyCallsParam(G, Q, *Open))
+          Allowed.insert(D);
+      }
+      return true;
+    }
+  } Vis;
+  Vis.P = P;
+  Vis.Open = &Open;
+  Vis.TraverseStmt(const_cast<Stmt *>(Def->getBody()));
+  Open.erase(P);
+  return !Vis.Captured && llvm::all_of(Vis.Uses, [&](const DeclRefExpr *D) {
+    return Vis.Allowed.contains(D);
+  });
+}
+
+static bool onlyCallsParam(const FunctionDecl *FD, const ParmVarDecl *P) {
+  llvm::SmallPtrSet<const ParmVarDecl *, 4> Open;
+  return onlyCallsParam(FD, P, Open);
+}
+
 static bool isStdMethod(const CXXMethodDecl *MD, StringRef Name) {
   return MD && MD->getIdentifier() && MD->getName() == Name &&
          MD->getParent()->isInStdNamespace();
@@ -4650,16 +4752,23 @@ public:
       const ParmVarDecl *P = I >= Shift && I - Shift < FD->getNumParams()
                                  ? FD->getParamDecl(I - Shift)
                                  : nullptr;
-      if (const auto *LE = dyn_cast<LambdaExpr>(Arg->IgnoreImplicit()))
-        if (callsArgumentSynchronously(FD) || (P && P->hasAttr<NoEscapeAttr>())) {
+      if (const auto *LE = dyn_cast<LambdaExpr>(Arg->IgnoreImplicit())) {
+        // The checker compares such a template's lambda captures with the
+        // call's other arguments as an algorithm's (addAlgorithmCaptures).
+        bool OnlyCalled = P && !P->hasAttr<NoEscapeAttr>() &&
+                          isCapturingClosureType(LE->getType()) &&
+                          onlyCallsParam(FD, P);
+        if (callsArgumentSynchronously(FD) ||
+            (P && P->hasAttr<NoEscapeAttr>()) || OnlyCalled) {
           AllowedLambdas.insert(LE);
           if (const auto *MD = dyn_cast<CXXMethodDecl>(FD);
               MD && MD->getParent()->getIdentifier() &&
               isConditionVariable(MD->getParent()))
             CVPredicates.insert(LE);
-          else if (callsArgumentSynchronously(FD))
+          else if (callsArgumentSynchronously(FD) || OnlyCalled)
             AlgorithmLambdas.insert(LE);
         }
+      }
     }
     if (isa<CXXDestructorDecl>(FD) &&
         isa_and_nonnull<CXXMemberCallExpr>(CurCall))
@@ -7748,6 +7857,36 @@ static bool swapPlacesMayAlias(ASTContext &Ctx, const FunctionDecl *FD) {
       if (Related(Places[I], Places[J]))
         return true;
   return false;
+}
+
+void clang::SafeCXXInstantiateClosureCallees(Sema &S, const Decl *D) {
+  struct V : RecursiveASTVisitor<V> {
+    Sema &S;
+    llvm::SmallVector<std::pair<FunctionDecl *, SourceLocation>, 4> Callees;
+    explicit V(Sema &S) : S(S) {}
+    bool VisitCallExpr(CallExpr *CE) {
+      auto *FD = dyn_cast_or_null<FunctionDecl>(CE->getCalleeDecl());
+      if (!FD || isInStd(FD) ||
+          FD->getTemplateSpecializationKind() != TSK_ImplicitInstantiation ||
+          FD->isDefined())
+        return true;
+      // Only where the definition is visible here; otherwise the call keeps
+      // being refused.
+      const FunctionDecl *Pattern = FD->getTemplateInstantiationPattern();
+      if (!Pattern || !Pattern->isDefined())
+        return true;
+      if (llvm::any_of(CE->arguments(), [](const Expr *A) {
+            return isCapturingClosureType(A->getType());
+          }))
+        Callees.push_back({FD, CE->getBeginLoc()});
+      return true;
+    }
+  } Vis(S);
+  Vis.TraverseStmt(D->getBody());
+  // Each instantiated body runs its own checks, and this, as it is finished.
+  for (auto [FD, Loc] : Vis.Callees)
+    if (!FD->isDefined())
+      S.InstantiateFunctionDefinition(Loc, FD);
 }
 
 void clang::SafeCXXCheckFunction(Sema &S, const Decl *D,

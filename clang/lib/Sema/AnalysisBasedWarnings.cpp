@@ -4398,6 +4398,9 @@ void clang::sema::AnalysisBasedWarnings::IssueWarnings(
     }
   }
 
+  if (S.getLangOpts().SafeCXX)
+    SafeCXXInstantiateClosureCallees(S, D);
+
   // Safe C++ checks borrows on a CFG of its own with the edges into catch
   // handlers, so a change in a try block reaches a use in its handler. The
   // other warnings keep the usual CFG (with these edges -Wreturn-type sees
