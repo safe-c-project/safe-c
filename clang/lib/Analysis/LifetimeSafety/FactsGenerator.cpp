@@ -1445,6 +1445,22 @@ void FactsGenerator::VisitDeclRefExpr(const DeclRefExpr *DRE) {
       }
       return;
     }
+  // Safe C++: a reference variable of the enclosing function, named in a
+  // lambda's body, starts with no loans here (its initializer is in the
+  // other function). Naming it borrows the object it refers to, as naming a
+  // captured local does, so a change to that object through it ends borrows
+  // taken from it earlier in the body.
+  if (AC.getASTContext().getLangOpts().SafeCXX &&
+      DRE->refersToEnclosingVariableOrCapture())
+    if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl());
+        VD && VD->getType()->isReferenceType()) {
+      if (OriginList *List = getOriginsList(*DRE)) {
+        const Loan *L = createLoan(FactMgr, *VD, DRE);
+        CurrentBlockFacts.push_back(FactMgr.createFact<IssueFact>(
+            L->getID(), List->getOuterOriginID()));
+      }
+      return;
+    }
   if (AC.getASTContext().getLangOpts().SafeCXX)
     if (const auto *BD = dyn_cast<BindingDecl>(DRE->getDecl())) {
       OriginList *Dst = getOriginsList(*DRE);
@@ -3696,9 +3712,15 @@ void FactsGenerator::handleSafeCXXViewContainerCall(
     return;
   // A container the library builds: from other containers' elements (a
   // copy, a range) whose own views are disjoint, compared with each other,
-  // never from one view (vector(n, v) holds it n times).
+  // never from one view (vector(n, v) holds it n times). std::exchange(c, d)
+  // returns c's old value whole ([utility.exchange]), built from no other
+  // argument; d enters c, checked above as a swap's arguments are.
+  bool OldValueOfFirst =
+      FD->getIdentifier() && FD->getName() == "exchange" && Args.size() == 2;
   if (!Call->isGLValue() && holdsSeveralWritableOwningViews(Call->getType()))
     CheckEntry(nullptr, [&](unsigned J) {
+      if (OldValueOfFirst && J != 0)
+        return VE::None;
       VE K = EntryOf(J, /*OneElement=*/false, /*Lends=*/false);
       return K == VE::Compare && !isLibraryIteratorType(
                                      Args[J]->getType().getNonReferenceType())
