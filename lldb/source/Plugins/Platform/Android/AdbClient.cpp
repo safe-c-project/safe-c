@@ -90,7 +90,7 @@ static Status ReadAdbMessage(Connection &conn, std::vector<char> &message) {
   sscanf(buffer, "%x", &packet_len);
 
   message.resize(packet_len, 0);
-  error = ReadAllBytes(conn, &message[0], packet_len);
+  error = ReadAllBytes(conn, message.data(), packet_len);
   if (error.Fail())
     message.clear();
 
@@ -107,7 +107,7 @@ static Status GetResponseError(Connection &conn, const char *response_id) {
   if (!error.Success())
     return error;
 
-  std::string error_str(&error_message[0], error_message.size());
+  std::string error_str(error_message.begin(), error_message.end());
   Log *log = GetLog(LLDBLog::Platform);
   LLDB_LOGF(log, "ADB error: %s", error_str.c_str());
   return Status(error_str);
@@ -214,7 +214,7 @@ Expected<std::string> AdbClient::ResolveDeviceID(StringRef device_id) {
       std::vector<char> in_buffer;
       error = ReadAdbMessage(*temp_conn, in_buffer);
 
-      StringRef response(&in_buffer[0], in_buffer.size());
+      StringRef response(in_buffer.data(), in_buffer.size());
       SmallVector<StringRef, 4> devices;
       response.split(devices, "\n", -1, false);
 
@@ -420,7 +420,7 @@ Status AdbClient::ShellToFile(const char *command, milliseconds timeout,
     return Status::FromErrorStringWithFormat("Unable to open local file %s",
                                              output_filename.c_str());
 
-  dst.write(&output_buffer[0], output_buffer.size());
+  dst.write(output_buffer.data(), output_buffer.size());
   dst.close();
   if (dst.has_error())
     return Status::FromErrorStringWithFormat("Failed to write file %s",
@@ -452,7 +452,7 @@ Status AdbSyncService::PullFileImpl(const FileSpec &remote_file,
     if (error.Fail())
       return error;
     if (!eof)
-      dst.write(&chunk[0], chunk.size());
+      dst.write(chunk.data(), chunk.size());
   }
   dst.close();
   if (dst.has_error())
@@ -649,7 +649,7 @@ Status AdbSyncService::PullFileChunk(std::vector<char> &buffer, bool &eof) {
 
   if (response_id == kDATA) {
     buffer.resize(data_len, 0);
-    error = ReadAllBytes(*m_conn, &buffer[0], data_len);
+    error = ReadAllBytes(*m_conn, buffer.data(), data_len);
     if (error.Fail())
       buffer.clear();
   } else if (response_id == kDONE) {
