@@ -547,9 +547,11 @@ Status AdbSyncService::StatImpl(const FileSpec &remote_file, uint32_t &mode,
   if (!command)
     return Status::FromErrorStringWithFormat("Failed to get response command");
   const char *command_str = static_cast<const char *>(command);
+  // The response is not NUL-terminated: print only the command id.
   if (strncmp(command_str, kSTAT, stat_len))
-    return Status::FromErrorStringWithFormat("Got invalid stat command: %s",
-                                             command_str);
+    return Status::FromErrorStringWithFormat(
+        "Got invalid stat command: %s",
+        std::string(command_str, stat_len).c_str());
 
   mode = extractor.GetU32(&offset);
   size = extractor.GetU32(&offset);
