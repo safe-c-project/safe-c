@@ -17,6 +17,14 @@
 #include <string>
 #include <vector>
 
+// Marks code that Safe C++ (clang -fsafe-cxx) does not check: calls through
+// raw pointers and printf-style varargs. Other compilers see nothing.
+#if defined(__SAFE_CXX__)
+#define ADB_UNCHECKED __unsafe
+#else
+#define ADB_UNCHECKED
+#endif
+
 namespace lldb_private {
 
 class FileSpec;
@@ -100,7 +108,9 @@ private:
   Status SendSyncRequest(llvm::StringRef request_id, llvm::StringRef data);
   Status ReadSyncHeader(std::string &response_id, uint32_t &data_len);
   Status PullFileChunk(std::vector<char> &buffer, bool &eof);
-  Status PullFileImpl(const FileSpec &remote_file, const FileSpec &local_file);
+  // Streams into a raw_fd_ostream guarded by a FileRemover.
+  ADB_UNCHECKED Status PullFileImpl(const FileSpec &remote_file,
+                                    const FileSpec &local_file);
   Status PushFileImpl(const FileSpec &local_file, const FileSpec &remote_file);
   Status StatImpl(const FileSpec &remote_file, uint32_t &mode, uint32_t &size,
                   uint32_t &mtime);

@@ -1,0 +1,24 @@
+# Safe C++ (-fsafe-cxx): what these llvm classes are, so code that uses them is
+# checked instead of refused. Each entry is a promise reviewed like an __unsafe
+# member: a view only borrows, an owner owns what it holds.
+#
+# StringRef and ArrayRef check operator[], drop_front, take_front and substr
+# bounds with assert() only. The checker takes a view's members as checked, so
+# these entries promise more than a build without assertions keeps: checked
+# code that uses them must stay in bounds by construction.
+Name: llvm
+Namespaces:
+  - Name: llvm
+    Tags:
+      - Name: StringRef
+        SafeCXXKind: view
+      - Name: StringLiteral
+        SafeCXXKind: view
+      - Name: ArrayRef
+        SafeCXXKind: view
+      - Name: MutableArrayRef
+        SafeCXXKind: view
+      - Name: Error
+        SafeCXXKind: owner
+      - Name: Expected
+        SafeCXXKind: owner

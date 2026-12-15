@@ -1,0 +1,17 @@
+# Safe C++ (-fsafe-cxx): what these lldb classes are, so code that uses them is
+# checked instead of refused. Each entry is a promise reviewed like an __unsafe
+# member: an owner owns what it holds and keeps no pointer it is given.
+Name: lldb
+Namespaces:
+  - Name: lldb_private
+    Tags:
+      - Name: Status
+        SafeCXXKind: owner
+      - Name: Connection
+        SafeCXXKind: owner
+      - Name: ConnectionFileDescriptor
+        SafeCXXKind: owner
+      - Name: FileSpec
+        SafeCXXKind: owner
+      - Name: Timeout
+        SafeCXXKind: owner
