@@ -1039,7 +1039,15 @@ static bool isOwnerElementAccessor(const CXXMethodDecl &MD) {
          (hasConstTwin(MD) || isSafeCXXRangeForAccessor(MD));
 }
 
-bool isSafeCXXElementAccessor(const CXXMethodDecl &MD) {
+// What a library's API notes say the method does (SafeCXXEffect), if they say.
+static std::optional<SafeCXXEffectAttr::EffectKind>
+notedEffect(const CXXMethodDecl &MD) {
+  if (const auto *A = MD.getAttr<SafeCXXEffectAttr>())
+    return A->getEffect();
+  return std::nullopt;
+}
+
+static bool isElementAccessorFromTables(const CXXMethodDecl &MD) {
   if (isOwnerElementAccessor(MD))
     return true;
   if (!isInStlNamespace(MD.getParent()))
@@ -1059,6 +1067,102 @@ bool isSafeCXXElementAccessor(const CXXMethodDecl &MD) {
       "rbegin", "rend",  "cbegin",      "cend",        "data",
       "find",   "value", "lower_bound", "upper_bound", "equal_range"};
   return Accessors.contains(MD.getName());
+}
+
+bool isSafeCXXElementAccessor(const CXXMethodDecl &MD) {
+  if (auto E = notedEffect(MD))
+    return *E == SafeCXXEffectAttr::Reads;
+  return isElementAccessorFromTables(MD);
+}
+
+static bool keepsElementReferencesFromTables(const CXXMethodDecl &MD) {
+  const CXXRecordDecl *RD = MD.getParent();
+  StringRef RecordName = getName(*RD);
+  enum Family { None, List, ForwardList, Ordered, Unordered, Deque };
+  Family F = llvm::StringSwitch<Family>(RecordName)
+                 .Case("list", List)
+                 .Case("forward_list", ForwardList)
+                 .Cases({"map", "multimap", "set", "multiset"}, Ordered)
+                 .Cases({"unordered_map", "unordered_multimap",
+                         "unordered_set", "unordered_multiset"},
+                        Unordered)
+                 .Case("deque", Deque)
+                 .Default(None);
+  if (F == None || !isInStlNamespace(RD))
+    return false;
+  // map[k] also keeps references, but it stays refused: it is the one way to
+  // a second mutable reference into a map while the first is live, which
+  // Safe C++ refuses as Rust does (spike/bad/p14b-map-two-subscript.cpp).
+  if (!MD.getIdentifier())
+    return false;
+  // Members that only add elements or relink nodes. Left out on purpose:
+  // anything that erases (erase, clear, pop_*, remove*, unique, resize),
+  // assigns (assign, operator=, insert_or_assign), or hands the elements to
+  // another container (swap, extract). splice and merge move elements the
+  // other way, out of their container argument, which is a non-const
+  // reference parameter and so is invalidated on its own. sort and merge are
+  // kept only without a comparison argument: a user's comparison may be
+  // handed non-const elements and change them.
+  static const llvm::StringSet<> ListMembers = {
+      "push_back",   "push_front",   "emplace_back",  "emplace_front",
+      "insert",      "emplace",      "insert_range",  "append_range",
+      "prepend_range", "splice",     "reverse",       "sort",
+      "merge"};
+  static const llvm::StringSet<> ForwardListMembers = {
+      "push_front",   "emplace_front",      "insert_after",
+      "emplace_after", "insert_range_after", "prepend_range",
+      "splice_after", "reverse",            "sort",
+      "merge"};
+  static const llvm::StringSet<> OrderedMembers = {
+      "insert", "emplace", "emplace_hint", "try_emplace", "insert_range",
+      "merge"};
+  // [unord.req.general]: rehashing invalidates iterators but not references
+  // or pointers to elements.
+  static const llvm::StringSet<> UnorderedMembers = {
+      "insert", "emplace", "emplace_hint", "try_emplace", "insert_range",
+      "merge",  "rehash",  "reserve",      "max_load_factor"};
+  // [deque.modifiers]: an insertion at either end invalidates iterators but
+  // not references to elements.
+  static const llvm::StringSet<> DequeMembers = {
+      "push_back",    "push_front",   "emplace_back",
+      "emplace_front", "append_range", "prepend_range"};
+  StringRef Name = MD.getName();
+  switch (F) {
+  case List:
+  case ForwardList:
+    if (Name == "sort")
+      return MD.getNumParams() == 0;
+    if (Name == "merge")
+      return MD.getNumParams() == 1;
+    return (F == List ? ListMembers : ForwardListMembers).contains(Name);
+  case Ordered:
+    return OrderedMembers.contains(Name);
+  case Unordered:
+    return UnorderedMembers.contains(Name);
+  case Deque:
+    return DequeMembers.contains(Name);
+  case None:
+    break;
+  }
+  return false;
+}
+
+bool keepsSafeCXXElementReferences(const CXXMethodDecl &MD) {
+  if (auto E = notedEffect(MD))
+    return *E == SafeCXXEffectAttr::KeepsElements;
+  return keepsElementReferencesFromTables(MD);
+}
+
+bool isSafeCXXElementAddressType(const Type *T) {
+  if (!T)
+    return false;
+  if (T->isReferenceType() || T->isPointerType())
+    return true;
+  const auto *RD = T->getAsCXXRecordDecl();
+  if (!RD || !isInStlNamespace(RD))
+    return false;
+  StringRef Name = getName(*RD);
+  return Name == "span" || Name == "basic_string_view";
 }
 
 static bool isSafeCXXSuppressAttr(const Attr *A) {
@@ -1151,7 +1255,7 @@ bool isSafeCXXRangeForAccessor(const CXXMethodDecl &MD) {
   return false;
 }
 
-bool isInvalidationMethod(const CXXMethodDecl &MD) {
+static bool isInvalidationMethodFromTables(const CXXMethodDecl &MD) {
   const CXXRecordDecl *RD = MD.getParent();
 
   // `pop_back` is excluded: it only invalidates references to the removed
@@ -1258,6 +1362,38 @@ bool isInvalidationMethod(const CXXMethodDecl &MD) {
     return false;
 
   return InvalidatingMethods->contains(MD.getName());
+}
+
+bool isInvalidationMethod(const CXXMethodDecl &MD) {
+  if (auto E = notedEffect(MD))
+    return *E == SafeCXXEffectAttr::Invalidates;
+  return isInvalidationMethodFromTables(MD);
+}
+
+std::string checkSafeCXXEffectNote(const CXXMethodDecl &MD) {
+  std::optional<SafeCXXEffectAttr::EffectKind> E = notedEffect(MD);
+  // A method without a note answers from the tables; the note, when there is
+  // one, must give the same three answers, and a method the tables single
+  // out must have one.
+  auto Is = [&](SafeCXXEffectAttr::EffectKind K) { return E && *E == K; };
+  struct {
+    const char *What;
+    bool Tables, Notes;
+  } Answers[] = {
+      {"element accessor", isElementAccessorFromTables(MD),
+       Is(SafeCXXEffectAttr::Reads)},
+      {"keeps element references", keepsElementReferencesFromTables(MD),
+       Is(SafeCXXEffectAttr::KeepsElements)},
+      {"invalidation method", isInvalidationMethodFromTables(MD),
+       Is(SafeCXXEffectAttr::Invalidates)},
+  };
+  std::string Out;
+  for (const auto &A : Answers)
+    if (A.Tables != A.Notes)
+      Out += std::string(Out.empty() ? "" : "; ") + A.What + ": tables say " +
+             (A.Tables ? "yes" : "no") + ", notes say " +
+             (A.Notes ? "yes" : "no");
+  return Out;
 }
 
 bool destructsFirstArg(const FunctionDecl &FD) {

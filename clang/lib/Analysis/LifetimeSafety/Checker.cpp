@@ -650,7 +650,10 @@ public:
         if ((Args[I].Alias == LA::Inner && Args[J].Alias != LA::Capture) ||
             (Args[J].Alias == LA::Inner && Args[I].Alias != LA::Capture))
           continue;
-        if (Partners(I, J) || Args[I].K == K::Position ||
+        // Two iterators a view class constructor stores: its methods take
+        // the fields to be apart, so they are compared as two spans are.
+        bool Stored = Args[I].Stored && Args[J].Stored;
+        if ((Partners(I, J) && !Stored) || Args[I].K == K::Position ||
             Args[J].K == K::Position || (Args[I].InPlace && Args[J].InPlace))
           continue;
         // Positions into one range given together (first, middle, last) are
@@ -663,7 +666,7 @@ public:
         bool OtherRange = Args[I].Range >= 0 && Args[J].Range >= 0 &&
                           Args[I].Range != Args[J].Range;
         if (IsIter(I) && IsIter(J) && Args[I].Output == Args[J].Output &&
-            !OtherRange)
+            !OtherRange && !Stored)
           continue;
         if (!aliasAllowed(F, Args[I], Args[J]) &&
             borrowsConflict(F, Args[I], Args[J])) {
@@ -817,7 +820,14 @@ public:
     /// Get loans directly pointing to the invalidated container
     LoanSet DirectlyInvalidatedLoans =
         LoanPropagation.getLoans(InvalidatedOrigin, IOF);
+    std::optional<LoanSet> ObjectTargetLoans;
+    if (std::optional<OriginID> T = IOF->getObjectTargets())
+      ObjectTargetLoans = LoanPropagation.getLoans(*T, IOF);
     auto IsInvalidated = [&](const Loan *L) {
+      // A view class object changed by a non-const call keeps borrowing
+      // objects outside it; a write through them is a fact of its own.
+      if (ObjectTargetLoans && ObjectTargetLoans->contains(L->getID()))
+        return false;
       // $this.** in a view class's method stands for what the view refers
       // to, which outlives the call; it invalidates borrows into those
       // targets but is not itself a borrow that can dangle.
@@ -862,6 +872,13 @@ public:
     LiveOriginSet Origins = LiveOrigins.getLiveOriginsAt(IOF);
     for (const LivenessMap &Live : {Origins.Persistent, Origins.BlockLocal})
       for (auto &[OID, LiveInfo] : Live) {
+        // The borrow is judged by what holds it, not by the loan: one loan
+        // into a deque is both the iterator it came from and the reference
+        // *it gave, and only the iterator dies at push_back.
+        if (IOF->keepsElementReferences() &&
+            isSafeCXXElementAddressType(
+                FactMgr.getOriginMgr().getOrigin(OID).Ty))
+          continue;
         LoanSet HeldLoans = LoanPropagation.getLoans(OID, IOF);
         for (LoanID LiveLoanID : HeldLoans)
           if (IsInvalidated(FactMgr.getLoanMgr().getLoan(LiveLoanID))) {

@@ -369,10 +369,6 @@ or not a test covers it. The bounds checks stay in the build you ship. ASan is s
 
 ## Evidence
 
-We've tried hard to break Safe C: fuzzing, NIST's Juliet suite and real CVEs. Every hole we
-found is closed and kept as a test, and we can no longer write a program that gets past the compiler with one of these
-bugs. If you can, please [report it](https://github.com/safe-c-project/safe-c/issues/new?template=hole.md).
-
 | Test | Result |
 |---|---|
 | Real CVEs (Magma benchmark), written as Safe C ([tests](../clang/utils/safe-c/cve)) | 21 of 21 bugs blocked, fixed versions run |
@@ -442,6 +438,13 @@ code that uses your container is checked: holding a reference into it across a `
 `operator[]` has to check bounds. This also works with no C++ standard library at all (`-nostdinc++`). See
 [Your own containers](safe-cxx-rules.md#your-own-containers).
 
+### Do I have to switch compilers?
+No. Run it as a check and keep building with your current compiler: `safecc -fsyntax-only file.c` or
+`safec++ -fsyntax-only file.cpp` in CI only checks the file, with every compile-time rule enforced. What you don't
+get that way are the run-time bounds checks, which come from building with `safecc` (C) or with libc++'s hardening,
+as `safec++` does (C++). Safe C's annotations compile to nothing under GCC, stock Clang and MSVC, so the same source
+builds everywhere. See [Adopting Safe C](adoption.md) and [Adopting Safe C++](adoption-cxx.md).
+
 ### Why a Clang fork, and not a clang-tidy check or a plugin?
 A few parts have to live in the compiler:
 
@@ -509,122 +512,13 @@ Pass the range instead. Examples with compiler output: [different containers](ht
 [reversed](https://github.com/safe-c-project/p3390-vs-fsafe-cxx/tree/main/profiles-claims/02-sort-reversed), [dangling](https://github.com/safe-c-project/p3390-vs-fsafe-cxx/tree/main/profiles-claims/03-sort-dangling), [templates](https://github.com/safe-c-project/p3390-vs-fsafe-cxx/tree/main/profiles-claims/04-template-checked-from-body).
 
 ### How does Safe C/C++ enforce exclusivity and catch aliasing bugs?
-Aliasing is when the same memory can be reached two ways. After `int &r = v[0];`, `r` and `v[0]` refer to the same `int`.
-That alone is fine. Writing `v[0] = 7` changes what `r` reads, and `r` still points at a live `int`.
+Aliasing becomes a memory bug when one path frees, moves or destroys memory another path points into. Rust stops it with
+exclusivity: while a mutable reference exists, nothing else may use that memory. Safe C++ ends a borrow at any operation
+that may free, move or destroy what it points into, enforces exclusivity only at calls (an argument can't overlap a
+mutable one), and closes every other way into an object. Safe C does the same in terms of owners.
 
-It becomes a memory bug when one of them frees, moves or destroys the memory the other points into. `v.push_back(3)` may
-move `v`'s elements to a bigger buffer and free the old one, so `r` now points at freed memory and `r = 5` corrupts
-the heap. The same happens with `v.clear()`, `p.reset()` on a `unique_ptr`, or `opt = std::nullopt`.
-
-Exclusivity is Rust's answer: while a mutable reference exists, nothing else may use that memory. That stops the bug,
-but it also refuses code that can't free anything, like writing `v[1]` while holding `r`:
-
-```rust
-let mut v = vec![1, 2];
-let r = &mut v[0];
-v[1] = 7;
-*r = 5;
-// error[E0499]: cannot borrow `v` as mutable more than once at a time
-```
-
-Safe C++ uses a narrower rule: a borrow ends at any operation that may free, move or destroy what it points into. Using
-it after that is an error. Everything else is allowed.
-
-The rules, in short:
-
-- A borrow is a reference, pointer, iterator or view. It's tracked by path: a variable, then fields, then elements
-  (`s.v[0]`).
-- Calling a non-const method on an object, or passing it by non-const reference or pointer, ends every borrow into it.
-  A const call ends nothing. A field you didn't pass is untouched: `f(s.w)` leaves `s.v[0]` alone.
-- Only the function's declaration is used, never its body, so this works across files. With no
-  annotation, a returned borrow is assumed to point into every reference argument; `[[clang::lifetimebound]]`
-  narrows that.
-- At a call, an argument can't overlap another argument passed by mutable reference. A container of views counts
-  as everything its elements borrow.
-- A value can't hold two views where one can write into what the other covers, such as a `std::vector` holding
-  `std::span<Node>` over `r` and over `r[0].children`. Read-only views (`std::span<const T>`, `std::string_view`) may
-  overlap.
-- Code the standard library calls back into (a lambda or function passed to an algorithm, and operators like `<`, `==`
-  and `=`) has no checked call site, so it follows one contract: its reference and view parameters may be the same
-  object; where the library stores its result back over an argument (`std::transform` in place, `std::accumulate`),
-  the result can't borrow from the arguments; and a `mutable` one keeps no view or iterator from one call to the next.
-- Using a borrow after it has ended is an error.
-
-This only works if a function can't reach your object some way other than its arguments. So the other ways are closed:
-mutable globals and statics are refused (except `std::atomic` numbers, bools and enums), raw pointer and reference fields are refused (a view class declares its
-lifetimes), an object shared through `std::shared_ptr` can't be changed (use `std::shared_ptr<const T>`), and a
-thread gets only what it owns, or one exclusive borrow each through `safe::join`.
-
-```cpp
-std::vector<int> v = {1, 2};
-int &r = v[0];
-v[1] = 7;         // ok: changes v while r borrows it, but can't move the buffer (Rust refuses this)
-v.push_back(3);   // may free the buffer r points into
-r = 5;
-// error: 'r' points into 'v', which a later call may move or free before 'r' is used
-```
-
-A function call needs one more rule, because the compiler checks each function on its own and can't see what the
-callee does. So an argument can't overlap another argument passed by mutable reference. In this example from an
-[r/cpp thread](https://www.reddit.com/r/cpp/comments/1x0quoq/comment/pf56ws1/?context=3), `f` could grow `vec` and
-leave `x` dangling:
-
-```cpp
-void f(int &x, std::vector<int> &vec);
-f(vec[0], vec);
-// error: an argument that overlaps a mutable reference argument is not allowed in Safe C++;
-//        pass the object once, or copy what the call needs first
-```
-
-This is the same rule Rust uses at calls, so it isn't stricter. Here's each case in Safe C++ and Rust:
-
-| Code | Safe C++ | Rust |
-|---|---|---|
-| `g(x, x)`: two mutable references to one `int` | error | error |
-| `h(x, x)`: a const and a mutable reference to one `int` | error | error |
-| `c(x, x)`: two const references | ok | ok |
-| `k(s, s.a)`: the whole struct, and one of its fields as mutable | error | error |
-| `g(s.a, s.b)`: two different fields | ok | ok |
-| `g(v[0], v[1])`: two elements of one array | error | error |
-| `int &r = v[0]; v[1] = 7; r = 5;`: not a call | ok | error |
-
-The array rows give the same answers for `std::vector`.
-
-The same rules cover anything that borrows, not just references: iterators, `std::string_view`, `std::span`, and your
-own classes marked `[[gsl::Pointer]]`. When a function returns a borrow, `[[clang::lifetimebound]]` on a parameter says
-what it borrows from, so the compiler can follow it past the call:
-
-```cpp
-int &first(std::vector<int> &v [[clang::lifetimebound]]) { return v[0]; }
-
-int &r = first(v);
-v.push_back(2);
-r = 5;
-// error: 'r' points into 'v', which a later call may move or free before 'r' is used
-```
-
-Two mutable references to the same `int` (`int &a = v[0]; int &b = v[0];`) are allowed, since writing an `int`
-can't free anything. It can still be a logic bug, as in any C++. Clang doesn't assume C++ references don't
-alias, so it can't miscompile it. Rust also refuses it to stop data races. Safe C++ has separate thread rules for
-those.
-
-Safe C uses the same idea, written in terms of owners. Any pointer that isn't `_Owned` is a borrow, and freeing or
-replacing what an object owns ends every borrow into it. At a call, two arguments can't reach the same owner if the
-call may change one:
-
-```c
-struct Buf { int *_Owned _Nullable data; };
-void grow(struct Buf *b, int *x);
-
-grow(b, b->data);
-// error: two arguments of 'grow' reach the same owner and it may change one; make that parameter 'const', or pass a copy
-```
-
-Safe C also refuses `restrict`, since it declares that nothing else reaches the memory and nothing checks it.
-
-These rules are modeled in Lean in [safe-c-lean](../safe-c-lean) (Safe C++ in `SafeCxx`), with a proof that a program
-they accept never uses memory that was freed or moved. The model was written from the rules, not from the compiler source, so it
-doesn't prove the compiler implements them.
+[Exclusivity and aliasing](exclusivity.md) walks through each rule next to the Rust program that does the same job,
+with both compilers' output, and why the rules add up to a sound whole.
 
 ### What's the difference between the borrow checker and lifetimes?
 They answer two different questions about a reference, pointer, iterator or view.

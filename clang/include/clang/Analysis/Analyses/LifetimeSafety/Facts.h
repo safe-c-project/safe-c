@@ -401,6 +401,15 @@ class InvalidateOriginFact : public Fact {
   // Safe C++: a modifying call leaves the object itself in place, so only
   // borrows of its interior (`v.*`, `v.field.*`) are invalidated.
   bool InteriorOnly;
+  // Safe C++: the call destroys and moves no element
+  // (keepsSafeCXXElementReferences), so only iterators and other borrows that
+  // are not plain element addresses are invalidated.
+  bool KeepsElementReferences;
+  // Safe C++: for a non-const call on a view class object, the origin of what
+  // the object borrows. Those targets lie outside the object, so changing
+  // the object leaves them in place even when their loan is written as a
+  // path below the object's (P.** under P for a parameter's element).
+  std::optional<OriginID> ObjectTargets;
 
 public:
   static bool classof(const Fact *F) {
@@ -408,11 +417,17 @@ public:
   }
 
   InvalidateOriginFact(OriginID OID, const Expr *InvalidationExpr,
-                       bool InteriorOnly = false)
+                       bool InteriorOnly = false,
+                       bool KeepsElementReferences = false,
+                       std::optional<OriginID> ObjectTargets = std::nullopt)
       : Fact(Kind::InvalidateOrigin), OID(OID),
-        InvalidationExpr(InvalidationExpr), InteriorOnly(InteriorOnly) {}
+        InvalidationExpr(InvalidationExpr), InteriorOnly(InteriorOnly),
+        KeepsElementReferences(KeepsElementReferences),
+        ObjectTargets(ObjectTargets) {}
 
   bool isInteriorOnly() const { return InteriorOnly; }
+  bool keepsElementReferences() const { return KeepsElementReferences; }
+  std::optional<OriginID> getObjectTargets() const { return ObjectTargets; }
   OriginID getInvalidatedOrigin() const { return OID; }
   const Expr *getInvalidationExpr() const { return InvalidationExpr; }
   void dump(llvm::raw_ostream &OS, const LoanManager &, const OriginManager &OM,
@@ -472,6 +487,11 @@ public:
     // parameters grouped by container type), or -1. The callee assumes
     // iterators of different ranges do not alias, so they are compared.
     int Range = -1;
+    // A user range iterator given to a constructor of a view class (or an
+    // __unsafe class), which may keep it in a field. The constructor's body
+    // assumes its iterators alias, but the class's methods see the fields as
+    // apart: two writable ones must not overlap.
+    bool Stored = false;
     // In a view-entry fact: how the argument enters the container.
     ViewEntry Entry = ViewEntry::None;
     // Library calls the standard defines for arguments that alias in one

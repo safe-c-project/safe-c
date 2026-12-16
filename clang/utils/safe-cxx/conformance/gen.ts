@@ -3,7 +3,7 @@
 // from the oracle below, never from the compiler; the model family alone compares two compiler
 // verdicts (a library call and a checked model of its body). See README.md.
 //
-//   bun gen.ts [--check] [--family NAME] [--filter REGEX] [--out DIR] [--jobs N] [--list]
+//   bun gen.ts [--check] [--family NAME] [--filter REGEX] [--out DIR] [--jobs N] [--list] [--refresh-libmembers]
 //
 // CXX (default: build.noindex/bin/clang++ of this checkout) is the Safe C++ compiler, run with
 // -fsafe-cxx -fsyntax-only. ASAN_CXX (default Homebrew clang++) builds each false accept as plain C++
@@ -11,6 +11,8 @@
 import { mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { cpus, tmpdir } from "node:os";
+import { extractLibMembers, writeSnapshot, libMemberPrograms, INCLUDES as LM_INCLUDES } from "./libmembers.ts";
+import { nestedPrograms, selfTest as nestedSelfTest, NESTED_INCLUDES, type NestedProg } from "./nested.ts";
 
 const argv = process.argv.slice(2);
 const opt = (k: string) => {
@@ -188,6 +190,7 @@ type Prog = {
   expect: "accept" | "refuse";
   why: string; // which part of the oracle decided
   ban?: string; // another rule rejects this shape outright (expected refuse for that reason)
+  known?: string; // a known over-strict refusal (libmembers): reported apart, not as FALSE-REFUSE
 };
 const progs: Prog[] = [];
 
@@ -1433,7 +1436,50 @@ const sysroot = sdk ? ["-isysroot", sdk] : [];
 if (!FAMILY || FAMILY === "carrier") await buildCarrierFamily();
 if (!FAMILY || FAMILY === "iterret") await buildIterretFamily();
 if (!FAMILY || FAMILY === "algoinputs") await buildAlgoInputsFamily();
-const sel = progs.filter((p) => (!FILTER || FILTER.test(p.id)) && (!FAMILY || p.family === FAMILY));
+// The member list is a snapshot of the AST of each class (lib-members.json); --refresh-libmembers
+// rewrites it from the headers this compiler uses.
+const LM_SNAPSHOT = join(import.meta.dir, "lib-members.json");
+let lmInfo: ReturnType<typeof libMemberPrograms> | undefined;
+if (!FAMILY || FAMILY === "libmembers") {
+  if (argv.includes("--refresh-libmembers")) writeSnapshot(LM_SNAPSHOT, await extractLibMembers(CXX, sysroot, OUT));
+  lmInfo = libMemberPrograms(LM_SNAPSHOT);
+  for (const p of lmInfo.progs) progs.push({ ...p, family: "libmembers" });
+}
+// Borrows of borrows against the Lean checker (nested.ts). Shapes the model does not describe are
+// kept apart: run only to see whether an accepted one is a memory error.
+let nestedNM: NestedProg[] = [];
+const nestedShape = new Map<string, string>();
+const nestedMeta = new Map<string, { dim: string; base?: string[] }>();
+// Fail closed: a dimension whose generator stops producing programs must not pass. Floors are about
+// two thirds of what each generates (modeled + not modeled), before sampling.
+const NESTED_FLOORS: Record<string, number> = { base: 1000, template: 5000, returned: 500, loop: 350, ranges: 100 };
+// The template dimension is a large multiple of the base one; --nested-sample N keeps one program in N
+// of it (chosen by a hash of the id, so the same ones each run). Default 3, 1 runs all.
+const NESTED_SAMPLE = Number(opt("--nested-sample") ?? 3);
+const keepSampled = (id: string) => NESTED_SAMPLE <= 1 || Number(Bun.hash(id) % BigInt(NESTED_SAMPLE)) === 0;
+const nestedSampled: Record<string, [number, number]> = {};
+if (!FAMILY || FAMILY === "nested") {
+  const checked = nestedSelfTest();
+  const n = nestedPrograms();
+  for (const [dim, floor] of Object.entries(NESTED_FLOORS)) {
+    const ps = n.progs.filter((p) => p.dim === dim), nms = n.notModeled.filter((p) => p.dim === dim);
+    if (ps.length + nms.length < floor || (ps.length && (!ps.some((p) => p.expect === "accept") || !ps.some((p) => p.expect === "refuse"))))
+      throw new Error(`nested ${dim}: only ${ps.length} modeled and ${nms.length} not modeled programs (floor ${floor})`);
+  }
+  console.log(`nested: oracle agrees with ${checked} Holes.lean theorems; ${n.progs.length} modeled programs, ${n.notModeled.length} not modeled`);
+  for (const { shape, nm, dim, base, ...p } of n.progs) {
+    const c = (nestedSampled[dim] ??= [0, 0]);
+    c[0]++;
+    if (dim === "template" && !keepSampled(p.id)) continue;
+    c[1]++;
+    progs.push({ ...p, family: "nested" });
+    nestedShape.set(p.id, shape);
+    nestedMeta.set(p.id, { dim, base });
+  }
+  nestedNM = n.notModeled.filter((p) => !FILTER || FILTER.test(p.id));
+}
+const nestedBases = new Set(progs.filter((p) => FILTER?.test(p.id) && nestedMeta.get(p.id)?.base).flatMap((p) => nestedMeta.get(p.id)!.base!));
+const sel = progs.filter((p) => (!FILTER || FILTER.test(p.id) || nestedBases.has(p.id)) && (!FAMILY || p.family === FAMILY));
 const msel = mpairs.filter((p) => (!FILTER || FILTER.test(p.id)) && (!FAMILY || FAMILY === "model"));
 if (LIST) {
   for (const p of sel) console.log(`${p.expect}\t${p.id}`);
@@ -1441,8 +1487,9 @@ if (LIST) {
   process.exit(0);
 }
 // Spell out & and the template brackets so different ids never share a file.
+// '+' is spelled out: operator= and operator+= must not share a file.
 const fname = (p: { id: string }, suffix = "") =>
-  join(OUT, p.id.replace(/&/g, "R").replace(/</g, "(").replace(/>/g, ")").replace(/[^A-Za-z0-9_.,()-]+/g, "_") + suffix + ".cpp");
+  join(OUT, p.id.replace(/&/g, "R").replace(/\+/g, "P").replace(/</g, "(").replace(/>/g, ")").replace(/[^A-Za-z0-9_.,()-]+/g, "_") + suffix + ".cpp");
 
 async function run(cmd: string[]) {
   const pr = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe" });
@@ -1455,7 +1502,7 @@ async function pool<A>(items: A[], fn: (a: A) => Promise<void>) {
 }
 type Verdict = { got: "accept" | "refuse"; err?: string; line?: number };
 async function verdict(f: string, safe = true, pch: string[] = []): Promise<Verdict> {
-  const r = await run([CXX, "-std=c++23", ...sysroot, ...(safe ? ["-fsafe-cxx", ...pch] : []), "-fsyntax-only", f]);
+  const r = await run([CXX, "-std=c++23", ...sysroot, ...(safe ? ["-fsafe-cxx"] : []), ...pch, "-fsyntax-only", f]);
   const errLine = r.err.split("\n").find((l) => l.includes("error:")) ?? "";
   // The message only: the file path holds family names that would match OVERLAP_RE.
   const firstErr = errLine.replace(/^.*?error: /, "").trim();
@@ -1496,13 +1543,31 @@ if (sel.some((p) => p.family === "carrier")) {
 }
 // Families whose shapes plain C++ may reject (a path or an iterator operation that does not exist
 // for that type): those are INVALID, not verdicts.
-const INVALID_FAMILIES = new Set(["carrier", "iterret", "constcall"]);
+const INVALID_FAMILIES = new Set(["carrier", "iterret", "constcall", "libmembers", "nested"]);
 const ipch = irPch;
+let lmpch: string[] = [];
+if (sel.some((p) => p.family === "libmembers")) {
+  const h = join(OUT, "libmembers-includes.h");
+  writeFileSync(h, LM_INCLUDES);
+  const b = await run([CXX, "-std=c++23", ...sysroot, "-fsafe-cxx", "-x", "c++-header", h, "-o", h + ".pch"]);
+  if (b.code === 0) lmpch = ["-include-pch", h + ".pch"];
+}
+let npch: string[] = [], npchPlain: string[] = [];
+if (sel.some((p) => p.family === "nested") || nestedNM.length) {
+  const h = join(OUT, "nested-includes.h");
+  writeFileSync(h, NESTED_INCLUDES);
+  const b = await run([CXX, "-std=c++23", ...sysroot, "-fsafe-cxx", "-x", "c++-header", h, "-o", h + ".pch"]);
+  if (b.code === 0) npch = ["-include-pch", h + ".pch"];
+  // The plain C++ check (is the program valid at all) parses the same headers without -fsafe-cxx.
+  const bp = await run([CXX, "-std=c++23", ...sysroot, "-x", "c++-header", h, "-o", h + ".plain.pch"]);
+  if (bp.code === 0) npchPlain = ["-include-pch", h + ".plain.pch"];
+}
+const pchOf = (fam: string) => (fam === "carrier" ? cpch : fam === "iterret" ? ipch : fam === "libmembers" ? lmpch : fam === "nested" ? npch : []);
 await pool(sel, async (p) => {
   const f = fname(p);
   writeFileSync(f, p.src);
-  const r: Res = { ...p, ...(await verdict(f, true, p.family === "carrier" ? cpch : p.family === "iterret" ? ipch : [])) };
-  if (INVALID_FAMILIES.has(p.family) && r.got === "refuse" && (await verdict(f, false)).got === "refuse") cinvalid.push(r);
+  const r: Res = { ...p, ...(await verdict(f, true, pchOf(p.family))) };
+  if (INVALID_FAMILIES.has(p.family) && r.got === "refuse" && (await verdict(f, false, p.family === "nested" ? npchPlain : [])).got === "refuse") cinvalid.push(r);
   // An algoinputs program is meant to be valid C++: one that is not would pass as a refusal.
   else if (p.family === "algoinputs" && r.got === "refuse" && (await verdict(f, false)).got === "refuse") ainvalid.push(r);
   else results.push(r);
@@ -1535,10 +1600,32 @@ await pool(msel, async (p) => {
 const falseAccepts = results.filter((r) => r.got === "accept" && r.expect === "refuse");
 await pool(falseAccepts, async (r) => { r.asan = await asan(fname(r)); });
 
+// Nested programs the model accepts and the compiler accepts too are also run under ASan: a memory error
+// there is a hole that the model missed as well, so the oracle is checked, not only the compiler.
+const nestedAccepts = results.filter((r) => r.family === "nested" && r.got === "accept" && r.expect === "accept");
+await pool(nestedAccepts, async (r) => { r.asan = await asan(fname(r)); });
+const modelMisses = nestedAccepts.filter((r) => r.asan?.startsWith("ASan"));
+
+// Nested shapes the model does not describe: no expected verdict. Plain C++ rejects some (INVALID);
+// every one the compiler accepts is run under ASan, and a memory error there is a hole whatever the model.
+type NmRes = NestedProg & { got: "accept" | "refuse" | "invalid"; err?: string; asan?: string };
+const nmResults: NmRes[] = [];
+await pool(nestedNM, async (p) => {
+  const f = fname(p);
+  writeFileSync(f, p.src);
+  const v = await verdict(f, true, npch);
+  const r: NmRes = { ...p, got: v.got, err: v.err };
+  if (v.got === "refuse" && (await verdict(f, false, npchPlain)).got === "refuse") r.got = "invalid";
+  if (v.got === "accept") r.asan = await asan(f);
+  nmResults.push(r);
+});
+const nmHoles = nmResults.filter((r) => r.asan?.startsWith("ASan"));
+
 results.sort((a, b) => a.id.localeCompare(b.id));
 mresults.sort((a, b) => a.id.localeCompare(b.id));
 // Carrier false refusals are listed with where the error is, below.
-const falseRefuse = results.filter((r) => r.got === "refuse" && r.expect === "accept" && r.family !== "carrier");
+const falseRefuse = results.filter((r) => r.got === "refuse" && r.expect === "accept" && r.family !== "carrier" && r.family !== "nested" && !r.known);
+const knownRefuse = results.filter((r) => r.got === "refuse" && r.expect === "accept" && r.known);
 const groupBy = <A,>(xs: A[], key: (x: A) => string) => {
   const g = new Map<string, A[]>();
   for (const x of xs) g.set(key(x), [...(g.get(key(x)) ?? []), x]);
@@ -1546,7 +1633,7 @@ const groupBy = <A,>(xs: A[], key: (x: A) => string) => {
 };
 if (results.length) {
   console.log(`\n${pad("family", 10)}${pad("programs", 10)}${pad("match", 8)}${pad("false-accept", 14)}false-refuse`);
-  for (const fam of ["call", "value", "capture", "twice", "wrap", "carrier", "constcall", "iterret", "algoinputs", "all"]) {
+  for (const fam of ["call", "value", "capture", "twice", "wrap", "carrier", "constcall", "iterret", "algoinputs", "libmembers", "nested", "all"]) {
     const rs = fam === "all" ? results : results.filter((r) => r.family === fam);
     if (!rs.length) continue;
     console.log(`${pad(fam, 10)}${pad(rs.length, 10)}${pad(rs.filter((r) => r.got === r.expect).length, 8)}${pad(rs.filter((r) => r.got === "accept" && r.expect === "refuse").length, 14)}${rs.filter((r) => r.got === "refuse" && r.expect === "accept").length}`);
@@ -1569,6 +1656,14 @@ if (irRanges.length && results.some((r) => r.family === "iterret")) {
 if (falseAccepts.length) {
   console.log(`\nFALSE-ACCEPT (${falseAccepts.length}):`);
   for (const r of falseAccepts) console.log(`  ${pad(r.asan ?? "", 34)}${r.id}  [${r.why}]`);
+}
+if (lmInfo && results.some((r) => r.family === "libmembers")) {
+  console.log(`\nlibmembers: ${lmInfo.members} members from lib-members.json, ${lmInfo.undecided} programs the standard table leaves undecided (not run); not generated:`);
+  for (const [k, n] of lmInfo.skipped) console.log(`  ${pad(n, 5)}${k}`);
+  if (knownRefuse.length) {
+    console.log(`known over-strict refusals (${knownRefuse.length}), by reason:`);
+    for (const [k, rs] of groupBy(knownRefuse, (r) => r.known!)) console.log(`  ${pad(rs.length, 5)}${k}`);
+  }
 }
 if (falseRefuse.length) {
   console.log(`\nFALSE-REFUSE (${falseRefuse.length}), by first error:`);
@@ -1654,6 +1749,83 @@ if (mresults.length) {
     for (const [k, rs] of groupBy(odd, (r) => strip(r.model.err ?? ""))) console.log(`  ${pad(rs.length, 5)}${k}  e.g. ${rs[0].id}`);
   }
 }
+// Nested: false accepts as HOLE (ASan fires) or looser than the model; matches split by whether the
+// refusal is the invalidation or overlap rule; false refusals by shape; the shapes the model leaves out.
+const ndim = (r: { id: string; dim?: string }) => r.dim ?? nestedMeta.get(r.id)?.dim ?? "base";
+const nres = results.filter((r) => r.family === "nested" && ndim(r) === "base");
+const nmBase = nmResults.filter((r) => ndim(r) === "base");
+if (nres.length || nmBase.length) {
+  const ninv = cinvalid.filter((r) => r.family === "nested" && ndim(r) === "base").length;
+  const okRefuse = nres.filter((r) => r.expect === "refuse" && r.got === "refuse");
+  const rightRule = okRefuse.filter((r) => MODEL_RE.test(r.err ?? "")).length;
+  console.log(`\nnested: ${nres.length + ninv} modeled programs, ${ninv} plain C++ rejects (INVALID, left out), ${nres.length} judged`);
+  console.log(`  expected accept ${nres.filter((r) => r.expect === "accept").length}, expected refuse ${nres.filter((r) => r.expect === "refuse").length}; matching refusals: ${rightRule} by the invalidation or overlap rule, ${okRefuse.length - rightRule} by another rule first`);
+  const nfa = nres.filter((r) => r.got === "accept" && r.expect === "refuse");
+  if (nfa.length) {
+    console.log(`nested FALSE-ACCEPT (${nfa.length}):`);
+    for (const r of nfa) console.log(`  ${pad(r.asan?.startsWith("ASan") ? `HOLE ${r.asan}` : `looser than model (${r.asan})`, 40)}${r.id}  [${r.why}]`);
+  }
+  const nfr = nres.filter((r) => r.got === "refuse" && r.expect === "accept");
+  if (nfr.length) {
+    console.log(`nested FALSE-REFUSE (${nfr.length}), by first error, with the shapes it hits:`);
+    for (const [k, rs] of groupBy(nfr, (r) => `${OVERLAP_RE.test(r.err ?? "") ? "invalidation or overlap rule" : "another rule"}: ${strip(r.err ?? "")}`)) {
+      const shapes = groupBy(rs, (r) => `${nestedShape.get(r.id)} ${r.id.split("/").slice(-2).join("/")}`);
+      console.log(`  ${pad(rs.length, 5)}${k}`);
+      for (const [s, xs] of shapes.slice(0, 4)) console.log(`         ${pad(xs.length, 4)}${s}  e.g. ${xs[0].id}`);
+      if (shapes.length > 4) console.log(`         (+${shapes.length - 4} more shapes)`);
+    }
+  }
+  if (nmBase.length) {
+    console.log(`\nnested not modeled (${nmBase.length}), by reason: invalid / refused / accepted (ASan clean) / accepted with an ASan error`);
+    for (const [k, rs] of groupBy(nmBase, (r) => r.nm!)) {
+      const n = (f: (r: NmRes) => boolean) => rs.filter(f).length;
+      console.log(`  ${pad(k, 50)}${n((r) => r.got === "invalid")} / ${n((r) => r.got === "refuse")} / ${n((r) => r.got === "accept" && !r.asan?.startsWith("ASan"))} / ${n((r) => !!r.asan?.startsWith("ASan"))}`);
+    }
+    for (const r of nmHoles.filter((r) => ndim(r) === "base")) console.log(`  HOLE ${pad(r.asan!, 34)}${r.id}`);
+  }
+  writeFileSync(join(OUT, "nested-not-modeled.json"), JSON.stringify(nmResults.map(({ src, ...r }) => r), null, 1));
+}
+// Nested dimensions (nested.ts, Dimensions): one block each.
+const verdictOf = new Map<string, string>([...results.map((r) => [r.id, r.got] as [string, string]), ...cinvalid.map((r) => [r.id, "invalid"] as [string, string])]);
+for (const dim of ["template", "returned", "loop", "ranges"]) {
+  const rs = results.filter((r) => r.family === "nested" && ndim(r) === dim);
+  const inv = cinvalid.filter((r) => r.family === "nested" && ndim(r) === dim);
+  const nm = nmResults.filter((r) => ndim(r) === dim);
+  if (!rs.length && !inv.length && !nm.length) continue;
+  const [gen, kept] = nestedSampled[dim] ?? [rs.length + inv.length, rs.length + inv.length];
+  const fa = rs.filter((r) => r.got === "accept" && r.expect === "refuse");
+  const fr = rs.filter((r) => r.got === "refuse" && r.expect === "accept");
+  const acc = rs.filter((r) => r.got === "accept" && r.expect === "accept");
+  console.log(`\nnested-${dim}: ${gen + nm.length} generated${kept < gen ? ` (${kept} of ${gen} modeled kept, 1 in ${NESTED_SAMPLE} by id hash)` : ""}; modeled: ${inv.length} invalid, ${rs.length} judged, ${rs.filter((r) => r.got === r.expect).length} match, ${fa.length} false accept (${fa.filter((r) => r.asan?.startsWith("ASan")).length} ASan-confirmed), ${fr.length} false refuse; accepted by both run under ASan: ${acc.length}, memory errors ${acc.filter((r) => r.asan?.startsWith("ASan")).length}`);
+  for (const r of fa) console.log(`  FALSE-ACCEPT ${pad(r.asan?.startsWith("ASan") ? `HOLE ${r.asan}` : `looser than model (${r.asan})`, 36)}${r.id}  [${r.why}]`);
+  for (const r of acc.filter((r) => r.asan?.startsWith("ASan"))) console.log(`  HOLE (model and compiler both accept) ${pad(r.asan!, 30)}${r.id}`);
+  if (fr.length) {
+    console.log(`  false refusals by first error, with shapes:`);
+    for (const [k, xs] of groupBy(fr, (r) => `${OVERLAP_RE.test(r.err ?? "") ? "invalidation or overlap rule" : "another rule"}: ${strip(r.err ?? "")}`).slice(0, 8)) {
+      console.log(`    ${pad(xs.length, 5)}${k}`);
+      for (const [sh, ys] of groupBy(xs, (r) => nestedShape.get(r.id)!).slice(0, 4)) console.log(`           ${pad(ys.length, 4)}${sh}  e.g. ${ys[0].id}`);
+    }
+  }
+  if (dim === "template") {
+    // The same program without the template: any different compiler verdict is a finding.
+    const diff = rs.filter((r) => {
+      const bs = nestedMeta.get(r.id)?.base ?? [];
+      const bv = bs.map((b) => verdictOf.get(b));
+      if (bv.some((v) => v === undefined || v === "invalid")) return false;
+      return r.got !== (bv.includes("refuse") ? "refuse" : "accept");
+    });
+    console.log(`  compiler verdict differs from the program without the template: ${diff.length} (template accepts, base refuses: ${diff.filter((r) => r.got === "accept").length})`);
+    for (const [k, xs] of groupBy(diff, (r) => `${nestedShape.get(r.id)} ${r.got === "accept" ? "accepts" : `refuses: ${strip(r.err ?? "")}`}`).slice(0, 12)) console.log(`    ${pad(xs.length, 5)}${k}  e.g. ${xs[0].id}`);
+  }
+  if (nm.length) {
+    console.log(`  not modeled, by reason: invalid / refused / accepted (ASan clean) / accepted with an ASan error`);
+    for (const [k, xs] of groupBy(nm, (r) => r.shape)) {
+      const n = (f: (r: NmRes) => boolean) => xs.filter(f).length;
+      console.log(`    ${pad(k, 30)}${n((r) => r.got === "invalid")} / ${n((r) => r.got === "refuse")} / ${n((r) => r.got === "accept" && !r.asan?.startsWith("ASan"))} / ${n((r) => !!r.asan?.startsWith("ASan"))}`);
+    }
+    for (const r of nm.filter((r) => r.asan?.startsWith("ASan"))) console.log(`    HOLE ${pad(r.asan!, 34)}${r.id}`);
+  }
+}
 writeFileSync(join(OUT, "results.json"), JSON.stringify(results.map(({ src, ...r }) => r), null, 1));
 writeFileSync(join(OUT, "model-results.json"), JSON.stringify(mresults.map(({ lib, model, ...r }) => ({ ...r, libErr: lib.err, modelErr: model.err })), null, 1));
 console.log(`\nprograms, results.json and model-results.json in ${OUT}`);
@@ -1661,4 +1833,14 @@ if (ainvalid.length) {
   console.log(`\nalgoinputs programs that are not valid C++ (${ainvalid.length}):`);
   for (const r of ainvalid) console.log(`  ${r.id}`);
 }
-if (CHECK && (falseAccepts.length || libAccepts.length || ainvalid.length)) process.exit(1);
+// libmembers lists every over-strict refusal it expects (LIBMEMBERS_KNOWN), so any other one is a
+// regression of a member the checker used to accept.
+const lmRefuse = falseRefuse.filter((r) => r.family === "libmembers");
+if (nestedAccepts.length) {
+  console.log(`\nnested accepted by both the model and the compiler, run under ASan: ${nestedAccepts.length}, memory errors: ${modelMisses.length}`);
+  for (const r of modelMisses) console.log(`  HOLE (model and compiler both accept) ${pad(r.asan!, 34)}${r.id}`);
+}
+// A false accept in a nested dimension other than base fails only when ASan confirms it; the rest are
+// listed (looser than the model, or a verdict that differs from the program without the wrapper).
+const failingAccepts = falseAccepts.filter((r) => r.family !== "nested" || (nestedMeta.get(r.id)?.dim ?? "base") === "base" || r.asan?.startsWith("ASan"));
+if (CHECK && (failingAccepts.length || libAccepts.length || ainvalid.length || lmRefuse.length || nmHoles.length || modelMisses.length)) process.exit(1);

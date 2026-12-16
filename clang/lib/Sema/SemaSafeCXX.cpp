@@ -2061,8 +2061,9 @@ static bool isAllowedCast(CastKind K) {
   }
 }
 
-// Library types that may appear in Safe C++ code. Iterators of these (named
-// ...iter...) come with them.
+// Library types that may appear in Safe C++ code. The list is explicit,
+// iterator types included: a library type is reviewed before it is allowed,
+// never let in because its name looks like an iterator's.
 static bool isAllowedStdType(StringRef N) {
   static const llvm::StringSet<> Names = {"function",
                                           "bad_function_call",
@@ -2201,15 +2202,28 @@ static bool isAllowedStdType(StringRef N) {
                                           "in_place_type_t",
                                           "in_place_index_t",
                                           "integral_constant",
+                                          // the public iterator types in use; a
+                                          // container's own iterator is a
+                                          // reserved name (__bounded_iter,
+                                          // __wrap_iter, __tree_iterator)
                                           "reverse_iterator",
                                           "move_iterator",
+                                          "back_insert_iterator",
+                                          "ostream_iterator",
+                                          // only as a range-for range
+                                          // (isLibraryIteratorType)
+                                          "directory_iterator",
+                                          "recursive_directory_iterator",
                                           "insert_return_type",
                                           "strong_ordering",
                                           "weak_ordering",
                                           "partial_ordering"};
   // Library internals are reachable only through the types above (a map's
-  // node, node_type, vector<bool>::reference).
-  return Names.contains(N) || N.contains("iter") || isReservedName(N);
+  // node, node_type, vector<bool>::reference). The gates need them
+  // (vector::iterator is __bounded_iter or __wrap_iter, optional's storage
+  // bases, a map's __tree_node), and their spelling changes between libc++
+  // versions, so they are allowed by their reserved name, not listed.
+  return Names.contains(N) || isReservedName(N);
 }
 
 static void banStdType(Sema &S, SourceLocation Loc, const DisallowedStd &D) {
@@ -8759,6 +8773,97 @@ void clang::SafeCXXCheckStdLib(Sema &S) {
   ban(S, Written->getLocation(), "a standard library other than libc++",
       "its bounds checks come from libc++'s hardening, which this library "
       "lacks; build with -stdlib=libc++ (safec++ does)");
+}
+
+void clang::SafeCXXCheckEffectNotes(Sema &S) {
+  NamespaceDecl *Std = S.getStdNamespace();
+  if (!Std)
+    return;
+  // The classes the tables name, and the ones whose members the accessor
+  // names (at, front, value, operator*, ...) reach. The accessor table also
+  // covers every other std class by name (iterators under internal names);
+  // those are not checked here and keep answering from the table.
+  static const llvm::StringSet<> Checked = {"vector",
+                                            "basic_string",
+                                            "deque",
+                                            "list",
+                                            "forward_list",
+                                            "array",
+                                            "set",
+                                            "multiset",
+                                            "map",
+                                            "multimap",
+                                            "unordered_set",
+                                            "unordered_multiset",
+                                            "unordered_map",
+                                            "unordered_multimap",
+                                            "flat_set",
+                                            "flat_multiset",
+                                            "flat_map",
+                                            "flat_multimap",
+                                            "priority_queue",
+                                            "queue",
+                                            "stack",
+                                            "unique_ptr",
+                                            "shared_ptr",
+                                            "optional",
+                                            "expected",
+                                            "span",
+                                            "basic_string_view",
+                                            "valarray",
+                                            "bitset"};
+  unsigned Methods = 0, Classes = 0, Wrong = 0;
+  unsigned BadID = S.Diags.getCustomDiagID(
+      DiagnosticsEngine::Error,
+      "API note for '%0' disagrees with the tables: %1");
+  unsigned DoneID = S.Diags.getCustomDiagID(
+      DiagnosticsEngine::Remark,
+      "checked the effect notes of %0 methods in %1 classes, %2 disagree");
+  auto CheckMethod = [&](const CXXMethodDecl *MD) {
+    // API notes cannot name what they do not see declared (an implicit
+    // operator=); those keep answering from the tables.
+    if (!MD || MD->isImplicit() ||
+        isa<CXXConstructorDecl, CXXDestructorDecl, CXXConversionDecl>(MD))
+      return;
+    ++Methods;
+    std::string Why = lifetimes::checkSafeCXXEffectNote(*MD);
+    if (Why.empty())
+      return;
+    ++Wrong;
+    S.Diag(MD->getLocation(), BadID) << MD->getQualifiedNameAsString() << Why;
+  };
+  llvm::SmallPtrSet<const CXXRecordDecl *, 32> Seen;
+  auto CheckClass = [&](const CXXRecordDecl *RD) {
+    if (!RD->getIdentifier() || !Checked.contains(RD->getName()) ||
+        !Seen.insert(RD).second)
+      return;
+    ++Classes;
+    for (const Decl *D : RD->decls()) {
+      if (const auto *FTD = dyn_cast<FunctionTemplateDecl>(D)) {
+        CheckMethod(dyn_cast<CXXMethodDecl>(FTD->getTemplatedDecl()));
+        for (const FunctionDecl *Spec : FTD->specializations())
+          CheckMethod(dyn_cast<CXXMethodDecl>(Spec));
+      } else {
+        CheckMethod(dyn_cast<CXXMethodDecl>(D));
+      }
+    }
+  };
+  std::function<void(const DeclContext *)> Walk = [&](const DeclContext *DC) {
+    for (const Decl *D : DC->decls()) {
+      if (const auto *NS = dyn_cast<NamespaceDecl>(D)) {
+        if (NS->isInline())
+          Walk(NS);
+      } else if (const auto *CTD = dyn_cast<ClassTemplateDecl>(D)) {
+        for (const ClassTemplateSpecializationDecl *Spec :
+             CTD->specializations())
+          if (Spec->isCompleteDefinition())
+            CheckClass(Spec);
+      }
+    }
+  };
+  for (const NamespaceDecl *N : Std->redecls())
+    Walk(N);
+  S.Diag(Std->getLocation(), DoneID) << Methods << Classes << Wrong;
 }
 
 // Callers use whichever declaration they see, and the body is checked against
