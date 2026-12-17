@@ -26,9 +26,15 @@ struct SROAOptions {
 
   CFGOption CFG;
   bool AggregateToVector;
+  /// Leave alone every alloca a debug record names, so user variables keep
+  /// their stack slots. Safe C's -O0 cleanup uses this to promote only the
+  /// compiler's temporaries.
+  bool SkipDebugVariables;
 
-  SROAOptions(CFGOption CFG = PreserveCFG, bool AggregateToVector = false)
-      : CFG(CFG), AggregateToVector(AggregateToVector) {}
+  SROAOptions(CFGOption CFG = PreserveCFG, bool AggregateToVector = false,
+              bool SkipDebugVariables = false)
+      : CFG(CFG), AggregateToVector(AggregateToVector),
+        SkipDebugVariables(SkipDebugVariables) {}
 };
 
 class SROAPass : public OptionalPassInfoMixin<SROAPass> {

@@ -1,7 +1,7 @@
 // _Take of a counted pointer gives a wide pointer whose bounds come from the
 // count. It used to give a plain (__single) pointer, and zero the count: any
 // access past element 0 trapped at run time.
-// RUN: %clang_cc1 -triple arm64-apple-macosx -emit-llvm -o - -fsafe-c -fbounds-safety \
+// RUN: %clang_cc1 -triple arm64-apple-macosx -emit-llvm -disable-llvm-passes -o - -fsafe-c -fbounds-safety \
 // RUN:   -include safec.h %s | FileCheck %s
 typedef __SIZE_TYPE__ size_t;
 struct counted { int *_Nullable _Owned __counted_by(n) data; size_t n; };

@@ -151,6 +151,14 @@ using RewriteableMemOps = SmallVector<RewriteableMemOp, 2>;
 using InstructionSliceMap =
     SmallDenseMap<Instruction *, SmallPtrSet<Slice *, 8>, 8>;
 
+/// True when a debug record (#dbg_declare, #dbg_value or #dbg_assign) names
+/// this alloca, that is, when it holds a variable the user can inspect.
+static bool hasDebugVariable(AllocaInst &AI) {
+  SmallVector<DbgVariableRecord *, 1> Records;
+  findDbgUsers(&AI, Records);
+  return !Records.empty();
+}
+
 /// An optimization pass providing Scalar Replacement of Aggregates.
 ///
 /// This pass takes allocations which can be completely analyzed (that is, they
@@ -175,6 +183,7 @@ class SROA {
   AssumptionCache *const AC;
   const bool PreserveCFG;
   const bool AggregateToVector;
+  const bool SkipDebugVariables;
 
   /// Worklist of alloca instructions to simplify.
   ///
@@ -274,7 +283,8 @@ public:
        SROAOptions Options)
       : C(C), DTU(DTU), AC(AC),
         PreserveCFG(Options.CFG == SROAOptions::PreserveCFG),
-        AggregateToVector(Options.AggregateToVector) {}
+        AggregateToVector(Options.AggregateToVector),
+        SkipDebugVariables(Options.SkipDebugVariables) {}
 
   /// Main run method used by both the SROAPass and by the legacy pass.
   std::pair<bool /*Changed*/, bool /*CFGChanged*/> runSROA(Function &F);
@@ -6426,6 +6436,10 @@ SROA::runOnAlloca(AllocaInst &AI) {
   LLVM_DEBUG(dbgs() << "SROA alloca: " << AI << "\n");
   ++NumAllocasAnalyzed;
 
+  // A variable the debugger can see keeps its stack slot, even when unused.
+  if (SkipDebugVariables && hasDebugVariable(AI))
+    return {Changed, CFGChanged};
+
   // Special case dead allocas, as they're trivial.
   if (AI.use_empty()) {
     DeadInsts.push_back(&AI);
@@ -6546,7 +6560,8 @@ bool SROA::deleteDeadInstructions(
     Changed = true;
   }
 
-  if (!DeletedAllocas.contains(AI) && AI->hasNUndroppableUses(0)) {
+  if (!DeletedAllocas.contains(AI) && AI->hasNUndroppableUses(0) &&
+      !(SkipDebugVariables && hasDebugVariable(*AI))) {
     DeletedAllocas.insert(AI);
     AI->dropDroppableUses();
     for (DbgVariableRecord *OldDII : findDVRDeclares(AI))
@@ -6588,7 +6603,8 @@ std::pair<bool /*Changed*/, bool /*CFGChanged*/> SROA::runSROA(Function &F) {
        I != E; ++I) {
     if (AllocaInst *AI = dyn_cast<AllocaInst>(I)) {
       std::optional<TypeSize> Size = AI->getAllocationSize(DL);
-      if (Size && Size->isScalable() && isAllocaPromotable(AI))
+      if (Size && Size->isScalable() && isAllocaPromotable(AI) &&
+          !(SkipDebugVariables && hasDebugVariable(*AI)))
         PromotableAllocas.insert(AI);
       else
         Worklist.insert(AI);
@@ -6663,6 +6679,8 @@ void SROAPass::printPipeline(
                                                  : "modify-cfg");
   if (Options.AggregateToVector)
     OS << ";aggregate-to-vector";
+  if (Options.SkipDebugVariables)
+    OS << ";skip-debug-vars";
   OS << '>';
 }
 

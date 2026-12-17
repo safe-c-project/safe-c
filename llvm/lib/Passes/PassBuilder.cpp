@@ -1559,10 +1559,12 @@ Expected<SROAOptions> parseSROAOptions(StringRef Params) {
       SawCFGOption = true;
     } else if (ParamName == "aggregate-to-vector") {
       Result.AggregateToVector = true;
+    } else if (ParamName == "skip-debug-vars") {
+      Result.SkipDebugVariables = true;
     } else {
       return make_error<StringError>(
           formatv("invalid SROA pass parameter '{}' (expected preserve-cfg, "
-                  "modify-cfg, or aggregate-to-vector)",
+                  "modify-cfg, aggregate-to-vector, or skip-debug-vars)",
                   ParamName)
               .str(),
           inconvertibleErrorCode());

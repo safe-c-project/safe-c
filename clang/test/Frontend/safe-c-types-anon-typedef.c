@@ -7,7 +7,7 @@
 // RUN: %clang -fsafe-c -std=c99 -isystem %t/sys -I %t/types -fsyntax-only -Xclang -verify %t/a.c
 // RUN: %clang -fsafe-c -std=c23 -isystem %t/sys -I %t/types -fsyntax-only -Xclang -verify %t/a.c
 // RUN: %clang -fsafe-c -std=c99 -isystem %t/sys -I %t/types -fsyntax-only -Xclang -verify %t/count.c
-// RUN: %clang -fsafe-c -std=c99 -isystem %t/sys -I %t/types -S -emit-llvm -o - %t/a.c | FileCheck %s
+// RUN: %clang -fsafe-c -std=c99 -isystem %t/sys -I %t/types -S -emit-llvm -Xclang -disable-llvm-passes -o - %t/a.c | FileCheck %s
 // RUN: %clang -fsafe-c -std=c99 -isystem %t/sys -I %t/wrong -fsyntax-only -Xclang -verify %t/wrong.c
 // RUN: %clang -fsafe-c -std=c99 -isystem %t/sys -fsyntax-only -Xclang -verify %t/outside.c
 // RUN: %clang -fsafe-c -std=c99 -isystem %t/sys -fsyntax-only -Xclang -verify %t/bare.c

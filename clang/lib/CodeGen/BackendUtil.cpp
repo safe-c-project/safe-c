@@ -18,9 +18,13 @@
 #include "clang/CAS/CASOptions.h"
 #include "clang/Frontend/Utils.h"
 #include "clang/Lex/HeaderSearchOptions.h"
+#include "llvm/ADT/PostOrderIterator.h"
+#include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringSwitch.h"
+#include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/GlobalsModRef.h"
+#include "llvm/Analysis/InstructionSimplify.h"
 #include "llvm/Analysis/RuntimeLibcallInfo.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
@@ -34,6 +38,7 @@
 #include "llvm/Frontend/Driver/CodeGenOptions.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/DebugInfo.h"
+#include "llvm/IR/Dominators.h"
 #include "llvm/IR/LLVMRemarkStreamer.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/Module.h"
@@ -110,8 +115,10 @@
 #include "llvm/Transforms/Scalar/SafeCOverlapFold.h"
 #include "llvm/Transforms/Scalar/SimplifyCFG.h"
 #include "llvm/Transforms/Utils/AssignGUID.h"
+#include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/Debugify.h"
 #include "llvm/Transforms/Utils/DynamicDebugging.h"
+#include "llvm/Transforms/Utils/Local.h"
 #include "llvm/Transforms/Utils/Mem2Reg.h"
 #include "llvm/Transforms/Utils/ModuleUtils.h"
 #include <limits>
@@ -612,6 +619,110 @@ static OptimizationLevel mapToLevel(const CodeGenOptions &Opts) {
   case 3:
     return OptimizationLevel::O3;
   }
+}
+
+namespace {
+/// Runs an optional pass even on optnone functions, which is every function
+/// at -O0.
+template <typename PassT>
+struct RunOnOptNone : RequiredPassInfoMixin<RunOnOptNone<PassT>> {
+  PassT P;
+  explicit RunOnOptNone(PassT P) : P(std::move(P)) {}
+  PreservedAnalyses run(Function &F, FunctionAnalysisManager &FAM) {
+    return P.run(F, FAM);
+  }
+};
+
+/// Simplifies the instructions left after SROA, folds the branches of the
+/// bounds checks that became constant, and merges the straight-line blocks
+/// left behind. It differs from InstSimplify and SimplifyCFG where they would
+/// hurt -g: it never deletes an alloca (an unused variable still shows in the
+/// debugger), and never removes a branch that is the only code for a source
+/// line (SimplifyCFG drops the empty block of each `return X;` once the store
+/// to the return slot is promoted, and a breakpoint there has no address).
+struct BoundsSafetyO0FoldPass : RequiredPassInfoMixin<BoundsSafetyO0FoldPass> {
+  PreservedAnalyses run(Function &F, FunctionAnalysisManager &FAM) {
+    bool Changed = simplifyInstructions(F, FAM);
+    for (BasicBlock &BB : F)
+      Changed |= ConstantFoldTerminator(&BB, /*DeleteDeadConditions=*/true);
+    Changed |= removeUnreachableBlocks(F);
+    for (BasicBlock &BB : make_early_inc_range(F)) {
+      BasicBlock *Pred = BB.getSinglePredecessor();
+      if (!Pred || Pred == &BB || Pred->getSingleSuccessor() != &BB ||
+          !lineSurvivesMerge(*Pred->getTerminator(), *Pred, BB))
+        continue;
+      Changed |= MergeBlockIntoPredecessor(&BB);
+    }
+    return Changed ? PreservedAnalyses::none() : PreservedAnalyses::all();
+  }
+
+private:
+  static bool simplifyInstructions(Function &F, FunctionAnalysisManager &FAM) {
+    const SimplifyQuery SQ(F.getDataLayout(),
+                           &FAM.getResult<TargetLibraryAnalysis>(F),
+                           &FAM.getResult<DominatorTreeAnalysis>(F),
+                           &FAM.getResult<AssumptionAnalysis>(F));
+    SmallSetVector<Instruction *, 16> Dead;
+    bool Changed = false;
+    ReversePostOrderTraversal<Function *> RPOT(&F);
+    for (BasicBlock *BB : RPOT)
+      for (Instruction &I : *BB) {
+        if (isa<AllocaInst>(I) || Dead.contains(&I))
+          continue;
+        if (Value *V = simplifyInstruction(&I, SQ)) {
+          I.replaceAllUsesWith(V);
+          Changed = true;
+        }
+        if (isInstructionTriviallyDead(&I))
+          Dead.insert(&I);
+      }
+    while (!Dead.empty()) {
+      Instruction *I = Dead.pop_back_val();
+      // A later simplification may have given it a use again.
+      if (!isInstructionTriviallyDead(I))
+        continue;
+      for (Value *Op : I->operands())
+        if (auto *OpI = dyn_cast<Instruction>(Op))
+          if (!isa<AllocaInst>(OpI) && OpI->hasOneUse() &&
+              wouldInstructionBeTriviallyDead(OpI))
+            Dead.insert(OpI);
+      I->eraseFromParent();
+      Changed = true;
+    }
+    return Changed;
+  }
+
+  /// Merging deletes Pred's branch. Allow it only when another instruction in
+  /// the merged block carries the branch's line.
+  static bool lineSurvivesMerge(const Instruction &Term, BasicBlock &Pred,
+                                BasicBlock &BB) {
+    const DILocation *Loc = Term.getDebugLoc().get();
+    if (!Loc || Loc->getLine() == 0)
+      return true;
+    for (BasicBlock *B : {&Pred, &BB})
+      for (const Instruction &I : *B) {
+        const DILocation *Other = I.getDebugLoc().get();
+        if (&I != &Term && Other && Other->getLine() == Loc->getLine() &&
+            Other->getFile() == Loc->getFile())
+          return true;
+      }
+    return false;
+  }
+};
+} // namespace
+
+/// Bounds safety at -O0: each checked access goes through wide pointer
+/// temporaries in allocas and a compare-and-trap branch, which makes the IR
+/// several times larger than plain C and the instruction selector slow. Clean
+/// up only what the debugger cannot see: SROA skips every alloca a debug
+/// record names, so with -g user variables keep their stack slots and loads
+/// and stores of them stay in place. BoundsSafetyO0FoldPass then folds the
+/// checks on the promoted values.
+static void addBoundsSafetyO0Cleanup(FunctionPassManager &FPM) {
+  FPM.addPass(RunOnOptNone(
+      SROAPass(SROAOptions(SROAOptions::ModifyCFG, /*AggregateToVector=*/false,
+                           /*SkipDebugVariables=*/true))));
+  FPM.addPass(BoundsSafetyO0FoldPass());
 }
 
 static void addKCFIPass(const Triple &TargetTriple, const LangOptions &LangOpts,
@@ -1149,6 +1260,20 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
             if (Level != OptimizationLevel::O0)
               FPM.addPass(SafeCIndexChecksPass());
           });
+
+    // After the always-inliner, so inlined bodies are cleaned too. Safe C
+    // only: plain -fbounds-safety keeps upstream's -O0 output, which its
+    // CodeGen tests check line by line.
+    if (LangOpts.SafeC && LangOpts.BoundsSafety)
+      PB.registerOptimizerLastEPCallback([](ModulePassManager &MPM,
+                                            OptimizationLevel Level,
+                                            ThinOrFullLTOPhase) {
+        if (Level != OptimizationLevel::O0)
+          return;
+        FunctionPassManager FPM;
+        addBoundsSafetyO0Cleanup(FPM);
+        MPM.addPass(createModuleToFunctionPassAdaptor(std::move(FPM)));
+      });
 
     if (std::optional<GCOVOptions> Options =
             getGCOVOptions(CodeGenOpts, LangOpts))

@@ -2,7 +2,7 @@
 // '_or_null', so its count is kept (null is valid with any count) and goes
 // into the result's bounds. The struct pointer is evaluated once. Safe C's
 // kind annotations emit nothing.
-// RUN: %clang_cc1 -triple arm64-apple-macosx -emit-llvm -o - -fsafe-c -fbounds-safety \
+// RUN: %clang_cc1 -triple arm64-apple-macosx -emit-llvm -disable-llvm-passes -o - -fsafe-c -fbounds-safety \
 // RUN:   -include safec.h %s | FileCheck %s
 typedef __SIZE_TYPE__ size_t;
 struct counted { int *_Nullable _Owned __counted_by(n) data; size_t n; };
