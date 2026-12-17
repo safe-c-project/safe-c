@@ -3,7 +3,7 @@
 // file, or in the directory given as the first argument:
 //   gh release download safe-c-playground-latest -R safe-c-project/safe-c -p clang.js -p clang.wasm.gz
 //   node test.mjs [dir]
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { gunzipSync } from 'node:zlib';
 import { dirname, join } from 'node:path';
@@ -25,13 +25,21 @@ const expected = {
   'text_stale.c': "input.c:9:28: error: 's.p' is used after the call to 'text_add' on line 8",
   'vec_std.c': "input.c:11:11: error: 'first' is tested after the call to 'ints_add' on line 10",
   'json.c': null,
-  'vector_ref.cpp': "input.cpp:8:16: error: local variable 'v' is later invalidated [-Werror,-Wlifetime-safety-experimental-invalidation]",
-  'iterator_erase.cpp': "input.cpp:6:13: error: local variable 'v' is later invalidated [-Werror,-Wlifetime-safety-experimental-invalidation]",
+  'vector_ref.cpp': "input.cpp:8:16: error: 'first' points into 'v', which a later call may move or free before 'first' is used",
+  'iterator_erase.cpp': "input.cpp:6:13: error: 'it' points into 'v', which a later call may move or free before 'it' is used",
   'use_after_move.cpp': "input.cpp:10:10: error: 'name' is used after it was moved from; assign it a new value first",
   'dangling_view.cpp': "input.cpp:8:10: error: stack memory associated with local variable 's' is returned [-Werror,-Wlifetime-safety-return-stack-addr]",
   'new_delete.cpp': "input.cpp:8:13: error: 'new' is not allowed in Safe C++; use std::make_unique, std::make_shared or a container",
   'owners.cpp': null,
+  'sort_mixed.cpp': "input.cpp:10:28: error: an iterator range whose ends may come from different containers is not allowed in Safe C++; take both ends from the same container",
 };
+
+// Every example the page offers must be listed above, so a new one cannot go untested.
+const unlisted = readdirSync(join(here, 'examples')).filter((n) => /\.(c|cpp)$/.test(n) && !(n in expected));
+if (unlisted.length) {
+  console.log(`FAIL examples not in expected: ${unlisted.join(', ')}`);
+  process.exit(1);
+}
 
 const wasmPath = join(dir, 'clang.wasm');
 const bytes = existsSync(wasmPath) ? readFileSync(wasmPath) : gunzipSync(readFileSync(wasmPath + '.gz'));

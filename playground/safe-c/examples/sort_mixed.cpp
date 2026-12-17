@@ -1,4 +1,4 @@
-// Sean Baxter's example: std::sort takes two iterators and
+// std::sort takes two iterators and
 // can't tell that they come from different vectors.
 // Plain C++ compiles this; sort then walks off the end of v1.
 #include <algorithm>

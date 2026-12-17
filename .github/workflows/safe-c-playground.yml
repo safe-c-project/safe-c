@@ -48,6 +48,11 @@ jobs:
           ls -lh artifacts/
           df -h /
 
+      # Every example on the page gives the error it is meant to (or compiles), checked
+      # with the wasm just built, so the release below never ships a broken example.
+      - name: Check the examples
+        run: node playground/safe-c/test.mjs artifacts
+
       - uses: actions/upload-artifact@v4
         with:
           name: safe-c-playground-wasm
