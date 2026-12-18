@@ -98,6 +98,10 @@ private:
       return;
     }
 
+    if (isSafeCXXLibraryDefaultTie(FD)) {
+      CollectedTypes.push_back(RetType);
+      return;
+    }
     for (const auto *Param : FD->parameters()) {
       if (Param->hasAttr<LifetimeBoundAttr>()) {
         CollectedTypes.push_back(RetType);
@@ -333,6 +337,14 @@ OriginList *OriginManager::getOrCreateList(const Expr *E) {
   if (const auto *OVE = dyn_cast<OpaqueValueExpr>(E))
     if (const Expr *Src = OVE->getSourceExpr())
       return getOrCreateList(Src);
+
+  // co_await E is the value of awaiter.await_resume(), which the CFG
+  // evaluates as its own statement (the awaiter is an OpaqueValueExpr of E):
+  // what it returns borrows what that call's result borrows.
+  // Safe C++ only, so plain Clang keeps upstream's reading.
+  if (const auto *CA = dyn_cast<CoawaitExpr>(E); CA && AST.getLangOpts().SafeCXX)
+    if (const Expr *R = CA->getResumeExpr())
+      return getOrCreateList(R);
 
   // -fbounds-safety's materialized-operand sequences and bounds checks are
   // not CFG statements either, and keep the pointer value of what they wrap.

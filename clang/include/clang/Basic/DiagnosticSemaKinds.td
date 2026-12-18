@@ -11214,6 +11214,13 @@ def warn_dangling_reference_captured_by_unknown : Warning<
 // Safe C++ (-fsafe-cxx)
 def err_safe_cxx_banned : Error<
   "%0 is not allowed in Safe C++; %1">;
+def err_safe_cxx_unannotated_member : Error<
+  "'%0' is not allowed in Safe C++: it has no Safe C++ annotations, so the "
+  "checker cannot tell what it borrows, changes or frees; use an annotated "
+  "alternative, or ask for it to be annotated">;
+def err_safe_cxx_unchecked_kind : Error<
+  "this kind of %select{statement|expression}0 is not checked by Safe C++ "
+  "('%1'); %2">;
 def err_safe_cxx_use_after_move : Error<
   "'%0' is used after it was moved from; assign it a new value first">;
 def note_safe_cxx_moved_here : Note<"moved from here">;
@@ -11352,6 +11359,10 @@ def note_lifetime_safety_used_by_cleanup
     : Note<"later used by the cleanup function of %0 at scope exit">;
 def note_lifetime_safety_invalidated_here : Note<"%0 is invalidated here">;
 def note_lifetime_safety_destroyed_here : Note<"%0 is destroyed here">;
+def note_safe_cxx_borrow_ended_by_handler : Note<
+  "a borrow taken inside the try block is used in its handler; when the "
+  "handler runs, what it points into may have been destroyed by the unwind; "
+  "take the borrow again in the handler, or take it before the try">;
 def note_lifetime_safety_freed_here : Note<"%0 is freed here">;
 def note_lifetime_safety_returned_here : Note<"returned here">;
 def note_lifetime_safety_moved_here : Note<"potentially moved here">;

@@ -83,10 +83,13 @@ public:
   LifetimeSafetySemaHelper() = default;
   virtual ~LifetimeSafetySemaHelper() = default;
 
+  /// \p EndedByHandler: Safe C++, the loan was taken in a try block and
+  /// \p FreeLoc is the entry of its handler.
   virtual void reportUseAfterScope(const Expr *IssueExpr, const UseSite &Use,
                                    const Expr *MovedExpr,
                                    SourceLocation FreeLoc,
-                                   llvm::ArrayRef<const Expr *> ExprChain) {}
+                                   llvm::ArrayRef<const Expr *> ExprChain,
+                                   bool EndedByHandler = false) {}
 
   // TODO: Report where the object was destroyed when that happens before the
   // return (inner scopes, temporaries).
@@ -129,6 +132,11 @@ public:
   // reference, where the caller keeps only what the view points into.
   virtual void reportSafeCXXCall(const Expr *Arg, unsigned Which) {}
   virtual void reportSafeCXXAt(SourceLocation Loc, unsigned Which) {}
+  // Kind 0, given both arguments (Arg overlaps Other), so the message can
+  // suggest a rewrite for the shape the two have.
+  virtual void reportSafeCXXOverlap(const Expr *Arg, const Expr *Other) {
+    reportSafeCXXCall(Arg, 0);
+  }
 
   virtual void reportInvalidatedField(const Expr *IssueExpr,
                                       const FieldDecl *Field,

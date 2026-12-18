@@ -40,6 +40,7 @@
 #include "clang/Sema/Sema.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/StringSet.h"
 #include "llvm/ADT/StringSwitch.h"
@@ -81,6 +82,7 @@ static const unsigned SafeCXXFindings[] = {
 
 bool clang::isSafeCXXDiag(unsigned ID) {
   return ID == diag::err_safe_cxx_banned ||
+         ID == diag::err_safe_cxx_unchecked_kind ||
          ID == diag::err_safe_cxx_unchecked_pointer_arg ||
          ID == diag::err_safe_cxx_posix_pointer_arg ||
          ID == diag::err_safe_cxx_use_after_move ||
@@ -355,7 +357,7 @@ static bool isArgvElement(const Expr *E) {
     const auto *VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
     return VD && ArgvIterVars.contains(VD);
   }
-  const auto *OC = dyn_cast<CXXOperatorCallExpr>(E);
+  auto OC = lifetimes::getSafeCXXCall(E);
   if (!OC || OC->getNumArgs() < 1 ||
       (OC->getOperator() != OO_Subscript && OC->getOperator() != OO_Star))
     return false;
@@ -416,7 +418,8 @@ static bool isSystemViewClass(const CXXRecordDecl *RD) {
 }
 
 static bool isSystemVouchedClass(const CXXRecordDecl *RD) {
-  return lifetimes::isSafeCXXSystemOwnerClass(RD) || isSystemViewClass(RD);
+  return lifetimes::isSafeCXXSystemOwnerClass(RD) || isSystemViewClass(RD) ||
+         lifetimes::isSafeCXXLibraryClass(RD);
 }
 
 // A free function of a trusted container library (hxswap(a, b) on two
@@ -450,6 +453,36 @@ static StringRef stdRecordName(const CXXRecordDecl *RD) {
 }
 static StringRef stdRecordName(QualType T) {
   return stdRecordName(T.getNonReferenceType()->getAsCXXRecordDecl());
+}
+
+// m.insert(...), try_emplace, emplace and insert_or_assign return a
+// pair<iterator, bool>, a class holding a borrow, which is refused whether
+// it is kept whole, bound by parts or read through .first. The bool alone
+// owns nothing, so name the rewrite that keeps it and finds the element
+// again. Empty when E is not such a call.
+static std::string insertResultHint(Sema &S, const Expr *E) {
+  if (!E)
+    return {};
+  const auto *MC =
+      dyn_cast<CXXMemberCallExpr>(E->IgnoreUnlessSpelledInSource());
+  const CXXMethodDecl *MD = MC ? MC->getMethodDecl() : nullptr;
+  if (!MD || !MD->getIdentifier() || !lifetimes::isInStd(MD) ||
+      !llvm::is_contained({"insert", "try_emplace", "emplace",
+                           "insert_or_assign"},
+                          MD->getName()) ||
+      stdRecordName(MC->getType()) != "pair")
+    return {};
+  StringRef Call;
+  if (!MC->getBeginLoc().isMacroID() && !MC->getEndLoc().isMacroID())
+    Call = Lexer::getSourceText(
+        CharSourceRange::getTokenRange(MC->getSourceRange()),
+        S.getSourceManager(), S.getLangOpts());
+  if (Call.empty())
+    return "keep only the bool from .second and look the element up "
+           "afterwards with find";
+  return ("keep only the bool: write 'bool inserted = " + Call +
+          ".second;' instead, and look the element up afterwards with find")
+      .str();
 }
 
 static bool hasIntegerDurationRep(QualType T) {
@@ -1445,8 +1478,7 @@ static const ValueDecl *rangeEndOf(const Expr *E, StringRef &Name) {
   if (!Base || !Callee || !Callee->getIdentifier())
     return nullptr;
   Name = Callee->getName();
-  if (const auto *OC =
-          dyn_cast<CXXOperatorCallExpr>(Base->IgnoreParenImpCasts());
+  if (auto OC = lifetimes::getSafeCXXCall(Base->IgnoreParenImpCasts());
       OC && OC->getNumArgs() == 1 &&
       (OC->getOperator() == OO_Arrow || OC->getOperator() == OO_Star))
     Base = OC->getArg(0);
@@ -1822,7 +1854,8 @@ static bool isSendType(QualType T, SendSeen &Seen, bool UnderConst) {
     return false;
   if (const auto *AT = dyn_cast<ConstantArrayType>(T.getTypePtr()))
     return isSendType(AT->getElementType(), Seen, UnderConst);
-  if (T->isScalarType())
+  // void holds nothing (the argument of safe::task<void>).
+  if (T->isScalarType() || T->isVoidType())
     return true;
   const auto *RD = T->getAsCXXRecordDecl();
   if (!RD)
@@ -2066,105 +2099,35 @@ static bool isRawLifetimeFunction(const FunctionDecl *FD) {
 // else is an error until it is audited and added. A missing entry is a false
 // positive; a construct the checker does not understand would be a hole.
 
-static bool isAllowedStmt(Stmt::StmtClass C) {
+// What Safe C++ does with each statement and expression kind: every kind in
+// StmtNodes.td is classified once, with the reason, in SafeCXXKinds.def. The
+// switch has no default and -Wswitch is an error here, so a kind added
+// upstream fails the build until someone decides what Safe C++ does with it;
+// a misspelled, abstract or doubled entry fails it too.
+enum class KindStatus {
+  Modeled,         // the borrow checker follows it
+  Merge,           // modeled, and borrows meet there: overlap-checked or refused
+  Irrelevant,      // it cannot carry or create a borrow
+  Refused,         // never accepted
+  RefusedOwn,      // a BanVisitor visitor refuses it with its own message
+  RefusedIfBorrow, // the borrow checker does not follow it: accepted only
+                   // where it is a prvalue whose type cannot hold a borrow
+  NotCxx,          // another language's kind
+};
+#pragma GCC diagnostic push
+#pragma GCC diagnostic error "-Wswitch"
+static std::pair<KindStatus, StringRef> kindStatus(Stmt::StmtClass C) {
   switch (C) {
-  // Statements (no goto, no asm).
-  case Stmt::CompoundStmtClass:
-  case Stmt::DeclStmtClass:
-  case Stmt::NullStmtClass:
-  case Stmt::IfStmtClass:
-  case Stmt::SwitchStmtClass:
-  case Stmt::CaseStmtClass:
-  case Stmt::DefaultStmtClass:
-  case Stmt::WhileStmtClass:
-  case Stmt::DoStmtClass:
-  case Stmt::ForStmtClass:
-  case Stmt::CXXForRangeStmtClass:
-  case Stmt::BreakStmtClass:
-  case Stmt::ContinueStmtClass:
-  case Stmt::ReturnStmtClass:
-  case Stmt::AttributedStmtClass:
-  case Stmt::CXXTryStmtClass:
-  case Stmt::CXXCatchStmtClass:
-  // Names, literals, operators.
-  case Stmt::DeclRefExprClass:
-  case Stmt::IntegerLiteralClass:
-  case Stmt::FloatingLiteralClass:
-  case Stmt::CharacterLiteralClass:
-  case Stmt::StringLiteralClass:
-  case Stmt::CXXBoolLiteralExprClass:
-  case Stmt::CXXNullPtrLiteralExprClass:
-  case Stmt::GNUNullExprClass:
-  case Stmt::UserDefinedLiteralClass:
-  case Stmt::PredefinedExprClass:
-  case Stmt::ParenExprClass:
-  case Stmt::ParenListExprClass:
-  case Stmt::UnaryOperatorClass:
-  case Stmt::BinaryOperatorClass:
-  case Stmt::CompoundAssignOperatorClass:
-  case Stmt::ConditionalOperatorClass:
-  case Stmt::CXXRewrittenBinaryOperatorClass:
-  case Stmt::UnaryExprOrTypeTraitExprClass:
-  case Stmt::TypeTraitExprClass:
-  case Stmt::CXXNoexceptExprClass:
-  case Stmt::ConceptSpecializationExprClass:
-  case Stmt::RequiresExprClass:
-  // Calls, members, objects.
-  case Stmt::CallExprClass:
-  case Stmt::CXXMemberCallExprClass:
-  case Stmt::CXXOperatorCallExprClass:
-  case Stmt::MemberExprClass:
-  case Stmt::CXXThisExprClass:
-  case Stmt::CXXConstructExprClass:
-  case Stmt::CXXTemporaryObjectExprClass:
-  case Stmt::CXXInheritedCtorInitExprClass:
-  case Stmt::CXXScalarValueInitExprClass:
-  case Stmt::CXXDefaultArgExprClass:
-  case Stmt::CXXDefaultInitExprClass:
-  case Stmt::InitListExprClass:
-  case Stmt::CXXParenListInitExprClass:
-  case Stmt::DesignatedInitExprClass:
-  case Stmt::ImplicitValueInitExprClass:
-  case Stmt::CXXStdInitializerListExprClass:
-  case Stmt::LambdaExprClass:
-  case Stmt::CXXThrowExprClass:
-  // Temporaries and the compiler's own nodes around them.
-  case Stmt::MaterializeTemporaryExprClass:
-  case Stmt::CXXBindTemporaryExprClass:
-  case Stmt::ExprWithCleanupsClass:
-  case Stmt::ConstantExprClass:
-  case Stmt::OpaqueValueExprClass:
-  case Stmt::SubstNonTypeTemplateParmExprClass:
-  case Stmt::SizeOfPackExprClass:
-  case Stmt::CXXFoldExprClass:
-  case Stmt::PackExpansionExprClass:
-  // Casts; the kind is checked separately.
-  case Stmt::ImplicitCastExprClass:
-  case Stmt::CStyleCastExprClass:
-  case Stmt::CXXFunctionalCastExprClass:
-  case Stmt::CXXStaticCastExprClass:
-  case Stmt::CXXDynamicCastExprClass:
-  // Coroutines (a generator); co_await stays refused: no trusted awaitable is
-  // listed.
-  case Stmt::CoroutineBodyStmtClass:
-  case Stmt::CoyieldExprClass:
-  case Stmt::CoreturnStmtClass:
-  // Refused with their own message elsewhere.
-  case Stmt::CXXNewExprClass:
-  case Stmt::CXXDeleteExprClass:
-  case Stmt::CXXReinterpretCastExprClass:
-  case Stmt::CXXConstCastExprClass:
-  case Stmt::ArraySubscriptExprClass:
-  case Stmt::VAArgExprClass:
-  case Stmt::GCCAsmStmtClass:
-  case Stmt::MSAsmStmtClass:
-  case Stmt::CXXPseudoDestructorExprClass:
-  case Stmt::BuiltinBitCastExprClass:
-    return true;
-  default:
-    return false;
+  case Stmt::NoStmtClass:
+    break;
+#define SAFE_CXX_KIND(Kind, Status, Fix, Why)                                  \
+  case Stmt::Kind##Class:                                                      \
+    return {KindStatus::Status, Fix};
+#include "clang/Sema/SafeCXXKinds.def"
   }
+  return {KindStatus::Refused, ""};
 }
+#pragma GCC diagnostic pop
 
 static bool isAllowedCast(CastKind K) {
   switch (K) {
@@ -2662,14 +2625,11 @@ private:
         Uses += E->getDecl() == VD;
         return true;
       }
-      bool VisitCXXOperatorCallExpr(CXXOperatorCallExpr *E) {
-        if (E->getOperator() == OO_Call && E->getNumArgs() > 0)
-          if (const auto *D =
-                  dyn_cast<DeclRefExpr>(E->getArg(0)->IgnoreParenImpCasts()))
-            Calls += D->getDecl() == VD;
-        return true;
-      }
       bool VisitCallExpr(CallExpr *E) {
+        if (auto OC = lifetimes::getSafeCXXCall(E); OC && OC->Op == OO_Call)
+          if (const auto *D =
+                  dyn_cast<DeclRefExpr>(OC->Object->IgnoreParenImpCasts()))
+            Calls += D->getDecl() == VD;
         const auto *FD = E->getDirectCallee();
         if (!FD)
           return true;
@@ -2747,10 +2707,28 @@ public:
   }
 
   bool VisitStmt(Stmt *St) {
-    if (!isAllowedStmt(St->getStmtClass()))
-      ban(S, St->getBeginLoc(),
-          ("'" + std::string(St->getStmtClassName()) + "'").c_str(),
-          "Safe C++ accepts only the constructs it can check");
+    auto [Status, Fix] = kindStatus(St->getStmtClass());
+    switch (Status) {
+    case KindStatus::Modeled:
+    case KindStatus::Merge:
+    case KindStatus::Irrelevant:
+    case KindStatus::RefusedOwn:
+      return true;
+    case KindStatus::RefusedIfBorrow: {
+      // A glvalue names an object, so it borrows it as a reference would.
+      const auto *E = dyn_cast<Expr>(St);
+      if (E && (E->isTypeDependent() ||
+                (!E->isGLValue() && !containsBorrow(E->getType()))))
+        return true;
+      break;
+    }
+    case KindStatus::Refused:
+    case KindStatus::NotCxx:
+      break;
+    }
+    S.Diag(St->getBeginLoc(), diag::err_safe_cxx_unchecked_kind)
+        << isa<Expr>(St) << St->getStmtClassName()
+        << (Fix.empty() ? "move it into an unchecked function" : Fix);
     return true;
   }
   bool VisitCastExpr(CastExpr *E) {
@@ -2774,7 +2752,7 @@ public:
   llvm::SmallPtrSet<const Expr *, 4> StdinReads, StdinOther;
   static const DeclRefExpr *stdinRoot(const Expr *E) {
     E = E->IgnoreParenImpCasts();
-    if (const auto *Op = dyn_cast<CXXOperatorCallExpr>(E);
+    if (auto Op = lifetimes::getSafeCXXCall(E);
         Op && Op->getOperator() == OO_GreaterGreater && Op->getNumArgs() == 2)
       return stdinRoot(Op->getArg(0));
     const auto *DRE = dyn_cast<DeclRefExpr>(E);
@@ -2805,14 +2783,6 @@ public:
       }
       return;
     }
-    // The no-race promise holds only while the streams stay synchronized
-    // with stdio.
-    if (const FunctionDecl *FD = CE->getDirectCallee();
-        FD && isInStd(FD) && FD->getIdentifier() &&
-        FD->getName() == "sync_with_stdio")
-      ban(S, CE->getBeginLoc(), "std::ios::sync_with_stdio",
-          "reading std::cin from several threads is race-free only while the "
-          "standard streams stay synchronized with stdio");
     if (const FunctionDecl *FD = CE->getDirectCallee();
         FD && isInStd(FD) && FD->getIdentifier() &&
         FD->getName() == "getline" && CE->getNumArgs() >= 2)
@@ -3494,6 +3464,17 @@ public:
       checkBorrowTemporary(E);
     return true;
   }
+  // A temporary is held to the same library type rules as a variable
+  // (std::function<std::string_view(...)>(f)(s) is as unchecked as a named
+  // one). One that a reference variable extends was checked with it; a bare
+  // name is refused where it is spelled.
+  bool VisitMaterializeTemporaryExpr(MaterializeTemporaryExpr *E) {
+    if (E->getExtendingDecl())
+      return true;
+    if (DisallowedStd Bad = disallowedStdType(E->getType()); Bad && !Bad.IsName)
+      banStdType(S, E->getBeginLoc(), Bad);
+    return true;
+  }
   // std::max({a, b}): what a function returns from the list is not tied to
   // the elements.
   bool VisitCXXStdInitializerListExpr(CXXStdInitializerListExpr *E) {
@@ -3549,6 +3530,16 @@ public:
     if (!Fn)
       return true;
     auto ReadsOnly = [](QualType T) {
+      // A reference to a class the library's notes declare shareable
+      // (ThreadAccess: shareable, std::atomic, safe::guarded): any number of
+      // threads may already call its non-const members at once through a
+      // std::shared_ptr while others hold borrows from it, so such a call
+      // ends no borrow the caller holds (Rust: &T to a Sync T). Only the
+      // notes count: not an attribute written in source, not a base's note,
+      // not a class inferred to be a monitor.
+      if (T->isLValueReferenceType() &&
+          isLibrarySyncType(T->getPointeeType().getUnqualifiedType()))
+        return true;
       if (T->isReferenceType() || T->isPointerType()) {
         QualType E = T->getPointeeType();
         return E.isConstQualified() &&
@@ -3592,6 +3583,69 @@ public:
   bool VisitCoreturnStmt(CoreturnStmt *C) {
     checkCoroutineValue(C->getOperand(), "co_return of a reference, pointer, "
                                          "view or iterator");
+    return true;
+  }
+  // co_await m.lock() whose awaiter is a view class (it holds the mutex it
+  // was built from) and whose result is a reference or a view: the borrow
+  // checker reads the result as the call awaiter.await_resume(), which
+  // borrows what the awaiter borrows (here the mutex), and checks it like
+  // any other borrow of that object. An awaiter that owns what it hands
+  // back (a task, whose value comes out of another frame) is not followed.
+  static bool awaitResultFollowsView(const CoawaitExpr *E) {
+    const Expr *Common = E->getCommonExpr();
+    const auto *Resume =
+        dyn_cast_or_null<CXXMemberCallExpr>(E->getResumeExpr()
+                                                ? E->getResumeExpr()
+                                                      ->IgnoreImplicit()
+                                                : nullptr);
+    if (!Common || !Resume || Resume->getNumArgs() != 0)
+      return false;
+    const auto *RD = Common->getType()->getAsCXXRecordDecl();
+    if (!RD || !lifetimes::isSafeCXXViewClass(RD))
+      return false;
+    return E->isGLValue() || isTrackedBorrow(E->getType());
+  }
+  // co_await E: the awaiter decides when the frame resumes and on which
+  // thread, and nothing checks it, so every part of it (await_transform or
+  // operator co_await, await_ready, await_suspend, await_resume) must come
+  // from a trusted header. safe::task's promise takes only another task.
+  // What the await hands back comes from the awaited coroutine, which the
+  // borrow checker does not follow, so it must be owned.
+  bool VisitCoawaitExpr(CoawaitExpr *E) {
+    const Expr *Operand = E->getOperand();
+    bool Ok = true;
+    std::function<void(const Stmt *)> Walk = [&](const Stmt *St) {
+      if (!St || !Ok || St == Operand || isa<OpaqueValueExpr>(St))
+        return;
+      const Decl *Callee = nullptr;
+      if (const auto *CE = dyn_cast<CallExpr>(St))
+        Callee = CE->getCalleeDecl();
+      else if (const auto *CE = dyn_cast<CXXConstructExpr>(St))
+        Callee = CE->getConstructor();
+      // __builtin_coro_frame() in the handle passed to await_suspend is
+      // declared where it is first used.
+      if (const auto *FD = dyn_cast_or_null<FunctionDecl>(Callee);
+          FD && FD->getBuiltinID())
+        Callee = nullptr;
+      if (Callee && !isTrusted(S, Callee->getLocation()))
+        Ok = false;
+      for (const Stmt *C : St->children())
+        Walk(C);
+    };
+    for (const Expr *X : {E->getCommonExpr(), E->getReadyExpr(),
+                          E->getSuspendExpr(), E->getResumeExpr()})
+      Walk(X);
+    const CXXRecordDecl *RD =
+        E->getCommonExpr()
+            ? E->getCommonExpr()->getType()->getAsCXXRecordDecl()
+            : nullptr;
+    if (!Ok || !RD || !isTrusted(S, RD->getLocation()))
+      ban(S, E->getKeywordLoc(),
+          "co_await of an awaitable that is not from a trusted header",
+          "await a safe::task<T> from <safe/task.hpp>");
+    else if (!awaitResultFollowsView(E))
+      checkCoroutineValue(E, "co_await of a reference, pointer, view or "
+                             "iterator");
     return true;
   }
 
@@ -3791,10 +3845,15 @@ public:
           "what it frees; use one std::optional or std::unique_ptr per object");
     QualType Obj = T.getNonReferenceType();
     if ((containsBorrow(T) && !isTrackedBorrow(T)) ||
-        (T->isReferenceType() && containsBorrow(Obj) && !isTrackedBorrow(Obj)))
+        (T->isReferenceType() && containsBorrow(Obj) &&
+         !isTrackedBorrow(Obj))) {
+      std::string Hint = insertResultHint(S, VD->getInit());
       ban(S, VD->getLocation(),
           "a variable whose type holds a borrow inside a class",
-          "keep the reference, view or iterator in a variable of its own");
+          Hint.empty()
+              ? "keep the reference, view or iterator in a variable of its own"
+              : Hint);
+    }
     return true;
   }
 
@@ -3862,11 +3921,12 @@ public:
         Uses += E->getDecl() == VD;
         return true;
       }
-      bool VisitCXXOperatorCallExpr(CXXOperatorCallExpr *E) {
-        if ((E->getOperator() == OO_Arrow || E->getOperator() == OO_Star) &&
-            E->getNumArgs() == 1)
+      bool VisitCallExpr(CallExpr *E) {
+        if (auto OC = lifetimes::getSafeCXXCall(E);
+            OC && (OC->Op == OO_Arrow || OC->Op == OO_Star) &&
+            OC->getNumArgs() == 1)
           if (const auto *D =
-                  dyn_cast<DeclRefExpr>(E->getArg(0)->IgnoreParenImpCasts()))
+                  dyn_cast<DeclRefExpr>(OC->Object->IgnoreParenImpCasts()))
             Derefs += D->getDecl() == VD;
         return true;
       }
@@ -3895,7 +3955,8 @@ public:
       return;
     if (!T.isConstQualified() && !T->isScalarType())
       ban(S, Loc, "changing an object shared through std::shared_ptr",
-          "use std::shared_ptr<const T>, or give the object one owner");
+          "give it one owner (std::unique_ptr), or share it read-only "
+          "with std::shared_ptr<const T>");
   }
 
   // A const unique_ptr still hands out a non-const object; Safe C++ makes
@@ -3978,14 +4039,14 @@ public:
     }
     return true;
   }
-  void checkStringSubscript(const CXXOperatorCallExpr *OC) {
-    if (OC->getOperator() != OO_Subscript || OC->getNumArgs() != 2 ||
-        stdRecordName(OC->getArg(0)->getType()) != "basic_string" ||
-        ReadSubscripts.contains(OC))
+  void checkStringSubscript(const lifetimes::SafeCXXCall &OC) {
+    if (OC.getOperator() != OO_Subscript || OC.getNumArgs() != 2 ||
+        stdRecordName(OC.getArg(0)->getType()) != "basic_string" ||
+        ReadSubscripts.contains(OC.Call))
       return;
-    if (const auto *MD = dyn_cast_or_null<CXXMethodDecl>(OC->getDirectCallee());
+    if (const auto *MD = dyn_cast_or_null<CXXMethodDecl>(OC.getDirectCallee());
         MD && !MD->isConst())
-      ban(S, OC->getBeginLoc(), "writing a std::string through []",
+      ban(S, OC.getBeginLoc(), "writing a std::string through []",
           "s[s.size()] is its terminator; write with at(), which checks");
   }
 
@@ -4257,8 +4318,7 @@ public:
     if (const auto *F = dyn_cast<FieldDecl>(ME->getMemberDecl());
         F && !containsBorrow(F->getType()))
       HarmlessTemps.insert(tempCore(ME->getBase()));
-    const auto *OC =
-        dyn_cast<CXXOperatorCallExpr>(ME->getBase()->IgnoreParenImpCasts());
+    auto OC = lifetimes::getSafeCXXCall(ME->getBase()->IgnoreParenImpCasts());
     if (!ME->isArrow() || !OC || OC->getOperator() != OO_Arrow ||
         OC->getNumArgs() == 0)
       return true;
@@ -4305,10 +4365,13 @@ public:
           "a container of __unsafe objects whose destructors run code",
           "use one std::optional or std::unique_ptr per object");
     if (E->isPRValue() && T->isRecordType() && containsBorrow(T) &&
-        !isTrackedBorrow(T))
+        !isTrackedBorrow(T)) {
+      std::string Hint = insertResultHint(S, E);
       ban(S, E->getBeginLoc(), "a temporary of a class that holds a borrow",
-          "the checker cannot follow the borrow inside it; pass the reference, "
-          "view or iterator itself");
+          Hint.empty() ? "the checker cannot follow the borrow inside it; pass "
+                         "the reference, view or iterator itself"
+                       : Hint);
+    }
   }
 
   const Expr *CurCall = nullptr;
@@ -4330,6 +4393,12 @@ public:
                isTrustedOwnerField(F->getType());
     const auto *DRE = dyn_cast<DeclRefExpr>(E);
     const auto *VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+    // A [[clang::lifetime_capture_by]] target names the caller's variable
+    // (callers must pass one), and what goes in reaches its escape check.
+    if (const auto *P = dyn_cast_if_present<ParmVarDecl>(VD))
+      if (const auto *PFD = dyn_cast<FunctionDecl>(P->getDeclContext());
+          PFD && lifetimes::isCaptureByTarget(PFD, P))
+        return true;
     return VD && !VD->getType()->isReferenceType();
   }
 
@@ -4354,7 +4423,7 @@ public:
     if (const Expr *Obj = lifetimes::getSafeCXXElementContainer(E))
       return namesContainerVariable(Obj);
     // u->Reset(s) on a std::unique_ptr or std::shared_ptr variable.
-    if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(E);
+    if (auto OC = lifetimes::getSafeCXXCall(E);
         OC && OC->getOperator() == OO_Arrow && OC->getNumArgs() == 1 &&
         lifetimes::isSafeCXXViewContainer(OC->getArg(0)->getType()))
       return namesContainerVariable(OC->getArg(0));
@@ -4369,7 +4438,7 @@ public:
   void checkTrustedTargets(const Expr *CE, const FunctionDecl *FD,
                            ArrayRef<const Expr *> Args) {
     const auto *MD = dyn_cast<CXXMethodDecl>(FD);
-    if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(CE);
+    if (auto OC = lifetimes::getSafeCXXCall(CE);
         OC && OC->getOperator() == OO_Equal)
       return;
     // The call's operands, the object first, each with whether it may be
@@ -4584,7 +4653,7 @@ public:
     QualType T = LHS->getType();
     if (!lifetimes::isSafeCXXElementView(T))
       return;
-    const Expr *E = LHS->IgnoreParenImpCasts();
+    const Expr *E = lifetimes::getSafeCXXWriteTarget(LHS);
     if (isTrustedClass(T.getNonReferenceType()->getAsCXXRecordDecl())) {
       // Unlike a view, an __unsafe class object may be named by a local
       // non-const reference.
@@ -4606,7 +4675,15 @@ public:
 
   // A view class's borrows are set by its constructor and nowhere else.
   void checkViewFieldAssign(const Expr *LHS, SourceLocation Loc) {
-    const auto *ME = dyn_cast<MemberExpr>(LHS->IgnoreParenImpCasts());
+    // The borrow checker follows a write to one named object; c ? a : b is
+    // either, so it cannot say which now borrows.
+    if (isa<AbstractConditionalOperator>(
+            lifetimes::getSafeCXXWriteTarget(LHS)) &&
+        containsBorrow(LHS->getType()))
+      ban(S, Loc, "assigning a reference, pointer, view or iterator through ?:",
+          "assign each variable in its own if branch");
+    const auto *ME =
+        dyn_cast<MemberExpr>(lifetimes::getSafeCXXWriteTarget(LHS));
     const auto *F = ME ? dyn_cast<FieldDecl>(ME->getMemberDecl()) : nullptr;
     // A reference field cannot be rebound: assigning one writes through it.
     if (F &&
@@ -4629,7 +4706,8 @@ public:
   // directory can be named there.
   static bool isVouchedLibraryDecl(const FunctionDecl *FD) {
     if (isInStd(FD) || isOwnerLibraryFunction(FD) ||
-        lifetimes::isSafeCXXUnsafeDecl(FD))
+        lifetimes::isSafeCXXUnsafeDecl(FD) ||
+        lifetimes::isSafeCXXLibraryFunction(FD))
       return true;
     if (const auto *MD = dyn_cast<CXXMethodDecl>(FD))
       return isSystemVouchedClass(MD->getParent()) ||
@@ -4651,12 +4729,71 @@ public:
            });
   }
 
+  // A std member whose call needs a note of its own: one called by name.
+  // Constructors, destructors, conversions and operators keep their rules.
+  static bool isNotedStdMember(const CXXMethodDecl *MD) {
+    return MD->getIdentifier() &&
+           !isa<CXXConstructorDecl, CXXDestructorDecl, CXXConversionDecl>(MD) &&
+           isInStd(MD->getParent());
+  }
+  enum class StdMemberNote { None, Allowed, Banned };
+  static StdMemberNote stdMemberNote(const CXXMethodDecl *MD) {
+    if (const auto *A = MD->getAttr<SafeCXXMemberAttr>(); A && A->isImplicit())
+      return A->getKind() == SafeCXXMemberAttr::Banned ? StdMemberNote::Banned
+                                                       : StdMemberNote::Allowed;
+    if (MD->hasAttr<SafeCXXEffectAttr>())
+      return StdMemberNote::Allowed;
+    return StdMemberNote::None;
+  }
+
+  // Why a member noted SafeCXXMember: banned is refused, and what to write
+  // instead. The note decides; this only words the error.
+  void banNotedMember(const CXXMethodDecl *MD, SourceLocation Loc) {
+    StringRef R = stdRecordName(MD->getParent()), M = MD->getName();
+    if (R == "jthread")
+      ban(S, Loc, "detaching a thread",
+          "a detached thread outlives what it uses; let the jthread join");
+    else if (R == "mutex" || R == "unique_lock")
+      ban(S, Loc, "locking or unlocking by hand",
+          "lock with std::scoped_lock at the start of a monitor method");
+    // The operation's result becomes the new size unchecked (libc++ checks
+    // it only in debug hardening), so a larger result reads past the buffer.
+    else if (M == "resize_and_overwrite")
+      ban(S, Loc, "resize_and_overwrite",
+          "the size its operation returns is not checked; use resize() and "
+          "write the characters through s[i]");
+    // iword(-1) and pword(-1) index before the array: libc++ computes the
+    // new size as index + 1, which wraps to 0, and never grows it.
+    // The no-race promise holds only while the streams stay synchronized
+    // with stdio.
+    else if (M == "sync_with_stdio")
+      ban(S, Loc, "std::ios::sync_with_stdio",
+          "reading std::cin from several threads is race-free only while the "
+          "standard streams stay synchronized with stdio");
+    else if (R == "locale")
+      ban(S, Loc, ("'" + M + "'").str(),
+          "it is not on the Safe C++ library list: it sets the default "
+          "locale every thread reads, unlocked");
+    else if (R == "ios_base")
+      ban(S, Loc, "ios_base::iword and pword",
+          "their index is not range checked; keep the state in your own "
+          "object");
+    // emplace and in_place construct a type the arguments do not show, and
+    // target hands out a raw pointer to what is inside.
+    else if (R == "function" || R == "any")
+      ban(S, Loc, ("std::" + R + "::" + M).str(), "assign a value instead");
+    else
+      ban(S, Loc, ("'std::" + R + "::" + M + "'").str(),
+          "it cannot be used safely; use another member");
+  }
+
   bool isAllowedLibraryCall(const FunctionDecl *FD) {
     if (!isVouchedLibraryDecl(FD) && !usingOwnerOfCall())
       return false;
     // Its author vouches for exactly this function, as for an __unsafe
-    // function in a checked file.
-    if (lifetimes::isSafeCXXUnsafeDecl(FD))
+    // function in a checked file (or [[clang::trusted_interface]]).
+    if (lifetimes::isSafeCXXUnsafeDecl(FD) ||
+        lifetimes::isSafeCXXLibraryFunction(FD))
       return true;
     // std::ranges algorithms are objects (libc++: std::ranges::__sort with
     // an operator()); the algorithm's name decides. This comes before the
@@ -4700,7 +4837,14 @@ public:
         return isa<CXXConstructorDecl, CXXDestructorDecl>(MD) ||
                (MD->getIdentifier() &&
                 (MD->getName() == "classic" || MD->getName() == "name"));
-      return N.empty() || isAllowedStdType(N);
+      if (N.empty())
+        return true;
+      if (!isAllowedStdType(N))
+        return false;
+      // A named member is callable only with a note that says what it does
+      // (safecxx-std.apinotes): one with none is refused.
+      return !isNotedStdMember(MD) ||
+             stdMemberNote(MD) == StdMemberNote::Allowed;
     }
     if (isOwnerLibraryFunction(FD))
       return true;
@@ -4755,10 +4899,48 @@ public:
     }
   }
 
+  // make_shared<C>(a), make_unique<C>(a), v.emplace_back(a): the library
+  // builds C from the arguments where the borrow checker cannot see it. A
+  // library class whose constructor may keep a borrow of its arguments (it
+  // states no lifetimes) would then hold one nothing tracks, so it may only
+  // be built so from no arguments.
+  void checkLibraryClassForwarded(const FunctionDecl *FD,
+                                  ArrayRef<const Expr *> Args, unsigned Shift,
+                                  SourceLocation Loc) {
+    const FunctionDecl *Pattern = FD->getTemplateInstantiationPattern();
+    if (Args.size() <= Shift || !Pattern ||
+        llvm::none_of(Pattern->parameters(), [](const ParmVarDecl *P) {
+          return P->isParameterPack();
+        }))
+      return;
+    auto Check = [&](ArrayRef<TemplateArgument> TA) {
+      for (const TemplateArgument &A : TA)
+        if (A.getKind() == TemplateArgument::Type &&
+            lifetimes::safeCXXLibraryCtorMayKeepBorrow(
+                A.getAsType()->getAsCXXRecordDecl())) {
+          ban(S, Loc,
+              "building a library class that may keep a borrow of its "
+              "arguments inside a standard library object",
+              "nothing would track that borrow; build it as a local variable "
+              "(its borrows are then tracked), or from owned values");
+          return true;
+        }
+      return false;
+    };
+    if (const TemplateArgumentList *TA = FD->getTemplateSpecializationArgs();
+        TA && Check(TA->asArray()))
+      return;
+    if (const auto *CTSD =
+            dyn_cast<ClassTemplateSpecializationDecl>(FD->getDeclContext()))
+      Check(CTSD->getTemplateArgs().asArray());
+  }
+
   void checkArgs(const FunctionDecl *FD, ArrayRef<const Expr *> Args,
                  unsigned Shift, SourceLocation Loc) {
     checkDirectoryIteratorUse(FD, Args, Loc);
     checkThreadPackArgs(FD, Args, Shift);
+    if (isInStd(FD))
+      checkLibraryClassForwarded(FD, Args, Shift, Loc);
     checkFixedFormCall(FD, Args, Loc);
     if (isInStd(FD))
       checkLibraryPointerArgs(FD, Args, Shift);
@@ -4776,14 +4958,6 @@ public:
     if ((R != "function" && R != "any") ||
         MD->getOverloadedOperator() == OO_Call)
       return;
-    SourceLocation Loc =
-        Args.empty() ? FD->getLocation() : Args[0]->getBeginLoc();
-    StringRef M = MD->getIdentifier() ? MD->getName() : StringRef();
-    // emplace and in_place construct a type the arguments do not show, and
-    // target hands out a raw pointer to what is inside.
-    if (M == "emplace" || M == "target")
-      ban(S, Loc, ("std::" + R + "::" + M).str().c_str(),
-          "assign a value instead");
     for (const Expr *A : Args) {
       QualType T = A->getType().getNonReferenceType().getUnqualifiedType();
       if (stdRecordName(T) == "in_place_type_t")
@@ -4861,34 +5035,6 @@ public:
               "std::shared_ptr<const T>, an atomic or a monitor class");
       }
     checkErasedStore(FD, Args);
-    if (const auto *MD = dyn_cast<CXXMethodDecl>(FD);
-        MD && MD->getIdentifier()) {
-      StringRef R = stdRecordName(MD->getParent()), M = MD->getName();
-      if (R == "jthread" && (M == "detach" || M == "native_handle"))
-        ban(S, Args.empty() ? FD->getLocation() : Args[0]->getBeginLoc(),
-            "detaching a thread",
-            "a detached thread outlives what it uses; let the jthread join");
-      if ((R == "mutex" || R == "unique_lock") &&
-          (M == "lock" || M == "unlock" || M == "try_lock" ||
-           M == "release" || M == "mutex" || M == "native_handle"))
-        ban(S, Args.empty() ? FD->getLocation() : Args[0]->getBeginLoc(),
-            "locking or unlocking by hand",
-            "lock with std::scoped_lock at the start of a monitor method");
-      // The operation's result becomes the new size unchecked (libc++ checks
-      // it only in debug hardening), so a larger result reads past the buffer.
-      if ((R == "basic_string") && M == "resize_and_overwrite")
-        ban(S, Args.empty() ? FD->getLocation() : Args[0]->getBeginLoc(),
-            "resize_and_overwrite",
-            "the size its operation returns is not checked; use resize() "
-            "and write the characters through s[i]");
-      // iword(-1) and pword(-1) index before the array: libc++ computes the
-      // new size as index + 1, which wraps to 0, and never grows it.
-      if (R == "ios_base" && (M == "iword" || M == "pword"))
-        ban(S, Args.empty() ? FD->getLocation() : Args[0]->getBeginLoc(),
-            "ios_base::iword and pword",
-            "their index is not range checked; keep the state in your own "
-            "object");
-    }
     // A held lock is only waited on: std::move or swap would let it unlock
     // in the middle of a monitor method.
     if (const auto *MD = dyn_cast<CXXMethodDecl>(FD);
@@ -5024,6 +5170,22 @@ public:
           ban(S, Args[I]->getBeginLoc(),
               "a char array that may lack a terminator handed to std::filesystem::path",
               "pass a string literal or a std::string");
+    // A stream built on a stream buffer checked code chose would point at
+    // it. safecxx-std.apinotes counts the streams as owning only because
+    // nothing can point them at anything (rdbuf, tie and the rest are banned
+    // there); this refuses the constructors the notes cannot name.
+    if (const auto *CD = dyn_cast<CXXConstructorDecl>(FD)) {
+      StringRef N = stdRecordName(CD->getParent());
+      if ((N == "basic_ios" || N == "basic_istream" || N == "basic_ostream" ||
+           N == "basic_iostream") &&
+          llvm::any_of(CD->parameters(), [](const ParmVarDecl *P) {
+            return P->getType()->isPointerType();
+          }))
+        ban(S, Args.empty() ? FD->getLocation() : Args[0]->getBeginLoc(),
+            "a stream built on a stream buffer",
+            "use a std::ifstream, std::ofstream or std::stringstream, which "
+            "owns its buffer");
+    }
     // std::inserter(v, pos) inserts at a position nothing checks, and
     // v.end() as pos overlaps v itself: refused, like insert at an iterator.
     if (calledName(FD) == "inserter" ||
@@ -5051,7 +5213,10 @@ public:
       return lifetimes::paramIsLifetimeBound(*P);
     };
     QualType R = FD->getReturnType();
+    // A view of an object nobody changes (an error_code's category) may be
+    // tied to no argument: the static it then points at is never written.
     if ((R->isReferenceType() || containsBorrow(R)) &&
+        !(!R->isReferenceType() && lifetimes::isSafeCXXImmutableView(R)) &&
         !(MD &&
           (MD->isCopyAssignmentOperator() || MD->isMoveAssignmentOperator())) &&
         !llvm::any_of(FD->parameters(), Bound) &&
@@ -5076,6 +5241,13 @@ public:
         return;
       }
       T = T.getNonReferenceType();
+      if (lifetimes::isSafeCXXLibraryClass(RD) && !Bound(P) &&
+          (T->isPointerType() || containsBorrow(T))) {
+        ban(S, Loc, "a method of a library class that takes a view or pointer",
+            "the class may keep it, and nothing tracks that borrow; pass an "
+            "owned value, or note the parameter Lifetimebound");
+        return;
+      }
       if (lifetimes::isSafeCXXSystemOwnerClass(RD) && !Bound(P) &&
           (T->isPointerType() || containsBorrow(T))) {
         ban(S, Loc,
@@ -5200,7 +5372,34 @@ public:
             "safe::synchronized<T> for the shared state");
         return;
       }
+    // std::bind copies its arguments into an object the checker cannot see
+    // into, and it shares its name with the listed POSIX bind. A lambda says
+    // the same with captures the checker follows.
+    if (FD->getIdentifier() && isInStd(FD) &&
+        llvm::is_contained({"bind", "bind_front", "bind_back"},
+                           FD->getName())) {
+      ban(S, Loc, ("std::" + FD->getName()).str(),
+          "use a lambda instead, e.g. [x](auto y) { return f(x, y); }");
+      return;
+    }
+    // Refused once already, by checkUnsafeBufferUsageCallee.
+    if (hasUnsafeBufferUsage(FD))
+      return;
     if (!isAllowedLibraryCall(FD)) {
+      if (const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+          MD && isNotedStdMember(MD)) {
+        StringRef R = stdRecordName(MD->getParent());
+        if (stdMemberNote(MD) == StdMemberNote::Banned) {
+          banNotedMember(MD, Loc);
+          return;
+        }
+        if (stdMemberNote(MD) == StdMemberNote::None && !R.empty() &&
+            isAllowedStdType(R)) {
+          S.Diag(Loc, diag::err_safe_cxx_unannotated_member)
+              << ("std::" + R + "::" + MD->getName()).str();
+          return;
+        }
+      }
       // A constructor has no identifier: name it by its class.
       const auto *Ctor = dyn_cast<CXXConstructorDecl>(FD);
       const NamedDecl *Named = Ctor ? cast<NamedDecl>(Ctor->getParent()) : FD;
@@ -5368,7 +5567,7 @@ public:
           "do the work before main returns");
     // valarray's slice, gslice, mask and index selectors are not
     // bounds-checked.
-    if (const auto *OC = dyn_cast_or_null<CXXOperatorCallExpr>(CurCall);
+    if (auto OC = lifetimes::getSafeCXXCall(CurCall);
         OC && OC->getOperator() == OO_Subscript && OC->getNumArgs() == 2 &&
         stdRecordName(OC->getArg(0)->getType()) == "valarray" &&
         !OC->getArg(1)->getType()->isIntegralOrEnumerationType())
@@ -5830,7 +6029,7 @@ public:
     }
     // Iterators that do not check bounds may not be dereferenced or moved by
     // hand; a range-for loop over the container is fine.
-    if (const auto *OC = dyn_cast_or_null<CXXOperatorCallExpr>(CurCall);
+    if (auto OC = lifetimes::getSafeCXXCall(CurCall);
         OC && OC->getNumArgs() > 0 &&
         isUncheckedStdIterator(OC->getArg(0)->getType())) {
       switch (OC->getOperator()) {
@@ -5858,7 +6057,7 @@ public:
       ban(S, Loc, "moving a map, set, list or deque iterator by hand",
           "its bounds are not checked; use a range-for loop or a standard "
           "algorithm");
-    if (const auto *OC = dyn_cast_or_null<CXXOperatorCallExpr>(CurCall);
+    if (auto OC = lifetimes::getSafeCXXCall(CurCall);
         OC && OC->getNumArgs() > 0) {
       // The smart pointer as written, not the base class that declares the
       // operator (libstdc++'s __shared_ptr_access).
@@ -5874,7 +6073,7 @@ public:
       // operator-> is checked where its member is used (VisitMemberExpr).
       QualType Written = OC->getArg(0)->IgnoreParenImpCasts()->getType();
       if (N == "unique_ptr" && Written.isConstQualified() &&
-          OC->getOperator() == OO_Star && !usedOnlyAsConst(OC))
+          OC->getOperator() == OO_Star && !usedOnlyAsConst(OC->Call))
         checkConstOwnerAccess(Written, Loc);
     }
     if (const auto *MC = dyn_cast_or_null<CXXMemberCallExpr>(CurCall))
@@ -5959,12 +6158,30 @@ public:
 
   // Clang's Safe Buffers attribute: a library says this function does
   // unchecked buffer access (usually an old pointer-and-length API with a safe
-  // replacement).
+  // replacement), or a library's API notes (UnsafeBufferUsage: true) keep it
+  // from checked code. Only checked code is visited, so the library's own
+  // templates still call it.
+  static bool hasUnsafeBufferUsage(const FunctionDecl *FD) {
+    if (!FD)
+      return false;
+    const FunctionDecl *Pattern = FD->getTemplateInstantiationPattern();
+    return FD->getMostRecentDecl()->hasAttr<UnsafeBufferUsageAttr>() ||
+           (Pattern && Pattern->hasAttr<UnsafeBufferUsageAttr>());
+  }
   void checkUnsafeBufferUsageCallee(const FunctionDecl *FD, SourceLocation L) {
-    if (FD && FD->getMostRecentDecl()->hasAttr<UnsafeBufferUsageAttr>())
-      ban(S, L, "a call to a function marked [[clang::unsafe_buffer_usage]]",
-          "its author marked it as unchecked buffer access; use the safe "
-          "alternative it documents, or call it from an __unsafe function");
+    if (!hasUnsafeBufferUsage(FD))
+      return;
+    // A constructor has no identifier: name it by its class.
+    const NamedDecl *Named = FD;
+    if (const auto *Ctor = dyn_cast<CXXConstructorDecl>(FD))
+      Named = Ctor->getParent();
+    ban(S, L,
+        ("'" + Named->getNameAsString() +
+         "', marked [[clang::unsafe_buffer_usage]],")
+            .c_str(),
+        "its author keeps it from checked code (unchecked buffer access, or "
+        "API notes UnsafeBufferUsage); use the safe alternative it documents, "
+        "or call it from an __unsafe function");
   }
 
   // A library algorithm hands back an iterator into a range argument
@@ -6013,8 +6230,16 @@ public:
             "assign the variable that holds it, or the element through its "
             "container's variable (o = t, *o = t, v[i] = t)");
     }
-    if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(CE))
-      checkStringSubscript(OC);
+    if (auto OC = lifetimes::getSafeCXXCall(CE))
+      checkStringSubscript(*OC);
+    // The rules read a library operator's object as written (s[i], p->m); by
+    // name through a pointer there is no object to read, so refuse rather
+    // than guess.
+    else if (lifetimes::isSafeCXXOperatorCallThroughPointer(CE) &&
+             isInStd(CE->getDirectCallee()))
+      ban(S, CE->getBeginLoc(),
+          "calling a library operator by name through a pointer",
+          "use the operator on the object: (*this)[i], *x, x->m");
     const FunctionDecl *FD = CE->getDirectCallee();
     if (!FD) {
       // A call through a function pointer or a member pointer is invisible
@@ -6115,17 +6340,20 @@ public:
     return true;
   }
   bool VisitCXXConstructExpr(CXXConstructExpr *CE) {
-    checkUnsafeBufferUsageCallee(CE->getConstructor(), CE->getBeginLoc());
+    // An inherited constructor is checked as the one it forwards to.
+    const CXXConstructorDecl *Ctor =
+        lifetimes::getSafeCXXTargetConstructor(CE->getConstructor());
+    checkUnsafeBufferUsageCallee(Ctor, CE->getBeginLoc());
     if (!SeenConstructs.insert(CE).second)
       return true;
     if (checkArgvRange(CE))
       return true;
-    if (!CE->getConstructor()->isCopyOrMoveConstructor())
+    if (!Ctor->isCopyOrMoveConstructor())
       checkBorrowTemporary(CE);
     SmallVector<const Expr *, 4> Args(CE->arguments());
     CurCall = CE;
-    checkTrustedTargets(CE, CE->getConstructor(), Args);
-    checkArgs(CE->getConstructor(), Args, 0, CE->getBeginLoc());
+    checkTrustedTargets(CE, Ctor, Args);
+    checkArgs(Ctor, Args, 0, CE->getBeginLoc());
     CurCall = nullptr;
     return true;
   }
@@ -6341,8 +6569,7 @@ class NullChecker {
           }
         continue;
       }
-      if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(St0);
-          OC && OC->getNumArgs() > 0)
+      if (auto OC = lifetimes::getSafeCXXCall(St0); OC && OC->getNumArgs() > 0)
         if (auto I = var(OC->getArg(0))) {
           if (*I >= St.size())
             St.resize(Vars.size());
@@ -6425,7 +6652,7 @@ class NullChecker {
         if (auto I = var(MC->getImplicitObjectArgument()))
           return std::make_pair(*I, true);
     }
-    if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(C);
+    if (auto OC = lifetimes::getSafeCXXCall(C);
         OC && OC->getNumArgs() == 2 &&
         (OC->getOperator() == OO_EqualEqual ||
          OC->getOperator() == OO_ExclaimEqual)) {
@@ -6771,6 +6998,16 @@ static const FieldDecl *namedField(const Expr *E) {
   return nullptr;
 }
 
+// "declare it 'std::unique_ptr<node> _Nullable next'": the keyword goes after
+// the type, which is easy to get wrong, so the fix shows the whole spelling.
+static std::string declareNullable(const ValueDecl *F) {
+  if (!F)
+    return "declare it _Nullable";
+  return "declare it '" +
+         F->getType().getAsString(F->getASTContext().getPrintingPolicy()) +
+         " _Nullable " + F->getName().str() + "'";
+}
+
 // The non-null member or non-null reference parameter E names, if any: the
 // places nothing may empty.
 static const ValueDecl *nonnullPlace(const Expr *E) {
@@ -7025,8 +7262,8 @@ class SmartMemberChecker {
     return "a non-null member";
   }
   static std::string refillFix(const Expr *E) {
-    return "assign a new value with " + smartMaker(E->getType()) +
-           ", or declare it _Nullable and check it before use";
+    return "assign a new value with " + smartMaker(E->getType()) + ", or " +
+           declareNullable(namedField(E)) + " and check it before use";
   }
 
   // The place Place takes Value (known non-null or not). A non-null member
@@ -7231,7 +7468,7 @@ class SmartMemberChecker {
       Op = D.Opcode;
       L = D.LHS;
       R = D.RHS;
-    } else if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(C);
+    } else if (auto OC = lifetimes::getSafeCXXCall(C);
                OC && OC->getNumArgs() == 2 &&
                (OC->getOperator() == OO_EqualEqual ||
                 OC->getOperator() == OO_ExclaimEqual)) {
@@ -7463,8 +7700,8 @@ class SmartMemberChecker {
               "std::exchange of " + memberName(Obj) +
                   " with a value that may be null",
               "exchange it with " + smartMaker(Obj->getType()) +
-                  "(...) or a pointer checked non-null, or declare it "
-                  "_Nullable");
+                  "(...) or a pointer checked non-null, or " +
+                  declareNullable(namedField(Obj)));
       } else {
         checkAlgorithm(CE);
       }
@@ -7472,7 +7709,7 @@ class SmartMemberChecker {
     if (isa<CallExpr>(E) || isa<CXXConstructExpr>(E))
       checkSmartRefArgs(E, St);
 
-    if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(E);
+    if (auto OC = lifetimes::getSafeCXXCall(E);
         OC && OC->getNumArgs() >= 1 &&
         isSmartPtrValueType(OC->getArg(0)->getType())) {
       const Expr *Obj = OC->getArg(0);
@@ -7481,8 +7718,8 @@ class SmartMemberChecker {
         store(Obj, V, St, OC->getExprLoc(),
               "assigning a value that may be null to " + memberName(Obj),
               "assign " + smartMaker(Obj->getType()) +
-                  "(...) or a pointer checked non-null first, or declare it "
-                  "_Nullable");
+                  "(...) or a pointer checked non-null first, or " +
+                  declareNullable(namedField(Obj)));
       } else if (OC->getOperator() == OO_Star ||
                  OC->getOperator() == OO_Arrow) {
         checkDeref(Obj, OC->getExprLoc(), St);
@@ -7679,8 +7916,8 @@ class SmartMemberChecker {
             "initializing non-null member '" + F->getName() +
                 "' with a value that may be null",
             "initialize it with " + smartMaker(F->getType()) +
-                "(...) or a pointer checked non-null, or declare it "
-                "_Nullable");
+                "(...) or a pointer checked non-null, or " +
+                declareNullable(F));
     }
   }
 
@@ -7727,7 +7964,7 @@ class SmartMemberChecker {
           "initialize it in the member initializer list or with a default "
           "member initializer, from " +
               smartMaker(F->getType()) +
-              "(...) or a pointer checked non-null, or declare it _Nullable");
+              "(...) or a pointer checked non-null, or " + declareNullable(F));
   }
 
   void transfer(const CFGBlock &B, llvm::BitVector &St) {
@@ -8383,6 +8620,273 @@ static bool swapPlacesMayAlias(ASTContext &Ctx, const FunctionDecl *FD) {
   return false;
 }
 
+// A lock guard, or something holding one: std::lock_guard, unique_lock,
+// scoped_lock, shared_lock, and the guards of safe::guarded and
+// safe::synchronized.
+static bool isLockType(QualType T, SendSeen &Seen) {
+  T = T.getNonReferenceType().getCanonicalType();
+  if (const auto *AT = dyn_cast<ConstantArrayType>(T.getTypePtr()))
+    return isLockType(AT->getElementType(), Seen);
+  const auto *RD = T->getAsCXXRecordDecl();
+  if (!RD || !Seen.insert(T.getTypePtr()).second)
+    return false;
+  StringRef N = stdRecordName(RD);
+  if (N == "lock_guard" || N == "unique_lock" || N == "scoped_lock" ||
+      N == "shared_lock")
+    return true;
+  if (const auto *NS = dyn_cast<NamespaceDecl>(RD->getDeclContext());
+      NS && NS->getIdentifier() && NS->getName() == "safe" &&
+      NS->getParent()->isTranslationUnit() && RD->getIdentifier() &&
+      (RD->getName() == "guard" || RD->getName() == "read_guard" ||
+       RD->getName() == "write_guard"))
+    return true;
+  if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD))
+    if (!allTypeArgs(CTSD->getTemplateArgs().asArray(),
+                     [&](QualType A) { return !isLockType(A, Seen); }))
+      return true;
+  if (isInStd(RD) || !(RD = RD->getDefinition()))
+    return false;
+  for (const CXXBaseSpecifier &B : RD->bases())
+    if (isLockType(B.getType(), Seen))
+      return true;
+  for (const FieldDecl *F : RD->fields())
+    if (isLockType(F->getType(), Seen))
+      return true;
+  return false;
+}
+
+// A value a coroutine frame may hold while the task that owns it moves to
+// another thread (Rust's Send for what a future holds): a const reference to
+// a Sync object, a non-const one to a Send object, an owned Send value.
+// Pointers are refused, function pointers aside.
+static bool isFrameSend(QualType T) {
+  T = T.getCanonicalType();
+  llvm::SmallPtrSet<const void *, 8> Seen;
+  if (T->isReferenceType()) {
+    QualType P = T.getNonReferenceType();
+    if (P->isFunctionType())
+      return true;
+    return P.isConstQualified() ? isSyncType(P, Seen)
+                                : isSendType(P, Seen, /*UnderConst=*/false);
+  }
+  if (T->isFunctionPointerType())
+    return true;
+  // A library view is a reference to its elements, so it follows the same
+  // rule: a read-only view needs elements several threads may read at once,
+  // a writable one elements that may move between threads. Which object it
+  // borrows, and for how long, is checked by the task's borrow of its
+  // arguments; this only asks whether that use may happen on another thread.
+  StringRef N = stdRecordName(T);
+  if (N == "basic_string_view" || N == "span") {
+    const auto *CTSD = dyn_cast_or_null<ClassTemplateSpecializationDecl>(
+        T->getAsCXXRecordDecl());
+    if (!CTSD || CTSD->getTemplateArgs().size() == 0 ||
+        CTSD->getTemplateArgs()[0].getKind() != TemplateArgument::Type)
+      return false;
+    QualType E = CTSD->getTemplateArgs()[0].getAsType().getCanonicalType();
+    if (N == "basic_string_view")
+      E.addConst();
+    return E.isConstQualified() ? isSyncType(E, Seen)
+                                : isSendType(E, Seen, /*UnderConst=*/false);
+  }
+  return isSendType(T.getUnqualifiedType(), Seen, /*UnderConst=*/false);
+}
+
+namespace {
+// Safe C++: what a coroutine frame holds across co_await. The task that owns
+// the frame may be resumed on another thread (by an executor, or a library
+// awaitable completing there), so everything alive across a co_await must be
+// Send: the variables in scope there, the parameters, *this, and the values
+// of the enclosing full-expression evaluated before it (temporaries, an
+// operand already computed, the object of a call whose argument awaits). A
+// lock may not be held there: other code runs while the frame waits, and the
+// unlock could happen on another thread. A task's parameters are checked even
+// when its body never awaits: the frame holds them until it is started.
+// Scopes, not liveness, decide what is alive: a variable whose last use is
+// before the co_await still counts.
+class AwaitFrameChecker {
+public:
+  AwaitFrameChecker(Sema &S, const FunctionDecl *Fn) : S(S), Fn(Fn) {}
+
+  void run(const CoroutineBodyStmt *C) {
+    bool Awaits = containsAwait(C->getBody());
+    const CXXRecordDecl *RD = Fn->getReturnType()->getAsCXXRecordDecl();
+    std::optional<SafeCXXThreadAttr::ThreadKind> K = libraryThreadKind(RD);
+    bool SendResult =
+        K == SafeCXXThreadAttr::Send || K == SafeCXXThreadAttr::Sync;
+    if (!Awaits && !SendResult)
+      return;
+    const char *ParamFix =
+        "a task may run on another thread; take it by value or by const "
+        "reference to an object several threads may read at once";
+    for (const ParmVarDecl *P : Fn->parameters())
+      check(P, P->getLocation(), P->getType(),
+            "a task parameter that is not safe to send to another thread",
+            ParamFix);
+    if (const auto *MD = dyn_cast<CXXMethodDecl>(Fn);
+        MD && MD->isImplicitObjectMemberFunction() &&
+        !MD->getParent()->isLambda())
+      check(MD, MD->getLocation(),
+            S.Context.getLValueReferenceType(
+                MD->getFunctionObjectParameterType()),
+            "a member task of a class that is not safe to share between "
+            "threads",
+            ParamFix);
+    if (Awaits)
+      walkStmt(C->getBody());
+  }
+
+private:
+  Sema &S;
+  const FunctionDecl *Fn;
+  SmallVector<const VarDecl *, 16> Live;
+  llvm::SmallPtrSet<const void *, 16> Reported;
+
+  static bool containsAwait(const Stmt *St) {
+    if (!St || isa<LambdaExpr>(St))
+      return false;
+    if (isa<CoawaitExpr>(St))
+      return true;
+    return llvm::any_of(St->children(),
+                        [](const Stmt *C) { return containsAwait(C); });
+  }
+
+  void check(const void *Key, SourceLocation Loc, QualType T,
+             const char *What, const char *Fix) {
+    if (T.isNull() || T->isDependentType() || T->isVoidType() ||
+        T->isPlaceholderType() || Reported.contains(Key))
+      return;
+    llvm::SmallPtrSet<const void *, 8> Seen;
+    if (isLockType(T, Seen)) {
+      Reported.insert(Key);
+      ban(S, Loc, "a lock held across co_await",
+          "end the guard's scope before the co_await: other code runs while "
+          "the frame waits, and it may resume on another thread");
+    } else if (!isFrameSend(T)) {
+      Reported.insert(Key);
+      ban(S, Loc, What, Fix);
+    }
+  }
+
+  void checkAcross(const void *Key, SourceLocation Loc, QualType T) {
+    check(Key, Loc, T,
+          "a value that is not safe to send to another thread alive across "
+          "co_await",
+          "the frame may resume on another thread; end its scope before the "
+          "co_await, or hold an owned value (a reference: const, to an "
+          "object several threads may read at once)");
+  }
+
+  void walkStmt(const Stmt *St) {
+    if (!St)
+      return;
+    if (const auto *E = dyn_cast<Expr>(St)) {
+      if (containsAwait(E))
+        visit(E);
+      return;
+    }
+    if (const auto *DS = dyn_cast<DeclStmt>(St)) {
+      for (const Decl *D : DS->decls())
+        if (const auto *VD = dyn_cast<VarDecl>(D)) {
+          walkStmt(VD->getInit());
+          if (VD->hasLocalStorage())
+            Live.push_back(VD);
+        }
+      return;
+    }
+    // co_return E is promise.return_value(E): only E is the program's.
+    if (const auto *CR = dyn_cast<CoreturnStmt>(St)) {
+      walkStmt(CR->getOperand());
+      return;
+    }
+    // Every variable a statement declares (in a compound statement, a
+    // condition, a for or range-for, a catch) ends with it.
+    size_t N = Live.size();
+    if (const auto *CS = dyn_cast<CXXCatchStmt>(St))
+      if (const VarDecl *VD = CS->getExceptionDecl())
+        Live.push_back(VD);
+    for (const Stmt *C : St->children())
+      walkStmt(C);
+    Live.resize(N);
+  }
+
+  // Whether the expression contains a co_await; its other operands, whose
+  // values may be held across it, are checked.
+  bool visit(const Stmt *St) {
+    if (!St || isa<LambdaExpr>(St))
+      return false;
+    if (const auto *A = dyn_cast<CoawaitExpr>(St)) {
+      visit(A->getOperand());
+      for (const VarDecl *VD : Live)
+        checkAcross(VD, VD->getLocation(), VD->getType());
+      // The awaited object stays in the frame until the co_await ends.
+      if (const Expr *Op = A->getOperand()) {
+        checkAcross(Op, Op->getBeginLoc(), Op->getType().getNonReferenceType());
+        checkTemporaries(Op);
+      }
+      return true;
+    }
+    SmallVector<const Stmt *, 4> Kids;
+    for (const Stmt *K : St->children())
+      Kids.push_back(K);
+    SmallVector<bool, 4> Has;
+    bool Any = false;
+    for (const Stmt *K : Kids) {
+      Has.push_back(visit(K));
+      Any |= Has.back();
+    }
+    if (Any)
+      for (unsigned I = 0; I < Kids.size(); ++I)
+        if (!Has[I])
+          if (const auto *E = dyn_cast_or_null<Expr>(Kids[I]))
+            held(E);
+    return Any;
+  }
+
+  // The value of E, computed before a co_await in the same full-expression
+  // and used after it.
+  void held(const Expr *E) {
+    checkTemporaries(E);
+    E = E->IgnoreParens();
+    if (isa<MaterializeTemporaryExpr>(E->IgnoreImpCasts()))
+      return;
+    // obj.f(co_await t): the object, not the bound member.
+    if (const auto *ME = dyn_cast<MemberExpr>(E);
+        ME && E->getType()->isSpecificPlaceholderType(BuiltinType::BoundMember))
+      return held(ME->getBase());
+    if (isa<CXXThisExpr>(E))
+      return checkAcross(E, E->getBeginLoc(),
+                         S.Context.getLValueReferenceType(
+                             E->getType()->getPointeeType()));
+    if (const auto *ICE = dyn_cast<ImplicitCastExpr>(E)) {
+      if (ICE->getCastKind() == CK_FunctionToPointerDecay ||
+          ICE->getCastKind() == CK_BuiltinFnToFnPtr)
+        return;
+      if (ICE->getCastKind() == CK_ArrayToPointerDecay &&
+          isa<StringLiteral>(ICE->getSubExpr()->IgnoreParens()))
+        return;
+    }
+    if (isa<OpaqueValueExpr>(E))
+      return;
+    QualType T = E->getType();
+    if (E->isGLValue())
+      T = S.Context.getLValueReferenceType(T);
+    checkAcross(E, E->getBeginLoc(), T);
+  }
+
+  // A temporary lives to the end of its full-expression, past a co_await in
+  // it.
+  void checkTemporaries(const Stmt *St) {
+    if (!St || isa<LambdaExpr>(St))
+      return;
+    if (const auto *M = dyn_cast<MaterializeTemporaryExpr>(St))
+      checkAcross(M, M->getBeginLoc(), M->getType().getNonReferenceType());
+    for (const Stmt *C : St->children())
+      checkTemporaries(C);
+  }
+};
+} // namespace
+
 void clang::SafeCXXCheckFunction(Sema &S, const Decl *D,
                                  AnalysisDeclContext &AC) {
   // A method is refused with its class.
@@ -8581,13 +9085,33 @@ void clang::SafeCXXCheckFunction(Sema &S, const Decl *D,
           "a conversion operator to a reference, pointer or view",
           "the borrow checker does not see implicit conversions; write a named "
           "method");
+    // A target of [[clang::lifetime_capture_by]] is Rust's `'s: 'out`: the
+    // body may store into it only borrows of the parameters that name it
+    // (the lifetime checker holds it to that), and callers take it to
+    // borrow those arguments.
     for (const ParmVarDecl *P : FD->parameters())
       if (isMutableBorrowRef(P->getType()) &&
-          !isUnchangedForwardingRef(S, FD, P))
+          !isUnchangedForwardingRef(S, FD, P) &&
+          !lifetimes::isCaptureByTarget(FD, P))
         ban(S, P->getLocation(),
             "a parameter that is a non-const reference to a reference, "
             "pointer, view or iterator",
-            "return the new view or iterator instead");
+            ("return the new view or iterator instead, or mark the "
+             "parameters it stores with [[clang::lifetime_capture_by(" +
+             (P->getName().empty() ? StringRef("out") : P->getName()) + ")]]")
+                .str());
+    // Capturing into a copy the caller never sees says nothing.
+    for (const ParmVarDecl *P : FD->parameters())
+      if (lifetimes::isCaptureByTarget(FD, P)) {
+        QualType PT = P->getType();
+        if (!PT->isReferenceType() && !PT->isPointerType() &&
+            !lifetimes::isPointerLikeType(PT))
+          ban(S, P->getLocation(),
+              "a [[clang::lifetime_capture_by]] target that is a parameter "
+              "taken by value",
+              "the caller never sees what is stored in its own copy; take "
+              "it by non-const reference");
+      }
     for (const ParmVarDecl *P : FD->parameters()) {
       QualType PT = P->getType(), PObj = PT.getNonReferenceType();
       // A lambda or std::function parameter is held to the capture rules.
@@ -8666,6 +9190,9 @@ void clang::SafeCXXCheckFunction(Sema &S, const Decl *D,
   BanVisitor V(S);
   V.Fn = dyn_cast<FunctionDecl>(D);
   V.TraverseStmt(const_cast<Stmt *>(D->getBody()));
+  if (const auto *C = dyn_cast_or_null<CoroutineBodyStmt>(D->getBody()))
+    if (const auto *FD = dyn_cast<FunctionDecl>(D))
+      AwaitFrameChecker(S, FD).run(C);
   if (const auto *Ctor = dyn_cast<CXXConstructorDecl>(D))
     for (const CXXCtorInitializer *I : Ctor->inits())
       if (I->isWritten()) {
@@ -8714,8 +9241,8 @@ void clang::SafeCXXCheckImplicitCtor(Sema &S, const CXXConstructorDecl *Ctor,
             .str(),
         "give '" + Name +
             "' a default member initializer (= " + smartMaker(F->getType()) +
-            "<...>(...)), write a constructor that sets it, or declare it "
-            "_Nullable");
+            "<...>(...)), write a constructor that sets it, or " +
+            declareNullable(F));
   }
 }
 
@@ -9182,95 +9709,116 @@ void clang::SafeCXXCheckStdLib(Sema &S) {
       "lacks; build with -stdlib=libc++ (safec++ does)");
 }
 
+// -fsafe-cxx-check-effect-notes: names each standard library member this file
+// calls by name that has no SafeCXXEffect or SafeCXXMember API note, and each
+// std class it uses that has no SafeCXXOwns note and no borrow rule. Safe C++
+// refuses such a member and takes such a class as holding a borrow, so a
+// missing note refuses code rather than accepting it; the effects gate runs
+// this over the Safe C++ programs and ports and fails on any name it prints.
 void clang::SafeCXXCheckEffectNotes(Sema &S) {
-  NamespaceDecl *Std = S.getStdNamespace();
-  if (!Std)
-    return;
-  // The classes the tables name, and the ones whose members the accessor
-  // names (at, front, value, operator*, ...) reach. The accessor table also
-  // covers every other std class by name (iterators under internal names);
-  // those are not checked here and keep answering from the table.
-  static const llvm::StringSet<> Checked = {"vector",
-                                            "basic_string",
-                                            "deque",
-                                            "list",
-                                            "forward_list",
-                                            "array",
-                                            "set",
-                                            "multiset",
-                                            "map",
-                                            "multimap",
-                                            "unordered_set",
-                                            "unordered_multiset",
-                                            "unordered_map",
-                                            "unordered_multimap",
-                                            "flat_set",
-                                            "flat_multiset",
-                                            "flat_map",
-                                            "flat_multimap",
-                                            "priority_queue",
-                                            "queue",
-                                            "stack",
-                                            "unique_ptr",
-                                            "shared_ptr",
-                                            "optional",
-                                            "expected",
-                                            "span",
-                                            "basic_string_view",
-                                            "valarray",
-                                            "bitset"};
-  unsigned Methods = 0, Classes = 0, Wrong = 0;
-  unsigned BadID = S.Diags.getCustomDiagID(
-      DiagnosticsEngine::Error,
-      "API note for '%0' disagrees with the tables: %1");
+  const SourceManager &SM = S.getSourceManager();
+  unsigned MissingID = S.Diags.getCustomDiagID(
+      DiagnosticsEngine::Remark, "no effect note for 'std::%0::%1'");
+  unsigned NoOwnsID = S.Diags.getCustomDiagID(
+      DiagnosticsEngine::Remark, "no owns note for 'std::%0'");
   unsigned DoneID = S.Diags.getCustomDiagID(
       DiagnosticsEngine::Remark,
-      "checked the effect notes of %0 methods in %1 classes, %2 disagree");
-  auto CheckMethod = [&](const CXXMethodDecl *MD) {
-    // API notes cannot name what they do not see declared (an implicit
-    // operator=); those keep answering from the tables.
-    if (!MD || MD->isImplicit() ||
-        isa<CXXConstructorDecl, CXXDestructorDecl, CXXConversionDecl>(MD))
-      return;
-    ++Methods;
-    std::string Why = lifetimes::checkSafeCXXEffectNote(*MD);
-    if (Why.empty())
-      return;
-    ++Wrong;
-    S.Diag(MD->getLocation(), BadID) << MD->getQualifiedNameAsString() << Why;
-  };
-  llvm::SmallPtrSet<const CXXRecordDecl *, 32> Seen;
-  auto CheckClass = [&](const CXXRecordDecl *RD) {
-    if (!RD->getIdentifier() || !Checked.contains(RD->getName()) ||
-        !Seen.insert(RD).second)
-      return;
-    ++Classes;
-    for (const Decl *D : RD->decls()) {
-      if (const auto *FTD = dyn_cast<FunctionTemplateDecl>(D)) {
-        CheckMethod(dyn_cast<CXXMethodDecl>(FTD->getTemplatedDecl()));
-        for (const FunctionDecl *Spec : FTD->specializations())
-          CheckMethod(dyn_cast<CXXMethodDecl>(Spec));
-      } else {
-        CheckMethod(dyn_cast<CXXMethodDecl>(D));
+      "checked the effect notes of %0 standard library members, %1 missing");
+  struct V : RecursiveASTVisitor<V> {
+    const SourceManager &SM;
+    llvm::SetVector<const CXXMethodDecl *> Called;
+    llvm::SetVector<const CXXRecordDecl *> Undecided;
+    llvm::SmallPtrSet<const Type *, 32> SeenTypes;
+    V(const SourceManager &SM) : SM(SM) {}
+    // Every std class a borrow question can reach from this type: the type,
+    // and the template arguments of a class noted as owning (they decide
+    // whether it holds a borrow).
+    void noteType(QualType T) {
+      if (T.isNull() || T->isDependentType())
+        return;
+      T = T.getCanonicalType().getNonReferenceType();
+      while (T->isPointerType() || T->isArrayType())
+        T = T->isPointerType() ? T->getPointeeType().getCanonicalType()
+                               : QualType(T->getArrayElementTypeNoTypeQual(), 0)
+                                     .getCanonicalType();
+      if (!SeenTypes.insert(T.getTypePtr()).second)
+        return;
+      const auto *RD = T->getAsCXXRecordDecl();
+      if (lifetimes::getSafeCXXStdRecordName(RD).empty())
+        return;
+      if (!lifetimes::hasSafeCXXStdBorrowDecision(T)) {
+        Undecided.insert(RD->getCanonicalDecl());
+        return;
       }
+      // A node handle is judged by its element types (containsSafeCXXBorrow),
+      // not by the library node types it is made from.
+      if (lifetimes::getSafeCXXOwnsNote(RD) != true ||
+          RD->getName().contains("node_handle"))
+        return;
+      if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD))
+        for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray()) {
+          if (A.getKind() == TemplateArgument::Type)
+            noteType(A.getAsType());
+          if (A.getKind() == TemplateArgument::Pack)
+            for (const TemplateArgument &P : A.pack_elements())
+              if (P.getKind() == TemplateArgument::Type)
+                noteType(P.getAsType());
+        }
     }
-  };
-  std::function<void(const DeclContext *)> Walk = [&](const DeclContext *DC) {
-    for (const Decl *D : DC->decls()) {
-      if (const auto *NS = dyn_cast<NamespaceDecl>(D)) {
-        if (NS->isInline())
-          Walk(NS);
-      } else if (const auto *CTD = dyn_cast<ClassTemplateDecl>(D)) {
-        for (const ClassTemplateSpecializationDecl *Spec :
-             CTD->specializations())
-          if (Spec->isCompleteDefinition())
-            CheckClass(Spec);
-      }
+    bool VisitDeclaratorDecl(DeclaratorDecl *D) {
+      noteType(D->getType());
+      if (const auto *FD = dyn_cast<FunctionDecl>(D))
+        noteType(FD->getReturnType());
+      return true;
     }
-  };
-  for (const NamespaceDecl *N : Std->redecls())
-    Walk(N);
-  S.Diag(Std->getLocation(), DoneID) << Methods << Classes << Wrong;
+    bool VisitExpr(Expr *E) {
+      noteType(E->getType());
+      return true;
+    }
+    bool shouldVisitTemplateInstantiations() const { return true; }
+    bool shouldVisitImplicitCode() const { return true; }
+    bool TraverseDecl(Decl *D) {
+      // The library's own calls are its business: only what user code calls
+      // is checked against the notes.
+      if (D && !isa<TranslationUnitDecl>(D) &&
+          SM.isInSystemHeader(D->getLocation()))
+        return true;
+      return RecursiveASTVisitor::TraverseDecl(D);
+    }
+    bool VisitCallExpr(CallExpr *CE) {
+      const auto *MD = dyn_cast_or_null<CXXMethodDecl>(CE->getCalleeDecl());
+      // API notes cannot name an implicit member or a special member; Safe
+      // C++ rules on those without a note.
+      // Every member called by name needs a note: Safe C++ refuses one with
+      // none. API notes cannot name an operator or a special member; those
+      // keep their own rules.
+      if (MD && !MD->isImplicit() && MD->getIdentifier() &&
+          !isa<CXXConstructorDecl, CXXDestructorDecl, CXXConversionDecl>(
+              MD) &&
+          lifetimes::isInStlNamespace(MD->getParent()))
+        Called.insert(MD);
+      return true;
+    }
+  } Visit(SM);
+  Visit.TraverseDecl(S.Context.getTranslationUnitDecl());
+  llvm::StringSet<> Seen;
+  unsigned Missing = 0;
+  for (const CXXMethodDecl *MD : Visit.Called) {
+    if (MD->hasAttr<SafeCXXEffectAttr>() || MD->hasAttr<SafeCXXMemberAttr>())
+      continue;
+    std::string Name = MD->getDeclName().getAsString();
+    if (!Seen.insert(MD->getParent()->getName().str() + "::" + Name).second)
+      continue;
+    ++Missing;
+    S.Diag(MD->getLocation(), MissingID) << MD->getParent()->getName() << Name;
+  }
+  for (const CXXRecordDecl *RD : Visit.Undecided) {
+    if (!Seen.insert(RD->getName().str()).second)
+      continue;
+    ++Missing;
+    S.Diag(RD->getLocation(), NoOwnsID) << RD->getName();
+  }
+  S.Diag(SourceLocation(), DoneID) << Visit.Called.size() << Missing;
 }
 
 // Callers use whichever declaration they see, and the body is checked against
@@ -9471,9 +10019,19 @@ void clang::SafeCXXCheckErasedStores(Sema &S) {
 
 void clang::SafeCXXCheckStaticTable(Sema &S, const VarDecl *VD) {
   if (!VD->hasGlobalStorage() || isa<ParmVarDecl>(VD) || !VD->getInit() ||
-      isTrusted(S, VD->getLocation()) || isSuppressed(VD) ||
-      isStringConstantVar(VD) || !containsBorrow(VD->getType()))
+      isTrusted(S, VD->getLocation()) || isSuppressed(VD))
     return;
+  if (isStringConstantVar(VD) || !containsBorrow(VD->getType())) {
+    // Any other namespace-scope or static member initializer gets the checks
+    // a function body gets as well: without this walk, a kind the table
+    // refuses was accepted there (a static local's is part of its function
+    // body already).
+    if (!VD->isLocalVarDecl()) {
+      BanVisitor V(S);
+      V.TraverseStmt(const_cast<Expr *>(VD->getInit()));
+    }
+    return;
+  }
   // A mutable one is refused by SafeCXXCheckVar already.
   if (!VD->isConstexpr() && !isImmutableStatic(VD, true))
     return;

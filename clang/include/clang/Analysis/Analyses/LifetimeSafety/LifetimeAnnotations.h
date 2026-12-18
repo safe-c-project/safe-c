@@ -69,11 +69,32 @@ bool implicitObjectParamIsLifetimeBound(const FunctionDecl *FD);
 /// marked `lifetime_capture_by(this)`, which has the same meaning.
 bool paramIsLifetimeBound(const ParmVarDecl &PVD);
 
+/// Safe C++: a library function or constructor (system header, outside std)
+/// that states no lifetimes and returns a class that may hold borrows (any
+/// library class, or one holding a view): its result borrows every argument
+/// that may hold a borrow, and a method's result its object too.
+bool isSafeCXXLibraryDefaultTie(const FunctionDecl *FD);
+
+/// Safe C++: a library class one of whose constructors may keep a borrow of
+/// its arguments (isSafeCXXLibraryDefaultTie on a constructor).
+bool safeCXXLibraryCtorMayKeepBorrow(const CXXRecordDecl *RD);
+
 /// Check if a function has a lifetime_capture_by attribute on its declaration
 /// or its function type (which represents the implicit 'this' parameter for
 /// methods). Returns the attribute if found, nullptr otherwise.
 const LifetimeCaptureByAttr *
 getCaptureByAttrFromFunctionType(const FunctionDecl *FD);
+
+/// Safe C++: whether parameter \p Q of \p FD is written
+/// [[clang::lifetime_capture_by(target)]] for parameter \p Target.
+bool capturesInto(const FunctionDecl *FD, const ParmVarDecl *Q,
+                  const ParmVarDecl *Target);
+
+/// Safe C++: whether another parameter of \p FD names \p Target in a written
+/// [[clang::lifetime_capture_by]]. Such a target is the Rust `'s: 'out`
+/// pattern: it may hold borrows of the parameters that name it and nothing
+/// else, and the body is held to that.
+bool isCaptureByTarget(const FunctionDecl *FD, const ParmVarDecl *Target);
 
 using LifetimeBoundParamInfo =
     llvm::PointerUnion<const ParmVarDecl *, const CXXMethodDecl *>;
@@ -158,30 +179,24 @@ bool isUniquePtrRelease(const CXXMethodDecl &MD);
 // https://en.cppreference.com/w/cpp/container#Iterator_invalidation
 bool isInvalidationMethod(const CXXMethodDecl &MD);
 
-// Safe C++: returns true for a non-const method of a standard library type that
-// hands out an element or iterator without changing the container's structure
-// (operator[], at, front, begin, data, find, ...). Every other non-const call
-// invalidates borrows into the object.
+// Safe C++: returns true for a method that hands out an element or iterator
+// without changing the container's structure (operator[], at, front, begin,
+// data, find, ...). For a standard library member only its SafeCXXEffect API
+// note (reads) says so. Every other non-const call invalidates borrows into the
+// object.
 bool isSafeCXXElementAccessor(const CXXMethodDecl &MD);
 
-// Safe C++: the one table of non-const standard container members that the
-// standard says destroy, move and assign no element, so a reference, span or
-// string_view of an element stays valid (inserting into list, map,
-// unordered_*; at a deque end; unordered rehash). Iterators are not covered:
-// some of these calls invalidate them.
+// Safe C++: the non-const standard container members whose API note says
+// keeps-elements: the standard says they destroy, move and assign no element,
+// so a reference, span or string_view of an element stays valid (inserting
+// into list, map, unordered_*; at a deque end; unordered rehash). Iterators
+// are not covered: some of these calls invalidate them.
 bool keepsSafeCXXElementReferences(const CXXMethodDecl &MD);
 
 // Safe C++: whether a borrow of type \p T holds only addresses of elements
 // (a reference, a pointer, std::span, std::basic_string_view), never an
 // iterator, so it survives a call keepsSafeCXXElementReferences accepts.
 bool isSafeCXXElementAddressType(const Type *T);
-
-// API notes may state a method's effect (SafeCXXEffectAttr: reads,
-// keeps_elements, invalidates); isInvalidationMethod,
-// isSafeCXXElementAccessor and keepsSafeCXXElementReferences answer from the
-// note first and from their tables otherwise. Returns where \p MD's note and
-// the tables disagree, or an empty string (-fsafe-cxx-check-effect-notes).
-std::string checkSafeCXXEffectNote(const CXXMethodDecl &MD);
 
 // Safe C++: true if \p D, or a class or namespace around it, is __unsafe
 // ([[clang::suppress("safe-c")]] or ("safe-cxx")), looking through template
@@ -323,6 +338,48 @@ struct AssignmentOperands {
 };
 std::optional<AssignmentOperands> getAssignmentOperands(const Expr *E);
 
+// Safe C++: an overloaded operator call however it is spelled. a[i],
+// a.operator[](i), (a.operator[])(i) and operator==(a, b) all give the same
+// view, laid out as a CXXOperatorCallExpr: operand 0 is the object (or the
+// first operand of a free operator), the rest follow. Every rule that asks
+// "is this *p, p->m or s[i]" asks here, so a by-name spelling cannot slip past
+// one rule that only matched the operator syntax.
+// p->operator[](i) and a member's own operator[](i) name the object through
+// a pointer; they give no view (see isSafeCXXOperatorCallThroughPointer).
+struct SafeCXXCall {
+  const CallExpr *Call = nullptr;
+  const FunctionDecl *Callee = nullptr;
+  OverloadedOperatorKind Op = OO_None;
+  const Expr *Object = nullptr;
+  llvm::SmallVector<const Expr *, 2> Args;
+
+  OverloadedOperatorKind getOperator() const { return Op; }
+  unsigned getNumArgs() const { return Args.size() + 1; }
+  const Expr *getArg(unsigned I) const { return I ? Args[I - 1] : Object; }
+  const FunctionDecl *getDirectCallee() const { return Callee; }
+  SourceLocation getBeginLoc() const;
+  SourceLocation getExprLoc() const;
+};
+std::optional<SafeCXXCall> getSafeCXXCall(const Stmt *S);
+// Safe C++: the constructor a construction really runs. One inherited with
+// 'using Base::Base' is the base's constructor (through any chain of such
+// classes): struct D : std::map<K, V> { using map::map; } builds D(f, l)
+// with std::map's range constructor, and the rules keyed on that constructor
+// must see it.
+const CXXConstructorDecl *
+getSafeCXXTargetConstructor(const CXXConstructorDecl *C);
+
+// Safe C++: the object an assignment or call writes, however it is named.
+// Strips parentheses, implicit casts, std::move and std::forward, *&x and
+// *std::addressof(x), and explicit casts to a reference to the object's own
+// type (static_cast<T&>(x), const_cast, C-style and functional casts), which
+// all name x itself. Anything else is returned as is.
+const Expr *getSafeCXXWriteTarget(const Expr *E);
+
+// p->operator[](i), this->operator*() or, in a member, operator[](i): an
+// operator called by name on an object reached through a pointer.
+bool isSafeCXXOperatorCallThroughPointer(const Expr *E);
+
 // Safe C++: for an element of a std container of views named through the
 // container (o.value(), *o, v[i], v.front()), the container expression; else
 // null. std::move(o).value() and *std::move(o) name the element of o.
@@ -350,6 +407,17 @@ bool isSafeCXXOwnerClass(const CXXRecordDecl *RD);
 // like the standard library; checked code that uses it is not.
 bool isSafeCXXSystemOwnerClass(const CXXRecordDecl *RD);
 
+/// Safe C++: a plain library class in a system header, marked
+/// [[clang::trusted_interface]] (API notes TrustedInterface: true) or, for
+/// a lock outside std, Thread Safety Analysis capability: checked code may
+/// call its methods; it is neither an owner nor a view, and its fields hold
+/// no borrows.
+bool isSafeCXXLibraryClass(const CXXRecordDecl *RD);
+
+/// Safe C++: a library function vouched for by [[clang::trusted_interface]]
+/// (API notes TrustedInterface: true).
+bool isSafeCXXLibraryFunction(const FunctionDecl *FD);
+
 // Safe C++: a private base of a system [[gsl::Owner]] class, or a protected
 // one of a final one. Like the owner's own fields, it is the class's
 // representation, so it does not make the owner hold a borrow.
@@ -359,10 +427,25 @@ bool isSafeCXXOwnerPrivateBase(const CXXRecordDecl *RD,
 // Safe C++: whether a value of type T can hold a borrow: a reference,
 // pointer, view or iterator, or a class that contains one (tuple<int&>,
 // optional<string_view>, vector<string_view>, a proxy like
-// vector<bool>::reference). Standard library internals are trusted to own
-// what they point to, so a std type counts only through its template
-// arguments or by being a known borrower.
+// vector<bool>::reference). A std class holds a borrow unless its API note
+// says it owns its data (SafeCXXOwns: true); then it holds one only through
+// its template arguments.
 bool containsSafeCXXBorrow(QualType T);
+
+// Safe C++: whether T is a std view whose referent nobody changes once built
+// (SafeCXXKind: immutable_view), or a std container of one: a library
+// function may return it tied to no argument.
+bool isSafeCXXImmutableView(QualType T);
+
+// Safe C++: the SafeCXXOwns API note of a std class (or the template it was
+// made from), if it has one in a system header.
+std::optional<bool> getSafeCXXOwnsNote(const CXXRecordDecl *RD);
+
+// Safe C++: whether Safe C++ decides by a stated fact that this std class
+// owns its data or holds a borrow: an owns note, or a borrow rule (a view, an
+// iterator, a reference proxy). A std class with neither is taken to hold a
+// borrow by default, and the effects gate lists it.
+bool hasSafeCXXStdBorrowDecision(QualType T);
 
 // Safe C++: the shape of the borrows a value of type T carries, one answer
 // for every type. Each kind names where the borrows sit, so a caller can

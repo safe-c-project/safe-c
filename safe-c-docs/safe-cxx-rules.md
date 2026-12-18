@@ -17,13 +17,15 @@
 | `*p` or `p->` on a local `std::unique_ptr`, `std::shared_ptr` or `std::optional` that may be null, or a local `std::expected` or `safe::result` that may hold an error (one from a call, `std::unexpected` or `safe::fail`, or an unchecked copy). A local `std::optional` may be empty when it is default-constructed, built from `std::nullopt`, returned by a call other than `std::make_optional`, or copied from one that may be; the check applies wherever `*o` appears (`for (int i : *o)`, `(*o).size()`) | check it first (`if (e)`, `if (!e) return ...;`, `e.has_value()`), or `e.value()`, which throws on an error |
 | `std::move` of a `std::unique_ptr` or `std::shared_ptr` that stays reachable after the move: a member not declared `_Nullable` (outside a move constructor or `&&` method of its class), an element reached through a reference a call returns (`v[i]`, `v.at(i)`, `v.front()`, `v.back()`, `*it`, `std::get<0>(t)`, an accessor), or a member of a std class (`p.first`). A function whose return type is declared `_Nullable` may be moved from. Elements with no null state (`int`, `std::string`, a container) may be moved | `std::exchange(v[i], std::make_unique<T>(...))` to take it and put a new value in, or hold `std::optional` elements and check them before use |
 | Mutable globals and statics, except a `thread_local` number or enum defined in the file; C varargs, `std::exit` | a parameter, a variadic template, returning from `main` or `std::_Exit` |
-| A coroutine whose promise is not from a trusted header, `co_await`, `std::coroutine_handle`; a coroutine lambda with captures; a coroutine parameter it can write through (a non-const reference or writable view) or a non-const member coroutine; `co_yield` or `co_return` of a reference, view or iterator | `safe::generator<T>` from `<safe/generator.hpp>`, whose result borrows every reference, view or iterator parameter and `*this`; parameters instead of captures; const references, read-only views or values |
+| A coroutine whose promise is not from a trusted header, `std::coroutine_handle`; a coroutine lambda with captures; a coroutine parameter it can write through (a non-const reference or writable view, except a reference to a class API notes declare `shareable`) or a non-const member coroutine; `co_yield` or `co_return` of a reference, view or iterator | `safe::generator<T>` from `<safe/generator.hpp>`, whose result borrows every reference, view or iterator parameter and `*this`; parameters instead of captures; const references, read-only views or values; `T&` when `T` is `shareable` in API notes (its non-const members are claimed safe while others hold borrows of it, as Rust takes `&T` for a `Sync` `T`) |
+| `co_await` of anything but a task (a user-written awaiter, or one not from a trusted header); a `co_await` whose result is a reference, pointer or view, unless the awaiter is a view class and the result a reference or view (then it borrows what the awaiter borrows: `auto lk = co_await m->scoped_lock();` borrows the mutex); a lock guard (`std::lock_guard`, `unique_lock`, `scoped_lock`, `shared_lock`, a `safe::guarded` or `safe::synchronized` guard) alive across `co_await`; a value that is not safe to send to another thread alive across `co_await`: a variable in scope, a temporary or an operand of the same expression (a view or iterator, `std::shared_ptr<T>` of non-const `T`, a reference to an object several threads may not read at once, the iterators of a range-for whose body awaits); a task parameter, or `*this` of a member task, like that | `safe::task<T>` from `<safe/task.hpp>`, run with `safe::sync_wait`: its result borrows every reference parameter and `*this` like a generator, and a suspension ends no borrow; end the guard's scope before the `co_await`; owned values or const references; an index loop over a const container |
 | A constant library global that holds a raw pointer, reference, view, iterator or `std::function` anywhere in its type | take the object as a parameter |
 | Changing `argv`, `argc` or `argv[i]`, calling `main` | copy what you need into a `std::string` or a local variable |
 | A raw pointer and a length given to a library function (`read(fd, p, n)`), except `x.data(), x.size()` of one buffer given to a std stream method (below); any pointer given to POSIX I/O (`send`, `recv`, `bind`, `poll` ...) | the `safe::` wrappers in `<safe/fd.hpp>`: `safe::recv(fd, buf)`; a container's `data()` and `size()` in one stream call |
 | `std::getenv` outside an `if` condition variable; `setenv`, `putenv`, `unsetenv` | `if (const char *v = std::getenv("NAME")) { ... }` |
 | A `std::filesystem::directory_iterator` other than as a range-for range | `for (const auto &e : std::filesystem::directory_iterator(dir))` |
 | A `std::function` or `std::any` holding a borrow | capture or store by value |
+| A borrow taken inside a `try` block (nested blocks and inner `try` statements included) used in one of its handlers, or after the `try` on the handler path. Entering a handler ends every such borrow whatever it points to, because the unwind may have destroyed it; borrows of a reference parameter's target or of `*this` stay, since the caller owns them | take the borrow before the `try`, or again in the handler |
 | `iter_swap` or `iter_move` of our own; a `swap` whose parameters (and object, for a member) could name one object: two of one type, base and derived, a template, or any taken by value or const reference | the standard `std::swap`, or a swap of another type by non-const reference (`void Binary::swap(std::vector<char>& r)`) |
 | A parameter that is a non-const reference to a pointer, view or iterator. A forwarding reference (`OutputIt&& out`) deduced as one is allowed when the function only reads it: copies it, calls const methods, or passes it by value, by const reference or to another such parameter | return the new view or iterator |
 
@@ -281,10 +283,11 @@ Threads are `std::jthread`, which needs libc++ 20 or later (Xcode 16's libc++ ha
 
 Which library classes threads may share is not written into the compiler: it comes from `safecxx-std.apinotes`, an
 [API notes](https://clang.llvm.org/docs/APINotes.html) file installed next to the compiler's headers and loaded under
-`-fsafe-cxx`. Its `SafeCXXThread` key marks `std::function` and `std::any` as never moving between threads,
-`std::shared_ptr` and `std::weak_ptr` as Send only when what they share is Sync, and `std::atomic` as Sync. Each entry is
+`-fsafe-cxx`. Its `ThreadAccess` key marks `std::function` and `std::any` as `one_thread` (never moving between threads),
+`std::shared_ptr` and `std::weak_ptr` as `shared_owner` (movable only when what they share is shareable), and
+`std::atomic` as `shareable`. Each entry is
 trusted input, reviewed like an `__unsafe` member. Another library can state the same for its classes in its own API
-notes; writing `[[clang::safe_cxx_thread]]` in checked code is refused.
+notes; writing `[[clang::thread_access]]` in checked code is refused. A `shareable` entry claims that every non-const member is safe while other threads, or the caller, hold borrows of the object (no assignment or move that replaces or empties what a guard points into, no member that frees what another member handed out). That is what lets a coroutine take `T&` to such a class: the caller cannot see the writes the coroutine makes at a later resume, and the claim says none of them ends a borrow it holds. Only an API notes entry on the class itself counts, not one on a base, not an attribute in source, not a class inferred to be a monitor.
 
 The same file can say what a library class is, with the `SafeCXXKind` key: `owner` (it owns what it holds, like
 `std::vector`) or `view` (it borrows, like `std::string_view`), as if `[[gsl::Owner]]` or `[[gsl::Pointer]]` were
@@ -308,7 +311,8 @@ On an owner's methods, the `SafeCXXEffect` key says what a call does to the elem
 elements, like `at` or `begin`: a borrow of the object survives it), `keeps-elements` (it adds or relinks elements and
 moves none, like `std::list::push_back`: a reference to an element survives it, an iterator does not) or `invalidates`.
 A non-const method with no entry ends every borrow into the object. `safecxx-std.apinotes` states these for the std
-containers. Writing `[[clang::safe_cxx_effect]]` in checked code is refused.
+containers and iterators, and is the only place the compiler learns them: a std member with no entry gets the worst
+case. Writing `[[clang::safe_cxx_effect]]` in checked code is refused.
 
 ```yaml
       - Name: Vec
@@ -318,6 +322,57 @@ containers. Writing `[[clang::safe_cxx_effect]]` in checked code is refused.
             SafeCXXEffect: reads
           - Name: grow
             SafeCXXEffect: invalidates
+```
+
+Two more keys, read only from `safecxx-std.apinotes`, cover the rest of the standard library. `SafeCXXMember` on a
+std method with no `SafeCXXEffect` is `allowed` (checked code may call it; it changes the object unless it is const)
+or `banned`. Checked code that calls a std member by name with neither is refused. `SafeCXXOwns` on a std class is
+`true` when the class holds no reference into anything it was built from (its constructors copy or move in); it then
+holds a borrow only through its type arguments, so `std::vector<std::string_view>` does. `false` says the class holds
+one. A std class with neither note is taken to hold a borrow, unless it has no data at all (a comparator, a tag) or is
+a view or an iterator. `SafeCXXKind: immutable_view` is a view of an object nobody changes once it is built:
+`std::error_code` is one, of its category. It may not outlive a local category, but a function may return one tied to
+no argument (a code from `std::generic_category()`); one returned by a function with no visible body borrows every
+argument whose type may reach a category at any depth (`std::vector<Cat>`, `std::any`), but not a socket or a string;
+and `std::expected<T, std::error_code>` is tracked as a container
+of it, as `std::optional<std::string_view>` is.
+
+A class that is neither a container nor a view (an event, an executor) is `TrustedInterface: true`: checked code may
+call its methods, it promises nothing about elements, and its own fields count as holding no borrows. A lock class in a
+library that already carries Clang's Thread Safety Analysis `capability("...")` attribute counts as one without a
+note. On a free function, `TrustedInterface: true` vouches for it where its parameters do not (one taking a
+`std::vector` of the library's tasks). To keep a function or method from checked code while the library's own
+templates still call it, mark it with Clang's `UnsafeBufferUsage: true` (`[[clang::unsafe_buffer_usage]]`); checked
+code that calls it is refused. A library may write the same in its own header as
+`[[clang::trusted_interface]]` on the class or function, or `[[clang::unsafe_buffer_usage]]` on the function;
+`trusted_interface` in checked code is refused.
+
+| API notes | Attribute in the header | Meaning |
+|---|---|---|
+| `SafeCXXKind: owner` | `[[gsl::Owner]]` | a container |
+| `SafeCXXKind: view` | `[[gsl::Pointer]]` | a view |
+| `TrustedInterface: true` on a class | `[[clang::trusted_interface]]`, or `capability("...")` on a lock | a plain library class |
+| `TrustedInterface: true` on a function | `[[clang::trusted_interface]]` | vouched for checked code |
+| `UnsafeBufferUsage: true` | `[[clang::unsafe_buffer_usage]]` | refused in checked code |
+
+
+A library function or constructor whose declaration states no lifetimes, given an argument that may hold a borrow (a
+reference, a view, or a library class such as a task whose frame borrows), and returning a library class or one that
+holds a view, is taken to keep every such argument: its result borrows them, and a method's result borrows the object
+too; a std result that holds such a class (`std::unique_ptr<task>`, `std::optional<awaitable>`) counts as one. A temporary passed by rvalue reference is moved in, so the result takes only what it borrows; a named object passed by rvalue reference (`std::move(t)`) may be kept by reference, so the result borrows it too. `Lifetimebound` in
+the notes, `[[clang::lifetimebound]]` or `[[clang::lifetimes]]` say exactly what it keeps instead. Because the borrow
+checker cannot follow a construction inside `std::make_unique`, `std::make_shared` or `emplace`, a library class with
+such a constructor may be built there only from no arguments.
+
+```yaml
+      - Name: thread_pool
+        TrustedInterface: true
+        ThreadAccess: shareable
+      - Name: task
+        SafeCXXKind: owner
+        Methods:
+          - Name: resume
+            UnsafeBufferUsage: true
 ```
 
 ## Known over-strict refusals

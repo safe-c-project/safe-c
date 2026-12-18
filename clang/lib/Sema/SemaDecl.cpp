@@ -2785,6 +2785,29 @@ void Sema::MergeTypedefNameDecl(Scope *S, TypedefNameDecl *New,
 
       CleanupMergedEnum(S, NewTag);
     }
+    // Safe C: 'typedef struct { ... } name;' in a types file restates the
+    // library's anonymous struct of the same typedef name. Its struct has no
+    // tag to find, so the restatement is matched here, by the typedef, with
+    // the rules a tagged struct gets; the typedef then names the library's
+    // struct. A struct that differs in more than annotations is left to the
+    // error below.
+    auto *OldRD = dyn_cast_or_null<RecordDecl>(OldTag);
+    auto *NewRD = dyn_cast_or_null<RecordDecl>(NewTag);
+    if (getLangOpts().SafeC && OldRD && NewRD &&
+        OldRD->getCanonicalDecl() != NewRD->getCanonicalDecl() &&
+        OldRD->isCompleteDefinition() && NewRD->isCompleteDefinition() &&
+        mergeSafeCTypesRecord(*this, OldRD, NewRD)) {
+      if (OldTD->isModed())
+        New->setModedTypeSourceInfo(OldTD->getTypeSourceInfo(),
+                                    OldTD->getUnderlyingType());
+      else
+        New->setTypeSourceInfo(OldTD->getTypeSourceInfo());
+      // As a tagged restatement's skipped body does, the types file's struct
+      // leaves the program: nothing names it, and the ownership checker would
+      // otherwise judge its fields as a struct of the program's own.
+      if (NewRD->getDeclContext()->containsDecl(NewRD))
+        NewRD->getDeclContext()->removeDecl(NewRD);
+    }
   }
 
   // If the typedef types are not identical, reject them in all languages and
@@ -8074,10 +8097,29 @@ void Sema::deduceBoundsSafetyPointerTypes(ValueDecl *Decl) {
         ShouldAutoBound = false;
     }
   }
+  QualType OldTy = Decl->getType();
   Decl->setType(Context.getBoundsSafetyAutoPointerType(
-      Decl->getType(),
-      ShouldAutoBound ? CurPointerAbi : safeCSystemAbi(*this, Decl),
+      OldTy, ShouldAutoBound ? CurPointerAbi : safeCSystemAbi(*this, Decl),
       ShouldAutoBound));
+  if (getLangOpts().SafeC && !ShouldAutoBound && Decl->getType() != OldTy &&
+      SourceMgr.isInSystemHeader(Decl->getLocation()))
+    SafeCSystemDeclaredTypes[Decl] = OldTy;
+}
+
+QualType Sema::safeCTypeForUse(const ValueDecl *D, QualType Ty,
+                               SourceLocation UseLoc) {
+  // A parameter keeps the program's type: a call checks its arguments against
+  // the callee's parameter declarations, which keep it too, so the header's
+  // own parameters must match them when passed on (stdio's __sputc passes its
+  // FILE * to __swbuf).
+  if (SafeCSystemDeclaredTypes.empty() || Ty != D->getType() ||
+      isa<ParmVarDecl>(D))
+    return Ty;
+  auto It = SafeCSystemDeclaredTypes.find(D);
+  if (It == SafeCSystemDeclaredTypes.end() ||
+      !SourceMgr.isInSystemHeader(UseLoc))
+    return Ty;
+  return It->second;
 }
 
 static QualType deduceBoundsSafetyFuncType(Sema &S, const FunctionDecl *Decl,
@@ -8111,6 +8153,9 @@ static QualType deduceBoundsSafetyFuncType(Sema &S, const FunctionDecl *Decl,
 
 void Sema::deduceBoundsSafetyFunctionTypes(FunctionDecl *Decl) {
   QualType NewTy = deduceBoundsSafetyFuncType(*this, Decl, Decl->getType());
+  if (getLangOpts().SafeC && NewTy != Decl->getType() &&
+      SourceMgr.isInSystemHeader(Decl->getLocation()))
+    SafeCSystemDeclaredTypes[Decl] = Decl->getType();
   Decl->setType(NewTy);
 }
 /* TO_UPSTREAM(BoundsSafety) OFF*/

@@ -40,14 +40,20 @@ GATES=(
   # Safe C++: every bad/ program rejected, good/ compiles, trap/ builds and traps; then the member matrix (no hole,
   # no wrong lifetime error on a std member beyond known-wrong-errors.txt).
   "cxx|CXX=$B/bin/clang++ bash clang/utils/safe-cxx/spike/run.sh && SAFECXX=$B/bin/clang++ bun clang/utils/safe-cxx/matrix/matrix.ts --check"
+  # Safe C++ respellings: each bad/ program rewritten into equivalent spellings (s.operator[](i), a class
+  # derived from the std type, a same-type cast, ...) must stay refused; fails on any HOLE or compiler crash.
+  # The default sample (400 programs per transform, about 8,000 mutants) takes about 17 minutes on 10 cores.
+  "respell|bun clang/utils/safe-cxx/respell/respell.ts --check --cxx $B/bin/clang++"
   # Safe C++ across files: disagreeing declarations fail to link or stop at startup.
   "cxxlink|CXX=$B/bin/clang++ bash clang/utils/safe-cxx/link/check.sh"
   "cxxconform|CXX=$B/bin/clang++ bun clang/utils/safe-cxx/conformance/gen.ts --check"
   # The Safe C++ hole judges still call a known race and a known UBSan error a HOLE (plain clang++ as the checker).
   "cxxjudge|bash clang/utils/safe-cxx/holes/selftest.sh"
   # The SafeCXXEffect notes (reads, keeps-elements) against libc++ at run time: a reference taken before
-  # the call must name the same live element after it, under ASan (Homebrew clang++, the SDK's libc++).
-  "effects|bun clang/utils/safe-cxx/effect-check/check.ts"
+  # the call must name the same live element after it, under ASan (Homebrew clang++, the SDK's libc++); for reads an
+  # iterator must too, and libc++ must declare the member const. Then coverage: no std member the spike programs
+  # and ports call is missing a note it needs (Safe C++ takes such a member at its worst).
+  "effects|SAFECXX=$B/bin/clang++ bun clang/utils/safe-cxx/effect-check/check.ts"
 )
 
 want=" $* "

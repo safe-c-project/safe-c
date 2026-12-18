@@ -44,11 +44,15 @@
    @annotation `_Guarded_by(m)` | Safe C (Clang's `guarded_by`) | data read or written only while holding lock `m`; Clang's thread-safety analysis checks it | `Mutex<T>` | `struct _Capability("mutex") mtx { int state; }; struct mtx stats_lock; int hits _Guarded_by(stats_lock);`
    @annotation `_Requires(m)`, `_Acquires(m)`, `_Releases(m)` | Safe C (Clang's thread-safety attributes) | a function's callers must hold `m`; or it takes or releases `m` | a `MutexGuard` held across a call | `void bump(void) _Requires(&stats_lock);`
    @annotation `_Until_next_call` | Safe C | on a function: its result is valid until the next call into the library, as `getenv`'s is; copy what you keep | a borrow of the library's buffer | `const char *dl_last_error(void) _Until_next_call;`
+   @annotation `_In_pool`, `_Zeroed` | Safe C | on an allocator's result, with `__attribute__((malloc))`: a fresh block of the pool its first pointer parameter is the handle of; another allocation from the pool keeps it, destroying the pool ends it; `_Zeroed`: it starts as zero bytes. The allocator's body is `__unsafe`. On a pointer field: it points into the pool its struct is in, and a store into it is null or a block of that pool | a borrow of an arena, as `bumpalo`'s `alloc` returns | `struct pool; void *_Nullable _In_pool _Zeroed pool_calloc(struct pool *p, size_t n) __attribute__((malloc, alloc_size(2)));`
+   @annotation `_In_pool_of(p)`, `_Resets_pool` | Safe C | on a `_Nullable` pointer field: it points into the pool that the sibling `_Owned` field `p` owns; `_Take(s->p)` is followed by `s->f = NULL` before any call, branch or return. `_Resets_pool`, on a pool handle parameter: the call ends every block of the pool, and the caller passes the pool's owner | a struct that owns an arena and borrows from it, which Rust writes with `ouroboros` | `struct pool; struct sess; struct conn { struct pool *_Owned _Nullable pool; struct sess *_Nullable _In_pool_of(pool) data; };`
    @annotation `_Send` | Safe C | on an `_Owned` parameter: what it points to owns everything it reaches, so it can move to another thread (safe-c-std/thread.h) | `Send` | `struct job { int *_Owned _Nullable data; }; void spawn(struct job *_Owned _Send j);`
    @annotation `__unsafe` | Safe C | a block or function where Safe C's rules are lifted; a block's ownership is still checked, a function's is not (its callers are held to its signature, and a function whose body would pass is rejected) | `unsafe { }` | `int first(va_list ap) { int v; __unsafe { v = va_arg(ap, int); } return v; }`
    @annotation `#pragma clang safe_c legacy` | Safe C | in a header not yet ported: its declarations are trusted, its code unchecked | an `extern "C"` block over unaudited C | first line of a header not yet ported
    @annotation `_Slice(T, name, base, start, n)` | Safe C | declares `name`, `n` elements of `base` from index `start`, and its count `name_n`; checked once where it is made, so a loop over it has no check per element (a slice that does not fit stops the program there) | `&buf[start..start + n]` | `void tail(const unsigned char *__counted_by(n) out, size_t n, size_t at) { _Slice(const unsigned char, from, out, at, 4); (void)from; }`
    @annotation `__unsafe _No_bounds_checks` | Safe C | on a function: compiled without run-time bounds, null and integer checks, for an audited hot loop; say in a comment why every access is in bounds | `get_unchecked` | `__unsafe _No_bounds_checks static void zero(int *__counted_by(n) p, size_t n) { for (size_t i = 0; i < n; i++) p[i] = 0; }`
+   @annotation `__bounds_proven` | Safe C | on a function: no run-time bounds checks in its body; each access must be proven in bounds when it is compiled, and one that is not is an error that shows the check to write | indexing the optimizer has proven in bounds, as a requirement | `__bounds_proven static int total(const int *__counted_by(n) a, size_t n) { int s = 0; for (size_t i = 0; i < n; i++) s += a[i]; return s; }`
+   @annotation `__bounds_unproven` | Safe C | on a function: run-time bounds checks in its body even under `-fsafe-c-bounds=proven` (which makes every other function `__bounds_proven`), for code not yet worth proving | the default: indexing checked at run time | `__bounds_unproven static int at(const int *__counted_by(n) a, size_t n, size_t i) { return a[i]; }`
    Everything else needs nothing: an unannotated pointer is non-null and points to
    exactly one element, like Rust's `&T`. */
 
@@ -253,6 +257,23 @@ __safec_size_t wcstombs(char *__sized_by_or_null(__n) __dst,
 #define _No_bounds_checks
 #endif
 
+/* __bounds_proven on a function: no run-time bounds checks in its body,
+   because every access in it must be proven in bounds when it is compiled.
+   An access Safe C cannot prove is an error that shows the check to write
+   ('if (i >= n) return -1;'); once written, the access compiles to a plain
+   load. Other functions are not affected. The compiler reads the annotation,
+   not this name. */
+/* __bounds_unproven on a function: run-time bounds checks in its body even
+   under -fsafe-c-bounds=proven, for code not yet worth proving. */
+#if (defined(__SAFE_C__) && !defined(__SAFEC_EDITOR))
+#define __bounds_proven __attribute__((annotate("safec_bounds_proven")))
+#define __bounds_unproven __attribute__((annotate("safec_bounds_unproven")))
+#else
+#define __bounds_unproven
+#define __bounds_proven
+#endif
+
+
 #define __safec_take_fallback(lv) ({ __typeof__(lv) *__safec_p = &(lv); \
     __typeof__(lv) __safec_t = *__safec_p; *__safec_p = 0; __safec_t; })
 
@@ -288,6 +309,35 @@ __safec_size_t wcstombs(char *__sized_by_or_null(__n) __dst,
 /* On a function: its result points into storage the library may change at its
    next call, as getenv's does; the caller copies what it keeps. */
 #define _Until_next_call __attribute__((annotate("safec_until_next_call")))
+/* On a pool allocator, with __attribute__((malloc)): the result is a fresh
+   block of the pool its first pointer parameter is the handle of. Another
+   allocation from that pool keeps it; destroying the pool ends it:
+   void *_Nullable _In_pool ngx_palloc(ngx_pool_t *pool, size_t size)
+       __attribute__((malloc, alloc_size(2)));
+   _Zeroed: the block starts as zero bytes.
+   On a pointer field: it points into the pool its struct is in, so a store
+   into it is null or a block of that pool:
+   struct link { struct link *_Nullable _In_pool next; }; */
+#if (defined(__SAFE_C__) && !defined(__SAFEC_EDITOR))
+#define _In_pool [[clang::annotate_type("safec_in_pool")]]
+#else /* plain clang: [[]] after _Nullable would not parse */
+#define _In_pool
+#endif
+/* On a '_Nullable' pointer field: it points into the pool that the sibling
+   field p owns (an '_Owned' pool handle). '_Take(s->p)' is followed by
+   's->f = NULL' before any call, branch or return:
+   struct conn { pool_t *_Owned _Nullable pool; h2c_t *_Nullable _In_pool_of(pool) data; };
+   _Resets_pool, on a pool handle parameter: the call ends every block of the
+   pool and keeps the pool; the caller passes the pool's owner:
+   void ngx_reset_pool(ngx_pool_t *_Resets_pool pool); */
+#if (defined(__SAFE_C__) && !defined(__SAFEC_EDITOR))
+#define _In_pool_of(p) [[clang::annotate_type("safec_in_pool_of", #p)]]
+#define _Resets_pool [[clang::annotate_type("safec_resets_pool")]]
+#else
+#define _In_pool_of(p)
+#define _Resets_pool
+#endif
+#define _Zeroed __attribute__((annotate("safec_zeroed")))
 /* On an '_Owned' parameter: what it points to owns everything it reaches
    (every pointer in it is '_Owned' or '_Static'), so it can move to another
    thread, which then holds no borrow of this one's memory. Like Rust's Send. */
@@ -331,6 +381,8 @@ __safec_size_t wcstombs(char *__sized_by_or_null(__n) __dst,
 #define _View
 #define _Private
 #define _Until_next_call
+#define _In_pool
+#define _Zeroed
 #define _Send
 #define _Take(lv) __safec_take_fallback(lv)
 #endif

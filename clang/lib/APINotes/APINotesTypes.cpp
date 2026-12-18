@@ -120,6 +120,8 @@ LLVM_DUMP_METHOD void FunctionInfo::dump(llvm::raw_ostream &OS) const {
   OS << (NullabilityAudited ? "[NullabilityAudited] " : "")
      << (UnsafeBufferUsage ? "[UnsafeBufferUsage] " : "")
      << "RawRetainCountConvention: " << RawRetainCountConvention << ' ';
+  if (TrustedInterface)
+    OS << "[TrustedInterface] ";
   if (!ResultType.empty())
     OS << "Result Type: " << ResultType << ' ';
   if (!SwiftReturnOwnership.empty())
@@ -150,6 +152,8 @@ LLVM_DUMP_METHOD void CXXMethodInfo::dump(llvm::raw_ostream &OS) {
     This->dump(OS);
   if (SafeCXXEffect)
     OS << "SafeCXXEffect: " << static_cast<unsigned>(*SafeCXXEffect) << ' ';
+  if (SafeCXXMember)
+    OS << "SafeCXXMember: " << static_cast<unsigned>(*SafeCXXMember) << ' ';
 }
 
 LLVM_DUMP_METHOD void TagInfo::dump(llvm::raw_ostream &OS) {

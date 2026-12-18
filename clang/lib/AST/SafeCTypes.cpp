@@ -29,7 +29,29 @@ const Expr *peel(const Expr *E) {
   }
 }
 
+bool boundsProven(const Decl *D) {
+  const auto *FD = dyn_cast_or_null<FunctionDecl>(D);
+  if (!FD)
+    return false;
+  auto Marked = [&](StringRef Name) {
+    return llvm::any_of(
+        FD->specific_attrs<AnnotateAttr>(),
+        [&](const AnnotateAttr *A) { return A->getAnnotation() == Name; });
+  };
+  if (Marked("safec_bounds_unproven"))
+    return false;
+  if (Marked("safec_bounds_proven"))
+    return true;
+  // -fsafe-c-bounds=proven covers every function the program defines, not
+  // inline functions from system headers, which are not the program's to fix.
+  const ASTContext &Ctx = FD->getASTContext();
+  return Ctx.getLangOpts().SafeC &&
+         Ctx.getLangOpts().getSafeCBounds() == LangOptions::SafeCBoundsMode::Proven &&
+         !Ctx.getSourceManager().isInSystemHeader(FD->getLocation());
+}
+
 const Expr *peelBounds(const Expr *E) {
+
   for (unsigned I = 0; E && I < 16; ++I) {
     E = E->IgnoreParenCasts();
     if (const auto *O = dyn_cast<OpaqueValueExpr>(E); O && O->getSourceExpr())
@@ -288,6 +310,15 @@ std::string signature(const ValueDecl *VD) {
       A->printPretty(OS, VD->getASTContext().getPrintingPolicy());
       break;
     }
+    // A caller relies on it, and only the definition's file checks it
+    // (SemaSafeCCallback.cpp); so does '_Noescape' on 'cb'.
+    case attr::Callback: {
+      llvm::raw_string_ostream OS(Out);
+      A->printPretty(OS, VD->getASTContext().getPrintingPolicy());
+      if (std::optional<CallbackPair> P = callbackPair(FD); P && !P->Later)
+        Out += " noescape";
+      break;
+    }
     default:
       break;
     }
@@ -528,6 +559,54 @@ bool returnsOwner(const FunctionDecl *F) {
     return false;
   Lib K = libraryContract(F->getName());
   return K == Lib::Owner || K == Lib::ZeroedOwner || K == Lib::Reallocs;
+}
+
+std::optional<CallbackPair> callbackPair(const FunctionDecl *F) {
+  if (F)
+    F = F->getMostRecentDecl();
+  const CallbackAttr *A = F ? F->getAttr<CallbackAttr>() : nullptr;
+  if (!A || A->encoding_size() < 2)
+    return std::nullopt;
+  int Cb = *A->encoding_begin();
+  std::optional<CallbackPair> P;
+  unsigned Pos = 0;
+  for (const int *I = A->encoding_begin() + 1; I != A->encoding_end(); ++I, ++Pos) {
+    if (*I < 0)
+      continue;
+    if (P || unsigned(*I) >= F->getNumParams())
+      return std::nullopt;
+    P = CallbackPair{unsigned(Cb), unsigned(*I), Pos, true};
+  }
+  if (!P || P->Callback >= F->getNumParams() ||
+      !F->getParamDecl(P->User)->getType()->isVoidPointerType())
+    return std::nullopt;
+  const auto *Proto =
+      F->getParamDecl(P->Callback)->getType()->getPointeeType()->getAs<FunctionProtoType>();
+  if (!Proto || P->Position >= Proto->getNumParams() ||
+      !Proto->getParamType(P->Position)->isVoidPointerType())
+    return std::nullopt;
+  // A null 'user' would reach a callback that takes it as non-null.
+  auto Nullable = [](QualType T) {
+    auto K = T->getNullability();
+    return K && *K != NullabilityKind::NonNull;
+  };
+  if (Nullable(F->getParamDecl(P->User)->getType()) &&
+      !Nullable(Proto->getParamType(P->Position)))
+    return std::nullopt;
+  for (const FunctionDecl *D : F->redecls())
+    if (D->getNumParams() == F->getNumParams() &&
+        D->getParamDecl(P->Callback)->hasAttr<NoEscapeAttr>())
+      P->Later = false;
+  return P;
+}
+
+bool checkedCallbackUser(const ParmVarDecl *P) {
+  if (!P)
+    return false;
+  for (const auto *A : P->specific_attrs<AnnotateAttr>())
+    if (A->getAnnotation() == CheckedCallbackUser)
+      return true;
+  return false;
 }
 
 } // namespace clang::safec

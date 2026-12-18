@@ -485,6 +485,29 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "give the parameter its real type, or convert in a small function marked "
      "'__unsafe' that does only the cast (see 'void * callbacks' in "
      "adoption.md)"},
+    {"callback-attr", false,
+     "Safe C reads 'callback' as 'callback(cb, user)': the function pointer "
+     "parameter 'cb' is called with the 'void *' parameter 'user' as one of "
+     "its arguments, where it takes a 'void *', and '__' for each of the "
+     "others; name exactly one 'void *' parameter, '_Nullable' only if the "
+     "callback's is"},
+    {"callback-promise", false,
+     "%0 is declared to call %1 with %2, so %2 is only passed to %1, and %1 "
+     "is only called with %2 or passed on with it to another function "
+     "declared 'callback(...)'; or mark %0 '__unsafe'"},
+    {"callback-not-static", true,
+     "a 'void *' parameter is turned back into its type only in a 'static' "
+     "callback, whose every use this file shows; make %0 'static'"},
+    {"callback-two-types", true, "%0 also turns it into %1 here"},
+    {"callback-other-use", true,
+     "%0 uses its 'void *' parameter here for something other than turning "
+     "it into %1"},
+    {"callback-escapes", true,
+     "the address of %0 is used here other than as the callback of a call "
+     "declared 'callback(...)', so it could be called with any pointer"},
+    {"callback-wrong-user", true, "here %0 is handed %1, not %2"},
+    {"callback-wrong-position", true,
+     "here %0 is handed the 'void *' as another parameter than this one"},
     {"partial-pointer", false,
      "%0 holds pointers, so it is copied or cleared only whole: the size must "
      "be 'n * sizeof' of it"},
@@ -545,6 +568,64 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "and the pointer assigned here may outlive it; declare it as a named "
      "variable in the block where the pointer is used (as in "
      "'int vals[] = {1, 2};'), or initialize a new pointer with it"},
+    // Static bounds (SemaSafeCBounds.cpp), in a function whose bounds are
+    // proven: an access the compiler cannot prove in bounds. No run-time check
+    // is inserted there, so each is an error.
+    {"bounds-subscript", false, "Safe C cannot prove '%0' for '%1'%2"},
+    {"bounds-subscript-unknown", false,
+     "Safe C cannot prove '%0' is in bounds: %select{it does not know the "
+     "bounds of '%1' here|it does not know where '%1' points in its bounds "
+     "here}2"},
+    {"bounds-deref", false,
+     "Safe C cannot prove '%0' is in bounds: %select{it does not know the "
+     "bounds of '%1' here|'%1' may point outside its bounds here}2"},
+    {"bounds-member", false,
+     "Safe C cannot prove '%0' is in bounds: %select{it does not know the "
+     "bounds of '%1' here|'%1' may point outside its bounds here}2"},
+    {"bounds-single", false,
+     "Safe C cannot prove '%0' points to a whole element, as a pointer "
+     "without bounds must: %select{it does not know the bounds of '%1' "
+     "here|'%1' may point outside its bounds here}2"},
+    {"bounds-indexable", false,
+     "Safe C cannot prove '%0' does not move an '__indexable' pointer below "
+     "its start"},
+    {"bounds-call", false,
+     "Safe C cannot prove the buffer passed to %select{|the C library "
+     "function }0'%1' holds as much as the size or count passed with it"},
+    {"bounds-count-assign", false,
+     "Safe C cannot prove the pointer assigned here holds as many elements as "
+     "its count says"},
+    {"bounds-ctype", false,
+     "Safe C cannot prove the argument of '%0' is EOF or an unsigned char's "
+     "value (-1 to 255)"},
+    {"bounds-flex", false,
+     "Safe C cannot prove the count of the flexible array member fits the "
+     "memory the pointer has"},
+    {"bounds-term-step", false,
+     "Safe C cannot prove '%0' does not step past the terminator"},
+    {"bounds-term-assign", false,
+     "Safe C cannot prove '%0' does not overwrite the terminator"},
+    {"bounds-term-from", false,
+     "Safe C cannot prove a terminator lies within the pointer's bounds; "
+     "finding one would be a search at run time"},
+    {"bounds-note-check", true, "check it first, for example: %0"},
+    {"bounds-note-param", true,
+     "'%0' is a parameter: check it first, for example: %1 or have the "
+     "caller pass '&%2[%0]' instead of '%2' and '%0'"},
+    {"bounds-note-unknown", true,
+     "Safe C knows the bounds of arrays, of '__counted_by' and '__sized_by' "
+     "pointers, and of local pointers set from them at a known offset"},
+    {"bounds-note-offset", true,
+     "index the object from its start ('v[i]') and check the index, as in "
+     "'if (i >= n) return -1;'"},
+    {"bounds-note-call", true,
+     "compare the size or count with the buffer's before the call (for an "
+     "array, 'sizeof' gives it)"},
+    {"bounds-note-count-assign", true,
+     "assign a count the pointer is known to hold, such as the count it came "
+     "with"},
+    {"bounds-note-ctype", true,
+     "pass '(unsigned char)%0', or check that it is between -1 and 255 first"},
 };
 } // namespace
 
@@ -715,6 +796,13 @@ struct FieldRebinder : TreeTransform<FieldRebinder> {
   llvm::DenseMap<Decl *, Decl *> Map;
   FieldRebinder(Sema &S) : TreeTransform(S) {}
   bool AlwaysRebuild() { return true; }
+  // A TypeSourceInfo made from a type has no attribute in its locations, so
+  // the rebuilt type would drop a pointer's mark ('_In_pool'); the type has it.
+  QualType TransformAttributedType(TypeLocBuilder &TLB, AttributedTypeLoc TL) {
+    if (!TL.getAttr())
+      TL.setAttr(TL.getTypePtr()->getAttr());
+    return TreeTransform::TransformAttributedType(TLB, TL);
+  }
   Decl *TransformDecl(SourceLocation, Decl *D) {
     auto It = Map.find(D);
     return It != Map.end() ? It->second : D;
@@ -745,8 +833,13 @@ bool clang::mergeSafeCTypesRecord(Sema &S, RecordDecl *Prev, RecordDecl *New) {
   // round 5: 'char *_Owned tm_zone', then free what gmtime_r set). Taken as
   // the library's own definition, so no second error follows.
   if (!S.getPreprocessor().isSafeCTypesFile(New->getLocation())) {
+    // An anonymous struct goes by its typedef's name.
+    StringRef Name = New->getName();
+    if (Name.empty())
+      if (const auto *TD = New->getTypedefNameForAnonDecl())
+        Name = TD->getName();
     S.SafeCDiag(New->getLocation(), "types-file")
-        << ("this restatement of '" + New->getName() + "'").str();
+        << ("this restatement of '" + Name + "'").str();
     return true;
   }
   ASTContext &Ctx = S.Context;

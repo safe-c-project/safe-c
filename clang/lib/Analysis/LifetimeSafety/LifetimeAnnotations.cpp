@@ -217,9 +217,105 @@ static bool elidedFromThisOnly(const FunctionDecl *FD) {
   return MD && MD->isImplicitObjectMemberFunction() &&
          !MD->getParent()->isLambda() && MD->getOverloadedOperator() != OO_Call;
 }
+// An immutable view (error_code) points at an object of a class one of its
+// constructors takes by reference (error_category). Under elision its result
+// borrows every parameter except one whose type provably cannot reach such an
+// object at any depth: the walk covers fields, bases, every template argument
+// (a container's element, a map's key and value, a function signature),
+// pointee and element types. Anything it cannot see through (dependent,
+// incomplete, void *, a class others may derive from with virtual
+// functions) may reach one.
+static bool mayReachReferent(QualType T, ArrayRef<const CXXRecordDecl *> Refs,
+                             unsigned Depth,
+                             llvm::SmallPtrSetImpl<const Type *> &Seen) {
+  if (Depth > 16 || T.isNull())
+    return true;
+  T = T.getCanonicalType().getUnqualifiedType();
+  if (T->isDependentType() || T->isIncompleteType() || T->isVoidType())
+    return !T->isVoidType() || Depth > 0;
+  if (!Seen.insert(T.getTypePtr()).second)
+    return false;
+  if (const auto *AT = T->getAs<AtomicType>())
+    return mayReachReferent(AT->getValueType(), Refs, Depth + 1, Seen);
+  if (T->isReferenceType() || T->isPointerType() || T->isMemberPointerType())
+    return mayReachReferent(T->getPointeeType(), Refs, Depth + 1, Seen);
+  if (T->isArrayType())
+    return mayReachReferent(QualType(T->getPointeeOrArrayElementType(), 0),
+                            Refs, Depth + 1, Seen);
+  if (const auto *FT = T->getAs<FunctionProtoType>()) {
+    if (mayReachReferent(FT->getReturnType(), Refs, Depth + 1, Seen))
+      return true;
+    for (QualType P : FT->getParamTypes())
+      if (mayReachReferent(P, Refs, Depth + 1, Seen))
+        return true;
+    return false;
+  }
+  if (T->isBuiltinType() || T->isEnumeralType())
+    return false;
+  const auto *RD = T->getAsCXXRecordDecl();
+  if (!RD)
+    return true;
+  if (isSafeCXXImmutableView(T))
+    return true;
+  const CXXRecordDecl *Def = RD->getDefinition();
+  if (!Def)
+    return true;
+  for (const CXXRecordDecl *Ref : Refs)
+    if (Def->getCanonicalDecl() == Ref->getCanonicalDecl() ||
+        Def->isDerivedFrom(Ref))
+      return true;
+  // A reference to it may name a derived object holding anything.
+  if (Def->isPolymorphic() && !Def->hasAttr<FinalAttr>())
+    return true;
+  if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(Def))
+    for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray()) {
+      if (A.getKind() == TemplateArgument::Type &&
+          mayReachReferent(A.getAsType(), Refs, Depth + 1, Seen))
+        return true;
+      if (A.getKind() == TemplateArgument::Pack)
+        for (const TemplateArgument &P : A.pack_elements())
+          if (P.getKind() != TemplateArgument::Type ||
+              mayReachReferent(P.getAsType(), Refs, Depth + 1, Seen))
+            return true;
+      if (A.getKind() == TemplateArgument::Template ||
+          A.getKind() == TemplateArgument::TemplateExpansion)
+        return true;
+    }
+  for (const CXXBaseSpecifier &B : Def->bases())
+    if (mayReachReferent(B.getType(), Refs, Depth + 1, Seen))
+      return true;
+  for (const FieldDecl *F : Def->fields())
+    if (mayReachReferent(F->getType(), Refs, Depth + 1, Seen))
+      return true;
+  return false;
+}
+
+static bool canSupplyImmutableReferent(QualType View, QualType Source) {
+  const auto *VRD = View->getAsCXXRecordDecl();
+  if (!VRD || !VRD->hasDefinition())
+    return true;
+  llvm::SmallVector<const CXXRecordDecl *, 2> Refs;
+  for (const CXXConstructorDecl *C : VRD->getDefinition()->ctors())
+    for (const ParmVarDecl *P : C->parameters()) {
+      QualType PT = P->getType();
+      if (!PT->isReferenceType() && !PT->isPointerType())
+        continue;
+      const auto *Ref = PT->getPointeeType()->getAsCXXRecordDecl();
+      if (Ref && Ref->getCanonicalDecl() != VRD->getCanonicalDecl())
+        Refs.push_back(Ref);
+    }
+  llvm::SmallPtrSet<const Type *, 16> Seen;
+  // The parameter itself is walked through its reference or pointer.
+  return mayReachReferent(Source.getNonReferenceType(), Refs, 0, Seen);
+}
+
 static bool elidedSourceMatches(const FunctionDecl *FD, QualType Source) {
   QualType R = borrowedType(FD->getReturnType());
   auto Matches = [&](QualType T) { return borrowedType(T) == R; };
+  if (isSafeCXXImmutableView(R)) {
+    QualType V = getSafeCXXContainedView(R);
+    return canSupplyImmutableReferent(V.isNull() ? R : V, Source);
+  }
   // A container of views may be filled from anything (lex(v, s) adds tokens
   // of s to v), so it borrows from every parameter that can carry a borrow.
   if (isSafeCXXViewContainer(R))
@@ -244,19 +340,31 @@ bool implicitObjectParamIsLifetimeBound(const FunctionDecl *FD) {
     return true;
   if (getImplicitObjectParamLifetimeBoundAttr(FD))
     return true;
+  // A library method returning a class that may hold borrows, with no stated
+  // lifetimes: its result borrows the object too (fail closed).
+  if (const auto *MD = dyn_cast_or_null<CXXMethodDecl>(FD);
+      MD && MD->isImplicitObjectMemberFunction() &&
+      !isa<CXXConstructorDecl>(MD) && isSafeCXXLibraryDefaultTie(MD))
+    return true;
   // A [[clang::lifetimes]] contract names the object as `this`.
   if (auto Contract = getLifetimeContract(FD))
     return llvm::any_of(*Contract, [](const LifetimeBinding &B) {
       return B.Kind == LifetimeBinding::This;
     });
-  // A library function object (std::ranges::next, std::ranges::find) holds
-  // nothing: its result comes from the arguments, not from the object.
+  // A library class's operator() borrows the object too, as any member's
+  // result does: std::function, a std::bind result and the like own what they
+  // hold (captures, bound arguments), so the result may point into them.
+  // Only a library class with no state at all (an algorithm object such as
+  // std::ranges::next, std::identity) has nothing for its result to point
+  // into; a container rule that asks where an iterator came from would
+  // otherwise see the algorithm object too.
   // Nor does a lambda with no captures, so neither its call operator's
   // result nor its conversion to a function pointer can point into it.
   if (const auto *MD = dyn_cast_or_null<CXXMethodDecl>(FD);
       MD && MD->isInstance() && safeCXXElidedLifetimeBound(FD) &&
       !(MD->getOverloadedOperator() == OO_Call &&
-        isInStlNamespace(MD->getParent())) &&
+        isInStlNamespace(MD->getParent()) &&
+        MD->getParent()->hasDefinition() && MD->getParent()->isEmpty()) &&
       !(MD->getParent()->isLambda() && MD->getParent()->capture_size() == 0))
     return true;
   return isNormalAssignmentOperator(FD);
@@ -306,9 +414,11 @@ const CXXRecordDecl *getSafeCXXTrustedClassOf(const FunctionDecl *FD) {
 // The std containers that may hold views, and std::span, which views them.
 // A map or set is not one: its lookups hash or compare elements through user
 // code the checker does not follow. A list is not one either: nothing needs
-// it, and its iterators outlive insertion.
+// it, and its iterators outlive insertion. An unexpected holds one error, as
+// an optional holds one value (expected, two arguments, is handled apart).
 static bool isSafeCXXViewContainerName(StringRef N) {
-  return N == "optional" || N == "vector" || N == "array" || N == "deque" ||
+  return N == "optional" || N == "unexpected" || N == "vector" ||
+         N == "array" || N == "deque" ||
          N == "span";
 }
 
@@ -330,6 +440,26 @@ QualType getSafeCXXContainedView(QualType T) {
       CTSD->getTemplateArgs()[0].getKind() != TemplateArgument::Type)
     return {};
   QualType E = CTSD->getTemplateArgs()[0].getAsType();
+  // An expected holds one value or one error: it is a container of a view
+  // when exactly one of the two is a view and the other holds no borrow
+  // (std::expected<T, std::error_code> borrows the error's category).
+  if (CTSD->getName() == "expected") {
+    const TemplateArgumentList &Args = CTSD->getTemplateArgs();
+    if (Args.size() != 2 || Args[1].getKind() != TemplateArgument::Type)
+      return {};
+    QualType Err = Args[1].getAsType();
+    bool ValView = !E->isVoidType() && isSafeCXXElementView(E);
+    bool ErrView = isSafeCXXElementView(Err);
+    if (ValView == ErrView)
+      return {};
+    QualType Other = ValView ? Err : E;
+    if (ErrView)
+      E = Err;
+    if (E->isReferenceType() ||
+        (!Other->isVoidType() && containsSafeCXXBorrow(Other)))
+      return {};
+    return E.getCanonicalType().getUnqualifiedType();
+  }
   // A smart pointer to an __unsafe class object holds what the object
   // borrows, like an optional of it.
   bool TrustedOwner =
@@ -503,6 +633,107 @@ std::optional<AssignmentOperands> getAssignmentOperands(const Expr *E) {
                             ME->isArrow()};
 }
 
+SourceLocation SafeCXXCall::getBeginLoc() const { return Call->getBeginLoc(); }
+SourceLocation SafeCXXCall::getExprLoc() const { return Call->getExprLoc(); }
+
+std::optional<SafeCXXCall> getSafeCXXCall(const Stmt *E) {
+  if (!E)
+    return std::nullopt;
+  SafeCXXCall C;
+  if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(E)) {
+    if (OC->getNumArgs() == 0)
+      return std::nullopt;
+    C.Call = OC;
+    C.Callee = OC->getDirectCallee();
+    C.Op = OC->getOperator();
+    C.Object = OC->getArg(0);
+    for (unsigned I = 1; I < OC->getNumArgs(); ++I)
+      C.Args.push_back(OC->getArg(I));
+    return C;
+  }
+  const auto *CE = dyn_cast<CallExpr>(E);
+  const FunctionDecl *FD = CE ? CE->getDirectCallee() : nullptr;
+  if (!FD || FD->getOverloadedOperator() == OO_None)
+    return std::nullopt;
+  C.Call = CE;
+  C.Callee = FD;
+  C.Op = FD->getOverloadedOperator();
+  if (const auto *MC = dyn_cast<CXXMemberCallExpr>(CE)) {
+    const auto *ME = dyn_cast<MemberExpr>(MC->getCallee()->IgnoreParens());
+    if (!ME || ME->isArrow() || !MC->getImplicitObjectArgument())
+      return std::nullopt;
+    C.Object = MC->getImplicitObjectArgument();
+    C.Args.append(MC->arg_begin(), MC->arg_end());
+    return C;
+  }
+  // operator==(a, b) called by name: a free operator, operands in order.
+  if (isa<CXXMethodDecl>(FD) || CE->getNumArgs() == 0)
+    return std::nullopt;
+  C.Object = CE->getArg(0);
+  for (unsigned I = 1; I < CE->getNumArgs(); ++I)
+    C.Args.push_back(CE->getArg(I));
+  return C;
+}
+
+const CXXConstructorDecl *
+getSafeCXXTargetConstructor(const CXXConstructorDecl *C) {
+  while (C && C->isInheritingConstructor())
+    C = C->getInheritedConstructor().getConstructor();
+  return C;
+}
+
+const Expr *getSafeCXXWriteTarget(const Expr *E) {
+  while (true) {
+    E = ignoreStdReferenceCasts(E);
+    if (const auto *CE = dyn_cast<ExplicitCastExpr>(E)) {
+      const Expr *Sub = CE->getSubExpr();
+      QualType To = CE->getTypeAsWritten();
+      // Only a reference cast to the same type names the same object; a
+      // value cast makes a temporary.
+      if (To->isReferenceType() && Sub->isGLValue() &&
+          To.getNonReferenceType().getCanonicalType().getUnqualifiedType() ==
+              Sub->getType().getCanonicalType().getUnqualifiedType()) {
+        E = Sub;
+        continue;
+      }
+      return E;
+    }
+    // (a, x) is x.
+    if (const auto *BO = dyn_cast<BinaryOperator>(E);
+        BO && BO->getOpcode() == BO_Comma) {
+      E = BO->getRHS();
+      continue;
+    }
+    if (const auto *UO = dyn_cast<UnaryOperator>(E);
+        UO && UO->getOpcode() == UO_Deref) {
+      const Expr *Sub = UO->getSubExpr()->IgnoreParenImpCasts();
+      if (const auto *A = dyn_cast<UnaryOperator>(Sub);
+          A && A->getOpcode() == UO_AddrOf) {
+        E = A->getSubExpr();
+        continue;
+      }
+      if (const auto *C = dyn_cast<CallExpr>(Sub);
+          C && C->getNumArgs() == 1 && C->getDirectCallee() &&
+          isInStd(C->getDirectCallee()) &&
+          C->getDirectCallee()->getIdentifier() &&
+          C->getDirectCallee()->getName() == "addressof") {
+        E = C->getArg(0);
+        continue;
+      }
+    }
+    return E;
+  }
+}
+
+bool isSafeCXXOperatorCallThroughPointer(const Expr *E) {
+  const auto *MC = dyn_cast<CXXMemberCallExpr>(E);
+  const CXXMethodDecl *MD = MC ? MC->getMethodDecl() : nullptr;
+  if (!MD || MD->getOverloadedOperator() == OO_None)
+    return false;
+  const auto *ME = dyn_cast<MemberExpr>(MC->getCallee()->IgnoreParens());
+  return ME && ME->isArrow();
+}
+
 const Expr *getSafeCXXElementContainer(const Expr *E) {
   E = E->IgnoreParenImpCasts();
   const Expr *Obj = nullptr;
@@ -669,6 +900,178 @@ bool isSafeCXXSystemOwnerClass(const CXXRecordDecl *RD) {
              RD->getLocation());
 }
 
+static bool isInSafeCXXSystemHeader(const Decl *D) {
+  return D->getASTContext().getSourceManager().isInSystemHeader(
+      D->getLocation());
+}
+
+bool isSafeCXXLibraryClass(const CXXRecordDecl *RD) {
+  if (!RD || !RD->getASTContext().getLangOpts().SafeCXX ||
+      !isInSafeCXXSystemHeader(RD))
+    return false;
+  // A lock (a Thread Safety Analysis capability, as on a library's mutex) is
+  // a library class too. std's own (libc++ built with thread safety
+  // annotations) keeps std's rules.
+  bool InStd = isInStlNamespace(RD);
+  auto Marked = [InStd](const CXXRecordDecl *C) {
+    if (!InStd && C->hasAttr<CapabilityAttr>())
+      return true;
+    return C->hasAttr<TrustedInterfaceAttr>();
+  };
+  if (Marked(RD))
+    return true;
+  // The note is on the class template; a specialization made from it (a
+  // partial one too) is the same class.
+  if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD)) {
+    if (Marked(CTSD->getSpecializedTemplate()->getTemplatedDecl()))
+      return true;
+    if (auto *P = llvm::dyn_cast_if_present<
+            ClassTemplatePartialSpecializationDecl *>(
+            CTSD->getSpecializedTemplateOrPartial()))
+      return Marked(P) ||
+             Marked(P->getSpecializedTemplate()->getTemplatedDecl());
+  }
+  return false;
+}
+
+bool isSafeCXXLibraryFunction(const FunctionDecl *FD) {
+  if (!FD || !FD->getASTContext().getLangOpts().SafeCXX)
+    return false;
+  for (const FunctionDecl *D :
+       {FD, static_cast<const FunctionDecl *>(FD->getCanonicalDecl()),
+        static_cast<const FunctionDecl *>(
+            FD->getTemplateInstantiationPattern())})
+    if (D && D->hasAttr<TrustedInterfaceAttr>())
+      return true;
+  return false;
+}
+
+// A class of a library outside std: the checker does not see what it holds,
+// so a value of it may carry borrows (a task whose frame borrows a local).
+static bool isSafeCXXOpaqueLibraryClass(QualType T) {
+  const auto *RD = T->getAsCXXRecordDecl();
+  return RD && !RD->isLambda() && !isInStlNamespace(RD) &&
+         isInSafeCXXSystemHeader(RD);
+}
+
+// A std template result that names a library class or a borrow-holding type
+// among its template arguments (unique_ptr<task>, optional<awaitable>,
+// pair<int, task>): it may hold what that class holds.
+static bool stdResultMayHoldLibraryBorrow(QualType T, unsigned Depth = 0) {
+  if (Depth > 8)
+    return false;
+  T = T.getNonReferenceType();
+  while (T->isPointerType() || T->isArrayType())
+    T = T->isPointerType() ? T->getPointeeType()
+                           : QualType(T->getPointeeOrArrayElementType(), 0);
+  if (isSafeCXXOpaqueLibraryClass(T) || containsSafeCXXBorrow(T))
+    return true;
+  const auto *CTSD =
+      dyn_cast_or_null<ClassTemplateSpecializationDecl>(T->getAsCXXRecordDecl());
+  if (!CTSD || !isInStlNamespace(CTSD))
+    return false;
+  for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray()) {
+    if (A.getKind() == TemplateArgument::Type &&
+        stdResultMayHoldLibraryBorrow(A.getAsType(), Depth + 1))
+      return true;
+    if (A.getKind() == TemplateArgument::Pack)
+      for (const TemplateArgument &P : A.pack_elements())
+        if (P.getKind() == TemplateArgument::Type &&
+            stdResultMayHoldLibraryBorrow(P.getAsType(), Depth + 1))
+          return true;
+  }
+  return false;
+}
+
+static bool isSafeCXXLibraryArgThatMayBorrow(QualType T) {
+  return canCarryAnyBorrow(T) || isSafeCXXOpaqueLibraryClass(T);
+}
+
+bool safeCXXLibraryCtorMayKeepBorrow(const CXXRecordDecl *RD) {
+  if (!RD || !RD->getASTContext().getLangOpts().SafeCXX ||
+      !isSafeCXXOpaqueLibraryClass(
+          RD->getASTContext().getCanonicalTagType(RD)) ||
+      !RD->hasDefinition())
+    return false;
+  RD = RD->getDefinition();
+  for (const Decl *D : RD->decls()) {
+    if (const auto *Ctor = dyn_cast<CXXConstructorDecl>(D)) {
+      if (isSafeCXXLibraryDefaultTie(Ctor))
+        return true;
+    } else if (const auto *FTD = dyn_cast<FunctionTemplateDecl>(D)) {
+      // A constructor template: any parameter that may be a reference.
+      if (const auto *Ctor =
+              dyn_cast<CXXConstructorDecl>(FTD->getTemplatedDecl()))
+        if (llvm::any_of(Ctor->parameters(), [](const ParmVarDecl *P) {
+              QualType T = P->getType();
+              return T->isDependentType() ||
+                     isSafeCXXLibraryArgThatMayBorrow(T);
+            }))
+          return true;
+    }
+  }
+  return false;
+}
+
+// safe-cxx-std (namespace safe at global scope): written for the checker,
+// with its lifetimes stated, like std's summaries.
+static bool isInSafeCXXStd(const Decl *D) {
+  const NamespaceDecl *Outer = nullptr;
+  for (const DeclContext *DC = D->getDeclContext(); DC; DC = DC->getParent())
+    if (const auto *NS = dyn_cast<NamespaceDecl>(DC))
+      Outer = NS;
+  return Outer && Outer->getIdentifier() && Outer->getName() == "safe";
+}
+
+bool isSafeCXXLibraryDefaultTie(const FunctionDecl *FD) {
+  if (!FD || !FD->getASTContext().getLangOpts().SafeCXX ||
+      !isInSafeCXXSystemHeader(FD) || isInStlNamespace(FD) ||
+      isInSafeCXXStd(FD) || isSafeCXXCoroutine(FD))
+    return false;
+  const auto *Ctor = dyn_cast<CXXConstructorDecl>(FD);
+  // A copy or move hands over what the source holds; the analysis flows
+  // that itself (see FactsGenerator::VisitCXXConstructExpr).
+  if (Ctor && Ctor->isCopyOrMoveConstructor())
+    return false;
+  QualType R = Ctor ? FD->getASTContext().getCanonicalTagType(Ctor->getParent())
+                    : FD->getReturnType();
+  // A reference, pointer or view result already borrows under elision
+  // (safeCXXElidedLifetimeBound). A view class's constructor has its own rule.
+  if (R->isReferenceType() || R->isPointerType() || isGslPointerType(R) ||
+      !R->isRecordType() ||
+      !(containsSafeCXXBorrow(R) || isSafeCXXOpaqueLibraryClass(R) ||
+        stdResultMayHoldLibraryBorrow(R)))
+    return false;
+  // A promise's get_return_object builds the result from the frame, which
+  // the coroutine's own rule ties to its arguments (isSafeCXXCoroutine).
+  if (const auto *RD = R->getAsCXXRecordDecl(); RD && !Ctor) {
+    if (const CXXRecordDecl *Def = RD->getDefinition()) {
+      ASTContext &Ctx = FD->getASTContext();
+      for (const NamedDecl *ND :
+           Def->lookup(&Ctx.Idents.get("promise_type")))
+        if (const auto *TD = dyn_cast<TypeDecl>(ND);
+            TD && isa<CXXMethodDecl>(FD) &&
+            Ctx.hasSameType(Ctx.getTypeDeclType(TD),
+                            Ctx.getCanonicalTagType(
+                                cast<CXXMethodDecl>(FD)->getParent())))
+          return false;
+    }
+  }
+  // Explicit lifetimes (notes Lifetimebound, [[clang::lifetimebound]],
+  // [[clang::lifetimes]]) say exactly what the result borrows.
+  FD = getDeclWithMergedLifetimeBoundAttrs(FD);
+  if (getLifetimeContract(FD) || getImplicitObjectParamLifetimeBoundAttr(FD) ||
+      llvm::any_of(FD->parameters(), [](const ParmVarDecl *P) {
+        return P->hasAttr<LifetimeBoundAttr>();
+      }))
+    return false;
+  return llvm::any_of(FD->parameters(), [](const ParmVarDecl *P) {
+           return isSafeCXXLibraryArgThatMayBorrow(P->getType());
+         }) ||
+         (isa<CXXMethodDecl>(FD) && !Ctor &&
+          cast<CXXMethodDecl>(FD)->isImplicitObjectMemberFunction());
+}
+
 bool paramIsLifetimeBound(const ParmVarDecl &PVD) {
   // Before any contract: a coroutine frame keeps every parameter, whatever a
   // narrower contract says.
@@ -695,6 +1098,10 @@ bool paramIsLifetimeBound(const ParmVarDecl &PVD) {
         FD && safeCXXElidedLifetimeBound(FD) && !elidedFromThisOnly(FD) &&
         elidedSourceMatches(FD, PVD.getType()))
       return true;
+  if (const auto *FD = dyn_cast<FunctionDecl>(PVD.getDeclContext());
+      FD && isSafeCXXLibraryDefaultTie(FD) &&
+      isSafeCXXLibraryArgThatMayBorrow(PVD.getType()))
+    return true;
   return isa<CXXConstructorDecl>(PVD.getDeclContext()) &&
          llvm::any_of(PVD.specific_attrs<LifetimeCaptureByAttr>(),
                       [](const LifetimeCaptureByAttr *A) {
@@ -706,6 +1113,28 @@ bool paramIsLifetimeBound(const ParmVarDecl &PVD) {
 const LifetimeCaptureByAttr *
 getCaptureByAttrFromFunctionType(const FunctionDecl *FD) {
   return getImplicitObjectParamAttr<LifetimeCaptureByAttr>(FD);
+}
+
+bool capturesInto(const FunctionDecl *FD, const ParmVarDecl *Q,
+                  const ParmVarDecl *Target) {
+  if (Q == Target || Target->getDeclContext() != FD)
+    return false;
+  // Attribute indices count the implicit object parameter first (as Sema
+  // numbers them: a constructor has one too).
+  const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+  int Idx = Target->getFunctionScopeIndex() +
+            (MD && MD->isImplicitObjectMemberFunction() ? 1 : 0);
+  return llvm::any_of(Q->specific_attrs<LifetimeCaptureByAttr>(),
+                      [&](const LifetimeCaptureByAttr *A) {
+                        return !A->isImplicit() &&
+                               llvm::is_contained(A->params(), Idx);
+                      });
+}
+
+bool isCaptureByTarget(const FunctionDecl *FD, const ParmVarDecl *Target) {
+  return llvm::any_of(FD->parameters(), [&](const ParmVarDecl *Q) {
+    return capturesInto(FD, Q, Target);
+  });
 }
 
 FunctionCallInfo::FunctionCallInfo(const Expr *Call) {
@@ -1123,110 +1552,19 @@ notedEffect(const CXXMethodDecl &MD) {
   return std::nullopt;
 }
 
-static bool isElementAccessorFromTables(const CXXMethodDecl &MD) {
-  if (isOwnerElementAccessor(MD))
-    return true;
-  if (!isInStlNamespace(MD.getParent()))
-    return false;
-  // Inserting through operator[] on a map type is a modification.
-  StringRef RecordName = getName(*MD.getParent());
-  bool IsMap = RecordName.ends_with("map");
-  if (MD.getOverloadedOperator() == OO_Subscript)
-    return !IsMap;
-  if (MD.getOverloadedOperator() == OO_Star ||
-      MD.getOverloadedOperator() == OO_Arrow)
-    return true;
-  if (!MD.getIdentifier())
-    return false;
-  static const llvm::StringSet<> Accessors = {
-      "at",     "front", "back",        "begin",       "end",
-      "rbegin", "rend",  "cbegin",      "cend",        "data",
-      "find",   "value", "lower_bound", "upper_bound", "equal_range"};
-  return Accessors.contains(MD.getName());
-}
-
+// Safe C++ takes a standard library member's effect from its SafeCXXEffect API
+// note (safecxx-std.apinotes) and from nothing else: a member with no note
+// changes the object and ends every borrow into it. A [[gsl::Owner]] class
+// outside std vouches for its own accessors (isOwnerElementAccessor).
 bool isSafeCXXElementAccessor(const CXXMethodDecl &MD) {
   if (auto E = notedEffect(MD))
     return *E == SafeCXXEffectAttr::Reads;
-  return isElementAccessorFromTables(MD);
-}
-
-static bool keepsElementReferencesFromTables(const CXXMethodDecl &MD) {
-  const CXXRecordDecl *RD = MD.getParent();
-  StringRef RecordName = getName(*RD);
-  enum Family { None, List, ForwardList, Ordered, Unordered, Deque };
-  Family F = llvm::StringSwitch<Family>(RecordName)
-                 .Case("list", List)
-                 .Case("forward_list", ForwardList)
-                 .Cases({"map", "multimap", "set", "multiset"}, Ordered)
-                 .Cases({"unordered_map", "unordered_multimap",
-                         "unordered_set", "unordered_multiset"},
-                        Unordered)
-                 .Case("deque", Deque)
-                 .Default(None);
-  if (F == None || !isInStlNamespace(RD))
-    return false;
-  // map[k] also keeps references, but it stays refused: it is the one way to
-  // a second mutable reference into a map while the first is live, which
-  // Safe C++ refuses as Rust does (spike/bad/p14b-map-two-subscript.cpp).
-  if (!MD.getIdentifier())
-    return false;
-  // Members that only add elements or relink nodes. Left out on purpose:
-  // anything that erases (erase, clear, pop_*, remove*, unique, resize),
-  // assigns (assign, operator=, insert_or_assign), or hands the elements to
-  // another container (swap, extract). splice and merge move elements the
-  // other way, out of their container argument, which is a non-const
-  // reference parameter and so is invalidated on its own. sort and merge are
-  // kept only without a comparison argument: a user's comparison may be
-  // handed non-const elements and change them.
-  static const llvm::StringSet<> ListMembers = {
-      "push_back",   "push_front",   "emplace_back",  "emplace_front",
-      "insert",      "emplace",      "insert_range",  "append_range",
-      "prepend_range", "splice",     "reverse",       "sort",
-      "merge"};
-  static const llvm::StringSet<> ForwardListMembers = {
-      "push_front",   "emplace_front",      "insert_after",
-      "emplace_after", "insert_range_after", "prepend_range",
-      "splice_after", "reverse",            "sort",
-      "merge"};
-  static const llvm::StringSet<> OrderedMembers = {
-      "insert", "emplace", "emplace_hint", "try_emplace", "insert_range",
-      "merge"};
-  // [unord.req.general]: rehashing invalidates iterators but not references
-  // or pointers to elements.
-  static const llvm::StringSet<> UnorderedMembers = {
-      "insert", "emplace", "emplace_hint", "try_emplace", "insert_range",
-      "merge",  "rehash",  "reserve",      "max_load_factor"};
-  // [deque.modifiers]: an insertion at either end invalidates iterators but
-  // not references to elements.
-  static const llvm::StringSet<> DequeMembers = {
-      "push_back",    "push_front",   "emplace_back",
-      "emplace_front", "append_range", "prepend_range"};
-  StringRef Name = MD.getName();
-  switch (F) {
-  case List:
-  case ForwardList:
-    if (Name == "sort")
-      return MD.getNumParams() == 0;
-    if (Name == "merge")
-      return MD.getNumParams() == 1;
-    return (F == List ? ListMembers : ForwardListMembers).contains(Name);
-  case Ordered:
-    return OrderedMembers.contains(Name);
-  case Unordered:
-    return UnorderedMembers.contains(Name);
-  case Deque:
-    return DequeMembers.contains(Name);
-  case None:
-    break;
-  }
-  return false;
+  return !isInStlNamespace(MD.getParent()) && isOwnerElementAccessor(MD);
 }
 
 bool keepsSafeCXXElementReferences(const CXXMethodDecl &MD) {
-  if (auto E = notedEffect(MD))
-    return *E == SafeCXXEffectAttr::KeepsElements;
-  return keepsElementReferencesFromTables(MD);
+  auto E = notedEffect(MD);
+  return E && *E == SafeCXXEffectAttr::KeepsElements;
 }
 
 bool isSafeCXXElementAddressType(const Type *T) {
@@ -1331,7 +1669,7 @@ bool isSafeCXXRangeForAccessor(const CXXMethodDecl &MD) {
   return false;
 }
 
-static bool isInvalidationMethodFromTables(const CXXMethodDecl &MD) {
+bool isInvalidationMethod(const CXXMethodDecl &MD) {
   const CXXRecordDecl *RD = MD.getParent();
 
   // `pop_back` is excluded: it only invalidates references to the removed
@@ -1438,38 +1776,6 @@ static bool isInvalidationMethodFromTables(const CXXMethodDecl &MD) {
     return false;
 
   return InvalidatingMethods->contains(MD.getName());
-}
-
-bool isInvalidationMethod(const CXXMethodDecl &MD) {
-  if (auto E = notedEffect(MD))
-    return *E == SafeCXXEffectAttr::Invalidates;
-  return isInvalidationMethodFromTables(MD);
-}
-
-std::string checkSafeCXXEffectNote(const CXXMethodDecl &MD) {
-  std::optional<SafeCXXEffectAttr::EffectKind> E = notedEffect(MD);
-  // A method without a note answers from the tables; the note, when there is
-  // one, must give the same three answers, and a method the tables single
-  // out must have one.
-  auto Is = [&](SafeCXXEffectAttr::EffectKind K) { return E && *E == K; };
-  struct {
-    const char *What;
-    bool Tables, Notes;
-  } Answers[] = {
-      {"element accessor", isElementAccessorFromTables(MD),
-       Is(SafeCXXEffectAttr::Reads)},
-      {"keeps element references", keepsElementReferencesFromTables(MD),
-       Is(SafeCXXEffectAttr::KeepsElements)},
-      {"invalidation method", isInvalidationMethodFromTables(MD),
-       Is(SafeCXXEffectAttr::Invalidates)},
-  };
-  std::string Out;
-  for (const auto &A : Answers)
-    if (A.Tables != A.Notes)
-      Out += std::string(Out.empty() ? "" : "; ") + A.What + ": tables say " +
-             (A.Tables ? "yes" : "no") + ", notes say " +
-             (A.Notes ? "yes" : "no");
-  return Out;
 }
 
 bool destructsFirstArg(const FunctionDecl &FD) {
@@ -2102,6 +2408,84 @@ static StringRef stdRecordName(QualType T) {
   return getSafeCXXStdRecordName(T.getNonReferenceType()->getAsCXXRecordDecl());
 }
 
+bool isSafeCXXImmutableView(QualType T) {
+  T = T.getCanonicalType();
+  if (QualType E = getSafeCXXContainedView(T); !E.isNull())
+    T = E;
+  const auto *RD = T->getAsCXXRecordDecl();
+  if (!RD || !isInStd(RD) || !isGslPointerType(T))
+    return false;
+  // Trusted only from the library's notes, as SafeCXXOwns is.
+  llvm::SmallVector<const CXXRecordDecl *, 3> Candidates = {RD};
+  if (const CXXRecordDecl *P = RD->getTemplateInstantiationPattern())
+    Candidates.push_back(P);
+  for (const CXXRecordDecl *C : Candidates)
+    for (const CXXRecordDecl *D = C->getMostRecentDecl(); D;
+         D = D->getPreviousDecl())
+      if (const auto *A = D->getAttr<SafeCXXImmutableViewAttr>();
+          A && A->isImplicit() &&
+          D->getASTContext().getSourceManager().isInSystemHeader(
+              D->getLocation()))
+        return true;
+  return false;
+}
+
+std::optional<bool> getSafeCXXOwnsNote(const CXXRecordDecl *RD) {
+  // Trusted only for a library class, as the effect notes are.
+  auto From = [](const CXXRecordDecl *D) -> std::optional<bool> {
+    const auto *A = D ? D->getAttr<SafeCXXOwnsAttr>() : nullptr;
+    if (A && A->isImplicit() &&
+        D->getASTContext().getSourceManager().isInSystemHeader(
+            D->getLocation()))
+      return A->getOwns();
+    return std::nullopt;
+  };
+  if (!RD || !isInStd(RD))
+    return std::nullopt;
+  llvm::SmallVector<const CXXRecordDecl *, 4> Candidates = {RD};
+  if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD))
+    Candidates.push_back(CTSD->getSpecializedTemplate()->getTemplatedDecl());
+  if (const CXXRecordDecl *P = RD->getTemplateInstantiationPattern())
+    Candidates.push_back(P);
+  // The note may sit on any declaration: libc++ declares a class template
+  // first in a forward header, and a specialization not yet instantiated
+  // names that declaration.
+  for (const CXXRecordDecl *C : Candidates)
+    for (const CXXRecordDecl *D = C->getMostRecentDecl(); D;
+         D = D->getPreviousDecl())
+      if (auto O = From(D))
+        return O;
+  return std::nullopt;
+}
+
+// The std classes Safe C++ knows hold a borrow by what they are, before any
+// note: a view, an iterator, a reference proxy, a non-owning callable.
+static bool isKnownStdBorrower(QualType T, StringRef N) {
+  if (isGslPointerType(T))
+    return true;
+  if (N == "subrange" || N == "ref_view" ||
+      (N.ends_with("_view") && N != "owning_view" && N != "iota_view" &&
+       N != "empty_view" && N != "single_view" && N != "repeat_view"))
+    return true;
+  return !N.empty() && (N == "reference_wrapper" || N == "initializer_list" ||
+                        N == "move_only_function" || N == "function_ref" ||
+                        N.contains("reference") || isLibraryIteratorType(T));
+}
+
+// A class with no data (a comparator, an allocator, a tag, a ranges
+// algorithm object) holds nothing, so it holds no borrow.
+static bool holdsNoData(const CXXRecordDecl *RD) {
+  return RD->hasDefinition() && RD->isEmpty();
+}
+
+bool hasSafeCXXStdBorrowDecision(QualType T) {
+  T = T.getCanonicalType().getNonReferenceType();
+  const auto *RD = T->getAsCXXRecordDecl();
+  StringRef N = getSafeCXXStdRecordName(RD);
+  return N.empty() || isKnownStdBorrower(T, N) || holdsNoData(RD) ||
+         getSafeCXXOwnsNote(RD).has_value();
+}
+
 static bool
 containsSafeCXXBorrow(QualType T, unsigned Depth,
                       llvm::SmallPtrSetImpl<const CXXRecordDecl *> &Seen) {
@@ -2124,21 +2508,28 @@ containsSafeCXXBorrow(QualType T, unsigned Depth,
   // looked at once.
   if (!Seen.insert(RD->getCanonicalDecl()).second)
     return false;
-  if (isGslPointerType(T))
-    return true;
   StringRef N = stdRecordName(T);
-  // A node handle owns the node it holds.
-  if (N.contains("node_handle"))
-    return false;
   // Range views (take_view, ref_view, subrange, ...) refer to their range.
-  if (N == "subrange" || N == "ref_view" ||
-      (N.ends_with("_view") && N != "owning_view" && N != "iota_view" &&
-       N != "empty_view" && N != "single_view" && N != "repeat_view"))
+  if (isKnownStdBorrower(T, N))
     return true;
-  if (!N.empty() && (N == "reference_wrapper" || N == "initializer_list" ||
-                     N == "move_only_function" || N == "function_ref" ||
-                     N.contains("reference") || isLibraryIteratorType(T)))
-    return true;
+  // Fails closed: a std class holds a borrow unless its note says it owns
+  // its data (std::error_code points at its category; its name says
+  // nothing).
+  if (!N.empty() && getSafeCXXOwnsNote(RD) != true)
+    return !holdsNoData(RD);
+  // A node handle owns its node, whose element is the container's: its
+  // template arguments are the library's node types, which hold raw
+  // pointers to their neighbours.
+  if (N.contains("node_handle")) {
+    for (StringRef Member : {"value_type", "key_type", "mapped_type"})
+      for (const NamedDecl *ND :
+           RD->lookup(&RD->getASTContext().Idents.get(Member)))
+        if (const auto *TD = dyn_cast<TypedefNameDecl>(ND);
+            TD && containsSafeCXXBorrow(TD->getUnderlyingType(), Depth + 1,
+                                        Seen))
+          return true;
+    return false;
+  }
   if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD))
     for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray()) {
       if (A.getKind() == TemplateArgument::Type &&
@@ -2161,7 +2552,10 @@ containsSafeCXXBorrow(QualType T, unsigned Depth,
           containsSafeCXXBorrow(B.getType(), Depth + 1, Seen))
         return true;
   }
-  if (N.empty() && !isSafeCXXOwnerClass(RD) && RD->hasDefinition()) {
+  // A plain library class (TrustedInterface) holds no borrows through
+  // its fields: they are the library's business, as for an owner.
+  if (N.empty() && !isSafeCXXOwnerClass(RD) && !isSafeCXXLibraryClass(RD) &&
+      RD->hasDefinition()) {
     for (const FieldDecl *F : RD->fields())
       if (containsSafeCXXBorrow(F->getType(), Depth + 1, Seen))
         return true;
@@ -2230,7 +2624,8 @@ isReadOnlyView(QualType T, unsigned Depth,
     return false;
   if (isInStd(RD)) {
     StringRef N = stdRecordName(T);
-    if (N == "basic_string_view")
+    // Nobody writes what an immutable view (error_code) points at.
+    if (N == "basic_string_view" || isSafeCXXImmutableView(T))
       return true;
     const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD);
     QualType Arg0 =

@@ -702,6 +702,15 @@ static void ProcessAPINotes(Sema &S, FunctionOrMethod AnyFunc,
   if (Info.NullabilityAudited)
     applyNullability(S, D, Info.getReturnTypeInfo(), Metadata);
 
+  // Safe C++: TrustedInterface vouches for this library function, as
+  // [[clang::trusted_interface]] does. Trusted only for a library (a
+  // system header), as SafeCXXEffect is. Refusing one from checked code is
+  // UnsafeBufferUsage below.
+  if (Info.TrustedInterface && FD && !FD->hasAttr<TrustedInterfaceAttr>() &&
+      S.getSourceManager().isInSystemHeader(
+          S.getSourceManager().getExpansionLoc(FD->getLocation())))
+    FD->addAttr(TrustedInterfaceAttr::CreateImplicit(S.Context));
+
   // Add [[clang::unsafe_buffer_usage]]
   if (Info.UnsafeBufferUsage && !D->getAttr<UnsafeBufferUsageAttr>()) {
     handleAPINotedAttribute<UnsafeBufferUsageAttr>(S, D, true, Metadata, [&]() {
@@ -824,6 +833,13 @@ static void ProcessAPINotes(Sema &S, CXXMethodDecl *Method,
            S.getSourceManager().getExpansionLoc(Method->getLocation()))))
     Method->addAttr(SafeCXXEffectAttr::CreateImplicit(
         S.Context, static_cast<SafeCXXEffectAttr::EffectKind>(*Effect)));
+  if (auto Member = Info.SafeCXXMember;
+      Member && !Method->hasAttr<SafeCXXMemberAttr>() &&
+      (!S.getLangOpts().SafeCXX ||
+       S.getSourceManager().isInSystemHeader(
+           S.getSourceManager().getExpansionLoc(Method->getLocation()))))
+    Method->addAttr(SafeCXXMemberAttr::CreateImplicit(
+        S.Context, static_cast<SafeCXXMemberAttr::MemberKind>(*Member)));
 
   ProcessAPINotes(S, (FunctionOrMethod)Method, Info, Metadata);
 }
@@ -889,6 +905,17 @@ static void ProcessAPINotes(Sema &S, TagDecl *D, const api_notes::TagInfo &Info,
     else
       D->addAttr(PointerAttr::CreateImplicit(S.Context, nullptr));
   }
+  if (Info.SafeCXXKindInfo == api_notes::SafeCXXKind::ImmutableView &&
+      !D->hasAttr<SafeCXXImmutableViewAttr>())
+    D->addAttr(SafeCXXImmutableViewAttr::CreateImplicit(S.Context));
+  // A plain library class, as if [[clang::trusted_interface]] were written on
+  // it; trusted only in a system header (isSafeCXXLibraryClass checks).
+  if (Info.TrustedInterface && !D->hasAttr<TrustedInterfaceAttr>())
+    D->addAttr(TrustedInterfaceAttr::CreateImplicit(S.Context));
+  // Trusted only for a library, as SafeCXXEffect is: the reader checks the
+  // class is in a system header.
+  if (auto Owns = Info.SafeCXXOwns; Owns && !D->hasAttr<SafeCXXOwnsAttr>())
+    D->addAttr(SafeCXXOwnsAttr::CreateImplicit(S.Context, *Owns));
   if (auto Thread = Info.SafeCXXThread; Thread && !D->hasAttr<SafeCXXThreadAttr>())
     D->addAttr(SafeCXXThreadAttr::CreateImplicit(
         S.Context, static_cast<SafeCXXThreadAttr::ThreadKind>(*Thread)));

@@ -248,27 +248,44 @@ void FactsGenerator::run() {
     CurrentBlockFacts.clear();
     EscapesInCurrentBlock.clear();
     CurrentBlock = Block;
-    // Safe C++: an exception leaves the try block without its scope ends, so
-    // entering a handler ends everything declared inside the try block.
+    // Safe C++: an exception leaves the try block without its scope ends.
+    // Entering a handler ends every loan taken inside the try block, whatever
+    // it points to (the checker decides which loans those are, from where each
+    // was issued), so no list of storage kinds can leave one out.
+    // The destructors the unwind runs can still change what a borrow taken
+    // before the try points into: those are the try block's named locals and
+    // the temporaries its references extend, collected below. They come from
+    // the AST, not ExtendedTemporaries: a handler can come before the try body
+    // in the block order, so the map may not hold them yet.
     if (AC.getASTContext().getLangOpts().SafeCXX)
       if (const auto *Catch = dyn_cast_or_null<CXXCatchStmt>(Block->getLabel()))
         if (const auto *Try = dyn_cast_or_null<CXXTryStmt>(
                 AC.getParentMap().getParent(Catch))) {
           struct Locals : RecursiveASTVisitor<Locals> {
             llvm::SmallVector<const VarDecl *, 8> Vars;
+            llvm::SmallVector<const MaterializeTemporaryExpr *, 4> Temps;
             bool TraverseLambdaExpr(LambdaExpr *) { return true; }
             bool VisitVarDecl(VarDecl *VD) {
               if (VD->isLocalVarDecl() || VD->isExceptionVariable())
                 Vars.push_back(VD);
               return true;
             }
+            bool VisitMaterializeTemporaryExpr(MaterializeTemporaryExpr *MTE) {
+              if (MTE->getStorageDuration() == SD_Automatic &&
+                  MTE->getExtendingDecl())
+                Temps.push_back(MTE);
+              return true;
+            }
           } L;
           L.TraverseStmt(const_cast<CompoundStmt *>(Try->getTryBlock()));
           for (const VarDecl *VD : L.Vars)
             invalidateAtTrustedDestructor(VD, Catch->getBeginLoc());
-          for (const VarDecl *VD : L.Vars)
-            CurrentBlockFacts.push_back(FactMgr.createFact<ExpireFact>(
-                AccessPath(VD), Catch->getBeginLoc(), std::nullopt));
+          for (const MaterializeTemporaryExpr *MTE : L.Temps)
+            if (OriginList *List = getOriginsList(*MTE))
+              invalidateAtTrustedDestructor(MTE->getType(),
+                                            List->peelOuterOrigin(), MTE);
+          CurrentBlockFacts.push_back(
+              FactMgr.createFact<ExpireFact>(Try, Catch->getBeginLoc()));
         }
     if (Block == &Cfg.getEntry())
       CurrentBlockFacts.append(PlaceholderLoanFacts.begin(),
@@ -537,8 +554,7 @@ static const VarDecl *rangeBaseVar(const Expr *E) {
   if (!Base)
     return nullptr;
   // up->begin(), (*up).begin(): the object behind a smart pointer variable.
-  if (const auto *OC =
-          dyn_cast<CXXOperatorCallExpr>(Base->IgnoreParenImpCasts());
+  if (auto OC = getSafeCXXCall(Base->IgnoreParenImpCasts());
       OC && OC->getNumArgs() == 1 &&
       (OC->getOperator() == OO_Arrow || OC->getOperator() == OO_Star))
     Base = OC->getArg(0);
@@ -1263,6 +1279,12 @@ void FactsGenerator::handleSafeCXXCallArgs(const Expr *Call,
       // Every type has a shape (getSafeCXXBorrowShape); the cases below
       // cover all of them, the worst case for one of unknown shape.
       SafeCXXBorrowShape Shape = getSafeCXXBorrowShape(U);
+      // A library member that forwards an argument (emplace_back(Args&&...),
+      // optional's in_place constructor) hands it to a constructor of the
+      // element, which may be a user view class that writes through it. So
+      // two forwarded views are compared like the arguments of that
+      // constructor, which the call never shows.
+      bool ViewsWrite = mayWriteThroughViews(FD) || isForwardingParam(*FD, P);
       if (const auto *LE = dyn_cast<LambdaExpr>(Args[I]->IgnoreImplicit());
           LE && Library && changesCaptures(LE)) {
         addAlgorithmCaptures(LE, Out);
@@ -1297,7 +1319,7 @@ void FactsGenerator::handleSafeCXXCallArgs(const Expr *Call,
         }
         // const span<T>& still writes through: judge by what it points at.
         Kind = isSafeCXXReadOnlyView(T.getNonReferenceType()) ||
-                       !mayWriteThroughViews(FD)
+                       !ViewsWrite
                    ? K::Shared
                    : K::Mutable;
         if (Args[I]->isGLValue() && L->peelOuterOrigin())
@@ -1330,7 +1352,7 @@ void FactsGenerator::handleSafeCXXCallArgs(const Expr *Call,
                          false, false, false});
           Roles.push_back(LibraryParam());
         }
-        Kind = isSafeCXXReadOnlyView(CV) || !mayWriteThroughViews(FD)
+        Kind = isSafeCXXReadOnlyView(CV) || !ViewsWrite
                    ? K::Shared
                    : K::Mutable;
         if (Args[I]->isGLValue() && L->peelOuterOrigin())
@@ -1358,7 +1380,7 @@ void FactsGenerator::handleSafeCXXCallArgs(const Expr *Call,
           // A view or iterator by value can write through itself unless what
           // it points at is const (span<const T>, string_view,
           // const_iterator).
-          Kind = isSafeCXXReadOnlyView(T) || !mayWriteThroughViews(FD)
+          Kind = isSafeCXXReadOnlyView(T) || !ViewsWrite
                      ? K::Shared
                      : K::Mutable;
           break;
@@ -1930,7 +1952,12 @@ void FactsGenerator::VisitReturnStmt(const ReturnStmt *RS) {
 void FactsGenerator::handleAssignment(const Expr *TargetExpr,
                                       const Expr *LHSExpr,
                                       const Expr *RHSExpr) {
-  LHSExpr = ignoreParensAndImpCasts(LHSExpr);
+  // Outside Safe C++ keep upstream's reading: View{v} = x writes a temporary,
+  // and seeing through it would warn on upstream's own tests. Safe C++ refuses
+  // writes through such casts separately, so it may look through them here.
+  LHSExpr = AC.getASTContext().getLangOpts().SafeCXX
+                ? getSafeCXXWriteTarget(LHSExpr)
+                : ignoreParensAndImpCasts(LHSExpr);
   handleAccess(LHSExpr);
   OriginList *RHSList = readValue(RHSExpr);
   OriginList *LHSList = nullptr;
@@ -2161,6 +2188,15 @@ bool FactsGenerator::handleAssignmentCall(const CallExpr *Call,
     return true;
   }
   return false;
+}
+
+// a != b, a < b written for operator== or operator<=>: the CFG visits the
+// rewritten form (a call, or a comparison of its result) on its own, and this
+// node's value is that form's value (Safe C++ only, like the other additions).
+void FactsGenerator::VisitCXXRewrittenBinaryOperator(
+    const CXXRewrittenBinaryOperator *RBO) {
+  if (AC.getASTContext().getLangOpts().SafeCXX)
+    flowThrough(RBO, RBO->getSemanticForm());
 }
 
 void FactsGenerator::VisitCXXFunctionalCastExpr(
@@ -3152,6 +3188,15 @@ void FactsGenerator::handleSafeCXXOutParamFlow(const FunctionDecl *FD,
   // With the attributes, argument J goes only where its own names (an
   // argument index, or `this` for the object).
   auto MayFlow = [&](unsigned J, unsigned I) {
+    // A checked body may store into a parameter that another one names in
+    // [[clang::lifetime_capture_by]] only what names it (the checker holds
+    // it to that: Rust's `'s: 'out`), so only those arguments flow there.
+    if (!Narrow && Checked && !isa<CXXConstructorDecl>(Def))
+      if (const ParmVarDecl *To = getParamForArg(*Def, I);
+          To && isCaptureByTarget(Def, To)) {
+        const ParmVarDecl *From = getParamForArg(*Def, J);
+        return From && capturesInto(Def, From, To);
+      }
     if (!Narrow)
       return true;
     const LifetimeCaptureByAttr *A = CaptureByOf(J);
@@ -4235,6 +4280,33 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
             AnyDepthCall && !WholeObject));
         KillSrc = false;
       }
+    } else if (const ParmVarDecl *PVD =
+                   SafeCXX && ShouldTrackArg && Args[I]->isGLValue() &&
+                           isSafeCXXLibraryDefaultTie(FD)
+                       ? getParamForArg(*FD, I)
+                       : nullptr;
+               PVD && PVD->getType()->isRValueReferenceType() &&
+               !PVD->getType().getNonReferenceType().isConstQualified()) {
+      // Safe C++: a temporary handed to the library by rvalue reference
+      // (wrap_all(make_task(x)), result(U &&) with an int) is moved in, as if
+      // by value: the result takes what the object borrows, not a borrow of
+      // the temporary. A named object (std::move(t), static_cast<T &&>(t))
+      // may instead be kept by reference, so the result borrows it too.
+      const Expr *A = Args[I]->IgnoreParens();
+      while (const auto *ICE = dyn_cast<ImplicitCastExpr>(A))
+        A = ICE->getSubExpr()->IgnoreParens();
+      if (OriginList *Held = ArgList->peelOuterOrigin()) {
+        CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+            CallList->getOuterOriginID(), Held->getOuterOriginID(), KillSrc,
+            /*Interior=*/false, nullptr, /*AnyDepth=*/true));
+        KillSrc = false;
+      }
+      if (!isa<MaterializeTemporaryExpr>(A)) {
+        CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+            CallList->getOuterOriginID(), ArgList->getOuterOriginID(),
+            KillSrc, InteriorFrom(Args[I]), nullptr, AnyDepthCall));
+        KillSrc = false;
+      }
     } else if (shouldTrackPointerImplicitObjectArg(I) && SafeCXX &&
                returnsRefToOwnClass(cast<CXXMethodDecl>(FD)) &&
                Args[0]->isGLValue() &&
@@ -4566,7 +4638,7 @@ OriginList *FactsGenerator::getSafeCXXTrustedTarget(const Expr *E) {
   if (!L)
     return nullptr;
   const Expr *Obj = getSafeCXXElementContainer(E);
-  if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(E->IgnoreParenImpCasts());
+  if (auto OC = getSafeCXXCall(E->IgnoreParenImpCasts());
       !Obj && Ptr && OC && OC->getOperator() == OO_Arrow &&
       OC->getNumArgs() == 1 && isSafeCXXViewContainer(OC->getArg(0)->getType()))
     // A const operator-> (unique_ptr's, shared_ptr's) is given u through a

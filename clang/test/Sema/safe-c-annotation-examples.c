@@ -27,7 +27,11 @@ struct shape { int kind; union _Tagged_by(kind) { double radius _When(0); double
 struct _Capability("mutex") mtx { int state; }; struct mtx stats_lock; int hits _Guarded_by(stats_lock);
 void bump(void) _Requires(&stats_lock);
 const char *dl_last_error(void) _Until_next_call;
+struct pool; void *_Nullable _In_pool _Zeroed pool_calloc(struct pool *p, size_t n) __attribute__((malloc, alloc_size(2)));
+struct pool; struct sess; struct conn { struct pool *_Owned _Nullable pool; struct sess *_Nullable _In_pool_of(pool) data; };
 struct job { int *_Owned _Nullable data; }; void spawn(struct job *_Owned _Send j);
 int first(va_list ap) { int v; __unsafe { v = va_arg(ap, int); } return v; }
 void tail(const unsigned char *__counted_by(n) out, size_t n, size_t at) { _Slice(const unsigned char, from, out, at, 4); (void)from; }
 __unsafe _No_bounds_checks static void zero(int *__counted_by(n) p, size_t n) { for (size_t i = 0; i < n; i++) p[i] = 0; }
+__bounds_proven static int total(const int *__counted_by(n) a, size_t n) { int s = 0; for (size_t i = 0; i < n; i++) s += a[i]; return s; }
+__bounds_unproven static int at(const int *__counted_by(n) a, size_t n, size_t i) { return a[i]; }

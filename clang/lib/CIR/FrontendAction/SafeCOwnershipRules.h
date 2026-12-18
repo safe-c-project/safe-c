@@ -24,6 +24,78 @@ namespace clang::safec_ownership {
 inline StringRef pointerKind(QualType T) { return safec::pointerKind(T); }
 inline bool isOwned(QualType T) { return pointerKind(T) == "owned"; }
 
+/// '_In_pool' on a pointer: it points into the pool that what holds it (a
+/// struct, for a field) is in.
+inline bool inPool(QualType T) { return pointerKind(T) == "in_pool"; }
+
+/// An '_In_pool' field. The end pointer of '__ended_by' has its type rebuilt
+/// by the bounds checks without the mark (a types file's restatement keeps
+/// only that type); it is in the block its start pointer is in, so it is
+/// '_In_pool' when the start pointer is.
+inline bool inPool(const FieldDecl *F, bool End = true) {
+  if (!F)
+    return false;
+  if (inPool(F->getType()) ||
+      (F->getTypeSourceInfo() && inPool(F->getTypeSourceInfo()->getType())))
+    return true;
+  const auto *DR = End ? F->getType()->getAs<DynamicRangePointerType>() : nullptr;
+  const Expr *Start = DR ? DR->getStartPointer() : nullptr;
+  if (!Start)
+    return false;
+  Start = Start->IgnoreParenImpCasts();
+  const ValueDecl *D = nullptr;
+  if (const auto *M = dyn_cast<MemberExpr>(Start))
+    D = M->getMemberDecl();
+  else if (const auto *R = dyn_cast<DeclRefExpr>(Start))
+    D = R->getDecl();
+  return inPool(dyn_cast_or_null<FieldDecl>(D), false);
+}
+
+/// The sibling field an '_In_pool_of(p)' field names ('p', an owning pool
+/// handle), or null: '*F' is in the pool that field owns.
+inline const FieldDecl *inPoolOf(const FieldDecl *F) {
+  if (!F)
+    return nullptr;
+  for (QualType T : {F->getType(), F->getTypeSourceInfo()
+                                       ? F->getTypeSourceInfo()->getType()
+                                       : QualType()}) {
+    if (T.isNull() || pointerKind(T) != "in_pool_of")
+      continue;
+    // (The mark's own sugar, walked as pointerKind walks it.)
+    for (const Type *Cur = T.getTypePtr(); Cur;) {
+      if (const auto *AT = dyn_cast<AttributedType>(Cur)) {
+        if (const auto *A = dyn_cast_or_null<AnnotateTypeAttr>(AT->getAttr());
+            A && A->getAnnotation() == "safec_in_pool_of") {
+          if (A->args_size() != 1)
+            return nullptr;
+          const auto *S =
+              dyn_cast<StringLiteral>((*A->args_begin())->IgnoreParenImpCasts());
+          if (!S)
+            return nullptr;
+          for (const FieldDecl *P : F->getParent()->fields())
+            if (P->getName() == S->getString())
+              return P;
+          return nullptr;
+        }
+        Cur = AT->getModifiedType().getTypePtr();
+        continue;
+      }
+      QualType Next = Cur->getLocallyUnqualifiedSingleStepDesugaredType();
+      Cur = Next.getTypePtr() == Cur ? nullptr : Next.getTypePtr();
+    }
+  }
+  return nullptr;
+}
+/// '_In_pool_of' fields that name F.
+inline SmallVector<const FieldDecl *, 2> poolDependents(const FieldDecl *F) {
+  SmallVector<const FieldDecl *, 2> Out;
+  if (F)
+    for (const FieldDecl *S : F->getParent()->fields())
+      if (inPoolOf(S) == F)
+        Out.push_back(S);
+  return Out;
+}
+
 /// Every level of a pointer to pointers is an owner.
 inline bool ownedAtEveryLevel(QualType T) {
   while (const ArrayType *AT = T->getAsArrayTypeUnsafe())
@@ -58,6 +130,15 @@ public:
   FileRules(Sema &S, StringRef ResourceDir)
       : Ctx(S.Context), S(S), ResourceDir(ResourceDir) {}
 
+  /// Some declaration of F has '__attribute__((annotate(Name)))'.
+  static bool annotated(const FunctionDecl *F, StringRef Name) {
+    return F && llvm::any_of(F->redecls(), [&](const FunctionDecl *D) {
+             return llvm::any_of(D->specific_attrs<AnnotateAttr>(),
+                                 [&](const AnnotateAttr *A) {
+                                   return A->getAnnotation() == Name;
+                                 });
+           });
+  }
   /// A library function's contract from its declaration: GCC's
   /// 'malloc(dealloc, index)' (glibc's headers use it) and Clang's
   /// 'ownership_returns/takes/holds'. Owner sets who may free the result;
@@ -66,11 +147,26 @@ public:
   /// change at its next call, as getenv's does (the compiler's own table says
   /// so for the C library; this says it for any other).
   static bool untilNextCall(const FunctionDecl *F) {
-    return F && llvm::any_of(F->redecls(), [](const FunctionDecl *D) {
-             return llvm::any_of(D->specific_attrs<AnnotateAttr>(),
-                                 [](const AnnotateAttr *A) {
-                                   return A->getAnnotation() ==
-                                          "safec_until_next_call";
+    return annotated(F, "safec_until_next_call");
+  }
+  /// '_In_pool' on the result, as a mark on the returned pointer's type (the
+  /// macro) or on the function (phase 1's spelling, still read).
+  static bool inPoolResult(const FunctionDecl *F) {
+    return annotated(F, "safec_in_pool") ||
+           (F && llvm::any_of(F->redecls(), [](const FunctionDecl *D) {
+              return inPool(D->getReturnType());
+            }));
+  }
+  /// '_In_pool' with GCC's 'malloc' (no deallocator): a pool allocator. Its
+  /// result is a fresh block of the pool its first borrowed parameter is the
+  /// handle of, and the call frees and moves no earlier block. The body is
+  /// trusted: nothing checks that promise.
+  static bool poolAllocator(const FunctionDecl *F) {
+    return inPoolResult(F) &&
+           llvm::any_of(F->redecls(), [](const FunctionDecl *D) {
+             return llvm::any_of(D->specific_attrs<RestrictAttr>(),
+                                 [](const RestrictAttr *A) {
+                                   return !A->getDeallocator();
                                  });
            });
   }
@@ -165,10 +261,10 @@ public:
     return unsafeFunction(FD) && !needsUnsafeForAttribute(FD);
   }
   /// What only an '__unsafe' function's signature can promise, whatever its
-  /// body: arguments to '...' are neither freed nor kept, and an '_Empties'
-  /// owner out parameter is left null.
+  /// body: arguments to '...' are neither freed nor kept, an '_Empties'
+  /// owner out parameter is left null, and a pool allocator's block is new.
   static bool signatureNeedsUnsafe(const FunctionDecl *FD) {
-    return FD->isVariadic() ||
+    return FD->isVariadic() || poolAllocator(FD) ||
            llvm::any_of(FD->parameters(), [](const ParmVarDecl *P) {
              return ownerOut(P->getType()) &&
                     pointerKind(P->getType()) == "empties";
@@ -205,18 +301,34 @@ public:
     if (T->isFunctionPointerType())
       return false;
     if (T->isPointerType() || T->isBlockPointerType()) {
+      // (An '_In_pool' field points into the pool its struct is in, which
+      // a store to the struct does not free.)
       StringRef K = pointerKind(T);
-      return K != "static" && K != "unchecked";
+      return K != "static" && K != "unchecked" && K != "in_pool";
     }
     T = T.getCanonicalType();
     if (const auto *AT = T->getAs<AtomicType>())
       return canFree(AT->getValueType());
     const RecordDecl *RD = T->getAsRecordDecl();
     RD = RD ? RD->getDefinition() : nullptr;
-    if (RD && !mine(RD))
+    // (A types file's pool struct is described field by field.)
+    if (RD && !mine(RD) && !(restated(RD) && poolStruct(T)))
       return true;
     return RD && llvm::any_of(RD->fields(), [&](const FieldDecl *F) {
              return canFree(F->getType());
+           });
+  }
+  /// A struct with an '_In_pool' field, or one embedding such a struct: it
+  /// lives only in a pool's memory, where its '_In_pool' fields point.
+  bool poolStruct(QualType T, unsigned Depth = 0) const {
+    T = Ctx.getBaseElementType(T);
+    const RecordDecl *RD = T->getAsRecordDecl();
+    RD = RD ? RD->getDefinition() : nullptr;
+    return RD && Depth < 8 && llvm::any_of(RD->fields(), [&](const FieldDecl *F) {
+             QualType FT = F->getType();
+             return inPool(F) ||
+                    (!Ctx.getBaseElementType(FT)->isPointerType() &&
+                     poolStruct(FT, Depth + 1));
            });
   }
   void error(SourceLocation L, const Twine &Msg) {
@@ -483,6 +595,37 @@ public:
                                 "use one field per member");
       return;
     }
+    if (pointerKind(T) == "in_pool_of") {
+      // Null whenever the pool is not there: '_Take' of the owner, or a
+      // reset, is followed by nulling it (SafeCOwnership.cpp, load and call).
+      const FieldDecl *P = inPoolOf(F);
+      auto N = T->getNullability();
+      if (!P || !P->getType()->isPointerType() || !isOwned(P->getType()) ||
+          inUnion(P))
+        error(F->getLocation(),
+              "'_In_pool_of(p)' names a field of the same struct that owns "
+              "the pool: 'T *_Owned _Nullable p'");
+      else if (inUnion(F) || E->isFunctionPointerType() ||
+               E->getPointeeType()->isPointerType())
+        error(F->getLocation(),
+              "an '_In_pool_of' field points to data in a pool: not a "
+              "function, a pointer or a member of a union");
+      else if (!N || *N != NullabilityKind::Nullable)
+        error(F->getLocation(),
+              "an '_In_pool_of' field is null while its pool is gone; "
+              "declare it '_Nullable'");
+      return;
+    }
+    if (inPool(F)) {
+      // Kept as a borrow: every store into it is of a block of the pool the
+      // struct is in (SafeCOwnership.cpp, store).
+      if (inUnion(F) || E->isFunctionPointerType() ||
+          E->getPointeeType()->isPointerType())
+        error(F->getLocation(),
+              "an '_In_pool' field points to data in its struct's pool: not "
+              "a function, a pointer or a member of a union");
+      return;
+    }
     if (E->isFunctionPointerType() && !inUnion(F)) {
       if (!marks(pointedProto(E)))
         error(F->getLocation(), "this function pointer's type has no rule: its "
@@ -569,6 +712,29 @@ public:
       Bad(FD->getLocation(),
           "a struct that owns memory is returned by value, "
           "which copies its owners; fill one through a pointer");
+    if (inPoolResult(FD)) {
+      if (!poolAllocator(FD))
+        Bad(FD->getLocation(),
+            "an '_In_pool' result is a fresh block only from an allocator; "
+            "declare the function '__attribute__((malloc))'");
+      else if (!IsBorrow(R) || view(R))
+        Bad(FD->getLocation(),
+            "an '_In_pool' result is a pointer that is not '_Owned', "
+            "'_Static' or '_Unchecked': a borrow of the pool");
+      else if (First == FD->param_end() || !(*First)->getType()->isPointerType())
+        Bad(FD->getLocation(),
+            "an '_In_pool' allocator's first pointer parameter is the pool "
+            "the block comes from");
+      // Its body could hand back a block it gave out before, and nothing
+      // checks that it does not; only a trusted body makes the promise.
+      else if (FD->isThisDeclarationADefinition() && !trusted(FD))
+        Bad(FD->getLocation(),
+            "nothing checks that a pool allocator returns a new block; mark "
+            "it '__unsafe', or declare it without a body");
+    } else if (annotated(FD, "safec_zeroed")) {
+      Bad(FD->getLocation(),
+          "'_Zeroed' is said of an '_In_pool' allocator's result");
+    }
     for (const ParmVarDecl *P : FD->parameters()) {
       QualType T = P->getType();
       if (sends(P)) {
@@ -753,6 +919,10 @@ public:
         // '(char *)malloc(n)' says nothing new.
         const Expr *From = C->getSubExpr()->IgnoreParenImpCasts();
         if (From->getType()->isVoidPointerType() && isa<CallExpr>(From))
+          return true;
+        // A checked callback turning its 'void *user' back into its type.
+        if (const auto *D = dyn_cast<DeclRefExpr>(From);
+            D && safec::checkedCallbackUser(dyn_cast<ParmVarDecl>(D->getDecl())))
           return true;
         // Between numbers, nothing is owned (bounds and alignment are checked
         // elsewhere).

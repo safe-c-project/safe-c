@@ -3465,11 +3465,14 @@ def SwiftAsyncName : InheritableAttr {
 // Safe C++: what threads may do with an object of this class, stated where it
 // cannot be computed from the fields: on an __unsafe class (audited, like
 // Rust's unsafe impl Send/Sync), or for a library type through API notes.
+// Spelled [[clang::thread_access(...)]], API notes ThreadAccess:. The enum
+// names keep Rust's terms: one_thread is NotSend, movable Send, shareable
+// Sync.
 def SafeCXXThread : InheritableAttr {
-  let Spellings = [Clang<"safe_cxx_thread">];
+  let Spellings = [Clang<"thread_access">];
   let Subjects = SubjectList<[Record]>;
   let Args = [EnumArgument<"Kind", "ThreadKind", /*is_string=*/false,
-                           ["not_send", "shared_owner", "send", "sync"],
+                           ["one_thread", "shared_owner", "movable", "shareable"],
                            ["NotSend", "SharedOwner", "Send", "Sync"]>];
   let Documentation = [Undocumented];
 }
@@ -3484,6 +3487,54 @@ def SafeCXXEffect : InheritableAttr {
   let Args = [EnumArgument<"Effect", "EffectKind", /*is_string=*/false,
                            ["reads", "keeps_elements", "invalidates"],
                            ["Reads", "KeepsElements", "Invalidates"]>];
+  let Documentation = [Undocumented];
+}
+
+// Safe C++: whether checked code may call a library method that has no
+// SafeCXXEffect: allowed (it changes the object unless it is const) or banned.
+// Stated only through API notes (SafeCXXMember); a std member with neither
+// note is refused.
+def SafeCXXMember : InheritableAttr {
+  let Spellings = [];
+  let SemaHandler = 0;
+  let Subjects = SubjectList<[CXXMethod]>;
+  let Args = [EnumArgument<"Kind", "MemberKind", /*is_string=*/false,
+                           ["allowed", "banned"], ["Allowed", "Banned"]>];
+  let Documentation = [InternalOnly];
+}
+
+// Safe C++: whether a library class owns its data (holds no reference into
+// anything it was built from) or holds a borrow. Stated only through API
+// notes (SafeCXXOwns); a std class without it is taken to hold a borrow.
+// Safe C++: a std view class whose referent nobody changes once it is built
+// (SafeCXXKind: immutable_view in safecxx-std.apinotes).
+def SafeCXXImmutableView : InheritableAttr {
+  let Spellings = [];
+  let SemaHandler = 0;
+  let Subjects = SubjectList<[Record]>;
+  let Documentation = [InternalOnly];
+}
+
+def SafeCXXOwns : InheritableAttr {
+  let Spellings = [];
+  let SemaHandler = 0;
+  let Subjects = SubjectList<[Record]>;
+  let Args = [BoolArgument<"Owns">];
+  let Documentation = [InternalOnly];
+}
+
+// Safe C++: a library interface checked code may use as written. On a
+// class (an event, an executor): checked code may call its methods; it is
+// neither an owner nor a view, and its fields hold no borrows (a lock class
+// may say this with Thread Safety Analysis capability instead). On a
+// function: checked code may call it though its parameters do not vouch for
+// it. Written in a library's header, or as API notes TrustedInterface: true
+// (owner and view there are SafeCXXKind, as [[gsl::Owner]] and
+// [[gsl::Pointer]]; refusing a function is [[clang::unsafe_buffer_usage]],
+// notes UnsafeBufferUsage).
+def TrustedInterface : InheritableAttr {
+  let Spellings = [Clang<"trusted_interface">];
+  let Subjects = SubjectList<[Record, Function]>;
   let Documentation = [Undocumented];
 }
 

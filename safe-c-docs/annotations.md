@@ -1,10 +1,10 @@
 # What you annotate
 
-> This page is for C. For C++ see the [Safe C++ guide](safe-cxx.md).
+Every annotation Safe C (`-fsafe-c`) and Safe C++ (`-fsafe-cxx`) read: [C](#c), then [C++](#c-1).
 
 [Back to the README](../README.md)
 
-## What you annotate
+## C
 
 Most pointers need nothing: unannotated means non-null and one element, which is the
 safe choice. You annotate only where a pointer does more:
@@ -30,17 +30,21 @@ safe choice. You annotate only where a pointer does more:
 | `_Guarded_by(m)` | data read or written only while holding lock `m`; Clang's thread-safety analysis checks it | `Mutex<T>` | `struct _Capability("mutex") mtx { int state; }; struct mtx stats_lock; int hits _Guarded_by(stats_lock);` | Safe C (Clang's `guarded_by`) |
 | `_Requires(m)`, `_Acquires(m)`, `_Releases(m)` | a function's callers must hold `m`; or it takes or releases `m` | a `MutexGuard` held across a call | `void bump(void) _Requires(&stats_lock);` | Safe C (Clang's thread-safety attributes) |
 | `_Until_next_call` | on a function: its result is valid until the next call into the library, as `getenv`'s is; copy what you keep | a borrow of the library's buffer | `const char *dl_last_error(void) _Until_next_call;` | Safe C |
+| `_In_pool`, `_Zeroed` | on an allocator's result, with `__attribute__((malloc))`: a fresh block of the pool its first pointer parameter is the handle of; another allocation from the pool keeps it, destroying the pool ends it; `_Zeroed`: it starts as zero bytes. The allocator's body is `__unsafe`. On a pointer field: it points into the pool its struct is in, and a store into it is null or a block of that pool | a borrow of an arena, as `bumpalo`'s `alloc` returns | `struct pool; void *_Nullable _In_pool _Zeroed pool_calloc(struct pool *p, size_t n) __attribute__((malloc, alloc_size(2)));` | Safe C |
+| `_In_pool_of(p)`, `_Resets_pool` | on a `_Nullable` pointer field: it points into the pool that the sibling `_Owned` field `p` owns; `_Take(s->p)` is followed by `s->f = NULL` before any call, branch or return. `_Resets_pool`, on a pool handle parameter: the call ends every block of the pool, and the caller passes the pool's owner | a struct that owns an arena and borrows from it, which Rust writes with `ouroboros` | `struct pool; struct sess; struct conn { struct pool *_Owned _Nullable pool; struct sess *_Nullable _In_pool_of(pool) data; };` | Safe C |
 | `_Send` | on an `_Owned` parameter: what it points to owns everything it reaches, so it can move to another thread (safe-c-std/thread.h) | `Send` | `struct job { int *_Owned _Nullable data; }; void spawn(struct job *_Owned _Send j);` | Safe C |
 | `__unsafe` | a block or function where Safe C's rules are lifted; a block's ownership is still checked, a function's is not (its callers are held to its signature, and a function whose body would pass is rejected) | `unsafe { }` | `int first(va_list ap) { int v; __unsafe { v = va_arg(ap, int); } return v; }` | Safe C |
 | `#pragma clang safe_c legacy` | in a header not yet ported: its declarations are trusted, its code unchecked | an `extern "C"` block over unaudited C | first line of a header not yet ported | Safe C |
 | `_Slice(T, name, base, start, n)` | declares `name`, `n` elements of `base` from index `start`, and its count `name_n`; checked once where it is made, so a loop over it has no check per element (a slice that does not fit stops the program there) | `&buf[start..start + n]` | `void tail(const unsigned char *__counted_by(n) out, size_t n, size_t at) { _Slice(const unsigned char, from, out, at, 4); (void)from; }` | Safe C |
 | `__unsafe _No_bounds_checks` | on a function: compiled without run-time bounds, null and integer checks, for an audited hot loop; say in a comment why every access is in bounds | `get_unchecked` | `__unsafe _No_bounds_checks static void zero(int *__counted_by(n) p, size_t n) { for (size_t i = 0; i < n; i++) p[i] = 0; }` | Safe C |
+| `__bounds_proven` | on a function: no run-time bounds checks in its body; each access must be proven in bounds when it is compiled, and one that is not is an error that shows the check to write | indexing the optimizer has proven in bounds, as a requirement | `__bounds_proven static int total(const int *__counted_by(n) a, size_t n) { int s = 0; for (size_t i = 0; i < n; i++) s += a[i]; return s; }` | Safe C |
+| `__bounds_unproven` | on a function: run-time bounds checks in its body even under `-fsafe-c-bounds=proven` (which makes every other function `__bounds_proven`), for code not yet worth proving | the default: indexing checked at run time | `__bounds_unproven static int at(const int *__counted_by(n) a, size_t n, size_t i) { return a[i]; }` | Safe C |
 
 The Rust column is the closest equivalent, not an exact one. `T *` may free or replace what T owns, which ends
 other borrows of it; `const T *` may not. Several `T *` to one object may coexist.
 <!-- end generated:annotations -->
 
-## Defaults and helpers
+### Defaults and helpers
 
 - **`const char *` is a string, `char *` is one `char`.** With no annotation, a `const char *` is
   `__null_terminated` and a `char *` is `__single`. So `strlen(p)` on a plain `char *` is an error: declare
@@ -53,3 +57,31 @@ other borrows of it; `const T *` may not. Several `T *` to one object may coexis
 
 All of these come from `safec.h`, which `-fsafe-c` includes automatically, so
 Safe C code does not need to include it.
+
+## C++
+
+Most C++ needs nothing: std containers, views and smart pointers are already described to the checker
+(`safecxx-std.apinotes`), and a class's fields say whether it holds a borrow. You annotate a library you write or
+wrap, and a function whose result borrows an argument the default rule does not pick. See the
+[Safe C++ guide](safe-cxx.md) for the rules these feed.
+
+<!-- generated:annotations-cxx -->
+| Annotation | Meaning | In Rust | Example | API notes | Written in | From |
+|---|---|---|---|---|---|---|
+| `[[gsl::Owner]]` | a container: owns what it holds; a reference or iterator into it borrows it, and a non-const method ends those borrows. A promise that it checks its bounds | `Vec<T>` | `template <class T> struct [[gsl::Owner]] small_vec { T &operator[](int i); int size() const; };` | `SafeCXXKind: owner` | library header | Clang |
+| `[[gsl::Pointer]]` | a view: borrows what it was made from, and may not outlive it | `&'a T`, or a struct with a lifetime | `struct [[gsl::Pointer]] text_ref { const char *data() const; int size() const; };` | `SafeCXXKind: view` | library header | Clang |
+| `[[clang::safe_cxx_effect(e)]]` | on an owner's method: `reads` (a borrow of the object survives the call), `keeps_elements` (a reference to an element survives, an iterator does not) or `invalidates`; a non-const method without it invalidates | `&self` versus `&mut self` | `template <class T> struct [[gsl::Owner]] stack { [[clang::safe_cxx_effect(reads)]] const T &top() const; [[clang::safe_cxx_effect(invalidates)]] void push(T v); };` | `SafeCXXEffect:` | library header | Safe C++ |
+| `[[clang::trusted_interface]]` | on a class that is neither a container nor a view (an event, an executor): checked code may call its methods, and its fields hold no borrows. On a function: checked code may call it though its parameters do not make it callable | a safe API over `unsafe` code | `class [[clang::trusted_interface]] event { public: void set(); bool is_set() const; }; [[clang::trusted_interface]] int event_count();` | `TrustedInterface: true` | library header | Safe C++ |
+| `capability("name")` | on a library's lock class: the same as `[[clang::trusted_interface]]`, so a lock needs no Safe C++ mark | `Mutex<T>` | `class __attribute__((capability("mutex"))) spin_lock { public: void lock(); void unlock(); };` | none | library header | Clang (Thread Safety Analysis) |
+| `[[clang::unsafe_buffer_usage]]` | checked code may not call it; the library's own templates still do | `unsafe fn` | `struct ring { [[clang::unsafe_buffer_usage]] void *raw(); };` | `UnsafeBufferUsage: true` | library header or checked code | Clang (Safe Buffers) |
+| `[[clang::thread_access(a)]]` | what threads may do with an object of the class, where the fields do not say: `one_thread` (it stays on one thread), `shared_owner` (it shares its object: movable when that object is shareable), `movable` (it may move to another thread when its type arguments may), `shareable` (several threads may also use it at once) | `!Send`, `Arc<T>`, `Send`, `Sync` | `struct [[clang::thread_access(shareable)]] hit_counter { int hits_; };` | `ThreadAccess:` | library header | Safe C++ |
+| `[[clang::lifetimebound]]` | on a parameter: the result borrows it; after a method's parameter list: the result borrows the object | `fn f<'a>(a: &'a T) -> &'a U` | `const int &larger(const int &a [[clang::lifetimebound]], const int &b [[clang::lifetimebound]]) { return a > b ? a : b; }` | `Lifetimebound: true` (on a parameter) | checked code or library header | Clang |
+| `[[clang::lifetime_capture_by(x)]]`, `[[clang::lifetime_capture_by_this]]` | on a parameter: the function keeps it in `x` (another parameter) or in the object, which then borrows it | pushing a `&'a T` into a `&mut Vec<&'a T>` | `struct ref_list; void keep_in(ref_list &out, const int &v [[clang::lifetime_capture_by(out)]]); struct int_refs { void add(const int &v [[clang::lifetime_capture_by_this]]); };` | none | checked code or library header | Clang |
+| `[[clang::lifetime_params(a)]]`, `[[clang::lifetime(a)]]` | a class with named lifetime parameters, and the field that carries each; each is tracked on its own | `struct S<'a> { r: &'a T }` | `struct [[clang::lifetime_params(a)]] cursor { [[clang::lifetime(a)]] const int &at; };` | none | checked code or library header | Safe C++ |
+| `[[clang::lifetimes(b = p)]]` | which parameter (or `this`, or a lifetime of the method's class) each borrow of the result (`return`, or a lifetime parameter of the result's class) comes from | the lifetimes in a Rust signature | `[[clang::lifetimes(return = a)]] const int &first_of(const int &a, const int &b) { return a; }` | none | checked code or library header | Safe C++ |
+| `__unsafe` | a function or class whose body is not checked and that checked code may call: its author vouches for it, and its callers are held to its signature | an `unsafe` block inside a safe function | `__unsafe int low_byte(int x) { return x & 0xff; }` | none | checked code or library header | Safe C++ |
+
+An API notes key says the same as the attribute, for a library whose header you do not edit; the notes file is
+read for headers included with `-isystem` under `-fapinotes`. A mark written in a library header or its notes is
+trusted, so in checked code the library marks are refused.
+<!-- end generated:annotations-cxx -->

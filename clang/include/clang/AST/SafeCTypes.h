@@ -9,13 +9,16 @@
 #define LLVM_CLANG_AST_SAFECTYPES_H
 
 #include "clang/AST/Type.h"
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace clang {
+class Decl;
 class Expr;
 class FunctionDecl;
+class ParmVarDecl;
 class ValueDecl;
 class VarDecl;
 namespace safec {
@@ -69,6 +72,12 @@ const Expr *peel(const Expr *E);
 /// counted call evaluates once).
 const Expr *peelBounds(const Expr *E);
 
+/// A function whose bounds are proven at compile time (safec.h marks it
+/// with 'annotate("safec_bounds_proven")'):
+/// every access in its body is proven in bounds or is an error, and CodeGen
+/// emits no run-time bounds check for a proven one (SemaSafeCBounds.cpp).
+bool boundsProven(const Decl *D);
+
 /// The local a place is reached from ('l' in 'l->head->next'), or null.
 const VarDecl *rootVar(const Expr *E);
 
@@ -112,6 +121,22 @@ Lib libraryContract(llvm::StringRef N);
 /// the table says allocates, or a declaration names its free function
 /// (GCC's 'malloc(dealloc, 1)', Clang's 'ownership_returns').
 bool returnsOwner(const FunctionDecl *F);
+
+/// What '__attribute__((callback(cb, user)))' pairs on F: the function pointer
+/// parameter, the one 'void *' parameter handed to it, and the position of the
+/// callback's parameter that receives it. Later: 'cb' is not '_Noescape', so F
+/// may keep it and call it after F returns.
+struct CallbackPair {
+  unsigned Callback = 0, User = 0, Position = 0;
+  bool Later = true;
+};
+/// F's pair, if F has a callback attribute of that shape (any other shape is
+/// an error at the end of the translation unit).
+std::optional<CallbackPair> callbackPair(const FunctionDecl *F);
+/// The 'void *' parameter of a callback whose every use Sema checked pairs it
+/// with one type, so turning it back into that type is no guess.
+bool checkedCallbackUser(const ParmVarDecl *P);
+inline constexpr llvm::StringLiteral CheckedCallbackUser = "safec_callback_user";
 
 } // namespace safec
 } // namespace clang

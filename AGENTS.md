@@ -77,7 +77,7 @@ clang/utils/safe-c/check-all.sh lit corpus   # just these
 | `lit` | Each rule's tests: the errors are exactly the expected ones |
 | `corpus` | About 10,000 programs written to break Safe C. Fails if the compiler newly **accepts** a program and ASan finds a memory error in it (a hole), if it newly accepts one not signed off in `corpus/accepted.txt`, or if it crashes on a new one |
 | `holes` | Every hole found so far stays closed |
-| `cve` | 21 real bugs from the Magma benchmark (23 programs) stay blocked, and their fixed versions still compile and run; fails if fewer programs ran |
+| `cve` | 21 real bugs from the Magma benchmark (23 programs) stay blocked, and 10 nginx CVEs of 2026 do what `cve/nginx/expect.txt` says; the fixed versions still compile and run; fails if fewer programs ran |
 | `libc` | What each C99 library function is allowed to do |
 | `misuse` | Wrong uses of the `safe-c-std` headers are rejected |
 | `docs` | Every example in the docs gives the error it shows, word for word |
@@ -91,6 +91,7 @@ clang/utils/safe-c/check-all.sh lit corpus   # just these
 | `everyday` | Ordinary programs changed the smallest way Safe C accepts (`clang/utils/safe-c/everyday`) still build and run |
 | `migrate` | `safec-migrate` on each fixture in `clang/utils/safe-c/migrate/tests` writes exactly its `.golden` file, which still builds as plain C |
 | `cxx` | Safe C++: every `bad/` program is valid C++ that `-fsafe-cxx` rejects, `good/` and the ports compile, `trap/` stops at run time |
+| `respell` | Safe C++: each `bad/` program rewritten into equivalent spellings (operator by name, derived class, same-type cast, ...) is still refused; no hole, no compiler crash |
 | `glibc`, `musl`, `picolibc`, `linux` | The corpus against other libcs' headers (`libc-headers.sh`), and natively on Linux under ASan; CI runs `linux` |
 
 Run the narrowest gate while you work (one lit test: `build.noindex/bin/llvm-lit -v clang/test/Sema/safe-c-union.c`), and every
