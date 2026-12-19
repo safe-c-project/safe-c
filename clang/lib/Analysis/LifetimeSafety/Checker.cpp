@@ -978,12 +978,10 @@ public:
   // Rust's rule: an access to the object ends every overlapping borrow held
   // as mutable; a non-const access ends every overlapping borrow. Only
   // borrows used later are reported (liveness), as NLL does.
-  // Approximations (measurement only): a borrow's mutability is its holder's
-  // type, so a struct holding one const and one mutable borrow counts as
-  // mutable for both; accesses are calls (by parameter constness), loads and
-  // builtin writes; a range-for element's loan is not derived from the loop
-  // iterator's, so an access through the element conflicts with it; a
-  // parameter's own borrow ($p) never conflicts; no two-phase borrows.
+  // A borrow is shared when it went through a const view (per loan) or its
+  // holder is const; each variable holds a reborrow of its own, so an access
+  // through the original ends it; the object of a non-const call is a
+  // two-phase borrow, shared while the other arguments are evaluated.
   void checkStrictAccess(const InvalidateOriginFact *IOF) {
     bool MutableAccess =
         IOF->getStrictAccess() == InvalidateOriginFact::StrictAccess::Mutable;
