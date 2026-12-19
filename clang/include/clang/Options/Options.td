@@ -1832,6 +1832,12 @@ def fsafe_cxx_check_effect_notes : Flag<["-"], "fsafe-cxx-check-effect-notes">,
   HelpText<"Safe C++: list the standard library members this file calls that "
            "need a SafeCXXEffect API note and have none">,
   MarshallingInfoFlag<LangOpts<"SafeCXXCheckEffectNotes">>;
+// Measurement only: Rust's exclusivity rule in place of invalidation.
+def fsafe_cxx_strict_exclusivity : Flag<["-"], "fsafe-cxx-strict-exclusivity">,
+  Visibility<[CC1Option]>,
+  HelpText<"Safe C++: end a mutable borrow at any other access to what it "
+           "borrows, and a const borrow at any non-const access">,
+  MarshallingInfoFlag<LangOpts<"SafeCXXStrictExclusivity">>;
 defm nullability_safety : BoolFOption<"nullability-safety",
   LangOpts<"NullabilitySafety">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
