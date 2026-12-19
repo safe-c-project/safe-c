@@ -1824,6 +1824,8 @@ void FactsGenerator::VisitCastExpr(const CastExpr *CE) {
 
   switch (CE->getCastKind()) {
   case CK_LValueToRValue:
+    strictAccess(SubExpr, /*Mutable=*/false, CE);
+    strictResultIsRead(SubExpr);
     // The result of an LValue-to-RValue cast on a pointer lvalue (like `q` in
     // `int *p, *q; p = q;`) should propagate the inner origin (what the pointer
     // points to), not the outer origin (the pointer's storage location).
@@ -1937,6 +1939,7 @@ void FactsGenerator::VisitUnaryOperator(const UnaryOperator *UO) {
   case UO_PreDec:
   case UO_PostDec: {
     handleAccess(UO->getSubExpr());
+    strictAccess(UO->getSubExpr(), /*Mutable=*/true, UO);
     // Inc/dec keeps a pointer in the same allocation, so the result carries the
     // operand's loans. Peel the operand's storage origin when the *result* is a
     // prvalue (post-inc/dec, or any form in C).
@@ -2083,6 +2086,8 @@ void FactsGenerator::VisitBinaryOperator(const BinaryOperator *BO) {
     killAndFlowOrigin(*BO, *BO->getRHS());
     return;
   }
+  if (BO->isAssignmentOp())
+    strictAccess(BO->getLHS(), /*Mutable=*/true, BO);
   if (BO->isCompoundAssignmentOp()) {
     handleAccess(BO->getLHS());
     // A pointer compound additive assignment (`p += n`) carries the LHS's loans
@@ -3065,6 +3070,64 @@ void FactsGenerator::handleInvalidatingCall(const Expr *Call,
   if (ThisList)
     CurrentBlockFacts.push_back(FactMgr.createFact<InvalidateOriginFact>(
         ThisList->getOuterOriginID(), Call));
+}
+
+void FactsGenerator::strictResultIsRead(const Expr *E) {
+  if (auto *F = StrictAccessorFacts.lookup(E->IgnoreParenImpCasts()))
+    F->setStrictAccess(InvalidateOriginFact::StrictAccess::Shared);
+}
+
+InvalidateOriginFact *FactsGenerator::strictAccess(const Expr *E, bool Mutable,
+                                                   const Expr *At) {
+  if (!AC.getASTContext().getLangOpts().SafeCXXStrictExclusivity)
+    return nullptr;
+  // A range-for's own __range, __begin and __end: the loop's iterator is one
+  // borrow, as Rust's is; comparing or stepping it is not another access.
+  if (const auto *DRE = dyn_cast<DeclRefExpr>(E->IgnoreParenImpCasts()))
+    if (DRE->getDecl()->isImplicit())
+      return nullptr;
+  OriginList *L = getOriginsList(*E);
+  if (!L)
+    return nullptr;
+  auto *F = FactMgr.createFact<InvalidateOriginFact>(L->getOuterOriginID(), At,
+                                                     /*InteriorOnly=*/true);
+  F->setStrictAccess(Mutable ? InvalidateOriginFact::StrictAccess::Mutable
+                             : InvalidateOriginFact::StrictAccess::Shared);
+  CurrentBlockFacts.push_back(F);
+  return F;
+}
+
+// Each argument is an access to what it names (a reference parameter, the
+// object of a method) or points to (a pointer or view passed by value). The
+// access is mutable unless the callee gets it as const.
+void FactsGenerator::strictCallAccesses(const Expr *Call,
+                                        const FunctionDecl *FD,
+                                        ArrayRef<const Expr *> Args) {
+  if (!AC.getASTContext().getLangOpts().SafeCXXStrictExclusivity)
+    return;
+  const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+  bool ObjectArg = hasImplicitObjectArg(*FD);
+  for (unsigned I = 0; I < Args.size(); ++I) {
+    bool Mutable = false;
+    if (I == 0 && ObjectArg && MD) {
+      Mutable = !MD->isConst();
+    } else if (const ParmVarDecl *PVD = getParamForArg(*FD, I)) {
+      QualType T = PVD->getType();
+      if (T->isReferenceType())
+        Mutable = !T.getNonReferenceType().isConstQualified() &&
+                  !isSafeCXXReadOnlyView(T.getNonReferenceType());
+      else
+        Mutable = !isSafeCXXReadOnlyView(T);
+    }
+    if (!Mutable) {
+      FactMgr.StrictSharedArgs.insert(Args[I]->IgnoreParenImpCasts());
+      strictResultIsRead(Args[I]);
+    }
+    InvalidateOriginFact *F = strictAccess(Args[I], Mutable, Call);
+    if (F && Mutable && I == 0 && ObjectArg && MD &&
+        isSafeCXXElementAccessor(*MD))
+      StrictAccessorFacts[Call] = F;
+  }
 }
 
 void FactsGenerator::handleDestructiveCall(const Expr *Call,
@@ -4113,6 +4176,7 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
         UsedEarly[I] = true;
       }
     handleInvalidatingCall(Call, FD, Args);
+    strictCallAccesses(Call, FD, Args);
     handleSafeCXXCallArgs(Call, FD, Args);
     handleSafeCXXViewContainerCall(Call, FD, Args, ViewContainerStep::Replace);
     handleSafeCXXViewContainerCall(Call, FD, Args, ViewContainerStep::Check);

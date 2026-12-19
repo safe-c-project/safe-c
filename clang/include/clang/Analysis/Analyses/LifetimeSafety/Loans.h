@@ -376,9 +376,22 @@ public:
       return LID;
     LoanID Result = createLoan(AccessPath(P, E), L->getIssueExpr())->getID();
     ExtendedLoans[{LID.Value, Key}] = Result.Value;
+    ParentLoans[Result.Value] = LID.Value;
     if (isThisTargetsLoan(LID))
       markThisTargetsLoan(Result);
     return Result;
+  }
+  /// Whether \p Child is \p Ancestor or was made from it by
+  /// getExtendedLoan (a place reached through that borrow).
+  bool isDerivedFrom(LoanID Child, LoanID Ancestor) const {
+    for (uint32_t C = Child.Value;;) {
+      if (C == Ancestor.Value)
+        return true;
+      auto It = ParentLoans.find(C);
+      if (It == ParentLoans.end())
+        return false;
+      C = It->second;
+    }
   }
   LoanID getInteriorLoan(LoanID LID) {
     return getExtendedLoan(LID, PathElement::getInterior());
@@ -408,6 +421,7 @@ private:
   static inline char InteriorKey;
   static inline char AnyDepthKey;
   llvm::DenseMap<std::pair<uint32_t, const void *>, uint32_t> ExtendedLoans;
+  llvm::DenseMap<uint32_t, uint32_t> ParentLoans;
   // Made once per (loan, loop, op), so the loan set stays finite.
   enum class LoopOp { Element, Pass, Restart };
   LoanID rewriteLoopSteps(LoanID LID, const Stmt &Loop, LoopOp Op);

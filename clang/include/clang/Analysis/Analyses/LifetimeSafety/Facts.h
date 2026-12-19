@@ -419,6 +419,15 @@ class InvalidateOriginFact : public Fact {
   // the object leaves them in place even when their loan is written as a
   // path below the object's (P.** under P for a parameter's element).
   std::optional<OriginID> ObjectTargets;
+  // -fsafe-cxx-strict-exclusivity: an access to the object rather than a
+  // change that may free or move it. It ends overlapping borrows held as
+  // mutable (any access), or all overlapping borrows (a non-const access).
+
+public:
+  enum class StrictAccess : uint8_t { None, Shared, Mutable };
+
+private:
+  StrictAccess Strict = StrictAccess::None;
 
 public:
   static bool classof(const Fact *F) {
@@ -437,6 +446,8 @@ public:
   bool isInteriorOnly() const { return InteriorOnly; }
   bool keepsElementReferences() const { return KeepsElementReferences; }
   std::optional<OriginID> getObjectTargets() const { return ObjectTargets; }
+  StrictAccess getStrictAccess() const { return Strict; }
+  void setStrictAccess(StrictAccess S) { Strict = S; }
   OriginID getInvalidatedOrigin() const { return OID; }
   const Expr *getInvalidationExpr() const { return InvalidationExpr; }
   void dump(llvm::raw_ostream &OS, const LoanManager &, const OriginManager &OM,
@@ -609,6 +620,10 @@ public:
 
 class FactManager {
 public:
+  /// -fsafe-cxx-strict-exclusivity: call arguments the callee gets as const
+  /// (a const reference or pointer, a read-only view). A borrow held only
+  /// for such a call is a shared borrow whatever its C++ type.
+  llvm::DenseSet<const Expr *> StrictSharedArgs;
   FactManager(const AnalysisDeclContext &AC, const CFG &Cfg,
               llvm::BumpPtrAllocator &Alloc)
       : LoanMgr(Alloc), OriginMgr(AC, Alloc), FactAllocator(Alloc) {

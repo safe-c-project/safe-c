@@ -952,8 +952,92 @@ public:
     return Own && Own->getOuterOriginID() == OID;
   }
 
+  // -fsafe-cxx-strict-exclusivity: whether a borrow held in \p O can write.
+  bool strictHolderMutable(const Origin &O) const {
+    if (!O.Ty) {
+      if (const auto *E = O.Ptr.dyn_cast<const Expr *>())
+        return !E->getType().isConstQualified() &&
+               !FactMgr.StrictSharedArgs.contains(E->IgnoreParenImpCasts());
+      return true;
+    }
+    if (const auto *E = O.Ptr.dyn_cast<const Expr *>())
+      if (FactMgr.StrictSharedArgs.contains(E->IgnoreParenImpCasts()))
+        return false;
+    QualType T(O.Ty, 0);
+    if (T->isReferenceType()) {
+      QualType P = T->getPointeeType();
+      return !P.isConstQualified() ||
+             (containsSafeCXXBorrow(P) && !isSafeCXXReadOnlyView(P));
+    }
+    return !isSafeCXXReadOnlyView(T);
+  }
+
+  // Rust's rule: an access to the object ends every overlapping borrow held
+  // as mutable; a non-const access ends every overlapping borrow. Only
+  // borrows used later are reported (liveness), as NLL does.
+  // Approximations (measurement only): a borrow's mutability is its holder's
+  // type, so a struct holding one const and one mutable borrow counts as
+  // mutable for both; accesses are calls (by parameter constness), loads and
+  // builtin writes; a range-for element's loan is not derived from the loop
+  // iterator's, so an access through the element conflicts with it; a
+  // parameter's own borrow ($p) never conflicts; no two-phase borrows.
+  void checkStrictAccess(const InvalidateOriginFact *IOF) {
+    bool MutableAccess =
+        IOF->getStrictAccess() == InvalidateOriginFact::StrictAccess::Mutable;
+    LoanSet Accessed =
+        LoanPropagation.getLoans(IOF->getInvalidatedOrigin(), IOF);
+    if (Accessed.isEmpty())
+      return;
+    const LoanManager &LM = FactMgr.getLoanMgr();
+    LiveOriginSet Origins = LiveOrigins.getLiveOriginsAt(IOF);
+    for (const LivenessMap &Live : {Origins.Persistent, Origins.BlockLocal})
+      for (auto &[OID, LiveInfo] : Live) {
+        const Origin &O = FactMgr.getOriginMgr().getOrigin(OID);
+        // A field's origin names a place reached through its object, not a
+        // borrow of its own.
+        if (isa_and_present<FieldDecl>(O.Ptr.dyn_cast<const ValueDecl *>()))
+          continue;
+        if (!MutableAccess && !strictHolderMutable(O))
+          continue;
+        for (LoanID LiveLoanID : LoanPropagation.getLoans(OID, IOF)) {
+          // The access goes through this very borrow (e.a through S &e).
+          if (LM.isThisTargetsLoan(LiveLoanID) ||
+              LM.isParamTargetsLoan(LiveLoanID) ||
+              llvm::any_of(Accessed, [&](LoanID A) {
+                return LM.isDerivedFrom(A, LiveLoanID);
+              }))
+            continue;
+          const Loan *L = LM.getLoan(LiveLoanID);
+          if (isCaptureTargetName(OID, L))
+            continue;
+          // A parameter's own borrow ($p, $this) is the one every access in
+          // the body goes through, as a Rust `&mut` parameter is reborrowed.
+          if (L->getAccessPath().getAsPlaceholderBase() &&
+              L->getAccessPath().getElements().empty())
+            continue;
+          bool Conflict = llvm::any_of(Accessed, [&](LoanID A) {
+            const AccessPath &P = LM.getLoan(A)->getAccessPath();
+            return !crossesParamTargets(P, L->getAccessPath()) &&
+                   safeCXXMayOverlap(safeCXXPath(P),
+                                     safeCXXPath(L->getAccessPath()));
+          });
+          if (!Conflict)
+            continue;
+          bool CurDomination = causingFactDominatesExpiry(LiveInfo.Kind);
+          if (!FinalWarningsMap.lookup(LiveLoanID).CausingFactDominatesExpiry)
+            FinalWarningsMap[LiveLoanID] = {
+                /*ExpiryLoc=*/{},
+                /*CausingFact=*/LiveInfo.CausingFact,
+                /*InvalidatedByExpr=*/IOF->getInvalidationExpr(),
+                /*CausingFactDominatesExpiry=*/CurDomination};
+        }
+      }
+  }
+
   void checkInvalidation(const InvalidateOriginFact *IOF) {
     OriginID InvalidatedOrigin = IOF->getInvalidatedOrigin();
+    if (IOF->getStrictAccess() != InvalidateOriginFact::StrictAccess::None)
+      return checkStrictAccess(IOF);
     /// Get loans directly pointing to the invalidated container
     LoanSet DirectlyInvalidatedLoans =
         LoanPropagation.getLoans(InvalidatedOrigin, IOF);

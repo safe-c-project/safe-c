@@ -219,6 +219,18 @@ private:
                                       ViewContainerStep Step);
   void handleInvalidatingCall(const Expr *Call, const FunctionDecl *FD,
                               ArrayRef<const Expr *> Args);
+  /// -fsafe-cxx-strict-exclusivity: records that \p At reads (or, when
+  /// \p Mutable, may change) the object \p E names or points to.
+  InvalidateOriginFact *strictAccess(const Expr *E, bool Mutable,
+                                     const Expr *At);
+  /// A strict access is shared when its result is only read: the mutable
+  /// access a non-const element accessor (v[i], v.front()) records becomes
+  /// shared once its result turns out to be read or passed as const, as
+  /// Rust picks Index over IndexMut.
+  void strictResultIsRead(const Expr *E);
+  llvm::DenseMap<const Expr *, InvalidateOriginFact *> StrictAccessorFacts;
+  void strictCallAccesses(const Expr *Call, const FunctionDecl *FD,
+                          ArrayRef<const Expr *> Args);
 
   // Detect explicit destructor calls/`std::destroy_at`
   void handleDestructiveCall(const Expr *Call, const FunctionDecl *FD,
