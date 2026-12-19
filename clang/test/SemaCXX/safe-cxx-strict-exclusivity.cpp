@@ -1,13 +1,9 @@
-// -fsafe-cxx-strict-exclusivity (measurement only): Rust's exclusivity rule in
-// place of invalidation. While a mutable borrow is used later, any other
-// access to what it borrows ends it; while a const borrow is used later, any
-// non-const access ends it. Without the flag only an operation that may free
-// or move the memory does.
+// Safe C++ exclusivity follows Rust: while a mutable borrow is used later, any
+// other access to what it borrows ends it; while a const borrow is used later,
+// any non-const access ends it.
 // RUN: rm -rf %t && split-file %s %t
-// RUN: %clang_cc1 -std=c++20 -fsyntax-only -fsafe-cxx -isystem %t/sys -verify=base %t/use.cpp
-// RUN: %clang_cc1 -std=c++20 -fsyntax-only -fsafe-cxx -fsafe-cxx-strict-exclusivity -isystem %t/sys -verify=strict,base %t/use.cpp
-// RUN: %clang_cc1 -std=c++20 -fsyntax-only -fsafe-cxx -isystem %t/sys -verify=base %t/gaps.cpp
-// RUN: %clang_cc1 -std=c++20 -fsyntax-only -fsafe-cxx -fsafe-cxx-strict-exclusivity -isystem %t/sys -verify=strict %t/gaps.cpp
+// RUN: %clang_cc1 -std=c++20 -fsyntax-only -fsafe-cxx -isystem %t/sys -verify=strict,base %t/use.cpp
+// RUN: %clang_cc1 -std=c++20 -fsyntax-only -fsafe-cxx -isystem %t/sys -verify=strict %t/gaps.cpp
 
 //--- sys/vector
 #pragma clang system_header

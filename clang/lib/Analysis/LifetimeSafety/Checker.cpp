@@ -952,7 +952,7 @@ public:
     return Own && Own->getOuterOriginID() == OID;
   }
 
-  // -fsafe-cxx-strict-exclusivity: whether a borrow held in \p O can write.
+  // Exclusivity: whether a borrow held in \p O can write.
   bool strictHolderMutable(const Origin &O) const {
     if (const auto *E = O.Ptr.dyn_cast<const Expr *>())
       if (FactMgr.StrictTwoPhase.contains(E))

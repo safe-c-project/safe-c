@@ -219,7 +219,7 @@ private:
                                       ViewContainerStep Step);
   void handleInvalidatingCall(const Expr *Call, const FunctionDecl *FD,
                               ArrayRef<const Expr *> Args);
-  /// -fsafe-cxx-strict-exclusivity: records that \p At reads (or, when
+  /// Exclusivity: records that \p At reads (or, when
   /// \p Mutable, may change) the object \p E names or points to.
   InvalidateOriginFact *strictAccess(const Expr *E, bool Mutable,
                                      const Expr *At);

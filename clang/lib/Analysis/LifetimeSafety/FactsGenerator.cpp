@@ -356,7 +356,7 @@ void FactsGenerator::registerDropCheck(const VarDecl *VD) {
     FactMgr.addDropCheckOrigin(VD, L->getOuterOriginID());
 }
 
-// -fsafe-cxx-strict-exclusivity: a conversion that makes the object it
+// Exclusivity: a conversion that makes the object it
 // refers to (or points to) const. Only that level turns shared: C++ const
 // does not reach through a pointer or reference the object holds.
 static bool strictAddsConst(const CastExpr *CE) {
@@ -408,7 +408,7 @@ static bool lambdaMayChange(const LambdaExpr &LE, const ValueDecl *V) {
 
 void FactsGenerator::strictReborrowFlows(size_t From, const void *Site,
                                          bool Shared) {
-  if (!AC.getASTContext().getLangOpts().SafeCXXStrictExclusivity)
+  if (!AC.getASTContext().getLangOpts().SafeCXX)
     return;
   for (size_t I = From; I < CurrentBlockFacts.size(); ++I)
     if (auto *F = dyn_cast<OriginFlowFact>(CurrentBlockFacts[I])) {
@@ -419,7 +419,7 @@ void FactsGenerator::strictReborrowFlows(size_t From, const void *Site,
 }
 
 bool FactsGenerator::strictBindAccess(const VarDecl *VD, const DeclStmt *DS) {
-  if (!AC.getASTContext().getLangOpts().SafeCXXStrictExclusivity)
+  if (!AC.getASTContext().getLangOpts().SafeCXX)
     return false;
   QualType T = VD->getType();
   const Expr *Init = VD->getInit();
@@ -460,7 +460,7 @@ void FactsGenerator::VisitDeclStmt(const DeclStmt *DS) {
         flow(VDList, InitList, /*Kill=*/true);
         // A range-for's __range, __begin and __end are one borrow, the
         // loop's iterator, so they share their loans.
-        if (AC.getASTContext().getLangOpts().SafeCXXStrictExclusivity)
+        if (AC.getASTContext().getLangOpts().SafeCXX)
           strictReborrowFlows(From, VD->isImplicit() ? nullptr : VD, Shared);
       }
   if (Loop && DS == Loop->getLoopVarStmt())
@@ -2445,7 +2445,7 @@ void FactsGenerator::VisitLambdaExpr(const LambdaExpr *LE) {
   if (!LambdaList)
     return;
   bool Kill = true;
-  bool Strict = AC.getASTContext().getLangOpts().SafeCXXStrictExclusivity;
+  bool Strict = AC.getASTContext().getLangOpts().SafeCXX;
   auto Cap = LE->capture_begin();
   for (const Expr *Init : LE->capture_inits()) {
     const LambdaCapture &C = *Cap++;
@@ -3196,7 +3196,7 @@ void FactsGenerator::strictResultIsRead(const Expr *E) {
 
 InvalidateOriginFact *FactsGenerator::strictAccess(const Expr *E, bool Mutable,
                                                    const Expr *At) {
-  if (!AC.getASTContext().getLangOpts().SafeCXXStrictExclusivity)
+  if (!AC.getASTContext().getLangOpts().SafeCXX)
     return nullptr;
   // A range-for's own __range, __begin and __end: the loop's iterator is one
   // borrow, as Rust's is; comparing or stepping it is not another access.
@@ -3220,7 +3220,7 @@ InvalidateOriginFact *FactsGenerator::strictAccess(const Expr *E, bool Mutable,
 void FactsGenerator::strictCallAccesses(const Expr *Call,
                                         const FunctionDecl *FD,
                                         ArrayRef<const Expr *> Args) {
-  if (!AC.getASTContext().getLangOpts().SafeCXXStrictExclusivity)
+  if (!AC.getASTContext().getLangOpts().SafeCXX)
     return;
   const auto *MD = dyn_cast<CXXMethodDecl>(FD);
   bool ObjectArg = hasImplicitObjectArg(*FD);

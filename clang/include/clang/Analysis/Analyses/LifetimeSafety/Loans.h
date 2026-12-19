@@ -393,7 +393,7 @@ public:
       C = It->second;
     }
   }
-  /// -fsafe-cxx-strict-exclusivity: a reborrow of \p LID, the same place
+  /// Exclusivity: a reborrow of \p LID, the same place
   /// borrowed again through it. \p Site (a variable, a lambda) gives each
   /// reborrow its own loan, so an access through the original borrow ends
   /// the reborrow but not the other way round; \p Shared makes it a shared

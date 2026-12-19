@@ -28,7 +28,7 @@ const JOBS = Number(opt("--jobs") ?? Math.max(2, Math.floor(cpus().length / 2)))
 const ROOT = resolve(import.meta.dir, "../../../..");
 const CXX = process.env.CXX ?? join(ROOT, "build.noindex/bin/clang++");
 const ASAN_CXX = process.env.ASAN_CXX ?? "/opt/homebrew/opt/llvm/bin/clang++";
-// SAFE_CXX_FLAGS adds flags wherever -fsafe-cxx is passed (e.g. "-Xclang -fsafe-cxx-strict-exclusivity").
+// SAFE_CXX_FLAGS adds flags wherever -fsafe-cxx is passed.
 const SAFE = ["-fsafe-cxx", ...(process.env.SAFE_CXX_FLAGS ?? "").split(/\s+/).filter(Boolean)];
 
 // ---------------------------------------------------------------------------------------------

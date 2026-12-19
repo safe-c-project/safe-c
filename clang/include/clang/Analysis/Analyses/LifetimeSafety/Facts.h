@@ -226,7 +226,7 @@ class OriginFlowFact : public Fact {
   const FieldDecl *Field;
   // Safe C++: the interior step is of unknown depth ('**'), not one element.
   bool AnyDepth;
-  // -fsafe-cxx-strict-exclusivity: each loan arrives as a reborrow made at
+  // Exclusivity: each loan arrives as a reborrow made at
   // this site (LoanManager::getStrictReborrow), shared when StrictShared.
   const void *StrictSite = nullptr;
   bool StrictShared = false;
@@ -429,7 +429,7 @@ class InvalidateOriginFact : public Fact {
   // the object leaves them in place even when their loan is written as a
   // path below the object's (P.** under P for a parameter's element).
   std::optional<OriginID> ObjectTargets;
-  // -fsafe-cxx-strict-exclusivity: an access to the object rather than a
+  // Exclusivity: an access to the object rather than a
   // change that may free or move it. It ends overlapping borrows held as
   // mutable (any access), or all overlapping borrows (a non-const access).
 
@@ -630,7 +630,7 @@ public:
 
 class FactManager {
 public:
-  /// -fsafe-cxx-strict-exclusivity: call arguments the callee gets as const
+  /// Exclusivity: call arguments the callee gets as const
   /// (a const reference or pointer, a read-only view). A borrow held only
   /// for such a call is a shared borrow whatever its C++ type.
   llvm::DenseSet<const Expr *> StrictSharedArgs;
