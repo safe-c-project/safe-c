@@ -393,6 +393,50 @@ public:
       C = It->second;
     }
   }
+  /// -fsafe-cxx-strict-exclusivity: a reborrow of \p LID, the same place
+  /// borrowed again through it. \p Site (a variable, a lambda) gives each
+  /// reborrow its own loan, so an access through the original borrow ends
+  /// the reborrow but not the other way round; \p Shared makes it a shared
+  /// borrow (it went through a const view). Made once per (loan, site, kind).
+  LoanID getStrictReborrow(LoanID LID, const void *Site, bool Shared) {
+    if (!Site && (!Shared || isStrictShared(LID)))
+      return LID;
+    std::pair<const void *, unsigned> Kind{Site, Shared ? 1u : 0u};
+    // A reborrow made here flowing back here (a loop) stays itself, so the
+    // loan set stays finite.
+    if (auto Made = StrictReborrowSite.find(LID.Value);
+        Made != StrictReborrowSite.end() && Made->second == Kind)
+      return LID;
+    auto [It, New] = StrictReborrows.try_emplace({LID.Value, Kind}, LID.Value);
+    if (!New)
+      return LoanID{It->second};
+    const Loan *L = getLoan(LID);
+    LoanID Result = createLoan(L->getAccessPath(), L->getIssueExpr())->getID();
+    It->second = Result.Value;
+    StrictReborrowSite[Result.Value] = Kind;
+    ParentLoans[Result.Value] = LID.Value;
+    if (Shared)
+      StrictSharedLoans.insert(Result.Value);
+    if (isThisTargetsLoan(LID))
+      markThisTargetsLoan(Result);
+    if (isParamTargetsLoan(LID))
+      markParamTargetsLoan(Result);
+    return Result;
+  }
+  /// Whether \p LID was borrowed through a const view, or is a place reached
+  /// through such a borrow.
+  bool isStrictShared(LoanID LID) const {
+    for (uint32_t C = LID.Value;;) {
+      if (StrictSharedLoans.contains(C))
+        return true;
+      auto It = ParentLoans.find(C);
+      if (It == ParentLoans.end())
+        return false;
+      C = It->second;
+    }
+  }
+  /// Whether \p LID is a borrow of its own, not made from another one.
+  bool isRootLoan(LoanID LID) const { return !ParentLoans.contains(LID.Value); }
   LoanID getInteriorLoan(LoanID LID) {
     return getExtendedLoan(LID, PathElement::getInterior());
   }
@@ -422,6 +466,12 @@ private:
   static inline char AnyDepthKey;
   llvm::DenseMap<std::pair<uint32_t, const void *>, uint32_t> ExtendedLoans;
   llvm::DenseMap<uint32_t, uint32_t> ParentLoans;
+  llvm::DenseMap<std::pair<uint32_t, std::pair<const void *, unsigned>>,
+                 uint32_t>
+      StrictReborrows;
+  llvm::DenseMap<uint32_t, std::pair<const void *, unsigned>>
+      StrictReborrowSite;
+  llvm::DenseSet<unsigned> StrictSharedLoans;
   // Made once per (loan, loop, op), so the loan set stays finite.
   enum class LoopOp { Element, Pass, Restart };
   LoanID rewriteLoopSteps(LoanID LID, const Stmt &Loop, LoopOp Op);

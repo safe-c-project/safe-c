@@ -229,6 +229,14 @@ private:
   /// Rust picks Index over IndexMut.
   void strictResultIsRead(const Expr *E);
   llvm::DenseMap<const Expr *, InvalidateOriginFact *> StrictAccessorFacts;
+  /// Range-for __range declarations, to their loop.
+  llvm::DenseMap<const DeclStmt *, const CXXForRangeStmt *> StrictRangeLoops;
+  /// Marks the flows made since CurrentBlockFacts had \p From facts as
+  /// reborrows at \p Site (LoanManager::getStrictReborrow).
+  void strictReborrowFlows(size_t From, const void *Site, bool Shared);
+  /// The access binding a reference \p VD to its initializer makes; true
+  /// when it is shared.
+  bool strictBindAccess(const VarDecl *VD, const DeclStmt *DS);
   void strictCallAccesses(const Expr *Call, const FunctionDecl *FD,
                           ArrayRef<const Expr *> Args);
 

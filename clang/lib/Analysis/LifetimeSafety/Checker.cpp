@@ -954,6 +954,9 @@ public:
 
   // -fsafe-cxx-strict-exclusivity: whether a borrow held in \p O can write.
   bool strictHolderMutable(const Origin &O) const {
+    if (const auto *E = O.Ptr.dyn_cast<const Expr *>())
+      if (FactMgr.StrictTwoPhase.contains(E))
+        return false;
     if (!O.Ty) {
       if (const auto *E = O.Ptr.dyn_cast<const Expr *>())
         return !E->getType().isConstQualified() &&
@@ -997,12 +1000,21 @@ public:
         // borrow of its own.
         if (isa_and_present<FieldDecl>(O.Ptr.dyn_cast<const ValueDecl *>()))
           continue;
-        if (!MutableAccess && !strictHolderMutable(O))
+        if (const auto *E = O.Ptr.dyn_cast<const Expr *>();
+            E && FactMgr.StrictRangeAccesses.contains(IOF) &&
+            FactMgr.StrictRangeArgs.lookup(E) == IOF->getInvalidationExpr())
+          continue;
+        bool HolderMutable = strictHolderMutable(O);
+        if (!MutableAccess && !HolderMutable)
           continue;
         for (LoanID LiveLoanID : LoanPropagation.getLoans(OID, IOF)) {
+          // A borrow made through a const view is shared, whatever holds it.
+          if (!MutableAccess && LM.isStrictShared(LiveLoanID))
+            continue;
           // The access goes through this very borrow (e.a through S &e).
           if (LM.isThisTargetsLoan(LiveLoanID) ||
-              LM.isParamTargetsLoan(LiveLoanID) ||
+              (LM.isParamTargetsLoan(LiveLoanID) &&
+               LM.isRootLoan(LiveLoanID)) ||
               llvm::any_of(Accessed, [&](LoanID A) {
                 return LM.isDerivedFrom(A, LiveLoanID);
               }))
@@ -1012,8 +1024,10 @@ public:
             continue;
           // A parameter's own borrow ($p, $this) is the one every access in
           // the body goes through, as a Rust `&mut` parameter is reborrowed.
+          // A reborrow of it (auto &r = p) is a borrow of its own.
           if (L->getAccessPath().getAsPlaceholderBase() &&
-              L->getAccessPath().getElements().empty())
+              L->getAccessPath().getElements().empty() &&
+              LM.isRootLoan(LiveLoanID))
             continue;
           bool Conflict = llvm::any_of(Accessed, [&](LoanID A) {
             const AccessPath &P = LM.getLoan(A)->getAccessPath();

@@ -54,7 +54,7 @@ Four more dimensions wrap the same shapes in other places a borrow can hide; eac
 
 In these dimensions a false accept fails `--check` when ASan confirms it; any ASan error in an accepted program fails it, and so does a dimension that generates fewer programs than its floor (`NESTED_FLOORS` in `gen.ts`).
 
-`bun gen.ts` prints MATCH / FALSE-ACCEPT / FALSE-REFUSE per family and rebuilds every false accept as plain C++ with callee bodies (`-DBODY`) under ASan. `--check` exits non-zero on any false accept, LIB-ACCEPT or libmembers FALSE-REFUSE; `--family NAME` runs one family; `--filter REGEX` runs matching ids; `--list` prints ids with expected verdicts. `CXX` and `ASAN_CXX` choose the compilers.
+`bun gen.ts` prints MATCH / FALSE-ACCEPT / FALSE-REFUSE per family and rebuilds every false accept as plain C++ with callee bodies (`-DBODY`) under ASan. `--check` exits non-zero on any false accept, LIB-ACCEPT or libmembers FALSE-REFUSE; `--family NAME` runs one family; `--filter REGEX` runs matching ids; `--list` prints ids with expected verdicts. `CXX` and `ASAN_CXX` choose the compilers. `SAFE_CXX_FLAGS` adds flags to every `-fsafe-cxx` run, such as `-Xclang -fsafe-cxx-strict-exclusivity`.
 
 ## Call sites beyond named functions (`families.ts`)
 

@@ -237,6 +237,8 @@ void FactsGenerator::run() {
           Calls.insert(E);
         }
         G.trackLoopElements(*S);
+        if (const auto *RS = dyn_cast_or_null<DeclStmt>(S->getRangeStmt()))
+          G.StrictRangeLoops[RS] = S;
         return true;
       }
     } V(*this, RangeForAccessorCalls);
@@ -354,6 +356,87 @@ void FactsGenerator::registerDropCheck(const VarDecl *VD) {
     FactMgr.addDropCheckOrigin(VD, L->getOuterOriginID());
 }
 
+// -fsafe-cxx-strict-exclusivity: a conversion that makes the object it
+// refers to (or points to) const. Only that level turns shared: C++ const
+// does not reach through a pointer or reference the object holds.
+static bool strictAddsConst(const CastExpr *CE) {
+  QualType To = CE->getType(), From = CE->getSubExpr()->getType();
+  if (CE->isGLValue())
+    return To.isConstQualified() && !From.isConstQualified();
+  return To->isPointerType() && From->isPointerType() &&
+         To->getPointeeType().isConstQualified() &&
+         !From->getPointeeType().isConstQualified();
+}
+
+// Whether the body of \p LE may change \p V, a variable it captures by
+// reference: any use but a load, a const reference to it or a const member
+// call on it counts.
+static bool lambdaMayChange(const LambdaExpr &LE, const ValueDecl *V) {
+  struct Uses : RecursiveASTVisitor<Uses> {
+    const ValueDecl *V;
+    llvm::SmallPtrSet<const DeclRefExpr *, 8> All, Reads;
+    const DeclRefExpr *named(const Expr *E) const {
+      const auto *DRE = dyn_cast<DeclRefExpr>(E->IgnoreParens());
+      return DRE && DRE->getDecl() == V ? DRE : nullptr;
+    }
+    bool VisitDeclRefExpr(DeclRefExpr *E) {
+      if (E->getDecl() == V)
+        All.insert(E);
+      return true;
+    }
+    bool VisitImplicitCastExpr(ImplicitCastExpr *E) {
+      if (const DeclRefExpr *D = named(E->getSubExpr()))
+        if (E->getCastKind() == CK_LValueToRValue ||
+            (E->getCastKind() == CK_NoOp && strictAddsConst(E)))
+          Reads.insert(D);
+      return true;
+    }
+    bool VisitCXXMemberCallExpr(CXXMemberCallExpr *E) {
+      const CXXMethodDecl *MD = E->getMethodDecl();
+      if (MD && MD->isConst())
+        if (const DeclRefExpr *D =
+                named(E->getImplicitObjectArgument()->IgnoreImpCasts()))
+          Reads.insert(D);
+      return true;
+    }
+  } U;
+  U.V = V;
+  U.TraverseStmt(LE.getBody());
+  return llvm::any_of(U.All,
+                      [&](const DeclRefExpr *D) { return !U.Reads.contains(D); });
+}
+
+void FactsGenerator::strictReborrowFlows(size_t From, const void *Site,
+                                         bool Shared) {
+  if (!AC.getASTContext().getLangOpts().SafeCXXStrictExclusivity)
+    return;
+  for (size_t I = From; I < CurrentBlockFacts.size(); ++I)
+    if (auto *F = dyn_cast<OriginFlowFact>(CurrentBlockFacts[I])) {
+      F->setStrictReborrow(Site, Shared);
+      if (Shared)
+        return;
+    }
+}
+
+bool FactsGenerator::strictBindAccess(const VarDecl *VD, const DeclStmt *DS) {
+  if (!AC.getASTContext().getLangOpts().SafeCXXStrictExclusivity)
+    return false;
+  QualType T = VD->getType();
+  const Expr *Init = VD->getInit();
+  if (!T->isReferenceType() || !Init || !Init->isGLValue())
+    return false;
+  bool Mutable = !T.getNonReferenceType().isConstQualified();
+  // A range-for borrows its range as Rust's `for x in &mut v` only when the
+  // loop variable is a non-const reference; else as `for x in &v`.
+  if (const CXXForRangeStmt *Loop = StrictRangeLoops.lookup(DS)) {
+    const VarDecl *X = Loop->getLoopVariable();
+    Mutable &= X && X->getType()->isReferenceType() &&
+               !X->getType().getNonReferenceType().isConstQualified();
+  }
+  strictAccess(Init, Mutable, Init);
+  return !Mutable;
+}
+
 void FactsGenerator::VisitDeclStmt(const DeclStmt *DS) {
   const CXXForRangeStmt *Loop = LoopElementStmts.lookup(DS);
   if (Loop && DS == Loop->getBeginStmt())
@@ -370,7 +453,15 @@ void FactsGenerator::VisitDeclStmt(const DeclStmt *DS) {
           continue;
         OriginList *InitList = getOriginsList(*InitExpr);
         assert(InitList && "VarDecl had origins but InitExpr did not");
+        // Strict: the binding is an access made before the variable holds
+        // the borrow, which is then a reborrow of its own.
+        bool Shared = strictBindAccess(VD, DS);
+        size_t From = CurrentBlockFacts.size();
         flow(VDList, InitList, /*Kill=*/true);
+        // A range-for's __range, __begin and __end are one borrow, the
+        // loop's iterator, so they share their loans.
+        if (AC.getASTContext().getLangOpts().SafeCXXStrictExclusivity)
+          strictReborrowFlows(From, VD->isImplicit() ? nullptr : VD, Shared);
       }
   if (Loop && DS == Loop->getLoopVarStmt())
     if (OriginList *X = getOriginsList(*Loop->getLoopVariable()))
@@ -1837,8 +1928,13 @@ void FactsGenerator::VisitCastExpr(const CastExpr *CE) {
   case CK_NoOp:
   case CK_ConstructorConversion:
   case CK_UserDefinedConversion:
+  {
+    size_t From = CurrentBlockFacts.size();
     flow(Dest, Src, /*Kill=*/true);
+    if (CE->getCastKind() == CK_NoOp && strictAddsConst(CE))
+      strictReborrowFlows(From, nullptr, /*Shared=*/true);
     return;
+  }
   case CK_Dynamic:
     // Reads the object's dynamic type.
     handleAccess(SubExpr);
@@ -1912,6 +2008,7 @@ void FactsGenerator::VisitUnaryOperator(const UnaryOperator *UO) {
       return;
     assert(!SubExpr->getType()->isVoidType() &&
            "Taking address of void is not valid in C++");
+    strictAccess(SubExpr, !SubExpr->getType().isConstQualified(), UO);
     // The origin of an address-of expression (e.g., &x) is the origin of
     // its sub-expression (x). This fact will cause the dataflow analysis
     // to propagate any loans held by the sub-expression's origin to the
@@ -2348,14 +2445,25 @@ void FactsGenerator::VisitLambdaExpr(const LambdaExpr *LE) {
   if (!LambdaList)
     return;
   bool Kill = true;
+  bool Strict = AC.getASTContext().getLangOpts().SafeCXXStrictExclusivity;
+  auto Cap = LE->capture_begin();
   for (const Expr *Init : LE->capture_inits()) {
+    const LambdaCapture &C = *Cap++;
     if (!Init)
       continue;
+    // Strict: a by-reference capture borrows the variable as Rust's closure
+    // does, mutably only when the body may change it.
+    bool ByRef = Strict && C.capturesVariable() &&
+                 C.getCaptureKind() == LCK_ByRef;
+    bool Writes = ByRef && lambdaMayChange(*LE, C.getCapturedVar());
+    if (ByRef)
+      strictAccess(Init, Writes, Init);
     // The lambda body may dereference a capture to any depth.
     handleUse(Init);
     OriginList *InitList = getOriginsList(*Init);
     if (!InitList)
       continue;
+    size_t From = CurrentBlockFacts.size();
     // FIXME: Consider flowing all origin levels once lambdas support more than
     // one origin. Currently only the outermost origin is flowed, so by-ref
     // captures like `[&p]` (where p is string_view) miss inner-level
@@ -2363,6 +2471,8 @@ void FactsGenerator::VisitLambdaExpr(const LambdaExpr *LE) {
     CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
         LambdaList->getOuterOriginID(), InitList->getOuterOriginID(), Kill));
     Kill = false;
+    if (ByRef)
+      strictReborrowFlows(From, LE, !Writes);
   }
 }
 
@@ -3073,8 +3183,15 @@ void FactsGenerator::handleInvalidatingCall(const Expr *Call,
 }
 
 void FactsGenerator::strictResultIsRead(const Expr *E) {
-  if (auto *F = StrictAccessorFacts.lookup(E->IgnoreParenImpCasts()))
-    F->setStrictAccess(InvalidateOriginFact::StrictAccess::Shared);
+  // Reading a field of the element (v[i].key) reads the element too.
+  for (E = E->IgnoreParenImpCasts();;) {
+    if (auto *F = StrictAccessorFacts.lookup(E))
+      F->setStrictAccess(InvalidateOriginFact::StrictAccess::Shared);
+    const auto *ME = dyn_cast<MemberExpr>(E);
+    if (!ME || ME->isArrow() || !isa<FieldDecl>(ME->getMemberDecl()))
+      return;
+    E = ME->getBase()->IgnoreParenImpCasts();
+  }
 }
 
 InvalidateOriginFact *FactsGenerator::strictAccess(const Expr *E, bool Mutable,
@@ -3107,6 +3224,28 @@ void FactsGenerator::strictCallAccesses(const Expr *Call,
     return;
   const auto *MD = dyn_cast<CXXMethodDecl>(FD);
   bool ObjectArg = hasImplicitObjectArg(*FD);
+  // Arguments passed as pointers or iterators of one type form one range, as
+  // Rust passes one slice: copy(buf, buf + n, out) is one borrow of buf, so
+  // the arguments of a range do not conflict with each other.
+  auto RangeType = [&](unsigned I) -> QualType {
+    if (I == 0 && ObjectArg)
+      return QualType();
+    const ParmVarDecl *PVD = getParamForArg(*FD, I);
+    if (!PVD)
+      return QualType();
+    QualType T = PVD->getType().getCanonicalType().getUnqualifiedType();
+    if (T->isPointerType())
+      return T;
+    if (const auto *RD = T->getAsCXXRecordDecl();
+        RD && RD->hasDefinition() &&
+        !RD->lookup(&AC.getASTContext().Idents.get("iterator_category"))
+             .empty())
+      return T;
+    return QualType();
+  };
+  llvm::SmallVector<QualType, 4> Ranges;
+  for (unsigned I = 0; I < Args.size(); ++I)
+    Ranges.push_back(RangeType(I));
   for (unsigned I = 0; I < Args.size(); ++I) {
     bool Mutable = false;
     if (I == 0 && ObjectArg && MD) {
@@ -3123,7 +3262,17 @@ void FactsGenerator::strictCallAccesses(const Expr *Call,
       FactMgr.StrictSharedArgs.insert(Args[I]->IgnoreParenImpCasts());
       strictResultIsRead(Args[I]);
     }
+    if (Mutable && I == 0 && ObjectArg && MD) {
+      FactMgr.StrictTwoPhase.insert(Args[I]);
+      FactMgr.StrictTwoPhase.insert(Args[I]->IgnoreParenImpCasts());
+    }
     InvalidateOriginFact *F = strictAccess(Args[I], Mutable, Call);
+    if (F && !Ranges[I].isNull() &&
+        llvm::count(Ranges, Ranges[I]) > 1) {
+      FactMgr.StrictRangeArgs[Args[I]] = Call;
+      FactMgr.StrictRangeArgs[Args[I]->IgnoreParenImpCasts()] = Call;
+      FactMgr.StrictRangeAccesses.insert(F);
+    }
     if (F && Mutable && I == 0 && ObjectArg && MD &&
         isSafeCXXElementAccessor(*MD))
       StrictAccessorFacts[Call] = F;

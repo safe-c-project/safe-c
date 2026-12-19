@@ -76,6 +76,10 @@ LoanID LoanManager::rewriteLoopSteps(LoanID LID, const Stmt &Loop, LoopOp Op) {
     // parameter's P.** mark is not passed on to parts.
     if (isThisTargetsLoan(LID))
       markThisTargetsLoan(Result);
+    // The element is reached through the loop's borrow of the range (and an
+    // aged loan is the same borrow), so an access through the element is an
+    // access through that borrow (strict exclusivity).
+    ParentLoans[Result.Value] = LID.Value;
   }
   LoopLoans[Key] = Result.Value;
   return Result;

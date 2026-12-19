@@ -147,6 +147,14 @@ public:
         Parts = LoanSetFactory.add(Parts, LoanMgr.getExtendedLoan(L, E));
       SrcLoans = Parts;
     }
+    if (F.getStrictSite() || F.isStrictShared()) {
+      LoanSet Reborrows = LoanSetFactory.getEmptySet();
+      for (LoanID L : SrcLoans)
+        Reborrows = LoanSetFactory.add(
+            Reborrows, LoanMgr.getStrictReborrow(L, F.getStrictSite(),
+                                                 F.isStrictShared()));
+      SrcLoans = Reborrows;
+    }
     LoanSet MergedLoans = utils::join(DestLoans, SrcLoans, LoanSetFactory);
 
     return setLoans(In, DestOID, MergedLoans);
@@ -203,7 +211,8 @@ public:
            "TargetLoan must be present in the StartOID at the StartPoint");
     // A Safe C++ field or interior loan is derived inside a flow, never issued,
     // so there is no issue point to trace back to. The chain only adds notes.
-    if (!LoanMgr.getLoan(TargetLoan)->getAccessPath().getElements().empty())
+    if (!LoanMgr.getLoan(TargetLoan)->getAccessPath().getElements().empty() ||
+        !LoanMgr.isRootLoan(TargetLoan))
       return {};
 
     // Locate the CFG block containing the StartPoint

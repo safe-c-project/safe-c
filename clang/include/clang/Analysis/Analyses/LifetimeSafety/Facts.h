@@ -226,6 +226,10 @@ class OriginFlowFact : public Fact {
   const FieldDecl *Field;
   // Safe C++: the interior step is of unknown depth ('**'), not one element.
   bool AnyDepth;
+  // -fsafe-cxx-strict-exclusivity: each loan arrives as a reborrow made at
+  // this site (LoanManager::getStrictReborrow), shared when StrictShared.
+  const void *StrictSite = nullptr;
+  bool StrictShared = false;
 
 public:
   static bool classof(const Fact *F) {
@@ -240,6 +244,12 @@ public:
         AnyDepth(AnyDepth) {}
   const FieldDecl *getField() const { return Field; }
   bool isAnyDepth() const { return AnyDepth; }
+  void setStrictReborrow(const void *Site, bool Shared) {
+    StrictSite = Site;
+    StrictShared = Shared;
+  }
+  const void *getStrictSite() const { return StrictSite; }
+  bool isStrictShared() const { return StrictShared; }
 
   OriginID getDestOriginID() const { return OIDDest; }
   OriginID getSrcOriginID() const { return OIDSrc; }
@@ -624,6 +634,13 @@ public:
   /// (a const reference or pointer, a read-only view). A borrow held only
   /// for such a call is a shared borrow whatever its C++ type.
   llvm::DenseSet<const Expr *> StrictSharedArgs;
+  /// The objects of non-const member calls: Rust's two-phase borrow, shared
+  /// while the other arguments are evaluated (v.push_back(v.size())).
+  llvm::DenseSet<const Expr *> StrictTwoPhase;
+  /// Pointer or iterator arguments of one type to one call (a range), to the
+  /// call, and the accesses passing them: they do not conflict.
+  llvm::DenseMap<const Expr *, const Expr *> StrictRangeArgs;
+  llvm::DenseSet<const Fact *> StrictRangeAccesses;
   FactManager(const AnalysisDeclContext &AC, const CFG &Cfg,
               llvm::BumpPtrAllocator &Alloc)
       : LoanMgr(Alloc), OriginMgr(AC, Alloc), FactAllocator(Alloc) {

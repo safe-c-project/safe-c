@@ -28,6 +28,8 @@ const JOBS = Number(opt("--jobs") ?? Math.max(2, Math.floor(cpus().length / 2)))
 const ROOT = resolve(import.meta.dir, "../../../..");
 const CXX = process.env.CXX ?? join(ROOT, "build.noindex/bin/clang++");
 const ASAN_CXX = process.env.ASAN_CXX ?? "/opt/homebrew/opt/llvm/bin/clang++";
+// SAFE_CXX_FLAGS adds flags wherever -fsafe-cxx is passed (e.g. "-Xclang -fsafe-cxx-strict-exclusivity").
+const SAFE = ["-fsafe-cxx", ...(process.env.SAFE_CXX_FLAGS ?? "").split(/\s+/).filter(Boolean)];
 
 // ---------------------------------------------------------------------------------------------
 // Element types. `owns` mirrors ElemKind.owns: what a borrow points to may own memory (a write there
@@ -1366,7 +1368,7 @@ async function buildIterretFamily() {
   if (names.length < 20) throw new Error(`iterret: read only ${names.length} names from isAllowedStdType`);
   const h = join(OUT, "iterret-includes.h");
   writeFileSync(h, IR_INCLUDES);
-  const b = await run([CXX, "-std=c++23", ...sysroot, "-fsafe-cxx", "-x", "c++-header", h, "-o", h + ".pch"]);
+  const b = await run([CXX, "-std=c++23", ...sysroot, ...SAFE, "-x", "c++-header", h, "-o", h + ".pch"]);
   const pch = b.code === 0 ? ["-include-pch", h + ".pch"] : ["-include", h];
   if (b.code === 0) irPch = pch;
   // Spellings to try per name, first that names a range wins; the element decides how to fill it.
@@ -1376,7 +1378,7 @@ async function buildIterretFamily() {
     for (const [ty, elem] of spellings(n)) {
       const f = join(OUT, `iterret-probe-${n}-${elem}.cpp`);
       writeFileSync(f, `${IR_HEADER}template <class> struct Show;\nusing R = ${ty};\nShow<decltype(std::declval<R &>().begin())> s;\n`);
-      const r = await run([CXX, "-std=c++23", ...sysroot, "-fsafe-cxx", ...pch, "-fsyntax-only", f]);
+      const r = await run([CXX, "-std=c++23", ...sysroot, ...SAFE, ...pch, "-fsyntax-only", f]);
       const m = /implicit instantiation of undefined template 'Show<(.+)>'/.exec(r.err);
       // Only the Show error: a spelling the library rejects (unordered_set<P> without a hash) is not a range.
       if (!m || !/^1 error generated/m.test(r.err)) continue;
@@ -1521,7 +1523,7 @@ async function pool<A>(items: A[], fn: (a: A) => Promise<void>) {
 }
 type Verdict = { got: "accept" | "refuse"; err?: string; line?: number };
 async function verdict(f: string, safe = true, pch: string[] = [], extra: string[] = []): Promise<Verdict> {
-  const r = await run([CXX, "-std=c++23", ...sysroot, ...(safe ? ["-fsafe-cxx"] : []), ...pch, ...extra, "-fsyntax-only", f]);
+  const r = await run([CXX, "-std=c++23", ...sysroot, ...(safe ? SAFE : []), ...pch, ...extra, "-fsyntax-only", f]);
   const errLine = r.err.split("\n").find((l) => l.includes("error:")) ?? "";
   // The message only: the file path holds family names that would match OVERLAP_RE.
   const firstErr = errLine.replace(/^.*?error: /, "").trim();
@@ -1560,7 +1562,7 @@ if (sel.some((p) => p.family === "carrier")) {
   if (new Set(sel.map((p) => fname(p))).size !== sel.length) throw new Error("two programs share a file name");
   const h = join(OUT, "carrier-includes.h");
   writeFileSync(h, CINCLUDES);
-  const b = await run([CXX, "-std=c++23", ...sysroot, "-fsafe-cxx", "-x", "c++-header", h, "-o", h + ".pch"]);
+  const b = await run([CXX, "-std=c++23", ...sysroot, ...SAFE, "-x", "c++-header", h, "-o", h + ".pch"]);
   if (b.code === 0) cpch = ["-include-pch", h + ".pch"];
 }
 // Families whose shapes plain C++ may reject (a path or an iterator operation that does not exist
@@ -1571,14 +1573,14 @@ let lmpch: string[] = [];
 if (sel.some((p) => p.family === "libmembers")) {
   const h = join(OUT, "libmembers-includes.h");
   writeFileSync(h, LM_INCLUDES);
-  const b = await run([CXX, "-std=c++23", ...sysroot, "-fsafe-cxx", "-x", "c++-header", h, "-o", h + ".pch"]);
+  const b = await run([CXX, "-std=c++23", ...sysroot, ...SAFE, "-x", "c++-header", h, "-o", h + ".pch"]);
   if (b.code === 0) lmpch = ["-include-pch", h + ".pch"];
 }
 let npch: string[] = [], npchPlain: string[] = [];
 if (sel.some((p) => p.family === "nested") || nestedNM.length) {
   const h = join(OUT, "nested-includes.h");
   writeFileSync(h, NESTED_INCLUDES);
-  const b = await run([CXX, "-std=c++23", ...sysroot, "-fsafe-cxx", "-x", "c++-header", h, "-o", h + ".pch"]);
+  const b = await run([CXX, "-std=c++23", ...sysroot, ...SAFE, "-x", "c++-header", h, "-o", h + ".pch"]);
   if (b.code === 0) npch = ["-include-pch", h + ".pch"];
   // The plain C++ check (is the program valid at all) parses the same headers without -fsafe-cxx.
   const bp = await run([CXX, "-std=c++23", ...sysroot, "-x", "c++-header", h, "-o", h + ".plain.pch"]);
@@ -1588,7 +1590,7 @@ let fpch: string[] = [], fpchPlain: string[] = [];
 if (sel.some((p) => famNames.includes(p.family))) {
   const h = join(OUT, "families-includes.h");
   writeFileSync(h, FAM_INCLUDES);
-  const b = await run([CXX, "-std=c++23", ...sysroot, "-fsafe-cxx", "-x", "c++-header", h, "-o", h + ".pch"]);
+  const b = await run([CXX, "-std=c++23", ...sysroot, ...SAFE, "-x", "c++-header", h, "-o", h + ".pch"]);
   if (b.code === 0) fpch = ["-include-pch", h + ".pch"];
   const bp = await run([CXX, "-std=c++23", ...sysroot, "-x", "c++-header", h, "-o", h + ".plain.pch"]);
   if (bp.code === 0) fpchPlain = ["-include-pch", h + ".plain.pch"];
@@ -1613,7 +1615,7 @@ let mpch: string[] = [];
 if (msel.length) {
   const h = join(OUT, "model-includes.h");
   writeFileSync(h, MINCLUDES);
-  const b = await run([CXX, "-std=c++23", ...sysroot, "-fsafe-cxx", "-x", "c++-header", h, "-o", h + ".pch"]);
+  const b = await run([CXX, "-std=c++23", ...sysroot, ...SAFE, "-x", "c++-header", h, "-o", h + ".pch"]);
   if (b.code === 0) mpch = ["-include-pch", h + ".pch"];
 }
 await pool(msel, async (p) => {
