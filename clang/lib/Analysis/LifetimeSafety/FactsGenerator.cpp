@@ -26,6 +26,8 @@
 #include "clang/Basic/SourceManager.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/ScopeExit.h"
+#include "llvm/ADT/StringSet.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Signals.h"
@@ -419,7 +421,10 @@ void FactsGenerator::strictReborrowFlows(size_t From, const void *Site,
     }
 }
 
-bool FactsGenerator::strictBindAccess(const VarDecl *VD, const DeclStmt *DS) {
+static bool isStrictInferableRange(QualType T);
+
+bool FactsGenerator::strictBindAccess(const VarDecl *VD, const DeclStmt *DS,
+                                      InvalidateOriginFact **Access) {
   if (!AC.getASTContext().getLangOpts().SafeCXX)
     return false;
   QualType T = VD->getType();
@@ -434,8 +439,11 @@ bool FactsGenerator::strictBindAccess(const VarDecl *VD, const DeclStmt *DS) {
     Mutable &= X && X->getType()->isReferenceType() &&
                !X->getType().getNonReferenceType().isConstQualified();
   }
-  if (InvalidateOriginFact *F = strictAccess(Init, Mutable, Init))
+  if (InvalidateOriginFact *F = strictAccess(Init, Mutable, Init)) {
     F->setStrictBorrow();
+    if (Access)
+      *Access = F;
+  }
   // int &b = v[0] borrows v through the accessor, whose own access to v
   // comes first.
   if (InvalidateOriginFact *F =
@@ -463,13 +471,27 @@ void FactsGenerator::VisitDeclStmt(const DeclStmt *DS) {
         assert(InitList && "VarDecl had origins but InitExpr did not");
         // Strict: the binding is an access made before the variable holds
         // the borrow, which is then a reborrow of its own.
-        bool Shared = strictBindAccess(VD, DS);
+        InvalidateOriginFact *Bind = nullptr;
+        bool Shared = strictBindAccess(VD, DS, &Bind);
         size_t From = CurrentBlockFacts.size();
         flow(VDList, InitList, /*Kill=*/true);
         // A range-for's __range, __begin and __end are one borrow, the
-        // loop's iterator, so they share their loans.
+        // loop's iterator, so they share their loans. Over a library
+        // container it is an inferred one, as an accessor's (Rust's iter()
+        // or iter_mut(), whichever the body needs); its own begin() and
+        // end() are made on the implicit __range, so make no borrow apart.
+        const void *Site = VD->isImplicit() ? nullptr : VD;
+        if (Bind && Site)
+          FactMgr.StrictBindSite[Bind] = VD;
+        if (const CXXForRangeStmt *RL = StrictRangeLoops.lookup(DS);
+            RL && Bind && !Shared && isStrictInferableRange(VD->getType())) {
+          Site = RL;
+          FactMgr.StrictInferredAccess[Bind] = RL;
+          FactMgr.StrictInferredSites.insert(RL);
+          FactMgr.StrictSiteLocs[RL] = InitExpr->getBeginLoc();
+        }
         if (AC.getASTContext().getLangOpts().SafeCXX) {
-          strictReborrowFlows(From, VD->isImplicit() ? nullptr : VD, Shared);
+          strictReborrowFlows(From, Site, Shared);
           if (!VD->isImplicit())
             FactMgr.StrictSiteLocs[VD] = InitExpr->getBeginLoc();
         }
@@ -2196,8 +2218,15 @@ void FactsGenerator::VisitBinaryOperator(const BinaryOperator *BO) {
     killAndFlowOrigin(*BO, *BO->getRHS());
     return;
   }
-  if (BO->isAssignmentOp())
+  if (BO->isAssignmentOp()) {
     strictAccess(BO->getLHS(), /*Mutable=*/true, BO);
+    // A borrow stored anywhere but a local variable (a field, through a
+    // pointer) may be written through from there.
+    const auto *DRE = dyn_cast<DeclRefExpr>(BO->getLHS()->IgnoreParenImpCasts());
+    const auto *Local = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+    if (BO->getOpcode() == BO_Assign && !(Local && Local->hasLocalStorage()))
+      strictWriteMark(BO->getRHS(), BO);
+  }
   if (BO->isCompoundAssignmentOp()) {
     handleAccess(BO->getLHS());
     // A pointer compound additive assignment (`p += n`) carries the LHS's loans
@@ -2474,6 +2503,9 @@ void FactsGenerator::VisitLambdaExpr(const LambdaExpr *LE) {
         F->setStrictBorrow();
       FactMgr.StrictSiteLocs[LE] = Init->getBeginLoc();
     }
+    // A borrow held in a capture is one the body may write through.
+    if (Strict)
+      strictWriteMark(Init, Init);
     // The lambda body may dereference a capture to any depth.
     handleUse(Init);
     OriginList *InitList = getOriginsList(*Init);
@@ -3241,6 +3273,123 @@ static bool strictSamePlace(const Expr *A, const Expr *B) {
   return false;
 }
 
+// Inferred const borrows, Rust's iter() against iter_mut() inferred from
+// use. The closed list of library accessors that only hand out a borrow into
+// their object (an iterator, a reference, a pointer to the data) and leave it
+// as it was: the borrow they make is const unless code writes through it
+// (Checker.cpp, strictWritten). map::operator[] inserts, so it is not here.
+static bool isStrictInferableAccessor(const FunctionDecl *FD) {
+  if (!FD || !isInStlNamespace(FD))
+    return false;
+  StringRef N = FD->getIdentifier() ? FD->getName() : "";
+  const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+  if (!MD)
+    return FD->getNumParams() == 1 &&
+           llvm::is_contained({"begin", "end", "rbegin", "rend"}, N);
+  const CXXRecordDecl *RD = MD->getParent();
+  if (MD->isConst() || !RD->getIdentifier())
+    return false;
+  StringRef C = RD->getName();
+  bool Range = llvm::is_contained({"begin", "end", "rbegin", "rend"}, N);
+  if (llvm::is_contained({"vector", "inplace_vector", "array", "deque",
+                          "basic_string", "span"},
+                         C))
+    return Range || MD->getOverloadedOperator() == OO_Subscript ||
+           llvm::is_contained({"data", "front", "back", "at"}, N);
+  if (llvm::is_contained({"list", "forward_list"}, C))
+    return Range || llvm::is_contained({"front", "back"}, N);
+  if (llvm::is_contained({"map", "multimap", "set", "multiset",
+                          "unordered_map", "unordered_multimap",
+                          "unordered_set", "unordered_multiset"},
+                         C))
+    return Range || llvm::is_contained({"find", "at", "lower_bound",
+                                        "upper_bound", "equal_range"},
+                                       N);
+  return false;
+}
+
+// A library container a range-for may infer a const borrow of: one whose
+// begin() and end() are on the accessor list.
+static bool isStrictInferableRange(QualType T) {
+  const auto *RD = T.getNonReferenceType()->getAsCXXRecordDecl();
+  if (!RD || !RD->getIdentifier() || !isInStlNamespace(RD))
+    return false;
+  return llvm::is_contained(
+      {"vector", "inplace_vector", "array", "deque", "basic_string", "list",
+       "forward_list", "map", "multimap", "set", "multiset", "unordered_map",
+       "unordered_multimap", "unordered_set", "unordered_multiset"},
+      RD->getName());
+}
+
+// The library function, or ranges:: function object, a call names.
+static StringRef strictStdCalleeName(const Expr *Call,
+                                     const FunctionDecl *FD) {
+  if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(Call);
+      OC && OC->getOperator() == OO_Call)
+    if (const auto *DRE =
+            dyn_cast<DeclRefExpr>(OC->getArg(0)->IgnoreParenImpCasts());
+        DRE && DRE->getDecl()->getIdentifier() &&
+        isInStlNamespace(DRE->getDecl()))
+      return DRE->getDecl()->getName();
+  if (FD && FD->getIdentifier() && !isa<CXXMethodDecl>(FD) &&
+      isInStlNamespace(FD))
+    return FD->getName();
+  return "";
+}
+
+// Inferred const borrows: whether the callee only reads through argument
+// \p I. The closed list: the library algorithms that leave their ranges
+// unchanged (their ranges:: forms too), the source range of copy,
+// copy_n and copy_if, the formatted arguments of print and format, and
+// as_const. Each is specified to read its ranges or arguments, so a borrow
+// passed only to them is never written through. A callable argument is
+// still checked as before: only ranges, iterators and plain values count.
+static bool isStrictReadOnlyArg(const Expr *Call, const FunctionDecl *FD,
+                                ArrayRef<const Expr *> Args, unsigned I) {
+  StringRef N = strictStdCalleeName(Call, FD);
+  if (N.empty())
+    return false;
+  unsigned Base = isa<CXXOperatorCallExpr>(Call) ? 1 : 0;
+  if (I < Base)
+    return false;
+  unsigned Explicit = Args.size() - Base, J = I - Base;
+  QualType T = Args[I]->getType();
+  if (const auto *RD = T->getAsCXXRecordDecl();
+      RD && RD->isLambda())
+    return false;
+  static const llvm::StringSet<> Reads = {
+      "find", "find_if", "find_if_not", "find_end", "find_first_of",
+      "adjacent_find", "count", "count_if", "all_of", "any_of", "none_of",
+      "equal", "mismatch", "search", "search_n", "lexicographical_compare",
+      "lower_bound", "upper_bound", "equal_range", "binary_search",
+      "min_element", "max_element", "minmax_element", "is_sorted",
+      "is_sorted_until", "is_partitioned", "includes", "accumulate",
+      "reduce", "inner_product", "distance", "next", "prev"};
+  if (Reads.contains(N))
+    return true;
+  // The destination is the last argument (copy_if: before the predicate).
+  if (N == "copy" || N == "copy_n")
+    return J + 1 != Explicit;
+  if (N == "copy_if")
+    return J + 2 != Explicit;
+  if (N == "as_const")
+    return true;
+  // The output iterator of format_to is written; a stream or FILE* that
+  // print writes to is not a formatted argument.
+  if (llvm::is_contained({"format_to", "format_to_n", "vformat_to"}, N))
+    return J != 0;
+  if (llvm::is_contained({"format", "vformat", "print", "println",
+                          "vprint_unicode", "vprint_nonunicode"},
+                         N))
+    return !(J == 0 && (T->isPointerType() ||
+                        (Args[I]->isGLValue() &&
+                         !T.isConstQualified() && T->isRecordType() &&
+                         !isSafeCXXReadOnlyView(T) &&
+                         !T->getAsCXXRecordDecl()->getName().contains(
+                             "format_string"))));
+  return false;
+}
+
 // The closed list of members that never conflict with a live borrow, const
 // or not, of their object: end(), cend(), size(), empty() and capacity() of a
 // library container, string, span or string_view. They read no element and
@@ -3318,12 +3467,50 @@ void FactsGenerator::strictCallAccesses(const Expr *Call,
       return T;
     return QualType();
   };
+  // Through the copy or temporary an argument is made with.
+  auto Inner = [](const Expr *E) -> const Expr * {
+    if (const auto *CE = dyn_cast<CXXConstructExpr>(E))
+      return CE->getNumArgs() == 1 ? CE->getArg(0) : nullptr;
+    if (const auto *ICE = dyn_cast<ImplicitCastExpr>(E))
+      return ICE->getSubExpr();
+    if (const auto *MTE = dyn_cast<MaterializeTemporaryExpr>(E))
+      return MTE->getSubExpr();
+    if (const auto *BTE = dyn_cast<CXXBindTemporaryExpr>(E))
+      return BTE->getSubExpr();
+    if (const auto *PE = dyn_cast<ParenExpr>(E))
+      return PE->getSubExpr();
+    return nullptr;
+  };
+  // A library begin()/end() result is an iterator whatever its class says.
+  auto IsRangeEnd = [&](const Expr *E) {
+    for (; E; E = Inner(E))
+      if (StrictRangeEndAccesses.count(E))
+        return true;
+    return false;
+  };
   llvm::SmallVector<QualType, 4> Ranges;
-  for (unsigned I = 0; I < Args.size(); ++I)
-    Ranges.push_back(RangeType(I));
   for (unsigned I = 0; I < Args.size(); ++I) {
-    if (I == 0 && ObjectArg && MD && isStrictElementFreeMember(*MD))
+    QualType T = RangeType(I);
+    if (T.isNull() && !(I == 0 && ObjectArg) && IsRangeEnd(Args[I]))
+      if (const ParmVarDecl *PVD = getParamForArg(*FD, I))
+        T = PVD->getType().getCanonicalType().getUnqualifiedType();
+    Ranges.push_back(T);
+  }
+  for (unsigned I = 0; I < Args.size(); ++I) {
+    if (I == 0 && ObjectArg && MD && isStrictElementFreeMember(*MD)) {
+      // No access, but end() still makes an inferred borrow (not the
+      // range-for's own, made on the implicit __range).
+      const auto *DRE = dyn_cast<DeclRefExpr>(Args[0]->IgnoreParenImpCasts());
+      if (isStrictInferableAccessor(FD) &&
+          !(DRE && DRE->getDecl()->isImplicit())) {
+        FactMgr.StrictInferredSites.insert(Call);
+        FactMgr.StrictSiteLocs[Call] = Call->getBeginLoc();
+      }
+      // Still one end of a range (the pair below), with no access to pass.
+      if (Args.size() == 1 && strictRangeEnd(FD))
+        StrictRangeEndAccesses[Call] = nullptr;
       continue;
+    }
     bool Mutable = false;
     if (I == 0 && ObjectArg && MD) {
       Mutable = !MD->isConst();
@@ -3335,6 +3522,8 @@ void FactsGenerator::strictCallAccesses(const Expr *Call,
       else
         Mutable = !isSafeCXXReadOnlyView(T);
     }
+    if (Mutable && isStrictReadOnlyArg(Call, FD, Args, I))
+      Mutable = false;
     if (!Mutable) {
       FactMgr.StrictSharedArgs.insert(Args[I]->IgnoreParenImpCasts());
       strictResultIsRead(Args[I]);
@@ -3344,6 +3533,14 @@ void FactsGenerator::strictCallAccesses(const Expr *Call,
       FactMgr.StrictTwoPhase.insert(Args[I]->IgnoreParenImpCasts());
     }
     InvalidateOriginFact *F = strictAccess(Args[I], Mutable, Call);
+    // An accessor's own access is as const as the borrow it makes, which
+    // its result holds as a reborrow made at the call (handleFunctionCall).
+    if (F && Mutable && I == 0 && (ObjectArg || !MD) &&
+        isStrictInferableAccessor(FD)) {
+      FactMgr.StrictInferredAccess[F] = Call;
+      FactMgr.StrictInferredSites.insert(Call);
+      FactMgr.StrictSiteLocs[Call] = Call->getBeginLoc();
+    }
     if (F && !Ranges[I].isNull() &&
         llvm::count(Ranges, Ranges[I]) > 1) {
       FactMgr.StrictRangeArgs[Args[I]] = Call;
@@ -3366,20 +3563,6 @@ void FactsGenerator::strictCallAccesses(const Expr *Call,
     const Expr *Getter;
   };
   llvm::SmallVector<End, 4> Ends;
-  // Through the copy or temporary an argument is made with.
-  auto Inner = [](const Expr *E) -> const Expr * {
-    if (const auto *CE = dyn_cast<CXXConstructExpr>(E))
-      return CE->getNumArgs() == 1 ? CE->getArg(0) : nullptr;
-    if (const auto *ICE = dyn_cast<ImplicitCastExpr>(E))
-      return ICE->getSubExpr();
-    if (const auto *MTE = dyn_cast<MaterializeTemporaryExpr>(E))
-      return MTE->getSubExpr();
-    if (const auto *BTE = dyn_cast<CXXBindTemporaryExpr>(E))
-      return BTE->getSubExpr();
-    if (const auto *PE = dyn_cast<ParenExpr>(E))
-      return PE->getSubExpr();
-    return nullptr;
-  };
   for (unsigned I = 0; I < Args.size(); ++I) {
     if (Ranges[I].isNull() || llvm::count(Ranges, Ranges[I]) < 2)
       continue;
@@ -3409,10 +3592,75 @@ void FactsGenerator::strictCallAccesses(const Expr *Call,
       }
     if (Same != 1 || Kind(A.Getter) == Kind(Pair->Getter))
       continue;
-    FactMgr.StrictRangeAccesses[StrictRangeEndAccesses.lookup(A.Getter)] =
-        Call;
+    if (InvalidateOriginFact *F = StrictRangeEndAccesses.lookup(A.Getter))
+      FactMgr.StrictRangeAccesses[F] = Call;
     for (const Expr *E = Args[A.Arg]; E; E = E == A.Getter ? nullptr : Inner(E))
       FactMgr.StrictRangeArgs[E] = Call;
+  }
+}
+
+void FactsGenerator::strictWriteMark(const Expr *E, const Expr *At) {
+  if (!AC.getASTContext().getLangOpts().SafeCXX)
+    return;
+  for (OriginList *L = getOriginsList(*E); L; L = L->peelOuterOrigin()) {
+    auto *F = FactMgr.createFact<InvalidateOriginFact>(L->getOuterOriginID(),
+                                                       At, true);
+    F->setStrictAccess(InvalidateOriginFact::StrictAccess::WriteMark);
+    CurrentBlockFacts.push_back(F);
+  }
+}
+
+// Fails closed: an argument holding a borrow is one the callee may write
+// through unless the callee is known to only read it. Known: the read-only
+// list (isStrictReadOnlyArg); a library iterator's own operators (*it, ++it,
+// it != end), which reach the object only through their result; const
+// members of library classes; library copies and views (their result holds
+// the borrow and is followed as it). A type with no borrow in it (an int, a
+// string by const reference) cannot be written through.
+void FactsGenerator::strictCallWriteMarks(const Expr *Call,
+                                          const FunctionDecl *FD,
+                                          ArrayRef<const Expr *> Args) {
+  if (!AC.getASTContext().getLangOpts().SafeCXX || isStdReferenceCast(FD))
+    return;
+  const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+  bool ObjectArg = hasImplicitObjectArg(*FD);
+  bool Std = isInStlNamespace(FD);
+  auto IsIterator = [&](const CXXRecordDecl *RD) {
+    return RD && RD->hasDefinition() &&
+           !RD->lookup(&AC.getASTContext().Idents.get("iterator_category"))
+                .empty();
+  };
+  OverloadedOperatorKind Op = FD->getOverloadedOperator();
+  bool IterOp =
+      Std && llvm::is_contained({OO_Star, OO_Arrow, OO_Subscript, OO_EqualEqual,
+                                 OO_ExclaimEqual, OO_Less, OO_Greater,
+                                 OO_LessEqual, OO_GreaterEqual, OO_Spaceship,
+                                 OO_PlusPlus, OO_MinusMinus, OO_Plus,
+                                 OO_Minus, OO_PlusEqual, OO_MinusEqual},
+                                Op);
+  if (const auto *Ctor = dyn_cast<CXXConstructorDecl>(FD);
+      Ctor && Std &&
+      (Ctor->isCopyOrMoveConstructor() || isSafeCXXViewClass(Ctor->getParent())))
+    return;
+  for (unsigned I = 0; I < Args.size(); ++I) {
+    if (isStrictReadOnlyArg(Call, FD, Args, I))
+      continue;
+    QualType T = Args[I]->getType().getNonReferenceType();
+    if (IterOp && (IsIterator(T->getAsCXXRecordDecl()) || T->isPointerType()))
+      continue;
+    if (I == 0 && ObjectArg && MD) {
+      // The accessor's object is judged by the borrow it makes.
+      if (isStrictInferableAccessor(FD) || (Std && MD->isConst()))
+        continue;
+    } else if (const ParmVarDecl *P = getParamForArg(*FD, I)) {
+      QualType PT = P->getType();
+      QualType Obj = PT.getNonReferenceType();
+      bool CanWrite = (PT->isReferenceType() && !Obj.isConstQualified()) ||
+                      (containsSafeCXXBorrow(Obj) && !isSafeCXXReadOnlyView(Obj));
+      if (!CanWrite)
+        continue;
+    }
+    strictWriteMark(Args[I], Call);
   }
 }
 
@@ -4449,6 +4697,22 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
   // (f(v, v[0]), s.add(s.v[0])) is rejected, as Rust rejects &mut plus &.
   bool SafeCXX = AC.getASTContext().getLangOpts().SafeCXX;
   const FunctionDecl *FD = getDeclWithMergedLifetimeBoundAttrs(CallInfo.FD);
+  // Inferred const borrows: an accessor's result (strictCallAccesses) holds
+  // a reborrow made at the call, so whether anything writes through that one
+  // borrow can be told apart from the object's other borrows.
+  size_t StrictFrom = CurrentBlockFacts.size();
+  llvm::scope_exit StrictResult([&] {
+    if (!FactMgr.StrictInferredSites.contains(Call))
+      return;
+    llvm::SmallVector<OriginID, 4> Dest;
+    for (OriginList *L = getOriginsList(*Call); L; L = L->peelOuterOrigin())
+      Dest.push_back(L->getOuterOriginID());
+    for (size_t I = StrictFrom; I < CurrentBlockFacts.size(); ++I)
+      if (auto *F = dyn_cast<OriginFlowFact>(CurrentBlockFacts[I]);
+          F && llvm::is_contained(Dest, F->getDestOriginID()) &&
+          !F->getStrictSite() && !F->isStrictShared())
+        F->setStrictReborrow(Call, /*Shared=*/false);
+  });
   // A position (v.erase(it)) is consumed by the call, so it is used before
   // the call changes the container.
   llvm::SmallVector<bool, 4> UsedEarly(Args.size(), false);
@@ -4463,6 +4727,7 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
       }
     handleInvalidatingCall(Call, FD, Args);
     strictCallAccesses(Call, FD, Args);
+    strictCallWriteMarks(Call, FD, Args);
     handleSafeCXXCallArgs(Call, FD, Args);
     handleSafeCXXViewContainerCall(Call, FD, Args, ViewContainerStep::Replace);
     handleSafeCXXViewContainerCall(Call, FD, Args, ViewContainerStep::Check);

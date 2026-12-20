@@ -220,6 +220,8 @@ public:
         LiveOrigins(LiveOrigins), FactMgr(FM), SemaHelper(SemaHelper),
         AST(ADC.getASTContext()), Cfg(ADC.getCFG()), FD(ADC.getDecl()),
         ADC(ADC), LSOpts(LSOpts) {
+    if (!FactMgr.StrictInferredSites.empty())
+      computeStrictWritten();
     for (const CFGBlock *B : *ADC.getAnalysis<PostOrderCFGView>())
       for (const Fact *F : FactMgr.getFacts(B))
         if (const auto *EF = F->getAs<ExpireFact>())
@@ -962,6 +964,80 @@ public:
     return Own && Own->getOuterOriginID() == OID;
   }
 
+  // Inferred const borrows: the loans something writes through (a non-const
+  // access, a WriteMark, an escape), with every loan they were made from, and
+  // the inferred borrows (accessor calls, range-fors) among them. An
+  // accessor's own access writes what its object holds when its borrow is
+  // written, which may make another inferred borrow written: repeat until
+  // the set stops growing.
+  llvm::DenseSet<uint32_t> StrictWritten;
+  llvm::DenseSet<const void *> StrictWrittenSites;
+  // Every reborrow site (a variable too) something writes through.
+  llvm::DenseSet<const void *> StrictWrittenAnySite;
+  void computeStrictWritten() {
+    const LoanManager &LM = FactMgr.getLoanMgr();
+    auto Mark = [&](LoanSet S) {
+      bool Changed = false;
+      for (LoanID L : S)
+        for (std::optional<LoanID> C = L; C; C = LM.getParentLoan(*C)) {
+          if (!StrictWritten.insert(C->Value).second)
+            break;
+          Changed = true;
+          if (const void *Site = LM.getOwnStrictSite(*C)) {
+            StrictWrittenAnySite.insert(Site);
+            if (FactMgr.StrictInferredSites.contains(Site))
+              StrictWrittenSites.insert(Site);
+          }
+        }
+      return Changed;
+    };
+    llvm::SmallVector<const InvalidateOriginFact *> Accessors;
+    for (const CFGBlock *B : *ADC.getAnalysis<PostOrderCFGView>())
+      for (const Fact *F : FactMgr.getFacts(B)) {
+        if (const auto *OEF = F->getAs<OriginEscapesFact>()) {
+          Mark(LoanPropagation.getLoans(OEF->getEscapedOriginID(), OEF));
+          continue;
+        }
+        const auto *IOF = F->getAs<InvalidateOriginFact>();
+        if (!IOF)
+          continue;
+        auto K = IOF->getStrictAccess();
+        if (FactMgr.StrictInferredAccess.contains(IOF))
+          Accessors.push_back(IOF);
+        // Binding a reference (int &r = v[0]) is no write: what is done
+        // through r is, as r's reborrow is made from the bound loan.
+        else if (K == InvalidateOriginFact::StrictAccess::WriteMark ||
+                 (K == InvalidateOriginFact::StrictAccess::Mutable &&
+                  !IOF->isStrictBorrow()))
+          Mark(LoanPropagation.getLoans(IOF->getInvalidatedOrigin(), IOF));
+      }
+    llvm::DenseSet<const InvalidateOriginFact *> Done;
+    for (bool Changed = true; Changed;) {
+      Changed = false;
+      for (const InvalidateOriginFact *IOF : Accessors)
+        if (StrictWrittenSites.contains(
+                FactMgr.StrictInferredAccess.lookup(IOF)) &&
+            Done.insert(IOF).second)
+          Changed |=
+              Mark(LoanPropagation.getLoans(IOF->getInvalidatedOrigin(), IOF));
+    }
+  }
+
+  // The inferred borrow \p LID belongs to, or null.
+  const void *strictInferredSite(LoanID LID) const {
+    const LoanManager &LM = FactMgr.getLoanMgr();
+    for (std::optional<LoanID> C = LID; C; C = LM.getParentLoan(*C))
+      if (const void *Site = LM.getOwnStrictSite(*C);
+          Site && FactMgr.StrictInferredSites.contains(Site))
+        return Site;
+    return nullptr;
+  }
+  // Whether \p LID belongs to an inferred borrow that no code writes through.
+  bool strictInferredShared(LoanID LID) const {
+    const void *Site = strictInferredSite(LID);
+    return Site && !StrictWrittenSites.contains(Site);
+  }
+
   // Exclusivity: whether a borrow held in \p O can write.
   bool strictHolderMutable(const Origin &O) const {
     if (const auto *E = O.Ptr.dyn_cast<const Expr *>())
@@ -993,12 +1069,26 @@ public:
   // through the original ends it; the object of a non-const call is a
   // two-phase borrow, shared while the other arguments are evaluated.
   void checkStrictAccess(const InvalidateOriginFact *IOF) {
+    if (IOF->getStrictAccess() == InvalidateOriginFact::StrictAccess::WriteMark)
+      return;
     bool MutableAccess =
         IOF->getStrictAccess() == InvalidateOriginFact::StrictAccess::Mutable;
+    // An accessor (v.begin(), v[i]) accesses its object as it uses the
+    // borrow it makes.
+    if (const void *Site = FactMgr.StrictInferredAccess.lookup(IOF))
+      MutableAccess &= StrictWrittenSites.contains(Site);
     LoanSet Accessed =
         LoanPropagation.getLoans(IOF->getInvalidatedOrigin(), IOF);
     if (Accessed.isEmpty())
       return;
+    // Binding a non-const reference to an inferred borrow (int &r = v[0],
+    // the range-for's element) is a non-const access only if something
+    // writes through the reference.
+    if (const void *Site = FactMgr.StrictBindSite.lookup(IOF);
+        Site && MutableAccess && !StrictWrittenAnySite.contains(Site) &&
+        llvm::all_of(Accessed,
+                     [&](LoanID A) { return strictInferredSite(A); }))
+      MutableAccess = false;
     const LoanManager &LM = FactMgr.getLoanMgr();
     LiveOriginSet Origins = LiveOrigins.getLiveOriginsAt(IOF);
     for (const LivenessMap &Live : {Origins.Persistent, Origins.BlockLocal})
@@ -1017,8 +1107,11 @@ public:
         if (!MutableAccess && !HolderMutable)
           continue;
         for (LoanID LiveLoanID : LoanPropagation.getLoans(OID, IOF)) {
-          // A borrow made through a const view is shared, whatever holds it.
-          if (!MutableAccess && LM.isStrictShared(LiveLoanID))
+          // A borrow made through a const view is shared, whatever holds it;
+          // so is an inferred one that no code writes through.
+          bool LiveShared = !HolderMutable || LM.isStrictShared(LiveLoanID) ||
+                            strictInferredShared(LiveLoanID);
+          if (!MutableAccess && LiveShared)
             continue;
           // The access goes through this very borrow (e.a through S &e).
           if (LM.isThisTargetsLoan(LiveLoanID) ||
@@ -1064,8 +1157,7 @@ public:
                /*CausingFactDominatesExpiry=*/
                causingFactDominatesExpiry(LiveInfo.Kind)};
           W.StrictAccess = IOF;
-          W.StrictBorrowShared =
-              !HolderMutable || LM.isStrictShared(LiveLoanID);
+          W.StrictBorrowShared = LiveShared;
           using K = LifetimeSafetySemaHelper::StrictConflict;
           W.StrictKind = strictAssignedTo(IOF) ? K::Assign
                          : W.StrictBorrowShared ? K::UseAsNonConst

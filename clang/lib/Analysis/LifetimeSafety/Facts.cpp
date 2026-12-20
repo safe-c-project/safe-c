@@ -208,7 +208,21 @@ void InvalidateOriginFact::dump(llvm::raw_ostream &OS, const LoanManager &,
                                 const LoanPropagationAnalysis *) const {
   OS << "InvalidateOrigin (";
   OM.dump(getInvalidatedOrigin(), OS);
-  OS << ")\n";
+  OS << ")";
+  switch (Strict) {
+  case StrictAccess::None:
+    break;
+  case StrictAccess::Shared:
+    OS << " strict shared";
+    break;
+  case StrictAccess::Mutable:
+    OS << " strict mutable";
+    break;
+  case StrictAccess::WriteMark:
+    OS << " strict write mark";
+    break;
+  }
+  OS << "\n";
 }
 
 void TestPointFact::dump(llvm::raw_ostream &OS, const LoanManager &,

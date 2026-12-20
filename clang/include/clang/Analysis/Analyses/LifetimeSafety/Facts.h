@@ -434,7 +434,9 @@ class InvalidateOriginFact : public Fact {
   // mutable (any access), or all overlapping borrows (a non-const access).
 
 public:
-  enum class StrictAccess : uint8_t { None, Shared, Mutable };
+  // WriteMark: no access, only a note that the loans held here are written
+  // through (or handed where they may be), for inferred const borrows.
+  enum class StrictAccess : uint8_t { None, Shared, Mutable, WriteMark };
 
 private:
   StrictAccess Strict = StrictAccess::None;
@@ -650,6 +652,14 @@ public:
   /// Where each reborrow site (a variable, a lambda) borrows, for the
   /// diagnostic.
   llvm::DenseMap<const void *, SourceLocation> StrictSiteLocs;
+  /// Inferred const borrows: the access a library accessor call (v.begin(),
+  /// v[i]) or a range-for over a library container makes, to the reborrow
+  /// site (the call, the loop) its result borrows at. The borrow is non-const
+  /// only if something writes through it; so is the access.
+  llvm::DenseMap<const Fact *, const void *> StrictInferredAccess;
+  llvm::DenseSet<const void *> StrictInferredSites;
+  /// The access binding a reference variable makes, to the variable.
+  llvm::DenseMap<const Fact *, const void *> StrictBindSite;
   FactManager(const AnalysisDeclContext &AC, const CFG &Cfg,
               llvm::BumpPtrAllocator &Alloc)
       : LoanMgr(Alloc), OriginMgr(AC, Alloc), FactAllocator(Alloc) {

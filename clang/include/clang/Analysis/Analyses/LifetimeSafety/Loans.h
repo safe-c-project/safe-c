@@ -23,6 +23,7 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/raw_ostream.h"
+#include <optional>
 
 namespace clang::lifetimes::internal {
 
@@ -445,6 +446,18 @@ public:
         return LoanID{C};
       C = It->second;
     }
+  }
+  /// The site \p LID itself was reborrowed at, or null.
+  const void *getOwnStrictSite(LoanID LID) const {
+    auto S = StrictReborrowSite.find(LID.Value);
+    return S == StrictReborrowSite.end() ? nullptr : S->second.first;
+  }
+  /// The loan \p LID was made from, if any.
+  std::optional<LoanID> getParentLoan(LoanID LID) const {
+    auto It = ParentLoans.find(LID.Value);
+    if (It == ParentLoans.end())
+      return std::nullopt;
+    return LoanID{It->second};
   }
   /// The site of the nearest reborrow \p LID was made at, or null.
   const void *getStrictSite(LoanID LID) const {

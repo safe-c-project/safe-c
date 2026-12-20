@@ -240,9 +240,16 @@ private:
   void strictReborrowFlows(size_t From, const void *Site, bool Shared);
   /// The access binding a reference \p VD to its initializer makes; true
   /// when it is shared.
-  bool strictBindAccess(const VarDecl *VD, const DeclStmt *DS);
+  bool strictBindAccess(const VarDecl *VD, const DeclStmt *DS,
+                        InvalidateOriginFact **Access = nullptr);
   void strictCallAccesses(const Expr *Call, const FunctionDecl *FD,
                           ArrayRef<const Expr *> Args);
+  /// Inferred const borrows: notes every argument through which the callee
+  /// may write what it borrows (StrictAccess::WriteMark).
+  void strictCallWriteMarks(const Expr *Call, const FunctionDecl *FD,
+                            ArrayRef<const Expr *> Args);
+  /// A WriteMark on every origin level of \p E.
+  void strictWriteMark(const Expr *E, const Expr *At);
 
   // Detect explicit destructor calls/`std::destroy_at`
   void handleDestructiveCall(const Expr *Call, const FunctionDecl *FD,

@@ -5,6 +5,7 @@
 // RUN: %clang_cc1 -std=c++20 -fsyntax-only -fsafe-cxx -isystem %t/sys -verify=strict,base %t/use.cpp
 // RUN: %clang_cc1 -std=c++20 -fsyntax-only -fsafe-cxx -isystem %t/sys -verify=strict %t/gaps.cpp
 // RUN: %clang_cc1 -std=c++20 -fsyntax-only -fsafe-cxx -isystem %t/sys -verify %t/iter.cpp
+// RUN: %clang_cc1 -std=c++20 -fsyntax-only -fsafe-cxx -isystem %t/sys -verify %t/infer.cpp
 
 //--- sys/vector
 #pragma clang system_header
@@ -308,6 +309,10 @@ template <class T> struct [[gsl::Owner]] vector {
   void clear();
 };
 template <class I> void sort(I first, I last);
+template <class I, class P> bool any_of(I first, I last, P p);
+template <class I, class P> long count_if(I first, I last, P p);
+template <class T> const T &as_const(T &t [[clang::lifetimebound]]);
+template <class... A> void println(const char *fmt, A &&...args);
 template <class I, class T> I find(I first, I last, const T &v);
 } // namespace __1
 } // namespace std
@@ -372,8 +377,8 @@ int pushWhileFound(std::vector<int> &v) { // expected-error {{'it' points into '
   return *it; // expected-note {{'it' is used here}}
 }
 int writeWhileFound(std::vector<int> &v) {
-  auto it = std::find(v.begin(), v.end(), 5); // expected-note {{non-const borrow of 'v' occurs here}}
-  v[1] = 5; // expected-error {{cannot use 'v' because 'it' borrows it as non-const}}
+  auto it = std::find(v.begin(), v.end(), 5); // expected-note {{const borrow of 'v' occurs here}}
+  v[1] = 5; // expected-error {{cannot use 'v' as non-const because 'it' borrows it as const}}
   return *it; // expected-note {{'it' is used later here}}
 }
 int clearWhileFound(std::vector<int> &v) { // expected-error {{'it' points into 'v', which a later call may move or free before 'it' is used}}
@@ -416,4 +421,99 @@ int ownSize(Bag &b) { // expected-error {{'r' points into 'b', which a later cal
   int &r = b.first();
   int n = b.size(); // expected-note {{this call may move or free what 'b' holds}}
   return r + n; // expected-note {{'r' is used here}}
+}
+
+//--- infer.cpp
+#include <iter>
+// A borrow taken through a non-const overload (v.begin(), v[i], a range-for
+// over v) is const unless code writes through it, as Rust infers iter()
+// over iter_mut() from use.
+void use(int &);
+template <class I> void touch(I it);
+using Row = std::vector<int>;
+bool anyEmpty(std::vector<Row> &v) {
+  const int &r = v[0][0];
+  bool e = std::any_of(v.begin(), v.end(), [](const Row &x) { return false; });
+  return e && r == 0;
+}
+long countSame(std::vector<int> &v) {
+  const int &r = v[0];
+  return std::count_if(v.begin(), v.end(), [&](int x) { return x == r; });
+}
+int sumBeside(std::vector<int> &v) {
+  const int &c = v[0];
+  int total = 0;
+  for (auto &x : v)
+    total += x;
+  return total + c;
+}
+void printBeside(std::vector<int> &v) {
+  const int &c = v[0];
+  std::println("{} {}", v[1], c);
+}
+int asConst(std::vector<int> &v) {
+  const int &e = v[0];
+  const std::vector<int> &w = std::as_const(v);
+  return e + (int)w.size();
+}
+int readThroughFound(std::vector<int> &v) {
+  auto it = std::find(v.begin(), v.end(), 3);
+  int n = v[0];
+  return it != v.end() ? *it + n : n;
+}
+int readBeside(std::vector<int> &v) {
+  int &r = v[0];
+  int n = v[1];
+  return r + n;
+}
+
+// A write anywhere in the borrow's life makes it non-const.
+int writeLater(std::vector<int> &v) {
+  auto it = v.begin(); // expected-note {{non-const borrow of 'v' occurs here}}
+  int n = v[1]; // expected-error {{cannot use 'v' because 'it' borrows it as non-const}}
+  *it = 1; // expected-note {{'it' is used later here}}
+  return n;
+}
+int writeRefLater(std::vector<int> &v) {
+  int &r = v[0]; // expected-note {{non-const borrow of 'v' occurs here}}
+  int n = v[1]; // expected-error {{cannot use 'v' because 'r' borrows it as non-const}}
+  r = 3; // expected-note {{'r' is used later here}}
+  return n;
+}
+// An inferred const iterator is still invalidated.
+int pushWhileFoundConst(std::vector<int> &v) { // expected-error {{'it' points into 'v', which a later call may move or free before 'it' is used}}
+  auto it = std::find(v.begin(), v.end(), 3);
+  v.push_back(1); // expected-note {{this call may move or free what 'v' holds}}
+  return *it; // expected-note {{'it' is used here}}
+}
+// sort, and any callee not on the read-only list, may write (here the range
+// rule refuses the call as well).
+int sortBeside(std::vector<int> &v) {
+  const int &c = v[0]; // expected-note {{const borrow of 'v' occurs here}}
+  auto it = v.begin(); // expected-error {{cannot use 'v' as non-const because 'c' borrows it as const}}
+  std::sort(it, v.end()); // expected-error {{an iterator range that is not X.begin(), X.end() is not allowed}} expected-note {{pass the whole container}} expected-note {{or std::span(v).subspan(i, n)}}
+  return c; // expected-note {{'c' is used later here}}
+}
+int userTemplateBeside(std::vector<int> &v) {
+  const int &c = v[0]; // expected-note {{const borrow of 'v' occurs here}}
+  auto it = v.begin(); // expected-error {{cannot use 'v' as non-const because 'c' borrows it as const}}
+  touch(it);
+  return c; // expected-note {{'c' is used later here}}
+}
+void twoOneWritten(std::vector<int> &v) {
+  int &r = v[0]; // expected-note {{non-const borrow of 'v' occurs here}}
+  int &s = v[1]; // expected-error {{cannot borrow 'v' as non-const more than once at a time}}
+  use(r); // expected-note {{'r' is used later here}}
+  s = 2;
+}
+struct Pos {
+  std::vector<int>::iterator it;
+};
+// Storing a borrow in a field counts as a write; the view class rules
+// refuse this one first.
+int storedThenWrite(std::vector<int> &v) {
+  Pos p;
+  p.it = v.begin(); // expected-error {{changing what a view class borrows is not allowed}} expected-error {{reading a view class's borrow from outside is not allowed}} expected-note {{build a new one}} expected-note {{add a method that returns it}}
+  v[0] = 5;
+  return *p.it; // expected-error {{reading a view class's borrow from outside is not allowed}} expected-note {{add a method that returns it}}
 }
