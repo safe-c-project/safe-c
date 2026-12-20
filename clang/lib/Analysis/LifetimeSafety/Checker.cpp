@@ -1237,12 +1237,14 @@ public:
           DirectlyInvalidatedLoans.contains(L->getID()))
         return false;
       // A strict reborrow (the range-for element reference 's' reborrowing
-      // the loop's iterator) is a loan of its own at the same place: a call
-      // through it goes through the loan it was made from just the same.
+      // the loop's iterator, 'b' holding what a temporary held) is a loan of
+      // its own at the same place: a call through either goes through the
+      // other just the same, as when they were one loan.
       const LoanManager &LM = FactMgr.getLoanMgr();
       if (IOF->isInteriorOnly() &&
           llvm::any_of(DirectlyInvalidatedLoans, [&](LoanID D) {
-            return LM.isDerivedFrom(D, L->getID()) &&
+            return (LM.isDerivedFrom(D, L->getID()) ||
+                    LM.isDerivedFrom(L->getID(), D)) &&
                    LM.getLoan(D)->getAccessPath() == L->getAccessPath();
           }))
         return false;
