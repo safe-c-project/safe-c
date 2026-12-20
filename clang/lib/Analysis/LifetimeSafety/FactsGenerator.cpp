@@ -4754,6 +4754,10 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
     handleSafeCXXViewContainerCall(Call, FD, Args, ViewContainerStep::Replace);
     handleSafeCXXViewContainerCall(Call, FD, Args, ViewContainerStep::Check);
   }
+  // A call through a function pointer may write through any argument.
+  if (SafeCXX && !FD)
+    for (const Expr *A : Args)
+      strictWriteMark(A, Call);
   // A temporary that code of its own (a method of it, or a function outside
   // the library) is given may be made to borrow more than it was built with;
   // its destructor uses that too. The library only moves or copies from one.

@@ -517,3 +517,10 @@ int storedThenWrite(std::vector<int> &v) {
   v[0] = 5;
   return *p.it; // expected-error {{reading a view class's borrow from outside is not allowed}} expected-note {{add a method that returns it}}
 }
+// A call through a function pointer may write through its arguments.
+void viaPointer(std::vector<int> &v, void (*f)(int &)) {
+  int &r = v[1]; // expected-note {{non-const borrow of 'v' occurs here}}
+  f(r);
+  f(v[0]); // expected-error {{cannot use 'v' because 'r' borrows it as non-const}}
+  use(r); // expected-note {{'r' is used later here}}
+}
