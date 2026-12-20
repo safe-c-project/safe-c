@@ -30,19 +30,20 @@ template <class T> struct [[gsl::Owner]] vector {
 //--- use.cpp
 #include <vector>
 
-// v[1] = 7 is a mutable access to v while r is live; v.size() would be too.
-std::size_t mutableBorrowThenRead(std::vector<int> &v) { // #mbr
-  int &r = v[0];
-  v[1] = 7; // strict-note {{this call may move or free what 'v' holds}}
+// v[1] = 7 is a mutable access to v while r is live; v.size() is not (it
+// reads no element).
+std::size_t mutableBorrowThenRead(std::vector<int> &v) {
+  int &r = v[0]; // strict-note {{non-const borrow of 'v' occurs here}}
+  v[1] = 7; // strict-error {{cannot use 'v' because 'r' borrows it as non-const}}
   std::size_t n = v.size();
-  r = 5; // strict-error@#mbr {{'r' points into 'v'}} strict-note {{'r' is used here}}
+  r = 5; // strict-note {{'r' is used later here}}
   return n;
 }
 
-int constBorrowThenWrite(std::vector<int> &v) { // #cbw
-  const int &c = v[0];
-  v[1] = 7; // strict-note {{this call may move or free what 'v' holds}}
-  return c; // strict-error@#cbw {{'c' points into 'v'}} strict-note {{'c' is used here}}
+int constBorrowThenWrite(std::vector<int> &v) {
+  const int &c = v[0]; // strict-note {{const borrow of 'v' occurs here}}
+  v[1] = 7; // strict-error {{cannot use 'v' as non-const because 'c' borrows it as const}}
+  return c; // strict-note {{'c' is used later here}}
 }
 
 // Both rules: push_back may move the elements.
@@ -87,22 +88,22 @@ void takeRef(int &);
 
 // A reference alias of a parameter is a borrow of its own. Rust:
 // `let w = &mut *v; v[1] = 7; w[0] = 2;` is refused.
-void paramAlias(std::vector<int> &v) { // #pa
-  std::vector<int> &w = v; // strict-error@#pa {{'w' points into 'v'}}
-  v[1] = 7; // strict-note {{this call may move or free what 'v' holds}}
-  w[0] = 2; // strict-note {{'w' is used here}}
+void paramAlias(std::vector<int> &v) {
+  std::vector<int> &w = v; // strict-note {{non-const borrow of 'v' occurs here}}
+  v[1] = 7; // strict-error {{cannot use 'v' because 'w' borrows it as non-const}}
+  w[0] = 2; // strict-note {{'w' is used later here}}
 }
-void paramIntAlias(int &x) { // #pia
-  int &r = x; // strict-error@#pia {{'r' points into 'x'}}
-  x = 1; // strict-note {{this call may move or free what 'x' holds}}
-  r = 2; // strict-note {{'r' is used here}}
+void paramIntAlias(int &x) {
+  int &r = x; // strict-note {{non-const borrow of 'x' occurs here}}
+  x = 1; // strict-error {{cannot assign to 'x' because 'r' borrows it}}
+  r = 2; // strict-note {{'r' is used later here}}
 }
 // Rust: `let a = &mut *x; let b = &mut *a; *a = 1; *b = 2;` is refused.
-void refOfRef(int &x) { // #ror
+void refOfRef(int &x) {
   int &a = x;
-  int &b = a; // strict-error@#ror {{'b' points into 'x'}}
-  a = 1; // strict-note {{this call may move or free what 'x' holds}}
-  b = 2; // strict-note {{'b' is used here}}
+  int &b = a; // strict-note {{non-const borrow of 'x' occurs here}}
+  a = 1; // strict-error {{cannot assign to 'a' because 'b' borrows it}}
+  b = 2; // strict-note {{'b' is used later here}}
 }
 // Rust accepts the reborrow used first, then the owner.
 void reborrowThenOwner(int &x) {
@@ -112,72 +113,72 @@ void reborrowThenOwner(int &x) {
 }
 // Writing one element while a borrow of another is live: Rust's IndexMut
 // borrows all of `v`, so `let r = &mut v[0]; v[1] = 7; *r = 2;` is refused.
-void paramElemWrite(std::vector<int> &v) { // #pew
-  int &r = v[0]; // strict-error@#pew {{'r' points into 'v'}}
-  v[1] = 7; // strict-note {{this call may move or free what 'v' holds}}
-  r = 2; // strict-note {{'r' is used here}}
+void paramElemWrite(std::vector<int> &v) {
+  int &r = v[0]; // strict-note {{non-const borrow of 'v' occurs here}}
+  v[1] = 7; // strict-error {{cannot use 'v' because 'r' borrows it as non-const}}
+  r = 2; // strict-note {{'r' is used later here}}
 }
 
 // Every kind of access counts. Rust refuses each of these.
 void compound() {
   int x = 0;
-  int &r = x; // strict-error {{'r' points into 'x'}}
-  x += 1; // strict-note {{this call may move or free what 'x' holds}}
-  r = 2; // strict-note {{'r' is used here}}
+  int &r = x; // strict-note {{non-const borrow of 'x' occurs here}}
+  x += 1; // strict-error {{cannot assign to 'x' because 'r' borrows it}}
+  r = 2; // strict-note {{'r' is used later here}}
 }
 void increment() {
   int x = 0;
-  int &r = x; // strict-error {{'r' points into 'x'}}
-  ++x; // strict-note {{this call may move or free what 'x' holds}}
-  r = 2; // strict-note {{'r' is used here}}
+  int &r = x; // strict-note {{non-const borrow of 'x' occurs here}}
+  ++x; // strict-error {{cannot assign to 'x' because 'r' borrows it}}
+  r = 2; // strict-note {{'r' is used later here}}
 }
 void member() {
   S s;
-  int &a = s.a; // strict-error {{'a' points into 's'}}
-  s.a = 1; // strict-note {{this call may move or free what 's' holds}}
-  a = 2; // strict-note {{'a' is used here}}
+  int &a = s.a; // strict-note {{non-const borrow of 's' occurs here}}
+  s.a = 1; // strict-error {{cannot assign to 's.a' because 'a' borrows it}}
+  a = 2; // strict-note {{'a' is used later here}}
 }
 void wholeAfterField() {
   S s;
-  int &a = s.a; // strict-error {{'a' points into 's'}}
-  S t = s; // strict-note {{this call may move or free what 's' holds}}
-  a = 2; // strict-note {{'a' is used here}}
+  int &a = s.a; // strict-note {{non-const borrow of 's' occurs here}}
+  S t = s; // strict-error {{cannot use 's' because 'a' borrows it as non-const}}
+  a = 2; // strict-note {{'a' is used later here}}
   (void)t;
 }
 void passByRef() {
   int x = 0;
-  int &r = x; // strict-error {{'r' points into 'x'}}
-  takeRef(x); // strict-note {{this call may move or free what 'x' holds}}
-  r = 2; // strict-note {{'r' is used here}}
+  int &r = x; // strict-note {{non-const borrow of 'x' occurs here}}
+  takeRef(x); // strict-error {{cannot use 'x' because 'r' borrows it as non-const}}
+  r = 2; // strict-note {{'r' is used later here}}
 }
 // Binding b is itself a mutable access to x while a is live.
 void twoRefs() {
   int x = 0;
-  int &a = x; // strict-error {{'a' points into 'x'}}
-  int &b = x; // strict-note {{'x' is destroyed here}} strict-error {{'b' points into 'x'}}
-  a = 1; // strict-note {{'a' is used here}} strict-note {{this call may move or free what 'x' holds}}
-  b = 2; // strict-note {{'b' is used here}}
+  int &a = x; // strict-note {{non-const borrow of 'x' occurs here}}
+  int &b = x; // strict-error {{cannot borrow 'x' as non-const more than once at a time}}
+  a = 1; // strict-note {{'a' is used later here}}
+  b = 2;
 }
 // Rust: `for e in v.iter_mut()` while `r` is live is refused.
-void rangeFor(std::vector<int> &v) { // #rf
-  int &r = v[0]; // strict-error@#rf {{'r' points into 'v'}}
-  for (int &e : v) // strict-note {{'v' is destroyed here}}
+void rangeFor(std::vector<int> &v) {
+  int &r = v[0]; // strict-note {{non-const borrow of 'v' occurs here}}
+  for (int &e : v) // strict-error {{cannot borrow 'v' as non-const more than once at a time}}
     e = 1;
-  r = 2; // strict-note {{'r' is used here}}
+  r = 2; // strict-note {{'r' is used later here}}
 }
 // A closure that writes x borrows it mutably, one that reads it shares it:
 // either way Rust refuses writing x before the closure's last call.
 void lambdaWrites() {
   int x = 0;
-  auto f = [&] { x = 1; }; // strict-error {{'f' points into 'x'}}
-  x = 2; // strict-note {{this call may move or free what 'x' holds}}
-  f(); // strict-note {{'f' is used here}}
+  auto f = [&] { x = 1; }; // strict-note {{non-const borrow of 'x' occurs here}}
+  x = 2; // strict-error {{cannot assign to 'x' because 'f' borrows it}}
+  f(); // strict-note {{'f' is used later here}}
 }
 void lambdaReads() {
   int x = 0;
-  auto f = [&] { return x; }; // strict-error {{'f' points into 'x'}}
-  x = 2; // strict-note {{this call may move or free what 'x' holds}}
-  f(); // strict-note {{'f' is used here}}
+  auto f = [&] { return x; }; // strict-note {{const borrow of 'x' occurs here}}
+  x = 2; // strict-error {{cannot assign to 'x' because 'f' borrows it}}
+  f(); // strict-note {{'f' is used later here}}
 }
 // Rust accepts reading x while a closure that only reads it is live.
 int lambdaReadsShared() {
@@ -188,9 +189,9 @@ int lambdaReadsShared() {
 }
 void structuredBinding() {
   S s;
-  auto &[a, b] = s; // strict-error {{'a' points into 's'}}
-  s.a = 1; // strict-note {{this call may move or free what 's' holds}}
-  a = 2; // strict-note {{'a' is used here}}
+  auto &[a, b] = s; // strict-note {{non-const borrow of 's' occurs here}}
+  s.a = 1; // strict-error {{cannot assign to 's.a' because 'a' borrows it}}
+  a = 2; // strict-note {{'a' is used later here}}
 }
 // Rust: disjoint fields are separate places.
 void disjointFields() {
@@ -224,15 +225,15 @@ int mixedHolder() {
 // Rust refuses writing x while p shares it, and reading y while p has it.
 int mixedHolderWriteShared() {
   int x = 1, y = 2;
-  P p(x, y); // strict-error {{'p' points into 'x'}}
-  x = 5; // strict-note {{this call may move or free what 'x' holds}}
-  return p.c(); // strict-note {{'p' is used here}}
+  P p(x, y); // strict-note {{const borrow of 'x' occurs here}}
+  x = 5; // strict-error {{cannot assign to 'x' because 'p' borrows it}}
+  return p.c(); // strict-note {{'p' is used later here}}
 }
 int mixedHolderReadMutable() {
   int x = 1, y = 2;
-  P p(x, y); // strict-error {{'p' points into 'y'}}
-  int z = y; // strict-note {{this call may move or free what 'y' holds}}
-  p.setM(3); // strict-note {{'p' is used here}}
+  P p(x, y); // strict-note {{non-const borrow of 'y' occurs here}}
+  int z = y; // strict-error {{cannot use 'y' because 'p' borrows it as non-const}}
+  p.setM(3); // strict-note {{'p' is used later here}}
   return z;
 }
 
@@ -343,11 +344,11 @@ void growLocal() {
     row.push_back(0);
 }
 // Changing the range itself in the loop is still refused.
-void pushWhileLooping(std::vector<int> &vec) { // expected-error {{the range-for loop's iterator points into 'vec'}}
+void pushWhileLooping(std::vector<int> &vec) { // expected-error {{the range-for loop's iterator points into 'vec', which a later call may move or free before the range-for loop's iterator is used}}
   for (auto &s : vec) // expected-note {{the range-for loop's iterator is used here}}
     vec.push_back(s); // expected-note {{this call may move or free what 'vec' holds}}
 }
-void pushWrappedWhileLooping(Grid &g) { // expected-error {{the range-for loop's iterator points into 'g'}}
+void pushWrappedWhileLooping(Grid &g) { // expected-error {{the range-for loop's iterator points into 'g', which a later call may move or free before the range-for loop's iterator is used}}
   for (Row &row : g) // expected-note {{the range-for loop's iterator is used here}}
     g.add(Row()); // expected-note {{this call may move or free what 'g' holds}}
 }
@@ -365,37 +366,37 @@ int sizeWhileBorrowed(std::vector<int> &v) {
   return r;
 }
 // Anything else is still an access, and their results are still borrows.
-int pushWhileFound(std::vector<int> &v) { // #pwf
-  auto it = std::find(v.begin(), v.end(), 5); // expected-error@#pwf {{}}
-  v.push_back(1); // expected-note {{}}
-  return *it; // expected-note {{}}
+int pushWhileFound(std::vector<int> &v) { // expected-error {{'it' points into 'v', which a later call may move or free before 'it' is used}}
+  auto it = std::find(v.begin(), v.end(), 5);
+  v.push_back(1); // expected-note {{this call may move or free what 'v' holds}}
+  return *it; // expected-note {{'it' is used here}}
 }
-int writeWhileFound(std::vector<int> &v) { // #wwf
-  auto it = std::find(v.begin(), v.end(), 5); // expected-error@#wwf {{}}
-  v[1] = 5; // expected-note {{}}
-  return *it; // expected-note {{}}
+int writeWhileFound(std::vector<int> &v) {
+  auto it = std::find(v.begin(), v.end(), 5); // expected-note {{non-const borrow of 'v' occurs here}}
+  v[1] = 5; // expected-error {{cannot use 'v' because 'it' borrows it as non-const}}
+  return *it; // expected-note {{'it' is used later here}}
 }
-int clearWhileFound(std::vector<int> &v) { // #cwf
-  auto it = std::find(v.begin(), v.end(), 5); // expected-error@#cwf {{}}
-  v.clear(); // expected-note {{}}
-  return *it; // expected-note {{}}
+int clearWhileFound(std::vector<int> &v) { // expected-error {{'it' points into 'v', which a later call may move or free before 'it' is used}}
+  auto it = std::find(v.begin(), v.end(), 5);
+  v.clear(); // expected-note {{this call may move or free what 'v' holds}}
+  return *it; // expected-note {{'it' is used here}}
 }
 void useIter(std::vector<int>::iterator);
-void endThenPush(std::vector<int> &v) { // #etp
-  auto e = v.end(); // expected-error@#etp {{}}
-  v.push_back(1); // expected-note {{}}
-  useIter(e); // expected-note {{}}
-}
-bool endThenClear(std::vector<int> &v) { // #etc
-  auto it = v.begin(); // expected-error@#etc 2 {{}}
+void endThenPush(std::vector<int> &v) { // expected-error {{'e' points into 'v', which a later call may move or free before 'e' is used}}
   auto e = v.end();
-  v.clear(); // expected-note 2 {{}}
-  return it != e; // expected-note 2 {{}}
+  v.push_back(1); // expected-note {{this call may move or free what 'v' holds}}
+  useIter(e); // expected-note {{'e' is used here}}
 }
-bool compareAfterPush(std::vector<int> &v) { // #cap
-  auto it = v.begin(); // expected-error@#cap {{}}
-  v.push_back(1); // expected-note {{}}
-  return it != v.end(); // expected-note {{}}
+bool endThenClear(std::vector<int> &v) { // expected-error {{'it' points into 'v', which a later call may move or free before 'it' is used}} expected-error {{'e' points into 'v', which a later call may move or free before 'e' is used}}
+  auto it = v.begin();
+  auto e = v.end();
+  v.clear(); // expected-note {{this call may move or free what 'v' holds}} expected-note {{this call may move or free what 'v' holds}}
+  return it != e; // expected-note {{'it' is used here}} expected-note {{'e' is used here}}
+}
+bool compareAfterPush(std::vector<int> &v) { // expected-error {{'it' points into 'v', which a later call may move or free before 'it' is used}}
+  auto it = v.begin();
+  v.push_back(1); // expected-note {{this call may move or free what 'v' holds}}
+  return it != v.end(); // expected-note {{'it' is used here}}
 }
 int derefEnd(std::vector<int> &v) { return *v.end(); }
 // Only the library's containers: a class of one's own with an end() or
@@ -406,13 +407,13 @@ struct Bag {
   int *end();
   int size();
 };
-int ownEnd(Bag &b) { // #oe
-  int &r = b.first(); // expected-error@#oe {{}}
-  b.end(); // expected-note {{}}
-  return r; // expected-note {{}}
+int ownEnd(Bag &b) { // expected-error {{'r' points into 'b', which a later call may move or free before 'r' is used}}
+  int &r = b.first();
+  b.end(); // expected-note {{this call may move or free what 'b' holds}}
+  return r; // expected-note {{'r' is used here}}
 }
-int ownSize(Bag &b) { // #os
-  int &r = b.first(); // expected-error@#os {{}}
-  int n = b.size(); // expected-note {{}}
-  return r + n; // expected-note {{}}
+int ownSize(Bag &b) { // expected-error {{'r' points into 'b', which a later call may move or free before 'r' is used}}
+  int &r = b.first();
+  int n = b.size(); // expected-note {{this call may move or free what 'b' holds}}
+  return r + n; // expected-note {{'r' is used here}}
 }

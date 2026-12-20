@@ -437,6 +437,27 @@ public:
   }
   /// Whether \p LID is a borrow of its own, not made from another one.
   bool isRootLoan(LoanID LID) const { return !ParentLoans.contains(LID.Value); }
+  /// The borrow \p LID was made from, through reborrows and parts.
+  LoanID getRootLoan(LoanID LID) const {
+    for (uint32_t C = LID.Value;;) {
+      auto It = ParentLoans.find(C);
+      if (It == ParentLoans.end())
+        return LoanID{C};
+      C = It->second;
+    }
+  }
+  /// The site of the nearest reborrow \p LID was made at, or null.
+  const void *getStrictSite(LoanID LID) const {
+    for (uint32_t C = LID.Value;;) {
+      if (auto S = StrictReborrowSite.find(C);
+          S != StrictReborrowSite.end() && S->second.first)
+        return S->second.first;
+      auto It = ParentLoans.find(C);
+      if (It == ParentLoans.end())
+        return nullptr;
+      C = It->second;
+    }
+  }
   LoanID getInteriorLoan(LoanID LID) {
     return getExtendedLoan(LID, PathElement::getInterior());
   }

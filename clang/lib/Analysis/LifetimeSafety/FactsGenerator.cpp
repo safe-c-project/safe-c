@@ -434,7 +434,14 @@ bool FactsGenerator::strictBindAccess(const VarDecl *VD, const DeclStmt *DS) {
     Mutable &= X && X->getType()->isReferenceType() &&
                !X->getType().getNonReferenceType().isConstQualified();
   }
-  strictAccess(Init, Mutable, Init);
+  if (InvalidateOriginFact *F = strictAccess(Init, Mutable, Init))
+    F->setStrictBorrow();
+  // int &b = v[0] borrows v through the accessor, whose own access to v
+  // comes first.
+  if (InvalidateOriginFact *F =
+          StrictAccessorFacts.lookup(Init->IgnoreParenImpCasts());
+      F && Mutable)
+    F->setStrictBorrow();
   return !Mutable;
 }
 
@@ -461,8 +468,11 @@ void FactsGenerator::VisitDeclStmt(const DeclStmt *DS) {
         flow(VDList, InitList, /*Kill=*/true);
         // A range-for's __range, __begin and __end are one borrow, the
         // loop's iterator, so they share their loans.
-        if (AC.getASTContext().getLangOpts().SafeCXX)
+        if (AC.getASTContext().getLangOpts().SafeCXX) {
           strictReborrowFlows(From, VD->isImplicit() ? nullptr : VD, Shared);
+          if (!VD->isImplicit())
+            FactMgr.StrictSiteLocs[VD] = InitExpr->getBeginLoc();
+        }
       }
   if (Loop && DS == Loop->getLoopVarStmt())
     if (OriginList *X = getOriginsList(*Loop->getLoopVariable()))
@@ -2009,7 +2019,9 @@ void FactsGenerator::VisitUnaryOperator(const UnaryOperator *UO) {
       return;
     assert(!SubExpr->getType()->isVoidType() &&
            "Taking address of void is not valid in C++");
-    strictAccess(SubExpr, !SubExpr->getType().isConstQualified(), UO);
+    if (InvalidateOriginFact *F = strictAccess(
+            SubExpr, !SubExpr->getType().isConstQualified(), UO))
+      F->setStrictBorrow();
     // The origin of an address-of expression (e.g., &x) is the origin of
     // its sub-expression (x). This fact will cause the dataflow analysis
     // to propagate any loans held by the sub-expression's origin to the
@@ -2457,8 +2469,11 @@ void FactsGenerator::VisitLambdaExpr(const LambdaExpr *LE) {
     bool ByRef = Strict && C.capturesVariable() &&
                  C.getCaptureKind() == LCK_ByRef;
     bool Writes = ByRef && lambdaMayChange(*LE, C.getCapturedVar());
-    if (ByRef)
-      strictAccess(Init, Writes, Init);
+    if (ByRef) {
+      if (InvalidateOriginFact *F = strictAccess(Init, Writes, Init))
+        F->setStrictBorrow();
+      FactMgr.StrictSiteLocs[LE] = Init->getBeginLoc();
+    }
     // The lambda body may dereference a capture to any depth.
     handleUse(Init);
     OriginList *InitList = getOriginsList(*Init);

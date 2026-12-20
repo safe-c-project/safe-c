@@ -57,6 +57,11 @@ struct PendingWarning {
   bool CausingFactDominatesExpiry;
   // Safe C++: ended at the entry of a catch handler (see takenInsideTry).
   bool EndedByHandler = false;
+  // Safe C++ exclusivity: the access that conflicts with this live borrow,
+  // when it is not one that may move or free what the borrow points into.
+  const InvalidateOriginFact *StrictAccess = nullptr;
+  LifetimeSafetySemaHelper::StrictConflict StrictKind{};
+  bool StrictBorrowShared = false;
 };
 
 using AnnotationTarget =
@@ -145,6 +150,9 @@ static bool safeCXXInvalidates(const SafeCXXPath &P, const SafeCXXPath &Q,
 class LifetimeChecker {
 private:
   llvm::DenseMap<LoanID, PendingWarning> FinalWarningsMap;
+  // Exclusivity conflicts already found, by the two borrows (their root
+  // loans, smaller first): one error for a pair, whichever comes first.
+  llvm::DenseSet<std::pair<uint32_t, uint32_t>> StrictConflictPairs;
   llvm::DenseMap<AnnotationTarget, EscapingTarget> AnnotationWarningsMap;
   llvm::DenseMap<const ParmVarDecl *, EscapingTarget> NoescapeWarningsMap;
   llvm::DenseMap<const FieldDecl *, const Expr *> FieldOriginEscapesMap;
@@ -675,6 +683,7 @@ public:
           CurWarning.CausingFact = LiveInfo.CausingFact;
           CurWarning.ExpiryLoc = EF->getExpiryLoc();
           CurWarning.InvalidatedByExpr = nullptr;
+          CurWarning.StrictAccess = nullptr;
           CurWarning.EndedByHandler = false;
         }
       }
@@ -698,6 +707,7 @@ public:
           CurWarning.CausingFact = LiveInfo.CausingFact;
           CurWarning.ExpiryLoc = EF->getExpiryLoc();
           CurWarning.InvalidatedByExpr = nullptr;
+          CurWarning.StrictAccess = nullptr;
           CurWarning.EndedByHandler = true;
         }
   }
@@ -1028,23 +1038,84 @@ public:
               L->getAccessPath().getElements().empty() &&
               LM.isRootLoan(LiveLoanID))
             continue;
-          bool Conflict = llvm::any_of(Accessed, [&](LoanID A) {
+          auto Conflict = llvm::find_if(Accessed, [&](LoanID A) {
             const AccessPath &P = LM.getLoan(A)->getAccessPath();
             return !crossesParamTargets(P, L->getAccessPath()) &&
                    safeCXXMayOverlap(safeCXXPath(P),
                                      safeCXXPath(L->getAccessPath()));
           });
-          if (!Conflict)
+          if (Conflict == Accessed.end())
             continue;
-          bool CurDomination = causingFactDominatesExpiry(LiveInfo.Kind);
-          if (!FinalWarningsMap.lookup(LiveLoanID).CausingFactDominatesExpiry)
-            FinalWarningsMap[LiveLoanID] = {
-                /*ExpiryLoc=*/{},
-                /*CausingFact=*/LiveInfo.CausingFact,
-                /*InvalidatedByExpr=*/IOF->getInvalidationExpr(),
-                /*CausingFactDominatesExpiry=*/CurDomination};
+          // The first conflict found for a borrow is reported; one already
+          // found that may move or free (checkInvalidation) says more.
+          if (FinalWarningsMap.contains(LiveLoanID))
+            continue;
+          // int &a = v[0]; int &b = v[0]; use(a); use(b): binding b
+          // conflicts with a, and use(a) with b. Rust reports the pair once.
+          uint32_t RA = LM.getRootLoan(LiveLoanID).Value;
+          uint32_t RB = LM.getRootLoan(*Conflict).Value;
+          if (!StrictConflictPairs.insert({std::min(RA, RB), std::max(RA, RB)})
+                   .second)
+            continue;
+          PendingWarning &W = FinalWarningsMap[LiveLoanID];
+          W = {/*ExpiryLoc=*/{},
+               /*CausingFact=*/LiveInfo.CausingFact,
+               /*InvalidatedByExpr=*/IOF->getInvalidationExpr(),
+               /*CausingFactDominatesExpiry=*/
+               causingFactDominatesExpiry(LiveInfo.Kind)};
+          W.StrictAccess = IOF;
+          W.StrictBorrowShared =
+              !HolderMutable || LM.isStrictShared(LiveLoanID);
+          using K = LifetimeSafetySemaHelper::StrictConflict;
+          W.StrictKind = strictAssignedTo(IOF) ? K::Assign
+                         : W.StrictBorrowShared ? K::UseAsNonConst
+                         : MutableAccess && IOF->isStrictBorrow()
+                             ? K::SecondBorrow
+                             : K::Use;
         }
       }
+  }
+
+  // The place a built-in assignment (=, +=, ++) the access makes writes,
+  // when it is a named one (x, s.a, *p): Rust's "cannot assign to".
+  static const Expr *strictAssignedTo(const InvalidateOriginFact *IOF) {
+    const Expr *At = IOF->getInvalidationExpr();
+    const Expr *LHS = nullptr;
+    if (const auto *BO = dyn_cast_or_null<BinaryOperator>(At);
+        BO && BO->isAssignmentOp())
+      LHS = BO->getLHS();
+    else if (const auto *UO = dyn_cast_or_null<UnaryOperator>(At);
+             UO && UO->isIncrementDecrementOp())
+      LHS = UO->getSubExpr();
+    for (const Expr *E = LHS; E;) {
+      E = E->IgnoreParenImpCasts();
+      if (isa<DeclRefExpr>(E))
+        return LHS;
+      if (const auto *ME = dyn_cast<MemberExpr>(E))
+        E = ME->getBase();
+      else if (const auto *U = dyn_cast<UnaryOperator>(E);
+               U && U->getOpcode() == UO_Deref)
+        E = U->getSubExpr();
+      else
+        return nullptr;
+    }
+    return nullptr;
+  }
+
+  // Where the borrow \p LID was made: its reborrow site, else its loan.
+  SourceLocation strictBorrowLoc(LoanID LID) const {
+    const LoanManager &LM = FactMgr.getLoanMgr();
+    if (const void *Site = LM.getStrictSite(LID))
+      if (SourceLocation Loc = FactMgr.StrictSiteLocs.lookup(Site);
+          Loc.isValid())
+        return Loc;
+    const Loan *L = LM.getLoan(LID);
+    if (const Expr *E = L->getIssueExpr())
+      return E->getExprLoc();
+    if (const PlaceholderBase *PB = L->getAccessPath().getAsPlaceholderBase())
+      if (const ParmVarDecl *P = PB->getParmVarDecl())
+        return P->getLocation();
+    return {};
   }
 
   void checkInvalidation(const InvalidateOriginFact *IOF) {
@@ -1203,6 +1274,25 @@ public:
                       .second)
         continue;
 
+      if (Warning.StrictAccess && (IssueExpr || InvalidatedPVD)) {
+        const auto *UF = dyn_cast<const UseFact *>(CausingFact);
+        const auto *RE = UF ? nullptr
+                            : dyn_cast<ReturnEscapeFact>(
+                                  cast<const OriginEscapesFact *>(CausingFact));
+        if ((UF && UF->getUseSite().getKind() == UseKind::Explicit) || RE) {
+          const Fact *Causing = UF ? static_cast<const Fact *>(UF) : RE;
+          llvm::SmallVector<const Expr *> ExprChain = getExprChain(
+              LoanPropagation.buildOriginFlowChain(Causing, LID, Cfg));
+          SemaHelper->reportStrictConflict(
+              Warning.StrictKind, IssueExpr, InvalidatedPVD,
+              strictBorrowLoc(LID), Warning.StrictBorrowShared,
+              Warning.InvalidatedByExpr, strictAssignedTo(Warning.StrictAccess),
+              UF ? UF->getUseSite()
+                 : UseSite::fromExpr(*RE->getReturnExpr()),
+              ExprChain);
+          continue;
+        }
+      }
       if (const auto *UF = dyn_cast<const UseFact *>(CausingFact)) {
         llvm::SmallVector<const Expr *> ExprChain =
             getExprChain(LoanPropagation.buildOriginFlowChain(UF, LID, Cfg));

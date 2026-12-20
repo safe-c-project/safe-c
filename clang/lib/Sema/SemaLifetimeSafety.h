@@ -191,6 +191,76 @@ public:
     S.safeC().SafeCXXInferredLifetimeBound.insert(PVD);
   }
 
+  // Exclusivity conflicts read as Rust's borrow errors, in C++ words, at the
+  // access: "may move or free" would be false for v[1] = 5 or v.size().
+  void reportStrictConflict(StrictConflict Kind, const Expr *IssueExpr,
+                            const ParmVarDecl *PVD, SourceLocation BorrowLoc,
+                            bool BorrowShared, const Expr *Access,
+                            const Expr *AssignedTo, const UseSite &Use,
+                            llvm::ArrayRef<const Expr *> ExprChain) override {
+    std::string Container = IssueExpr
+                                ? getShortSubject(IssueExpr)
+                                : "'" + PVD->getNameAsString() + "'";
+    auto [Borrow, Fix] = safeCXXBorrowName(Use, Container);
+    // A borrow with no name of its own ('this', or an argument spelled as
+    // the container itself, f(v, v)) is said the way Rust says it.
+    bool Unnamed = Borrow == Container || Borrow == "this";
+    if (Unnamed)
+      Borrow = "the borrow";
+    SourceRange AccessRange = Access->getSourceRange();
+    SourceLocation AccessLoc = Access->getExprLoc();
+    switch (Kind) {
+    case StrictConflict::Use:
+      S.Diag(AccessLoc, customDiag(DiagnosticIDs::CLASS_ERROR,
+                                   Unnamed ? "cannot use %0 because it is also "
+                                             "borrowed as non-const"
+                                           : "cannot use %0 because %1 borrows "
+                                             "it as non-const"))
+          << Container << Borrow << AccessRange;
+      break;
+    case StrictConflict::UseAsNonConst:
+      S.Diag(AccessLoc, customDiag(DiagnosticIDs::CLASS_ERROR,
+                                   Unnamed ? "cannot use %0 as non-const because "
+                                             "it is also borrowed as const"
+                                           : "cannot use %0 as non-const "
+                                             "because %1 borrows it as const"))
+          << Container << Borrow << AccessRange;
+      break;
+    case StrictConflict::SecondBorrow:
+      S.Diag(AccessLoc, customDiag(DiagnosticIDs::CLASS_ERROR,
+                                   "cannot borrow %0 as non-const more than "
+                                   "once at a time"))
+          << Container << AccessRange;
+      break;
+    case StrictConflict::Assign: {
+      CharSourceRange R =
+          CharSourceRange::getTokenRange(AssignedTo->getSourceRange());
+      StringRef Text =
+          Lexer::getSourceText(R, S.getSourceManager(), S.getLangOpts());
+      std::string Target = !Text.empty() && Text.size() <= 40 &&
+                                   Text.find('\n') == StringRef::npos
+                               ? "'" + Text.str() + "'"
+                               : Container;
+      S.Diag(AccessLoc, customDiag(DiagnosticIDs::CLASS_ERROR,
+                                   Unnamed ? "cannot assign to %0 because it is "
+                                             "borrowed"
+                                           : "cannot assign to %0 because %1 "
+                                             "borrows it"))
+          << Target << Borrow << AccessRange;
+      break;
+    }
+    }
+    if (BorrowLoc.isValid())
+      S.Diag(BorrowLoc, customDiag(DiagnosticIDs::CLASS_NOTE,
+                                   "%select{non-const|const}0 borrow of %1 "
+                                   "occurs here"))
+          << unsigned(BorrowShared) << Container;
+    reportAliasingChain(ExprChain);
+    S.Diag(Use.getLoc(), customDiag(DiagnosticIDs::CLASS_NOTE,
+                                    "%0 is used later here; %1"))
+        << Borrow << Fix << Use.getRange();
+  }
+
   void reportSafeCXXCall(const Expr *Arg, unsigned Which) override {
     if (Which == 0)
       return SafeCXXRefuse(S, Arg->getExprLoc(), SafeCXXRule::ArgumentOverlap,
@@ -1009,13 +1079,38 @@ private:
                                  const Expr *InvalidationExpr,
                                  llvm::ArrayRef<const Expr *> ExprChain,
                                  const UseSite &Use) {
-    DiagnosticIDs &IDs = *S.getDiagnostics().getDiagnosticIDs();
     auto Custom = [&](DiagnosticIDs::Class C, StringRef Text) {
-      return IDs.getCustomDiagID(DiagnosticIDs::CustomDiagDesc(
-          C == DiagnosticIDs::CLASS_NOTE ? diag::Severity::Fatal
-                                         : diag::Severity::Error,
-          Text.str(), C));
+      return customDiag(C, Text);
     };
+    auto [Borrow, Fix] = safeCXXBorrowName(Use, Container);
+    // A parameter used after a call that may free part of it (what it
+    // borrows is the caller's and never ends here: Checker.cpp,
+    // crossesParamTargets), so "'p' points into 'p'" would read oddly.
+    if (Borrow == Container)
+      S.Diag(IssueLoc, Custom(DiagnosticIDs::CLASS_ERROR,
+                              "a later call may move or free part of %0 "
+                              "before %0 is used again"))
+          << Borrow << IssueRange;
+    else
+      S.Diag(IssueLoc, Custom(DiagnosticIDs::CLASS_ERROR,
+                              "%0 points into %1, which a later call may move "
+                              "or free before %0 is used"))
+          << Borrow << Container << IssueRange;
+    reportSafeCXXInvalidationNotes(Container, InvalidationExpr, ExprChain,
+                                   Use, Borrow, Fix);
+  }
+
+  unsigned customDiag(DiagnosticIDs::Class C, StringRef Text) {
+    DiagnosticIDs &IDs = *S.getDiagnostics().getDiagnosticIDs();
+    return IDs.getCustomDiagID(DiagnosticIDs::CustomDiagDesc(
+        C == DiagnosticIDs::CLASS_NOTE ? diag::Severity::Fatal
+                                       : diag::Severity::Error,
+        Text.str(), C));
+  }
+
+  // The borrow by name, and how to fix holding it across the access.
+  std::pair<std::string, std::string>
+  safeCXXBorrowName(const UseSite &Use, StringRef Container) {
     // The borrow by name: 'r', 'it', 'sv'. A view passed by value is used
     // through its copy, so look through the copy to the variable. Range-for's
     // iterators are compiler-made (__begin1, __end1): name the loop instead.
@@ -1060,19 +1155,17 @@ private:
           Quoted != Container)
         Borrow = "the result of " + Quoted;
     }
-    // A parameter used after a call that may free part of it (what it
-    // borrows is the caller's and never ends here: Checker.cpp,
-    // crossesParamTargets), so "'p' points into 'p'" would read oddly.
-    if (Borrow == Container)
-      S.Diag(IssueLoc, Custom(DiagnosticIDs::CLASS_ERROR,
-                              "a later call may move or free part of %0 "
-                              "before %0 is used again"))
-          << Borrow << IssueRange;
-    else
-      S.Diag(IssueLoc, Custom(DiagnosticIDs::CLASS_ERROR,
-                              "%0 points into %1, which a later call may move "
-                              "or free before %0 is used"))
-          << Borrow << Container << IssueRange;
+    return {Borrow, Fix};
+  }
+
+  void reportSafeCXXInvalidationNotes(StringRef Container,
+                                      const Expr *InvalidationExpr,
+                                      llvm::ArrayRef<const Expr *> ExprChain,
+                                      const UseSite &Use, StringRef Borrow,
+                                      StringRef Fix) {
+    auto Custom = [&](DiagnosticIDs::Class C, StringRef Text) {
+      return customDiag(C, Text);
+    };
     // An implicit destructor call has no expression of its own: the analysis
     // hands over the destroyed variable (a DeclRefExpr at its scope's end)
     // or the temporary, which no call ever is.

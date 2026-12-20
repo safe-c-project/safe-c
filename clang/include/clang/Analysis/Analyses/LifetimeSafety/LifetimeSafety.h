@@ -131,6 +131,21 @@ public:
   // 5, a function hands out the storage of a view its caller passed by
   // reference, where the caller keeps only what the view points into.
   virtual void reportSafeCXXCall(const Expr *Arg, unsigned Which) {}
+  // Safe C++ exclusivity, Rust's aliasing rule: \p Access, to the object
+  // \p IssueExpr (or \p PVD) names, while a borrow of it made at
+  // \p BorrowLoc is used later at \p Use.
+  enum class StrictConflict {
+    Use,           // any access, the borrow is non-const (Rust E0503)
+    UseAsNonConst, // a non-const access, the borrow is const (E0502)
+    SecondBorrow,  // a non-const borrow, the borrow is non-const (E0499)
+    Assign,        // an assignment to \p AssignedTo (E0506)
+  };
+  virtual void reportStrictConflict(StrictConflict Kind, const Expr *IssueExpr,
+                                    const ParmVarDecl *PVD,
+                                    SourceLocation BorrowLoc, bool BorrowShared,
+                                    const Expr *Access, const Expr *AssignedTo,
+                                    const UseSite &Use,
+                                    llvm::ArrayRef<const Expr *> ExprChain) {}
   // Safe C++ gave PVD an implicit lifetimebound from its function's body.
   virtual void noteSafeCXXInferredLifetimeBound(const ParmVarDecl *PVD) {}
   virtual void reportSafeCXXAt(SourceLocation Loc, unsigned Which) {}

@@ -438,6 +438,9 @@ public:
 
 private:
   StrictAccess Strict = StrictAccess::None;
+  // The access makes a new borrow (a reference binding, &x, a capture by
+  // reference), for the diagnostic.
+  bool StrictBorrow = false;
 
 public:
   static bool classof(const Fact *F) {
@@ -458,6 +461,8 @@ public:
   std::optional<OriginID> getObjectTargets() const { return ObjectTargets; }
   StrictAccess getStrictAccess() const { return Strict; }
   void setStrictAccess(StrictAccess S) { Strict = S; }
+  bool isStrictBorrow() const { return StrictBorrow; }
+  void setStrictBorrow() { StrictBorrow = true; }
   OriginID getInvalidatedOrigin() const { return OID; }
   const Expr *getInvalidationExpr() const { return InvalidationExpr; }
   void dump(llvm::raw_ostream &OS, const LoanManager &, const OriginManager &OM,
@@ -642,6 +647,9 @@ public:
   /// sort(v.begin(), v.end())), to the call: they do not conflict.
   llvm::DenseMap<const Expr *, const Expr *> StrictRangeArgs;
   llvm::DenseMap<const Fact *, const Expr *> StrictRangeAccesses;
+  /// Where each reborrow site (a variable, a lambda) borrows, for the
+  /// diagnostic.
+  llvm::DenseMap<const void *, SourceLocation> StrictSiteLocs;
   FactManager(const AnalysisDeclContext &AC, const CFG &Cfg,
               llvm::BumpPtrAllocator &Alloc)
       : LoanMgr(Alloc), OriginMgr(AC, Alloc), FactAllocator(Alloc) {
