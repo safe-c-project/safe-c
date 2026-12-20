@@ -423,6 +423,13 @@ void FactsGenerator::strictReborrowFlows(size_t From, const void *Site,
 
 static bool isStrictInferableRange(QualType T);
 
+// std::initializer_list, whose elements are const.
+static bool isStdInitializerList(QualType T) {
+  const auto *RD = T.getNonReferenceType()->getAsCXXRecordDecl();
+  return RD && RD->getIdentifier() && RD->getName() == "initializer_list" &&
+         isInStlNamespace(RD);
+}
+
 bool FactsGenerator::strictBindAccess(const VarDecl *VD, const DeclStmt *DS,
                                       InvalidateOriginFact **Access) {
   if (!AC.getASTContext().getLangOpts().SafeCXX)
@@ -3522,7 +3529,8 @@ void FactsGenerator::strictCallAccesses(const Expr *Call,
       else
         Mutable = !isSafeCXXReadOnlyView(T);
     }
-    if (Mutable && isStrictReadOnlyArg(Call, FD, Args, I))
+    if (Mutable && (isStrictReadOnlyArg(Call, FD, Args, I) ||
+                    isStdInitializerList(Args[I]->getType())))
       Mutable = false;
     if (!Mutable) {
       FactMgr.StrictSharedArgs.insert(Args[I]->IgnoreParenImpCasts());
@@ -4702,6 +4710,20 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
   // borrow can be told apart from the object's other borrows.
   size_t StrictFrom = CurrentBlockFacts.size();
   llvm::scope_exit StrictResult([&] {
+    // What a std::initializer_list hands on is its const backing array, so
+    // a borrow taken from one is a const borrow, whatever holds it.
+    llvm::SmallVector<OriginID, 4> Lists;
+    if (SafeCXX)
+      for (const Expr *A : Args)
+        if (isStdInitializerList(A->getType()))
+          for (OriginList *L = getOriginsList(*A); L; L = L->peelOuterOrigin())
+            Lists.push_back(L->getOuterOriginID());
+    if (!Lists.empty())
+      for (size_t I = StrictFrom; I < CurrentBlockFacts.size(); ++I)
+        if (auto *F = dyn_cast<OriginFlowFact>(CurrentBlockFacts[I]);
+            F && llvm::is_contained(Lists, F->getSrcOriginID()) &&
+            !F->getStrictSite() && !F->isStrictShared())
+          F->setStrictReborrow(nullptr, /*Shared=*/true);
     if (!FactMgr.StrictInferredSites.contains(Call))
       return;
     llvm::SmallVector<OriginID, 4> Dest;
