@@ -1,4 +1,4 @@
-// expect: an argument that overlaps a mutable reference argument
+// expect: 'f' overlaps another argument the callee takes as a mutable borrow; a write through it could change or free what 'f' refers to [SCX0001]
 // A named lambda may change what it captures: growing the container being
 // transformed frees the storage the transform reads and writes.
 #include <algorithm>

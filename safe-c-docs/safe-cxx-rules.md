@@ -18,7 +18,7 @@
 | `std::move` of a `std::unique_ptr` or `std::shared_ptr` that stays reachable after the move: a member not declared `_Nullable` (outside a move constructor or `&&` method of its class), an element reached through a reference a call returns (`v[i]`, `v.at(i)`, `v.front()`, `v.back()`, `*it`, `std::get<0>(t)`, an accessor), or a member of a std class (`p.first`). A function whose return type is declared `_Nullable` may be moved from. Elements with no null state (`int`, `std::string`, a container) may be moved | `std::exchange(v[i], std::make_unique<T>(...))` to take it and put a new value in, or hold `std::optional` elements and check them before use |
 | Mutable globals and statics, except a `thread_local` number or enum defined in the file; C varargs, `std::exit` | a parameter, a variadic template, returning from `main` or `std::_Exit` |
 | A coroutine whose promise is not from a trusted header, `std::coroutine_handle`; a coroutine lambda with captures; a coroutine parameter it can write through (a non-const reference or writable view, except a reference to a class API notes declare `shareable`) or a non-const member coroutine; `co_yield` or `co_return` of a reference, view or iterator | `safe::generator<T>` from `<safe/generator.hpp>`, whose result borrows every reference, view or iterator parameter and `*this`; parameters instead of captures; const references, read-only views or values; `T&` when `T` is `shareable` in API notes (its non-const members are claimed safe while others hold borrows of it, as Rust takes `&T` for a `Sync` `T`) |
-| `co_await` of anything but a task (a user-written awaiter, or one not from a trusted header); a `co_await` whose result is a reference, pointer or view, unless the awaiter is a view class and the result a reference or view (then it borrows what the awaiter borrows: `auto lk = co_await m->scoped_lock();` borrows the mutex); a lock guard (`std::lock_guard`, `unique_lock`, `scoped_lock`, `shared_lock`, a `safe::guarded` or `safe::synchronized` guard) alive across `co_await`; a value that is not safe to send to another thread alive across `co_await`: a variable in scope, a temporary or an operand of the same expression (a view or iterator, `std::shared_ptr<T>` of non-const `T`, a reference to an object several threads may not read at once, the iterators of a range-for whose body awaits); a task parameter, or `*this` of a member task, like that | `safe::task<T>` from `<safe/task.hpp>`, run with `safe::sync_wait`: its result borrows every reference parameter and `*this` like a generator, and a suspension ends no borrow; end the guard's scope before the `co_await`; owned values or const references; an index loop over a const container |
+| `co_await` of anything but a task (a user-written awaiter, or one not from a trusted header); a `co_await` whose result is a reference, pointer or view, unless the awaiter is a view class and the result a reference or view (then it borrows what the awaiter borrows: `auto lk = co_await m->scoped_lock();` borrows the mutex); a lock guard (`std::lock_guard`, `unique_lock`, `scoped_lock`, `shared_lock`, a `safe::guarded` or `safe::synchronized` guard) alive across `co_await`; a value that is not safe to send to another thread alive across `co_await`: a variable in scope, a temporary or an operand of the same expression (a view or iterator, `std::shared_ptr<T>` of non-const `T`, a reference to an object several threads may not read at once, the iterators of a range-for whose body awaits); a task parameter, or `*this` of a member task, like that | `safe::task<T>` from `<safe/task.hpp>`, run with `safe::sync_wait`: its result borrows every reference parameter and `*this` like a generator, and a suspension doesn't end any borrow; end the guard's scope before the `co_await`; owned values or const references; an index loop over a const container |
 | A constant library global that holds a raw pointer, reference, view, iterator or `std::function` anywhere in its type | take the object as a parameter |
 | Changing `argv`, `argc` or `argv[i]`, calling `main` | copy what you need into a `std::string` or a local variable |
 | A raw pointer and a length given to a library function (`read(fd, p, n)`), except `x.data(), x.size()` of one buffer given to a std stream method (below); any pointer given to POSIX I/O (`send`, `recv`, `bind`, `poll` ...) | the `safe::` wrappers in `<safe/fd.hpp>`: `safe::recv(fd, buf)`; a container's `data()` and `size()` in one stream call |
@@ -100,7 +100,7 @@ for (const auto &e : std::filesystem::directory_iterator(dir))
   names.push_back(e.path().filename().string());
 ```
 
-**Sockets and descriptors.** POSIX I/O takes no raw pointer in checked code. Use the
+**Sockets and descriptors.** In checked code, POSIX I/O can't take a raw pointer. Use the
 [safe-cxx-std](#support-headers-safe-cxx-std) wrappers (`safe::send(fd, buf)`, `safe::bind(fd, addr)`,
 `safe::poll(entries, timeout)` ...): they take a `safe::unique_fd`, a buffer and a `safe::address`, so no
 pointer or length appears in checked code. A pointer given to `send`, `recv`, `read`, `write`, `poll`, `bind`,
@@ -110,7 +110,8 @@ and the error names the wrapper:
 ```cpp
 std::vector<char> buf(4096);
 ssize_t n = recv(fd, buf.data(), buf.size(), 0);
-// error: raw pointer passed to 'recv' is not allowed in Safe C++; use safe::recv from <safe/fd.hpp> instead
+// error: raw pointer passed to 'recv'; it reads or writes through the pointer with no bounds check [SCX0029]
+// note: use safe::recv from <safe/fd.hpp> instead
 auto m = safe::recv(conn, buf); // safe::result<std::size_t>
 ```
 
@@ -189,6 +190,11 @@ it); write the iterator form. Any other output (`s.begin() + 1`, another contain
   sorts, compares or moves) is checked as if the library might pass one object as two arguments:
   - writing through one parameter while using another is refused; take parameters by value or as views of const
     (`std::span<const T>`);
+  - every way the object can be called is checked: its own or inherited `operator()`, and a conversion to a function
+    pointer or reference, own or inherited. A parameter can write if a non-const reference, pointer or view is
+    anywhere inside its type (`std::optional<std::span<T>>`, a struct holding a span). A type the checker cannot see
+    into, or a callable wrapped in another library type (`std::reference_wrapper<std::function<...>>`), counts as
+    one that can write;
   - where the library assigns the result back over an argument (`std::transform` in place, `std::accumulate`,
     `std::reduce`, `std::ranges::fold_left`, the scans), returning a reference or view into an argument is refused;
     return by value. Projections (`std::ranges::sort(v, {}, &P::name)`), `std::max` and `std::min` may return
@@ -232,7 +238,7 @@ as one value that borrows everything any element borrows:
   and over `r[0].children`, or the same `r` twice). Views of separate objects, and read-only views, may. This holds for
   every way the container gains an element. A container of views passed to a function is compared with the other
   arguments by what its elements borrow.
-- `std::remove_if`, `std::unique` and `std::erase_if` over a container of writable views are refused: their moves can
+- `std::remove_if`, `std::unique` and `std::erase_if` over a container of mutable views are refused: their moves can
   leave two equal views.
 
 ## Your own containers
@@ -244,7 +250,7 @@ The code that uses it is:
 
 - A method that returns a reference or view borrows the object (`int &r = v[0];`), shared if the method is const. A free
   function of the library that takes the container borrows from it.
-- A non-const call ends borrows into the container, except a method with a const twin of the same name and parameters
+- A non-const call invalidates borrows into the container, except a method with a const twin of the same name and parameters
   (`operator[]`, `front`, `begin`), which only hands out what is inside. `begin()` and `end()` count as such
   methods without a twin: a range-for loop already relies on them not moving the elements. Two references from `v[0]` and `v[1]` are fine.
 - A raw pointer from any of its methods (or a `[[gsl::Pointer]]` class's) is refused (`*v.end()`, `v.find(x)`, `v.data()`): it may point one past the last
@@ -257,6 +263,81 @@ The code that uses it is:
 
 The library answers for its own code: a method with a const twin must not move the elements, and indexing must check
 its bounds.
+
+## Memory resources (std::pmr)
+
+`std::pmr::vector`, `string`, `deque`, `list`, `map`, `set`, `unordered_map` and `unordered_set` are allowed, with the same
+member rules as their `std::` versions. A container borrows the memory resource it was built with, and the borrow checker
+keeps it from outliving that resource. The rules are the ones `safe-c-lean/SafeCxx/Pmr.lean` proves sound (`pmr_sound`): no
+allocation, free or read through a container ever touches a released or destroyed arena, and no swap mixes two resources.
+
+The resource argument must be one the checker can follow:
+
+- none, `std::pmr::get_default_resource()` or `std::pmr::new_delete_resource()`: the default resource lives as long as the
+  program, so the container doesn't borrow anything and may be returned or kept anywhere;
+- `&a` for a local `std::pmr::monotonic_buffer_resource`, `unsynchronized_pool_resource` or `synchronized_pool_resource`
+  (an arena's own upstream resource follows the same rule);
+- a `std::pmr::memory_resource *` parameter marked `[[clang::lifetimebound]]`. Callers are held to the same rule, and the
+  result may borrow what they pass.
+
+```cpp
+std::pmr::vector<int> squares(int n, std::pmr::memory_resource *r [[clang::lifetimebound]]) {
+  std::pmr::vector<int> v(r);
+  for (int i = 0; i < n; i++)
+    v.push_back(i * i);
+  return v;
+}
+
+int sum(int n) {
+  std::pmr::monotonic_buffer_resource arena;
+  std::pmr::vector<int> v = squares(n, &arena); // on the arena, gone with it
+  int s = 0;
+  for (int x : v)
+    s += x;
+  return s;
+}
+```
+
+What each operation does to the resource:
+
+| Operation | Resource of the result |
+|---|---|
+| copy (`auto c = v;`) | the default one: the copy may be returned |
+| move (`auto w = std::move(v);`) | `v`'s: `w` borrows the arena too |
+| assignment, `clear()`, `push_back`, `insert`, `emplace` | the target keeps its own; elements are rebuilt on it |
+| `swap`, `splice`, `merge` | accepted only when the checker sees both built on the same local arena, or both on the default resource (SCX0212) |
+| `iter_swap`, `swap_ranges` on std::pmr elements | refused (SCX0212) |
+| `a.release()` | invalidates every borrow of `a`: a container still on it may not be used or destroyed after |
+| the arena's end of scope | the same: a container on it must end first |
+
+A field of a class is on the default resource unless it is marked `[[clang::lifetime]]`, so whatever builds it must be too
+(SCX0214): a fresh container with no resource, a copy, a move of one on the default resource, or the result of a function
+lent no arena. The same holds for a `std::pmr` container passed by value to a parameter not marked lifetimebound, which may
+keep it in such a field. A std::pmr container may hold std::pmr containers but no other borrow (SCX0213): use the `std::`
+container for `std::string_view` elements.
+
+```cpp
+struct Lines {
+  std::pmr::vector<int> offsets; // on the default resource
+};
+
+Lines scan(int n) {
+  std::pmr::monotonic_buffer_resource arena;
+  std::pmr::vector<int> scratch(&arena); // transient work on the arena
+  for (int i = 0; i < n; i++)
+    scratch.push_back(i);
+  Lines l{std::pmr::vector<int>(scratch)}; // a copy is on the default resource
+  return l;
+}
+```
+
+Refused: a `memory_resource *` from anywhere else (a library function, a variable, an unannotated parameter, a field), a
+`polymorphic_allocator` on its own, `get_allocator()`, `allocate` and `deallocate`, a class deriving from `memory_resource` or
+an arena, `set_default_resource`, an arena at namespace scope, and an arena or a container on one shared with another thread
+(the thread rules refuse it: an arena is not thread-safe, and `synchronized_pool_resource` is used as an unshared one). A
+`std::vector`, `std::optional` or other wrapper of std::pmr containers is not followed as a local or field. Unchecked code
+that calls `set_default_resource` is outside the guarantee, like any unchecked code: the default resource is trusted to live
+as long as the program.
 
 ## Threads
 
@@ -310,9 +391,14 @@ Namespaces:
 On an owner's methods, the `SafeCXXEffect` key says what a call does to the elements: `reads` (it hands out or reads
 elements, like `at` or `begin`: a borrow of the object survives it), `keeps-elements` (it adds or relinks elements and
 moves none, like `std::list::push_back`: a reference to an element survives it, an iterator does not) or `invalidates`.
-A non-const method with no entry ends every borrow into the object. `safecxx-std.apinotes` states these for the std
-containers and iterators, and is the only place the compiler learns them: a std member with no entry gets the worst
-case. Writing `[[clang::safe_cxx_effect]]` in checked code is refused.
+A non-const method with no entry invalidates every borrow into the object, and the error names it: "no notes for
+'mylib::Vec::resize', so the checker assumes it may move or free what 'v' holds". `safecxx-std.apinotes` states these
+for the std containers and iterators, and is the only place the compiler learns them for std: a std member with no
+entry gets the worst case. A library states them for its own classes in its own API notes, with the same keys and the
+same meaning; only a note on a method in a system header counts. Writing `[[clang::safe_cxx_effect]]` in checked code
+is refused. A library's own iterator class is not yet tracked like a std iterator, so `it = v.erase(it)` on one is
+still refused: loop over indexes, or keep the elements in a std container. A raw pointer from an owner's method stays
+refused whatever the notes say.
 
 ```yaml
       - Name: Vec
@@ -327,7 +413,7 @@ case. Writing `[[clang::safe_cxx_effect]]` in checked code is refused.
 Two more keys, read only from `safecxx-std.apinotes`, cover the rest of the standard library. `SafeCXXMember` on a
 std method with no `SafeCXXEffect` is `allowed` (checked code may call it; it changes the object unless it is const)
 or `banned`. Checked code that calls a std member by name with neither is refused. `SafeCXXOwns` on a std class is
-`true` when the class holds no reference into anything it was built from (its constructors copy or move in); it then
+`true` when the class doesn't hold a reference into anything it was built from (its constructors copy or move in); it then
 holds a borrow only through its type arguments, so `std::vector<std::string_view>` does. `false` says the class holds
 one. A std class with neither note is taken to hold a borrow, unless it has no data at all (a comparator, a tag) or is
 a view or an iterator. `SafeCXXKind: immutable_view` is a view of an object nobody changes once it is built:
@@ -338,7 +424,7 @@ and `std::expected<T, std::error_code>` is tracked as a container
 of it, as `std::optional<std::string_view>` is.
 
 A class that is neither a container nor a view (an event, an executor) is `TrustedInterface: true`: checked code may
-call its methods, it promises nothing about elements, and its own fields count as holding no borrows. A lock class in a
+call its methods, it doesn't promise anything about elements, and its own fields count as not holding borrows. A lock class in a
 library that already carries Clang's Thread Safety Analysis `capability("...")` attribute counts as one without a
 note. On a free function, `TrustedInterface: true` vouches for it where its parameters do not (one taking a
 `std::vector` of the library's tasks). To keep a function or method from checked code while the library's own
@@ -356,7 +442,7 @@ code that calls it is refused. A library may write the same in its own header as
 | `UnsafeBufferUsage: true` | `[[clang::unsafe_buffer_usage]]` | refused in checked code |
 
 
-A library function or constructor whose declaration states no lifetimes, given an argument that may hold a borrow (a
+A library function or constructor whose declaration doesn't state lifetimes, given an argument that may hold a borrow (a
 reference, a view, or a library class such as a task whose frame borrows), and returning a library class or one that
 holds a view, is taken to keep every such argument: its result borrows them, and a method's result borrows the object
 too; a std result that holds such a class (`std::unique_ptr<task>`, `std::optional<awaitable>`) counts as one. A temporary passed by rvalue reference is moved in, so the result takes only what it borrows; a named object passed by rvalue reference (`std::move(t)`) may be kept by reference, so the result borrows it too. `Lifetimebound` in
@@ -387,7 +473,7 @@ that covers every variant.
 | A reference to an element kept while you change something inside that element (`Node &first = v[0]; v[0].children.push_back(x);`) | keep the index (`first = 0`) and read `v[first]` |
 | Writing a view through an iterator or a library algorithm into a container of views (`std::copy` into `v.begin()`, `*it = sv`) | assign by index on the container's own variable, `v[i] = sv`, or `push_back` |
 | In-place `std::ranges::transform(v, v.begin(), f)` or `std::transform(v.begin(), v.end(), v.begin(), f)` | `for (auto &x : v) x = f(x);` |
-| A writable reference parameter in a function the standard library calls (`[](int &a, int &b)` as a comparator) | take parameters by value or by const reference |
+| A mutable reference parameter in a function the standard library calls (`[](int &a, int &b)` as a comparator) | take parameters by value or by const reference |
 | `std::vector` and `std::deque` constructors that take an allocator | use the default allocator |
 | `std::exchange(c, d)` on containers of views: the returned container is treated as also borrowing what `d` borrows | use `std::swap` |
 

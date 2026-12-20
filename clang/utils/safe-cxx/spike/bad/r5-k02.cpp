@@ -1,4 +1,4 @@
-// expect: an argument that overlaps a mutable reference argument
+// expect: 'sp[0]' overlaps another argument the callee takes as a mutable borrow; a write through it could change or free what 'sp[0]' refers to [SCX0001]
 #include <span>
 #include <vector>
 int main() {

@@ -111,6 +111,10 @@ struct Node {
   // Own: known to be null on this path, so it holds nothing. Dead: on another
   // path it was not freed, which a return reports.
   bool Null = false, Leaky = false;
+  // Static: only null was stored on every path here, no static data. A join
+  // with a borrow into a pool then keeps the pool: the variable is null or a
+  // block of it.
+  bool OnlyNull = false;
   // Own: an owner variable x after 'f(&x)'; Borrow: an owner out parameter p
   // after 'f(p)'. What x (or '*p') holds may be null, and the program has not
   // tested it since: the nullability analysis keeps what it knew before the
@@ -780,6 +784,20 @@ private:
       return fail("this pointer is 'const', so what its object owns cannot be "
                   "changed through it; take a pointer that is not 'const'");
     Value Root = rootOf(*S, V);
+    // A caller keeps its blocks across a call that is given their pool for
+    // '_In_pool_of' parameters or result (call): so here the pool changes
+    // only by a call that ends no block.
+    if (!KeepBlocks)
+      if (auto BA = mlir::dyn_cast_or_null<mlir::BlockArgument>(Root);
+          BA && BA.getOwner()->isEntryBlock() &&
+          BA.getOwner()->getParentOp() == Fn.getOperation() &&
+          BA.getArgNumber() < FD->getNumParams() &&
+          namedPool(FD, BA.getArgNumber()))
+        return fail("'" + FD->getParamDecl(BA.getArgNumber())->getNameAsString() +
+                    "' is the pool of an '_In_pool_of' parameter, so callers "
+                    "rely on its blocks staying alive across this call, and this "
+                    "may free some; only allocate from it here, or pass it to "
+                    "functions that take it the same way");
     SmallVector<Value, 8> Anc = ancestors(*S, V);
     killIf(
         [&](Value X) {
@@ -796,6 +814,17 @@ private:
         },
         Why, changeNote(V, Act), After);
   }
+  /// V is null: the literal, or read from a variable that holds only null
+  /// on every path here.
+  bool isNull(Value V) {
+    Val *X = val(V);
+    if (!X)
+      return false;
+    if (X->K == Val::Null)
+      return true;
+    const Node *N = X->K == Val::Pointer ? node(X->Of) : nullptr;
+    return N && N->K == Node::Static && N->OnlyNull;
+  }
   /// X, or a borrow it was made from, points into a pool's block.
   bool inBlock(Value X) const { return inBlock(*S, X); }
   static bool inBlock(const State &St, Value X) {
@@ -808,6 +837,86 @@ private:
       X = N->Parent;
     }
     return false;
+  }
+  /// V was read from an '_In_pool' field of what parameter K points to,
+  /// directly or through more such fields ('f->cur', 'f->cur->next'), or is
+  /// the return slot when each store to it is such a value or null: a block
+  /// of the pool K's struct is in (H2). K is the untagged root, so its node
+  /// is not marked a block. Only that exact shape: a field of a local copy
+  /// or of an '_In_pool_of' field is not matched. Which store reaches the
+  /// return does not matter: K cannot be reassigned while it names the
+  /// result's pool, so every such read is a block of the same pool.
+  bool inPoolFieldOfParam(Value V, int K) {
+    auto L = V.getDefiningOp<cir::LoadOp>();
+    if (!L)
+      return false;
+    Value Slot = L.getAddr();
+    auto It = Vars.find(Slot);
+    if (It == Vars.end() || It->second.VD || !Slot.getDefiningOp<cir::AllocaOp>())
+      return fieldOfParam(V, K);
+    bool Any = false;
+    for (mlir::Operation *U : Slot.getUsers()) {
+      auto St = mlir::dyn_cast<cir::StoreOp>(U);
+      if (!St) {
+        if (auto UL = mlir::dyn_cast<cir::LoadOp>(U); UL && UL.getAddr() == Slot)
+          continue;
+        return false;
+      }
+      if (St.getAddr() != Slot)
+        return false;
+      Value SV = St.getValue();
+      if (auto C = SV.getDefiningOp<cir::ConstantOp>();
+          C && mlir::isa<cir::ConstPtrAttr>(C.getValue()) &&
+          mlir::cast<cir::ConstPtrAttr>(C.getValue()).isNullValue())
+        continue;
+      if (!fieldOfParam(SV, K))
+        return false;
+      Any = true;
+    }
+    return Any;
+  }
+  /// V is a load of an '_In_pool' field of parameter K's struct, or of such a
+  /// field of a value that is one.
+  bool fieldOfParam(Value V, int K) {
+    for (unsigned Depth = 0; Depth < 64; ++Depth) {
+      auto L = V.getDefiningOp<cir::LoadOp>();
+      if (!L)
+        return false;
+      Value Addr = L.getAddr();
+      if (auto M = Addr.getDefiningOp<cir::GetMemberOp>()) {
+        if (!inPool(fieldOf(Addr)))
+          return false;
+        V = M.getAddr();
+        continue;
+      }
+      // The load of the parameter itself, which cannot be reassigned while
+      // it names the result's pool. Its slot is only stored by the entry
+      // copy of the argument and only loaded, so no alias rewrites it.
+      auto It = Depth ? Vars.find(Addr) : Vars.end();
+      const auto *P = It != Vars.end() ? dyn_cast_or_null<ParmVarDecl>(It->second.VD) : nullptr;
+      if (!P || int(P->getFunctionScopeIndex()) != K)
+        return false;
+      for (mlir::Operation *U : Addr.getUsers()) {
+        if (auto UL = mlir::dyn_cast<cir::LoadOp>(U); UL && UL.getAddr() == Addr)
+          continue;
+        auto St = mlir::dyn_cast<cir::StoreOp>(U);
+        if (!St || St.getAddr() != Addr || St.getValue() != Fn.getArgument(K))
+          return false;
+      }
+      return true;
+    }
+    return false;
+  }
+  /// V points into a pool's block: made from one, or a pointer to a struct
+  /// with '_In_pool' fields, which lives only in a pool's memory (F2).
+  bool blockPointer(Value V) {
+    Val *X = val(V);
+    if (!X || X->K != Val::Pointer)
+      return false;
+    if (inBlock(X->Of))
+      return true;
+    auto PT = mlir::dyn_cast<cir::PointerType>(V.getType());
+    return PT && poolStructType(PT.getPointee());
   }
   /// A struct with '_In_pool' fields, or an array of them (F2).
   bool poolStructType(mlir::Type T) const {
@@ -1078,6 +1187,11 @@ private:
     if (Joined.contains(V))
       return fail(Why + ": an owner picked with '?:' is borrowed, not moved; "
                         "pick it in an 'if' and an 'else'");
+    // A pool block: other blocks may still point at it, so only the pool ends it.
+    if (X->K == Val::Pointer && inBlock(X->Of))
+      return fail(Why + ": this is a block of a pool, and other blocks may "
+                        "still point at it; a pool's blocks are freed together, "
+                        "by destroying the pool");
     fail(Why + ": this is a borrow, not an owner; move a field out with "
                "'_Take(...)', or pass on an '_Owned' variable");
   }
@@ -1965,6 +2079,7 @@ void FunctionCheck::flow(mlir::Block *To, mlir::ValueRange Args, State O) {
         J.Made = nullptr;
     } else if (X.sameAs(*Y)) {
       J = X;
+      J.OnlyNull = X.OnlyNull && Y->OnlyNull;
       J.Capable = X.Capable && Y->Capable;
       J.Block = X.Block && Y->Block;
       J.H = X.H == Y->H ? X.H : Home();
@@ -1974,9 +2089,25 @@ void FunctionCheck::flow(mlir::Block *To, mlir::ValueRange Args, State O) {
       // : STR("")'): the borrow, still of the same field, since static memory
       // is in no field of anything; but no longer the very pointer its parent
       // is.
-      J = X.K == Node::Static ? *Y : X;
-      J.Same = false;
-      J.H = Home(); // (static data is in no pool)
+      const Node &B = X.K == Node::Static ? *Y : X;
+      const State &BS = X.K == Node::Static ? O : Was;
+      bool OnlyNull = X.K == Node::Static ? X.OnlyNull : Y->OnlyNull;
+      if (OnlyNull && B.H && inBlock(BS, K)) {
+        // Null on one path, a block of a known pool on the other ('head =
+        // NULL', then 'head = c' in a loop): null or a block of that pool.
+        // Hung from the root the block came from, as the join of two blocks
+        // of one pool is: the variables on the way may be gone or differ on
+        // the other path.
+        SmallVector<Value, 8> A = ancestors(BS, K);
+        J = borrow(A.empty() ? B.Parent : A.back(), B.Capable);
+        J.Tell.SetAt = B.Tell.SetAt;
+        J.Block = true;
+        J.H = B.H;
+      } else {
+        J = B;
+        J.Same = false;
+        J.H = Home(); // (static data is in no pool)
+      }
     } else if (X.K == Node::Borrow && Y->K == Node::Borrow) {
       SmallVector<Value, 8> AX = ancestors(Was, K), AY = ancestors(O, K);
       auto C = llvm::find_if(AX, [&](Value A) { return llvm::is_contained(AY, A); });
@@ -1997,7 +2128,7 @@ void FunctionCheck::flow(mlir::Block *To, mlir::ValueRange Args, State O) {
     }
     Node &Cur = Old.N[K];
     if (!J.sameAs(Cur) || J.Capable != Cur.Capable || J.Untested != Cur.Untested ||
-        J.Block != Cur.Block || J.H != Cur.H) {
+        J.Block != Cur.Block || J.H != Cur.H || J.OnlyNull != Cur.OnlyNull) {
       Cur = J;
       Changed = true;
     }
@@ -2272,6 +2403,23 @@ void FunctionCheck::cast(cir::CastOp Op) {
         return fail("a block of a pool holds no owner, since destroying the "
                     "pool frees nothing its fields own; allocate this struct "
                     "with 'malloc' and keep it in an '_Owned' pointer");
+      // H4: a pointer in a block is an '_In_pool' one, of a pool struct.
+      std::function<bool(QualType, unsigned)> Pointers = [&](QualType Q, unsigned D) {
+        Q = R.Ctx.getBaseElementType(Q);
+        if (Q->isAnyPointerType() || Q->isBlockPointerType())
+          return true;
+        const RecordDecl *RD = Q->getAsRecordDecl();
+        RD = RD ? RD->getDefinition() : nullptr;
+        return RD && (D > 8 || llvm::any_of(RD->fields(), [&](const FieldDecl *FL) {
+                        return Pointers(FL->getType(), D + 1);
+                      }));
+      };
+      QualType RT2 = R.Ctx.getCanonicalTagType(It->second);
+      if (!R.poolStruct(RT2) && Pointers(RT2, 0))
+        return fail("a pool block may hold only numbers and '_In_pool' pointers, "
+                    "and this struct holds other pointers; mark its pointer fields "
+                    "'_In_pool', or allocate it with 'malloc' and keep it in an "
+                    "'_Owned' pointer");
     } else if (ownersIn(T)) {
       return fail("a block of a pool holds no pointer of this kind");
     }
@@ -2386,10 +2534,24 @@ void FunctionCheck::cast(cir::CastOp Op) {
         return;
       }
     }
-  // Nothing turns a 'void *' back into a struct but an '__unsafe' function.
+  // Nothing turns a 'void *' back into a struct but an '__unsafe' function,
+  // except a struct any bytes are a value of (bytesStruct), seen in the same
+  // bytes: it borrows from where they live, as the bytes pointer does.
+  auto ByteType = [](mlir::Type Ty) {
+    if (mlir::isa<cir::VoidType>(Ty))
+      return true;
+    auto I = mlir::dyn_cast<cir::IntType>(Ty);
+    return I && I.getWidth() == 8;
+  };
+  auto ViewType = [&](mlir::Type Ty) {
+    auto RT = mlir::dyn_cast<cir::RecordType>(Ty);
+    auto It = RT && RT.getName() ? Records.find(RT.getName().getValue()) : Records.end();
+    return It != Records.end() && R.bytesStruct(R.Ctx.getCanonicalTagType(It->second));
+  };
+  bool View = (ByteType(F) && ViewType(T)) || (ViewType(F) && ByteType(T));
   bool Bytes = !mlir::isa<cir::RecordType>(F) || (ToVoid && !libraryRecord(F));
-  if (!ownersIn(F) && !ownersIn(T) && Bytes && !mlir::isa<cir::RecordType>(T) &&
-      V.K != Val::Owner) {
+  if (!ownersIn(F) && !ownersIn(T) &&
+      (View || (Bytes && !mlir::isa<cir::RecordType>(T))) && V.K != Val::Owner) {
     if (V.K == Val::Local) {
       if (Vars.lookup(V.Of).Pointer)
         return fail("the address of a pointer variable has no rule");
@@ -2439,7 +2601,9 @@ void FunctionCheck::load(cir::LoadOp Op) {
       return;
     }
     if (N->K == Node::Static) {
+      bool OnlyNull = N->OnlyNull;
       S->N[Res] = plain(Node::Static);
+      S->N[Res].OnlyNull = OnlyNull;
       Vals[Res] = mk(Val::Pointer, Res);
       return;
     }
@@ -2695,9 +2859,26 @@ void FunctionCheck::store(cir::StoreOp Op) {
         bool Cap = N->Capable;
         S->N[A] = borrow(V, Cap);
         S->N[A].H = Home{V, {}};
+        // '_In_pool_of(p)': a block of the pool of parameter 'p', or, when 'p' is
+        // a block, of the pool 'p' is in: the home the chain of tags ends at.
+        if (const auto *P = dyn_cast_or_null<ParmVarDecl>(X.VD)) {
+          int K = poolRootOf(FD, int(P->getFunctionScopeIndex()));
+          if (K >= 0 && Fn.getNumArguments() != FD->getNumParams())
+            return fail("this function's parameters have no ownership rule");
+          if (K >= 0) {
+            S->N[A].H = Home{Fn.getArgument(K), {}};
+            S->N[A].Block = true;
+          }
+        }
       }
       return;
     }
+    // The tags of the function's '_In_pool_of' pointers name this parameter's pool.
+    if (const auto *P = dyn_cast_or_null<ParmVarDecl>(X.VD);
+        P && namedPool(FD, P->getFunctionScopeIndex()))
+      return fail("'" + P->getNameAsString() + "' cannot be reassigned: it is the pool of an "
+                  "'_In_pool_of' parameter or result, which would then name the "
+                  "wrong pool");
     if (ownerOutVar(A))
       return fail(nameOf(A) + " is an owner out parameter, which keeps the address it "
                   "was given; assign to '*" + X.Name + "' instead");
@@ -2755,6 +2936,7 @@ void FunctionCheck::store(cir::StoreOp Op) {
     if (SV.K == Val::Null || SV.K == Val::Static) {
       reparent(A);
       S->N[A] = plain(Node::Static);
+      S->N[A].OnlyNull = SV.K == Val::Null;
       return;
     }
     if (SV.K == Val::Function)
@@ -2830,7 +3012,7 @@ void FunctionCheck::store(cir::StoreOp Op) {
     std::optional<Value> DB = base(D, "write");
     if (!DB)
       return;
-    if (val(V) && val(V)->K == Val::Null)
+    if (isNull(V))
       return;
     std::string Field = "'" + F->getNameAsString() + "'";
     std::string Name = written(V).empty() ? "this pointer" : "'" + written(V) + "'";
@@ -2848,8 +3030,9 @@ void FunctionCheck::store(cir::StoreOp Op) {
                   "'_In_pool' field");
     if (HV != HD)
       return fail(Name + " is in " + homeName(HV) + ", but the struct holding " +
-                  Field + " is in " + homeName(HD) + "; allocate it from the "
-                  "struct's pool");
+                  Field + " is in " + homeName(HD) + "; " + homeName(HV) +
+                  " may be freed first and leave " + Field + " pointing at "
+                  "freed memory; allocate it from the struct's pool");
     return;
   }
   // An '_In_pool_of(p)' field (F4): a block of the pool 's->p' owns, named
@@ -2871,8 +3054,11 @@ void FunctionCheck::store(cir::StoreOp Op) {
                   P->getNameAsString() + "' is read for the allocation: 'c->" +
                   F->getNameAsString() + "' with 'c' a local or parameter");
     if (HV != HD)
-      return fail(Name + " is not a block of " + homeName(HD) + "; allocate it "
-                  "from there, through the same variable");
+      return fail(Name + " is stored in '" + F->getNameAsString() + "', which "
+                  "points into " + homeName(HD) + ", but it is not known to "
+                  "be a block of that pool, and its own pool may be freed "
+                  "first; copy it into " + homeName(HD) + " with that pool's "
+                  "allocator");
     return;
   }
   // The null half of '_Take'.
@@ -3406,6 +3592,10 @@ void FunctionCheck::call(cir::CallOp Op) {
           if (node(K)->K == Node::Static)
             continue;
           QualType Pointee = F->getType()->getPointeeType();
+          // (hasOwners, not changeFrees: the parts of a view share their
+          // root, so a library's struct in one (inih's FILE) changing would
+          // end every other part. A borrow out of such a part is not ended
+          // here yet.)
           Uses.push_back({K, (ByValue || Changes) && !Pointee.isConstQualified() &&
                                  R.hasOwners(Pointee), I});
         }
@@ -3418,7 +3608,7 @@ void FunctionCheck::call(cir::CallOp Op) {
     std::optional<Value> B = base(Args[I], "passed to '" + Name + "'");
     if (!B)
       return;
-    bool Owners = ownersIn(pointee(Args[I].getType()));
+    bool Owners = ownersIn(pointee(Args[I].getType())) || R.changeFrees(PT->getPointeeType());
     bool Const = PT->getPointeeType().isConstQualified();
     if (isStaticBase(B)) {
       // (A struct whose pointers are all '_Static' frees nothing when changed:
@@ -3431,12 +3621,67 @@ void FunctionCheck::call(cir::CallOp Op) {
         return fail("static data is passed to '" + Name + "', which may change it");
       continue;
     }
+    // A block of a pool holds no owner and no borrow but '_In_pool' ones (H4):
+    // a change through it frees nothing.
+    if (R.poolStruct(PT->getPointeeType()) && !R.canFree(PT->getPointeeType()))
+      Owners = false;
     Uses.push_back({*B, !Const && Owners, I, FileRules::ownerOut(PT)});
   }
+  // '_In_pool_of(p)' parameters: each argument is a block of the pool passed
+  // as 'p'. Names bind it, so a call through a pointer has no such rule.
+  auto PoolOf = [&](int I) { return Callee ? poolParamOf(Callee, I) : -1; };
+  for (unsigned I = 0; I < Args.size() && I < NumParams(); ++I) {
+    if (Through && pointerKind(ParamType(I)) == "in_pool_of")
+      return fail("a function with an '_In_pool_of' parameter is called by "
+                  "name, not through a function pointer, so the checker can "
+                  "see which argument is the pool");
+    int K = PoolOf(int(I));
+    if (K < 0 || unsigned(K) >= Args.size())
+      continue;
+    Val *X = val(Args[I]);
+    if (isNull(Args[I]))
+      continue;
+    bool BlockK = poolBlockParam(Callee, K, [&](QualType T) { return R.poolStruct(T); });
+    // (A block names the pool it is in; an owner of a pool is in none.)
+    Home H = homeOf(Args[I]), PH = BlockK ? homeOf(Args[K]) : handleHome(Args[K]);
+    std::string P = Callee->getParamDecl(K)->getNameAsString();
+    // 'P' is a block: this argument is in the pool the argument for 'P' is
+    // in, which that argument's own check (or its caller) vouches for.
+    bool InPool = H && (BlockK ? blockPointer(Args[I])
+                               : X && X->K == Val::Pointer && inBlock(X->Of));
+    if (BlockK && (!InPool || H != PH)) {
+      std::string Arg = written(Args[I]).empty() ? "this pointer" : "'" + written(Args[I]) + "'";
+      std::string Tag = "argument " + std::to_string(I + 1) + " of '" + Name.str() +
+                        "' is '_In_pool_of(" + P + ")', so it must be in the pool of the "
+                        "block passed as '" + P + "'";
+      if (!PH)
+        return fail(Tag + ", and argument " + std::to_string(K + 1) + " is not known to be in a "
+                    "pool; pass a block of a pool for '" + P + "'");
+      if (!InPool)
+        return fail(Arg + " is not known to be in a pool, but " + Tag + ", which is " +
+                    homeName(PH) + "; allocate it from " + homeName(PH));
+      return fail(Arg + " is in " + homeName(H) + ", but " + Tag + ", which is " +
+                  homeName(PH) + "; " + homeName(H) + " may be freed first, so allocate " +
+                  Arg + " from " + homeName(PH));
+    }
+    if (!InPool || H != PH)
+      return fail("argument " + Twine(I + 1) + " of '" + Name + "' must be a block of the pool "
+                  "passed as '" + P + "' (it is '_In_pool_of(" + P + ")'), and "
+                  "this pointer is not known to be one; pass a pointer from that "
+                  "pool's allocator, or an '_In_pool' field of a block in it");
+  }
+  // A borrowed pool handle passed next to blocks of its own pool: a borrow
+  // of a pool never ends a block (only its owner destroys or resets it, H1),
+  // and nothing in a block can be freed but with the pool (H4). The callee
+  // may change only what the pool owns, never a block.
+  auto PoolAlias = [&](const Use &U, const Use &W) {
+    return Callee && Ours && !U.OwnerOut && !W.OwnerOut && !W.Changes &&
+           pointerKind(ParamType(U.Index)).empty() && PoolOf(int(W.Index)) == int(U.Index);
+  };
   for (const Use &U : Uses)
     for (const Use &W : Uses)
       if (&U != &W && U.Changes && rootOf(*S, U.Base) == rootOf(*S, W.Base) &&
-          !disjoint(U.Base, W.Base)) {
+          !disjoint(U.Base, W.Base) && !PoolAlias(U, W)) {
         // (OUTARGS.md rule 9 for owner out arguments.)
         if (U.OwnerOut || W.OwnerOut)
           return fail("'" + Name + "' may free or replace what its owner out argument "
@@ -3460,6 +3705,27 @@ void FunctionCheck::call(cir::CallOp Op) {
       From = &U;
   // A pool allocator changes the pool, but frees and moves no block of it.
   const bool Alloc = Ours && FileRules::poolAllocator(Callee);
+  // A result '_In_pool_of(p)' is a block of the pool passed as 'p'.
+  const int ResPool = PoolOf(-1);
+  if (ResPool >= 0) {
+    From = nullptr;
+    for (const Use &U : Uses)
+      if (int(U.Index) == ResPool)
+        From = &U;
+    if (!From)
+      return fail("the result of '" + Name + "' is in the pool passed as '" +
+                  Callee->getParamDecl(ResPool)->getNameAsString() +
+                  "', but this call does not pass a pool for it");
+  }
+  // A borrowed handle of the pool a parameter or the result of a function
+  // this program checks is '_In_pool_of': that function ends no block of the
+  // pool, since its body may change the pool only through the allocator and
+  // other such functions (mutate).
+  auto KeepsBlocks = [&](const Use &U) {
+    return (Alloc && &U == From) ||
+           (Ours && Callee && pointerKind(ParamType(U.Index)).empty() &&
+            namedPool(Callee, U.Index));
+  };
   bool FromCap = From && capable(node(From->Base));
   for (unsigned I = 0; I < Args.size() && I < NumParams(); ++I) {
     QualType PT = ParamType(I);
@@ -3478,7 +3744,7 @@ void FunctionCheck::call(cir::CallOp Op) {
              Pair && U.Index == Pair->User && !CalledBack.empty() ? CalledBack
              // (Name is a phrase for a call through a pointer.)
              : PointerName.empty() ? ("'" + Name + "'").str() : std::string(Name),
-             "the call", Alloc && &U == From);
+             "the call", KeepsBlocks(U));
       if (Failed())
         return;
     }
@@ -3608,6 +3874,11 @@ void FunctionCheck::call(cir::CallOp Op) {
     }
     Vals[Res].Fresh = true;
     Vals[Res].Zeroed = FileRules::annotated(Callee, "safec_zeroed");
+  } else if (ResPool >= 0 && !ResView) {
+    if (Node *N = node(Res); N && N->K == Node::Borrow) {
+      N->Block = true;
+      N->H = handleHome(Args[ResPool]);
+    }
   }
 }
 
@@ -3666,7 +3937,60 @@ void FunctionCheck::ret(cir::ReturnOp Op) {
     } else if (pointerKind(FD->getReturnType()) == "static") {
       if (!isStatic(V))
         return fail("a '_Static' result is a literal or the address of a global");
+    } else if (int K = poolParamOf(FD, -1); K >= 0) {
+      // H3: a block of the pool of parameter 'p' leaves as one, which the
+      // caller places in the pool it passed.
+      std::string P = FD->getParamDecl(K)->getNameAsString();
+      // Null and static data share a node: the slot may hold only null
+      // (a literal or a global is in no pool the caller may store it in).
+      auto OnlyNull = [&] {
+        auto L = V.getDefiningOp<cir::LoadOp>();
+        if (!L)
+          return false;
+        for (mlir::Operation *U : L.getAddr().getUsers())
+          if (auto St = mlir::dyn_cast<cir::StoreOp>(U);
+              St && St.getAddr() == L.getAddr()) {
+            Val *SV = val(St.getValue());
+            if (!SV || (SV->K != Val::Null && SV->K != Val::Pointer))
+              return false;
+            if (SV->K == Val::Pointer && node(SV->Of) && node(SV->Of)->K == Node::Static)
+              return false;
+          }
+        return true;
+      };
+      bool Ok = X->K == Val::Null;
+      if (!Ok && X->K == Val::Pointer) {
+        const Node *N = node(X->Of);
+        int Root = poolRootOf(FD, -1);
+        Ok = N && N->K == Node::Static
+                 ? OnlyNull()
+                 : inBlock(X->Of) && homeOf(V) == Home{Fn.getArgument(Root), {}};
+        // An '_In_pool' field of the root block itself ('return f->cur'):
+        // in the pool that block is in.
+        if (!Ok && N &&
+            poolBlockParam(FD, Root, [&](QualType T) { return R.poolStruct(T); }))
+          Ok = inPoolFieldOfParam(X->Of, Root);
+      }
+      if (!Ok)
+        return fail("this function's result is '_In_pool_of(" + P + ")', so "
+                    "it returns null or a block of the pool " +
+                    (poolBlockParam(FD, K, [&](QualType T) { return R.poolStruct(T); })
+                         ? "that '" + P + "' is in"
+                         : "'" + P + "'") +
+                    ", and this value is not known to be one");
     } else if (X->K != Val::Null && X->K != Val::Static) {
+      // H3: a block of a pool this function is given as a pool leaves only
+      // through a result '_In_pool_of' that pool.
+      if (Home H = homeOf(V); H && H.Path.empty() && !H.Field && inBlock(X->Of))
+        if (auto BA = mlir::dyn_cast<mlir::BlockArgument>(H.Root);
+            BA && BA.getOwner()->getParentOp() == Fn.getOperation() &&
+            BA.getArgNumber() < FD->getNumParams() &&
+            namedPool(FD, BA.getArgNumber())) {
+          std::string P = FD->getParamDecl(BA.getArgNumber())->getNameAsString();
+          return fail("this returns a block of the pool '" + P + "', which "
+                      "dies with '" + P + "'; declare the result '_In_pool_of(" +
+                      P + ")' so callers know");
+        }
       std::optional<Value> B = base(V, "returned");
       if (!B)
         return;
@@ -4361,8 +4685,23 @@ SourceLocation sourceOf(ASTContext &Ctx, mlir::Location L, const FunctionDecl *I
 
 void Consumer::HandleTranslationUnit(ASTContext &Ctx) {
   DiagnosticsEngine &Diags = CI.getDiagnostics();
-  if (Diags.hasErrorOccurred())
+  if (Diags.hasFatalErrorOccurred())
     return;
+  // ClangIR is not built from an AST with errors: even Safe C's own safety
+  // errors (a bounds error) can leave nodes it asserts on. So an error from
+  // Sema skips the check, and says so (issue 351: it was skipped silently, and
+  // a file looked cleaner than it was).
+  if (unsigned N = Diags.getNumErrors()) {
+    // (A note is dropped with the diagnostic before it, if that was.)
+    Diags.setLastDiagnosticIgnored(false);
+    Diags.Report(Diags.getCustomDiagID(
+        DiagnosticsEngine::Note,
+        "%0 %plural{1:error|:errors}0 above stopped the ownership check "
+        "(double frees, use after free, leaks); fix %plural{1:it|:them}0 to "
+        "see those errors"))
+        << N;
+    return;
+  }
   FileRules R(CI.getSema(), CI.getHeaderSearchOpts().ResourceDir);
   R.BuiltInContract = [](StringRef N) { return libraryContract(N) != Lib::None; };
   // Every struct definition, and later each by the name of its CIR type. Not
@@ -4436,15 +4775,27 @@ void Consumer::HandleTranslationUnit(ASTContext &Ctx) {
     if (R.mine(RD))
       for (const FieldDecl *F : RD->fields())
         R.field(F);
-  if (Diags.hasErrorOccurred())
-    return;
 
   // Unoptimized, whatever the program is compiled with: lifetime markers merge
   // the paths that leave a block.
   CodeGenOptions Opts = CI.getCodeGenOpts();
   Opts.OptimizationLevel = 0;
   Opts.DisableLifetimeMarkers = true;
-  cir::CIRGenerator Gen(Diags, &CI.getVirtualFileSystem(), Opts);
+  // The declaration rules' errors above (a global two threads could race on)
+  // leave the AST as it was and every table filled in, so they do not stop
+  // the function checks. ClangIR stops at any error already reported, so it
+  // gets an engine of its own that prints to the same place.
+  std::optional<DiagnosticsEngine> Fresh;
+  DiagnosticsEngine *GenDiags = &Diags;
+  if (Diags.hasErrorOccurred()) {
+    Fresh.emplace(Diags.getDiagnosticIDs(), Diags.getDiagnosticOptions(),
+                  Diags.getClient(), /*ShouldOwnClient=*/false);
+    Fresh->setSourceManager(&Diags.getSourceManager());
+    ProcessWarningOptions(*Fresh, Diags.getDiagnosticOptions(),
+                          CI.getVirtualFileSystem(), /*ReportDiags=*/false);
+    GenDiags = &*Fresh;
+  }
+  cir::CIRGenerator Gen(*GenDiags, &CI.getVirtualFileSystem(), Opts);
   Gen.Initialize(Ctx);
   for (DeclGroupRef G : Groups)
     Gen.HandleTopLevelDecl(G);
@@ -4454,7 +4805,7 @@ void Consumer::HandleTranslationUnit(ASTContext &Ctx) {
   Gen.emitEvenIfUnused(Functions);
   Gen.emitEvenIfUnused(UnsafeFunctions);
   Gen.HandleTranslationUnit(Ctx);
-  if (Diags.hasErrorOccurred() || !Gen.getModule())
+  if ((Fresh ? *Fresh : Diags).hasErrorOccurred() || !Gen.getModule())
     return;
   for (const RecordDecl *RD : Defs)
     if (StringRef N = Gen.getRecordTypeName(RD); !N.empty())

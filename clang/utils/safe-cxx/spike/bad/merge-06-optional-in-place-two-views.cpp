@@ -1,4 +1,4 @@
-// expect: an argument that overlaps a mutable reference argument
+// expect: 'b' overlaps another argument the callee takes as a mutable borrow; a write through it could change or free what 'b' refers to [SCX0001]
 // Merge point: a constructor the library runs. optional's in_place
 // constructor forwards both views to Two's constructor.
 #include <cstdio>

@@ -1,4 +1,4 @@
-// expect: an argument that overlaps a mutable reference argument
+// expect: 'v' overlaps another argument the callee takes as a mutable borrow; a write through it could change or free what 'v' refers to [SCX0001]
 // T13: inherited extend called on a derived trusted object.
 #ifndef __SAFE_CXX__
 #define __unsafe

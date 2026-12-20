@@ -13,8 +13,8 @@
 #include <widget.h>
 
 // A member with no note is refused.
-unsigned long max(const std::vector<int> &v) { return v.max_size(); }
-// CHECK: error: 'std::vector::max_size' is not allowed in Safe C++: it has no Safe C++ annotations, so the checker cannot tell what it borrows, changes or frees; use an annotated alternative, or ask for it to be annotated
+std::allocator<int> alloc(const std::vector<int> &v) { return v.get_allocator(); }
+// CHECK: error: 'std::vector::get_allocator' is not allowed in Safe C++: it has no Safe C++ annotations, so the checker cannot tell what it borrows, changes or frees; use an annotated alternative, or ask for it to be annotated
 
 // A noted member is called as before.
 unsigned long size(const std::vector<int> &v) { return v.size(); }
@@ -23,14 +23,14 @@ unsigned long size(const std::vector<int> &v) { return v.size(); }
 void overwrite(std::string &s) {
   s.resize_and_overwrite(4, [](char *, unsigned long n) { return n; });
 }
-// CHECK: error: resize_and_overwrite is not allowed in Safe C++; the size its operation returns is not checked
+// CHECK: error: resize_and_overwrite is not allowed; the size its operation returns is not checked
 
 // A std class with no owns note holds a borrow (and is not on the list).
 struct HoldsWidget {
   std::widget w;
 };
-// CHECK: error: std::widget is not allowed in Safe C++
-// CHECK: error: a field holding a raw pointer, reference or view is not allowed in Safe C++
+// CHECK: error: 'std::widget' is not on the Safe C++ library list
+// CHECK: error: field 'w' borrows memory the struct doesn't own
 
 // error_code's note makes it a view of its category: it may not outlive a
 // local category.
@@ -72,4 +72,4 @@ Owns build() { return Owns{{std::string("a")}}; }
 struct HoldsViews {
   std::vector<std::string_view> names;
 };
-// CHECK: error: a field holding a raw pointer, reference or view is not allowed in Safe C++
+// CHECK: error: field 'names' borrows memory the struct doesn't own

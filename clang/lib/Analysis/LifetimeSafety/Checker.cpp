@@ -765,7 +765,7 @@ public:
           continue;
         if (!aliasAllowed(F, Args[I], Args[J]) &&
             borrowsConflict(F, Args[I], Args[J])) {
-          SemaHelper->reportSafeCXXOverlap(Args[J].E, Args[I].E);
+          SemaHelper->reportSafeCXXOverlap(Args[J].E, Args[I].E, F->getCall());
           return;
         }
       }
@@ -1316,8 +1316,11 @@ public:
     for (const ParmVarDecl *P : ReturnedParams) {
       auto *TP = const_cast<ParmVarDecl *>(
           Target->getParamDecl(P->getFunctionScopeIndex()));
-      if (!TP->hasAttr<LifetimeBoundAttr>())
+      if (!TP->hasAttr<LifetimeBoundAttr>()) {
         TP->addAttr(LifetimeBoundAttr::CreateImplicit(AST, P->getLocation()));
+        if (SemaHelper)
+          SemaHelper->noteSafeCXXInferredLifetimeBound(TP);
+      }
       AnnotationWarningsMap.erase(P);
     }
   }

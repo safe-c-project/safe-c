@@ -430,6 +430,100 @@ bool isSafeCXXElementView(QualType T) {
          getSafeCXXContainedView(T).isNull();
 }
 
+bool isSafeCXXAllocatorView(QualType T) {
+  if (T.isNull())
+    return false;
+  T = T.getNonReferenceType().getCanonicalType();
+  const auto *CTSD = dyn_cast_or_null<ClassTemplateSpecializationDecl>(
+      T->getAsCXXRecordDecl());
+  if (!CTSD || !CTSD->getASTContext().getLangOpts().SafeCXX ||
+      !isInStd(CTSD) || !isGslPointerType(T))
+    return false;
+  // An allocator (it has allocate) that the library's notes call a view.
+  const CXXRecordDecl *Pattern =
+      CTSD->getSpecializedTemplate()->getTemplatedDecl();
+  return !Pattern->lookup(&Pattern->getASTContext().Idents.get("allocate"))
+              .empty();
+}
+
+bool isSafeCXXPmrOnlyBorrow(QualType T) {
+  if (T.isNull() || T->isReferenceType() || T->isPointerType())
+    return false;
+  // Only a std::pmr container itself: it rebuilds what enters it on its own
+  // resource (assignment, insertion), so a default-resource one stays so.
+  // A std::vector or std::optional of them would keep a moved-in arena one.
+  return isSafeCXXAllocatorView(getSafeCXXContainedView(T.getCanonicalType()));
+}
+
+bool isSafeCXXPmrDefaultField(const FieldDecl *F) {
+  return F && !F->hasAttr<LifetimeFieldAttr>() &&
+         isSafeCXXPmrOnlyBorrow(F->getType());
+}
+
+bool isSameSafeCXXView(QualType A, QualType B) {
+  if (A.isNull() || B.isNull())
+    return A == B;
+  A = A.getCanonicalType().getUnqualifiedType();
+  B = B.getCanonicalType().getUnqualifiedType();
+  if (A == B)
+    return true;
+  // Every allocator view of one template points at a memory resource and
+  // nothing else, whatever its value type (rebind), so containers nested in
+  // one another carry the same view.
+  const auto *CA = dyn_cast_or_null<ClassTemplateSpecializationDecl>(
+      A->getAsCXXRecordDecl());
+  const auto *CB = dyn_cast_or_null<ClassTemplateSpecializationDecl>(
+      B->getAsCXXRecordDecl());
+  return CA && CB && isSafeCXXAllocatorView(A) && isSafeCXXAllocatorView(B) &&
+         CA->getSpecializedTemplate()->getCanonicalDecl() ==
+             CB->getSpecializedTemplate()->getCanonicalDecl();
+}
+
+// A std container whose allocator is a view (std::pmr's
+// polymorphic_allocator) borrows the memory resource it was built with. The
+// resource is fixed at construction: assignment does not propagate this
+// allocator, and the elements it builds take the container's resource
+// (uses-allocator construction). It is followed as a container of that one
+// view, so the container may not outlive its arena. A pmr container of
+// pmr containers carries the same view; any other borrowing element (a
+// view, a reference) is not followed: the container is refused.
+static QualType
+getSafeCXXAllocatorContainedView(const ClassTemplateSpecializationDecl *CTSD) {
+  QualType Alloc;
+  for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray())
+    if (A.getKind() == TemplateArgument::Type &&
+        isSafeCXXAllocatorView(A.getAsType()))
+      Alloc = A.getAsType().getCanonicalType().getUnqualifiedType();
+  if (Alloc.isNull() || !isGslOwnerType(CTSD))
+    return {};
+  for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray()) {
+    if (A.getKind() != TemplateArgument::Type)
+      return {};
+    QualType T = A.getAsType().getCanonicalType();
+    if (isSameSafeCXXView(T, Alloc) || !containsSafeCXXBorrow(T))
+      continue;
+    // A comparator or hash (std::less<std::pmr::string>) holds no data.
+    if (const auto *RD = T->getAsCXXRecordDecl();
+        RD && isInStd(RD) && !isGslPointerType(T)) {
+      const CXXRecordDecl *P = RD->getTemplateInstantiationPattern();
+      if (const auto *CS = dyn_cast<ClassTemplateSpecializationDecl>(RD);
+          !P && CS)
+        P = CS->getSpecializedTemplate()->getTemplatedDecl();
+      if ((RD->hasDefinition() && RD->isEmpty()) ||
+          (P && P->hasDefinition() && P->isEmpty()))
+        continue;
+    }
+    // A key or element that is itself such a container, or a comparator or
+    // hash of one (std::less<std::pmr::string> holds no data).
+    if (T->isReferenceType() || isGslPointerType(T))
+      return {};
+    QualType Inner = getSafeCXXContainedView(T);
+    if (!isSameSafeCXXView(Inner, Alloc))
+      return {};
+  }
+  return Alloc;
+}
+
 QualType getSafeCXXContainedView(QualType T) {
   T = T.getCanonicalType();
   const auto *CTSD = dyn_cast_or_null<ClassTemplateSpecializationDecl>(
@@ -439,6 +533,14 @@ QualType getSafeCXXContainedView(QualType T) {
       CTSD->getTemplateArgs().size() == 0 ||
       CTSD->getTemplateArgs()[0].getKind() != TemplateArgument::Type)
     return {};
+  // A container whose allocator is a view never carries its elements' views
+  // as well: one origin cannot hold both shapes.
+  if (llvm::any_of(CTSD->getTemplateArgs().asArray(),
+                   [](const TemplateArgument &A) {
+                     return A.getKind() == TemplateArgument::Type &&
+                            isSafeCXXAllocatorView(A.getAsType());
+                   }))
+    return getSafeCXXAllocatorContainedView(CTSD);
   QualType E = CTSD->getTemplateArgs()[0].getAsType();
   // An expected holds one value or one error: it is a container of a view
   // when exactly one of the two is a view and the other holds no borrow
@@ -1841,54 +1943,226 @@ bool isStdCallableWrapperType(const CXXRecordDecl *RD) {
 }
 
 
-static bool signatureWritesArgs(const FunctionProtoType *FPT) {
-  return llvm::any_of(FPT->getParamTypes(), [](QualType P) {
-    return P->isReferenceType() &&
-           !P.getNonReferenceType().isConstQualified();
-  });
-}
-
-// Each call operator of RD and of its bases, a template's pattern included
-// (a generic lambda's auto& is a non-const reference before deduction).
-static bool recordCallOperators(const CXXRecordDecl *RD, bool &Any,
-                                unsigned Depth = 0) {
-  RD = RD ? RD->getDefinition() : nullptr;
-  if (!RD)
-    return false;
-  // Too deep to follow: assume a call operator down there can write.
-  if (Depth > 8)
-    return Any = true;
-  for (const Decl *D : RD->decls()) {
-    const auto *FD = dyn_cast<FunctionDecl>(D);
-    if (const auto *FTD = dyn_cast<FunctionTemplateDecl>(D))
-      FD = FTD->getTemplatedDecl();
-    if (const auto *USD = dyn_cast<UsingShadowDecl>(D))
-      FD = USD->getTargetDecl()->getAsFunction();
-    if (!FD || FD->getOverloadedOperator() != OO_Call)
-      continue;
-    Any = true;
-    if (const auto *FPT = FD->getType()->getAs<FunctionProtoType>();
-        !FPT || signatureWritesArgs(FPT))
+// The shared definitions: a callable's call targets, and a type that can
+// write or reaches memory (see LifetimeAnnotations.h).
+static bool canWrite(QualType T, QualType Elem,
+                         llvm::SmallPtrSetImpl<const Type *> &Seen) {
+  if (T.isNull())
+    return true;
+  if (const auto *PE = T->getAs<PackExpansionType>())
+    T = PE->getPattern();
+  if (T->isReferenceType()) {
+    if (!T.getNonReferenceType().isConstQualified())
       return true;
+    T = T.getNonReferenceType();
   }
+  T = T.getUnqualifiedType();
+  if (T->isDependentType()) {
+    // A generic parameter gets the element the library hands it; with none
+    // known it could be anything.
+    if (Elem.isNull())
+      return true;
+    return canWrite(Elem.getNonReferenceType(), QualType(), Seen);
+  }
+  T = T.getCanonicalType();
+  if (T->isNullPtrType() || T->isArithmeticType() || T->isEnumeralType() ||
+      T->isFunctionType() || T->isFunctionPointerType() ||
+      T->isFunctionReferenceType())
+    return false;
+  if (T->isPointerType() || T->isArrayType()) {
+    QualType P = T->isPointerType() ? T->getPointeeType()
+                                    : QualType(T->getArrayElementTypeNoTypeQual(), 0);
+    if (!P.isConstQualified())
+      return true;
+    return canWrite(P.getUnqualifiedType(), QualType(), Seen);
+  }
+  if (isPointerLikeType(T) && !isSafeCXXReadOnlyView(T))
+    return true;
+  const auto *RD = T->getAsCXXRecordDecl();
+  if (!RD)
+    return true;
+  if (!Seen.insert(T.getTypePtr()).second)
+    return false;
+  // A std class (optional, pair, tuple, a container, a read-only view) holds
+  // what its type arguments say; a const view's element is still looked into.
+  if (const auto *CT = dyn_cast<ClassTemplateSpecializationDecl>(RD);
+      CT && isInStd(CT)) {
+    for (const TemplateArgument &A : CT->getTemplateArgs().asArray())
+      if (A.getKind() == TemplateArgument::Type &&
+          canWrite(A.getAsType(), QualType(), Seen))
+        return true;
+    return false;
+  }
+  RD = RD->getDefinition();
+  if (!RD)
+    return true;
   for (const CXXBaseSpecifier &B : RD->bases())
-    if (recordCallOperators(B.getType()->getAsCXXRecordDecl(), Any, Depth + 1))
+    if (canWrite(B.getType(), QualType(), Seen))
+      return true;
+  for (const FieldDecl *F : RD->fields())
+    if (F->isMutable() || canWrite(F->getType(), QualType(), Seen))
       return true;
   return false;
 }
 
-bool callableMayWriteArgs(QualType T) {
+// Whether a parameter of type T reaches memory the caller has: a reference,
+// a pointer, a view, or a class holding one. A value that holds none (a
+// number, an owned string) is a copy and cannot overlap anything.
+static bool reachesMemory(QualType T, QualType Elem,
+                        llvm::SmallPtrSetImpl<const Type *> &Seen) {
+  if (T.isNull())
+    return true;
+  if (const auto *PE = T->getAs<PackExpansionType>())
+    T = PE->getPattern();
+  if (T->isReferenceType())
+    return true;
+  T = T.getUnqualifiedType();
+  if (T->isDependentType())
+    return Elem.isNull() ? true
+                         : reachesMemory(Elem.getNonReferenceType(), QualType(),
+                                       Seen);
+  T = T.getCanonicalType();
+  if (T->isNullPtrType() || T->isArithmeticType() || T->isEnumeralType() ||
+      T->isFunctionType() || T->isFunctionPointerType())
+    return false;
+  if (T->isPointerType() || isPointerLikeType(T))
+    return true;
+  if (T->isArrayType())
+    return reachesMemory(QualType(T->getArrayElementTypeNoTypeQual(), 0),
+                       QualType(), Seen);
+  const auto *RD = T->getAsCXXRecordDecl();
+  if (!RD)
+    return true;
+  if (!Seen.insert(T.getTypePtr()).second)
+    return false;
+  if (const auto *CT = dyn_cast<ClassTemplateSpecializationDecl>(RD);
+      CT && isInStd(CT)) {
+    for (const TemplateArgument &A : CT->getTemplateArgs().asArray())
+      if (A.getKind() == TemplateArgument::Type &&
+          reachesMemory(A.getAsType(), QualType(), Seen))
+        return true;
+    return false;
+  }
+  RD = RD->getDefinition();
+  if (!RD)
+    return true;
+  for (const CXXBaseSpecifier &B : RD->bases())
+    if (reachesMemory(B.getType(), QualType(), Seen))
+      return true;
+  for (const FieldDecl *F : RD->fields())
+    if (reachesMemory(F->getType(), QualType(), Seen))
+      return true;
+  return false;
+}
+
+void safeCXXFunctionTypeTargets(QualType FT, llvm::SmallVectorImpl<SafeCXXCallTarget> &Out) {
+  FT = FT.getCanonicalType();
+  if (FT->isPointerType() || FT->isReferenceType())
+    FT = FT->getPointeeType();
+  if (const auto *FPT = FT->getAs<FunctionProtoType>()) {
+    SafeCXXCallTarget T;
+    T.Params.append(FPT->param_type_begin(), FPT->param_type_end());
+    T.Variadic = FPT->isVariadic();
+    Out.push_back(T);
+  } else if (FT->isFunctionType() || FT->isDependentType()) {
+    Out.push_back({{QualType(), QualType()}, true});
+  }
+}
+
+static void callTargetsOf(const CXXRecordDecl *RD,
+                          llvm::SmallVectorImpl<SafeCXXCallTarget> &Out,
+                          llvm::SmallPtrSetImpl<const CXXRecordDecl *> &Seen) {
+  RD = RD ? RD->getDefinition() : nullptr;
+  if (!RD || !Seen.insert(RD).second)
+    return;
+  for (const Decl *D : RD->decls()) {
+    if (const auto *FTD = dyn_cast<FunctionTemplateDecl>(D))
+      D = FTD->getTemplatedDecl();
+    if (const auto *MD = dyn_cast<CXXMethodDecl>(D);
+        MD && MD->getOverloadedOperator() == OO_Call) {
+      SafeCXXCallTarget T;
+      for (const ParmVarDecl *P : MD->parameters())
+        T.Params.push_back(P->getType());
+      T.Variadic = MD->isVariadic();
+      T.Decl = MD;
+      Out.push_back(T);
+    } else if (const auto *CD = dyn_cast<CXXConversionDecl>(D)) {
+      QualType CT = CD->getConversionType();
+      size_t Before = Out.size();
+      if (CT->isDependentType() || CT->isFunctionPointerType() ||
+          CT->isFunctionReferenceType() ||
+          (CT->isReferenceType() &&
+           CT->getPointeeType()->isFunctionPointerType()))
+        safeCXXFunctionTypeTargets(CT->isReferenceType() &&
+                                CT->getPointeeType()->isFunctionPointerType()
+                            ? CT->getPointeeType()
+                            : CT,
+                        Out);
+      for (size_t I = Before; I < Out.size(); ++I)
+        Out[I].Decl = CD;
+    }
+  }
+  for (const CXXBaseSpecifier &B : RD->bases())
+    callTargetsOf(B.getType()->getAsCXXRecordDecl(), Out, Seen);
+}
+
+void safeCXXCallTargets(const CXXRecordDecl *RD,
+                        llvm::SmallVectorImpl<SafeCXXCallTarget> &Out) {
+  llvm::SmallPtrSet<const CXXRecordDecl *, 4> Seen;
+  callTargetsOf(RD, Out, Seen);
+}
+bool safeCXXTypeCanWrite(QualType T, QualType Elem) {
+  llvm::SmallPtrSet<const Type *, 8> Seen;
+  return canWrite(T, Elem, Seen);
+}
+bool safeCXXTypeReachesMemory(QualType T, QualType Elem) {
+  llvm::SmallPtrSet<const Type *, 8> Seen;
+  return reachesMemory(T, Elem, Seen);
+}
+
+// A parameter that can write anything reachable inside it: a non-const
+// reference, or a view, pointer or class holding a writable borrow at any
+// depth (std::span<T> by value, std::optional<std::span<T>>).
+static bool signatureWritesArgs(const FunctionProtoType *FPT,
+                                QualType Elem = QualType()) {
+  return FPT->isVariadic() ||
+         llvm::any_of(FPT->getParamTypes(), [&](QualType P) {
+           return safeCXXTypeCanWrite(P, Elem);
+         });
+}
+
+QualType safeCXXLibraryElementType(ArrayRef<const Expr *> Args) {
+  QualType Elem;
+  for (const Expr *A : Args) {
+    const auto *RD = A->getType().getNonReferenceType()->getAsCXXRecordDecl();
+    if (!RD || !RD->hasDefinition())
+      continue;
+    for (const NamedDecl *ND :
+         RD->lookup(&RD->getASTContext().Idents.get("value_type")))
+      if (const auto *TD = dyn_cast<TypedefNameDecl>(ND)) {
+        QualType E = TD->getUnderlyingType().getCanonicalType();
+        if (Elem.isNull())
+          Elem = E;
+        else if (E != Elem)
+          return QualType();
+        break;
+      }
+  }
+  return Elem;
+}
+
+bool callableMayWriteArgs(QualType T, QualType Elem) {
   T = T.getNonReferenceType();
   if (const auto *PT = T->getAs<PointerType>())
     T = PT->getPointeeType();
   if (const auto *FPT = T->getAs<FunctionProtoType>())
-    return signatureWritesArgs(FPT);
+    return signatureWritesArgs(FPT, Elem);
   // std::invoke(pm, obj) calls a non-const member on obj; a data member
   // pointer only reads.
   if (const auto *MPT = T->getAs<MemberPointerType>()) {
     const auto *FPT = MPT->getPointeeType()->getAs<FunctionProtoType>();
     return FPT && (!FPT->getMethodQuals().hasConst() ||
-                   signatureWritesArgs(FPT));
+                   signatureWritesArgs(FPT, Elem));
   }
   const auto *RD = T->getAsCXXRecordDecl();
   if (!RD)
@@ -1901,20 +2175,17 @@ bool callableMayWriteArgs(QualType T) {
       if (const auto *FPT = TS->getTemplateArgs()[0]
                                 .getAsType()
                                 ->getAs<FunctionProtoType>())
-        return signatureWritesArgs(FPT);
-  bool Any = false;
-  if (recordCallOperators(RD, Any))
-    return true;
-  // A class with no call operator in sight (only a conversion to a function
-  // pointer) cannot be judged by its signature.
-  return !Any && llvm::any_of(RD->getDefinition()
-                                  ? RD->getDefinition()->decls()
-                                  : RD->decls(),
-                              [](const Decl *D) {
-                                const auto *CD = dyn_cast<CXXConversionDecl>(D);
-                                return CD && CD->getConversionType()
-                                                 ->isFunctionPointerType();
-                              });
+        return signatureWritesArgs(FPT, Elem);
+  // Every way to call it ([over.call.object]): each operator() and each
+  // conversion to a function pointer or reference, own or inherited.
+  llvm::SmallVector<SafeCXXCallTarget, 4> Targets;
+  safeCXXCallTargets(RD, Targets);
+  return llvm::any_of(Targets, [&](const SafeCXXCallTarget &T) {
+    return (T.Variadic && T.Params.empty()) ||
+           llvm::any_of(T.Params, [&](QualType P) {
+             return safeCXXTypeCanWrite(P, Elem);
+           });
+  });
 }
 bool isSafeCXXLibraryCallable(const FunctionDecl *FD) {
   if (!FD || isInStlNamespace(FD) ||
@@ -2488,6 +2759,50 @@ bool hasSafeCXXStdBorrowDecision(QualType T) {
 
 static bool
 containsSafeCXXBorrow(QualType T, unsigned Depth,
+                      llvm::SmallPtrSetImpl<const CXXRecordDecl *> &Seen);
+
+// For a field: a std::pmr container borrows its resource, which for a field
+// is the default one, so only its elements count (a std::pmr container of
+// std::pmr containers, element by element). Seen is shared, so a type that
+// holds itself through a container is looked at once.
+static bool pmrElementsBorrow(QualType T, unsigned Depth,
+                              llvm::SmallPtrSetImpl<const CXXRecordDecl *> &Seen,
+                              bool InPmr = false) {
+  const auto *CTSD = dyn_cast_or_null<ClassTemplateSpecializationDecl>(
+      T.getCanonicalType()->getAsCXXRecordDecl());
+  auto IsAlloc = [](const TemplateArgument &A) {
+    return A.getKind() == TemplateArgument::Type &&
+           isSafeCXXAllocatorView(A.getAsType());
+  };
+  // A pair or tuple element of a std::pmr container is built with the
+  // container's allocator too (uses-allocator construction, piecewise).
+  bool PairOrTuple = InPmr && CTSD && isInStd(CTSD) && CTSD->getIdentifier() &&
+                     (CTSD->getName() == "pair" || CTSD->getName() == "tuple");
+  if (PairOrTuple) {
+    for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray()) {
+      if (A.getKind() == TemplateArgument::Type &&
+          pmrElementsBorrow(A.getAsType(), Depth + 1, Seen, true))
+        return true;
+      if (A.getKind() == TemplateArgument::Pack)
+        for (const TemplateArgument &P : A.pack_elements())
+          if (P.getKind() == TemplateArgument::Type &&
+              pmrElementsBorrow(P.getAsType(), Depth + 1, Seen, true))
+            return true;
+    }
+    return false;
+  }
+  if (Depth > 64 || !CTSD || !isInStd(CTSD) ||
+      !llvm::any_of(CTSD->getTemplateArgs().asArray(), IsAlloc))
+    return containsSafeCXXBorrow(T, Depth, Seen);
+  for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray())
+    if (A.getKind() == TemplateArgument::Type && !IsAlloc(A) &&
+        pmrElementsBorrow(A.getAsType(), Depth + 1, Seen, true))
+      return true;
+  return false;
+}
+
+static bool
+containsSafeCXXBorrow(QualType T, unsigned Depth,
                       llvm::SmallPtrSetImpl<const CXXRecordDecl *> &Seen) {
   // Seen visits each class once, so this only bounds the recursion. A limit
   // as low as a real nesting (a class template instance holding a vector of
@@ -2557,7 +2872,11 @@ containsSafeCXXBorrow(QualType T, unsigned Depth,
   if (N.empty() && !isSafeCXXOwnerClass(RD) && !isSafeCXXLibraryClass(RD) &&
       RD->hasDefinition()) {
     for (const FieldDecl *F : RD->fields())
-      if (containsSafeCXXBorrow(F->getType(), Depth + 1, Seen))
+      // A std::pmr field not marked [[clang::lifetime]] is on the default
+      // resource (Sema checks what builds it): only its elements may borrow.
+      if (F->hasAttr<LifetimeFieldAttr>()
+              ? containsSafeCXXBorrow(F->getType(), Depth + 1, Seen)
+              : pmrElementsBorrow(F->getType(), Depth + 1, Seen))
         return true;
     for (const CXXBaseSpecifier &B : RD->bases())
       if (containsSafeCXXBorrow(B.getType(), Depth + 1, Seen))
@@ -2614,6 +2933,10 @@ isReadOnlyView(QualType T, unsigned Depth,
                llvm::SmallPtrSetImpl<const CXXRecordDecl *> &Visiting) {
   if (Depth > 8)
     return false;
+  // std::pmr's allocator: a container on an arena hands out nothing of the
+  // arena; several containers may share one, as they share the heap.
+  if (isSafeCXXAllocatorView(T))
+    return true;
   if (T->isReferenceType() || T->isPointerType())
     return readsOnlyThrough(T->getPointeeType(), Depth, Visiting);
   T = T.getCanonicalType();

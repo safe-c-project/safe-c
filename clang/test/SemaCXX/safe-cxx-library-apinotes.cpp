@@ -69,7 +69,7 @@ int view_then_push() {
   lib::vec<int> v;
   v.push_back(1);
   lib::array_ref<int> r(v); // expected-error {{'r' points into 'v', which a later call may move or free before 'r' is used}}
-  v.push_back(2); // expected-note {{this call may move or free what 'v' holds}}
+  v.push_back(2); // expected-note {{no notes for 'lib::vec::push_back', so the checker assumes it may move or free what 'v' holds}}
   return sum(r); // expected-note {{'r' is used here}}
 }
 
@@ -77,7 +77,7 @@ int element_then_push() {
   lib::vec<int> v;
   v.push_back(1);
   int &e = v[0]; // expected-error {{'e' points into 'v', which a later call may move or free before 'e' is used}}
-  v.push_back(2); // expected-note {{this call may move or free what 'v' holds}}
+  v.push_back(2); // expected-note {{no notes for 'lib::vec::push_back', so the checker assumes it may move or free what 'v' holds}}
   return e; // expected-note {{'e' is used here}}
 }
 
@@ -86,7 +86,13 @@ int element_then_push() {
 #include <lib.h>
 
 int f() {
-  lib::vec<int> v; // nonotes-error {{a variable whose type holds a borrow inside a class}} nonotes-error {{a temporary of a class that holds a borrow}} nonotes-error {{'vec' is not allowed in Safe C++; it is not on the Safe C++ library list}}
-  v.push_back(1); // nonotes-error {{'push_back' is not allowed in Safe C++}}
-  return v[0]; // nonotes-error {{'operator[]' is not allowed in Safe C++}}
+  lib::vec<int> v; // nonotes-error {{'v' holds a borrow inside a class; the checker cannot follow a borrow kept inside a class}} nonotes-error {{a temporary of a class that holds a borrow}} nonotes-error {{'vec' is not on the Safe C++ library list; the checker does not know what it keeps,}}
+  v.push_back(1); // nonotes-error {{'push_back' is not on the Safe C++ library list; the checker does not know what it keeps,}}
+  return v[0]; // nonotes-error {{'operator[]' is not on the Safe C++ library list; the checker does not know what it}}
 }
+
+// Safe C++ fix notes.
+// nonotes-note@5 {{keep the reference, view or iterator in a variable of its own}}
+// nonotes-note@5 {{use a standard container, algorithm or other listed alternative}}
+// nonotes-note@6 {{use a standard container, algorithm or other listed alternative}}
+// nonotes-note@7 {{use a standard container, algorithm or other listed alternative}}

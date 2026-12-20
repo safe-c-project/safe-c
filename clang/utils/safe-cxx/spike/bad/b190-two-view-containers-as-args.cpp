@@ -1,4 +1,4 @@
-// expect: an argument that overlaps a mutable reference argument is not allowed in Safe C++
+// expect: 'v2' overlaps another argument the callee takes as a mutable borrow; a write through it could change or free what 'v2' refers to [SCX0001]
 #include <cstdio>
 #include <span>
 #include <vector>

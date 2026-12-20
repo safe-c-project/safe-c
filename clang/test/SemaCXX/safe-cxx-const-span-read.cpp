@@ -1,7 +1,8 @@
 // std::span<const T> built from a non-const container only reads it:
 // [span.cons] initializes the span from ranges::data(r) and ranges::size(r),
 // which neither move nor free the elements. So it is a shared borrow, even
-// though the constructor takes R&&. A writable span stays a mutable borrow.
+// though the constructor takes R&&. A writable span stays a mutable borrow for
+// the overlap check, but building it moves and frees nothing either.
 // RUN: rm -rf %t && split-file %s %t
 // RUN: %clang_cc1 -std=c++20 -fsyntax-only -fsafe-cxx -isystem %t/sys -verify %t/use.cpp
 
@@ -43,11 +44,12 @@ int passed(std::vector<int> &v) {
   return g(v) + a[0];
 }
 
-// Refused: a writable span is still a mutable borrow of the container.
-int writable(std::vector<int> &v) { // expected-error {{'a' points into 'v'}}
+// Accepted: building a writable span reads data() and size() only, so 'a'
+// still points at live elements.
+int writable(std::vector<int> &v) {
   std::span<const int> a(v);
-  std::span<int> b(v); // expected-note {{this call may move or free what 'v' holds}}
-  return a[0] + b[1]; // expected-note {{'a' is used here}}
+  std::span<int> b(v);
+  return a[0] + b[1];
 }
 // Refused: growing the container while a read-only span of it is live.
 int grows(std::vector<int> &v) { // expected-error {{'a' points into 'v'}}
@@ -57,5 +59,9 @@ int grows(std::vector<int> &v) { // expected-error {{'a' points into 'v'}}
 }
 // Refused: a read-only span next to the same container by mutable reference.
 void overlap(std::vector<int> &v) { // expected-error {{points into 'v'}}
-  h(std::span<const int>(v), v); // expected-error {{an argument that overlaps a mutable reference argument is not allowed in Safe C++}} expected-note {{this call may move or free what 'v' holds}} expected-note {{is used here}}
+  h(std::span<const int>(v), v); // expected-error {{'v' overlaps another argument the callee takes as a mutable borrow; a write through it could change or free}} expected-note {{this call may move or free what 'v' holds}} expected-note {{is used here}}
 }
+
+// Safe C++ fix notes.
+// expected-note@33 {{pass the object once}}
+// expected-note@33 {{or copy what the call needs into a local first}}

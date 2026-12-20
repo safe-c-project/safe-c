@@ -58,7 +58,7 @@ are defined in an unchecked file goes through its vtable and is not checked at l
 
 ## The model
 
-Ownership needs no new syntax. [Exclusivity and aliasing](exclusivity.md) shows each borrow rule next to Rust and why they add up.
+Ownership uses the syntax C++ already has. [How Safe C/C++ achieves temporal and spatial memory safety](exclusivity.md) shows each borrow rule next to Rust and why they add up.
 
 - **Owners**: values, `std::unique_ptr`, containers, `std::string`, `std::optional`, `std::variant`, `std::function`,
   `std::any`.
@@ -98,13 +98,20 @@ times slower than upstream; without it, 1.04.
 
 ## Evidence so far
 
-| | json11 | argparse |
-|---|---|---|
-| Size | about 1,000 lines | about 2,700 lines |
-| Lines changed | 4.3% | 25% |
-| `__unsafe` functions | 4 | 4 |
-| Behaviour | its own tests pass | identical output on 43 command lines |
-| Port notes | [PORT.md](../clang/utils/safe-cxx/ports/json11/PORT.md) | [PORT.md](../clang/utils/safe-cxx/ports/argparse/PORT.md) |
+| | json11 | argparse | markus (outside port) |
+|---|---|---|---|
+| Size | about 1,000 lines | about 2,700 lines | about 9,000 lines |
+| Lines changed | 4.3% | 25% | about 40% (ported by its author with a local model) |
+| `__unsafe` functions | 4 | 4 | 0 |
+| Behaviour | its own tests pass | identical output on 43 command lines | its 727 tests pass |
+| Port notes | [PORT.md](../clang/utils/safe-cxx/ports/json11/PORT.md) | [PORT.md](../clang/utils/safe-cxx/ports/argparse/PORT.md) | [the author's write-up](https://cristianadam.eu/20261217/porting-markus-to-safe-cpp/) |
+
+markus is a Markdown library whose author ported it on his own.
+
+The 19 adversarial dangling and use-after-free cases from [P4415R0](https://wg21.link/p4415r0) (the C++ Profiles
+implementation report) run as a gate ([cases and results](../clang/utils/safe-cxx/p4415/README.md)). 18 are refused at
+compile time: 16 by the rule about the bug, and 2 because `new` is not allowed. The 19th holds a reference into a
+`std::map` across an insert, which keeps references valid, so it compiles and runs clean under AddressSanitizer.
 
 The argparse port turned up 172 real hazards in upstream argparse. Examples:
 
