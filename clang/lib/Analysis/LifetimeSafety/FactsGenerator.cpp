@@ -3226,6 +3226,34 @@ static bool strictSamePlace(const Expr *A, const Expr *B) {
   return false;
 }
 
+// The closed list of members that never conflict with a live borrow, const
+// or not, of their object: end(), cend(), size(), empty() and capacity() of a
+// library container, string, span or string_view. They read no element and
+// never reallocate, so every iterator, reference and view into the object
+// stays valid across them. What they return is a count, or an end iterator
+// that is a borrow of its own and checked as one. Rust has no such list
+// (v.len() needs &v), but without it the C++ form it != v.end() would be
+// refused in every search. Anything not on the list fails closed.
+static bool isStrictElementFreeMember(const CXXMethodDecl &MD) {
+  const CXXRecordDecl *RD = MD.getParent();
+  if (!MD.getIdentifier() || !RD->getIdentifier() || !isInStlNamespace(RD))
+    return false;
+  bool Member = llvm::StringSwitch<bool>(MD.getName())
+                    .Cases({"end", "cend", "size", "empty", "capacity"}, true)
+                    .Default(false);
+  return Member &&
+         llvm::StringSwitch<bool>(RD->getName())
+             .Cases({"vector", "inplace_vector", "array", "deque", "list",
+                     "forward_list", "basic_string", "basic_string_view",
+                     "span"},
+                    true)
+             .Cases({"map", "multimap", "set", "multiset", "unordered_map",
+                     "unordered_multimap", "unordered_set",
+                     "unordered_multiset"},
+                    true)
+             .Default(false);
+}
+
 InvalidateOriginFact *FactsGenerator::strictAccess(const Expr *E, bool Mutable,
                                                    const Expr *At) {
   if (!AC.getASTContext().getLangOpts().SafeCXX)
@@ -3279,6 +3307,8 @@ void FactsGenerator::strictCallAccesses(const Expr *Call,
   for (unsigned I = 0; I < Args.size(); ++I)
     Ranges.push_back(RangeType(I));
   for (unsigned I = 0; I < Args.size(); ++I) {
+    if (I == 0 && ObjectArg && MD && isStrictElementFreeMember(*MD))
+      continue;
     bool Mutable = false;
     if (I == 0 && ObjectArg && MD) {
       Mutable = !MD->isConst();

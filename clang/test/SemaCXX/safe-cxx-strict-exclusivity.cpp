@@ -300,8 +300,11 @@ template <class T> struct [[gsl::Owner]] vector {
   iterator begin();
   iterator end();
   size_t size() const;
+  bool empty() const;
+  size_t capacity() const;
   T &operator[](size_t i);
   void push_back(const T &);
+  void clear();
 };
 template <class I> void sort(I first, I last);
 template <class I, class T> I find(I first, I last, const T &v);
@@ -347,4 +350,69 @@ void pushWhileLooping(std::vector<int> &vec) { // expected-error {{the range-for
 void pushWrappedWhileLooping(Grid &g) { // expected-error {{the range-for loop's iterator points into 'g'}}
   for (Row &row : g) // expected-note {{the range-for loop's iterator is used here}}
     g.add(Row()); // expected-note {{this call may move or free what 'g' holds}}
+}
+
+// end(), cend(), size(), empty() and capacity() of a library container read
+// no element and never reallocate: they do not conflict with a live borrow.
+int findOrZero(std::vector<int> &v) {
+  auto it = std::find(v.begin(), v.end(), 5);
+  return it != v.end() ? *it : 0;
+}
+int sizeWhileBorrowed(std::vector<int> &v) {
+  int &r = v[0];
+  int n = (int)v.size() + (int)v.capacity() + (v.empty() ? 1 : 0);
+  r = n;
+  return r;
+}
+// Anything else is still an access, and their results are still borrows.
+int pushWhileFound(std::vector<int> &v) { // #pwf
+  auto it = std::find(v.begin(), v.end(), 5); // expected-error@#pwf {{}}
+  v.push_back(1); // expected-note {{}}
+  return *it; // expected-note {{}}
+}
+int writeWhileFound(std::vector<int> &v) { // #wwf
+  auto it = std::find(v.begin(), v.end(), 5); // expected-error@#wwf {{}}
+  v[1] = 5; // expected-note {{}}
+  return *it; // expected-note {{}}
+}
+int clearWhileFound(std::vector<int> &v) { // #cwf
+  auto it = std::find(v.begin(), v.end(), 5); // expected-error@#cwf {{}}
+  v.clear(); // expected-note {{}}
+  return *it; // expected-note {{}}
+}
+void useIter(std::vector<int>::iterator);
+void endThenPush(std::vector<int> &v) { // #etp
+  auto e = v.end(); // expected-error@#etp {{}}
+  v.push_back(1); // expected-note {{}}
+  useIter(e); // expected-note {{}}
+}
+bool endThenClear(std::vector<int> &v) { // #etc
+  auto it = v.begin(); // expected-error@#etc 2 {{}}
+  auto e = v.end();
+  v.clear(); // expected-note 2 {{}}
+  return it != e; // expected-note 2 {{}}
+}
+bool compareAfterPush(std::vector<int> &v) { // #cap
+  auto it = v.begin(); // expected-error@#cap {{}}
+  v.push_back(1); // expected-note {{}}
+  return it != v.end(); // expected-note {{}}
+}
+int derefEnd(std::vector<int> &v) { return *v.end(); }
+// Only the library's containers: a class of one's own with an end() or
+// size() gets no pass.
+struct Bag {
+  int a{};
+  int &first() { return a; }
+  int *end();
+  int size();
+};
+int ownEnd(Bag &b) { // #oe
+  int &r = b.first(); // expected-error@#oe {{}}
+  b.end(); // expected-note {{}}
+  return r; // expected-note {{}}
+}
+int ownSize(Bag &b) { // #os
+  int &r = b.first(); // expected-error@#os {{}}
+  int n = b.size(); // expected-note {{}}
+  return r + n; // expected-note {{}}
 }
