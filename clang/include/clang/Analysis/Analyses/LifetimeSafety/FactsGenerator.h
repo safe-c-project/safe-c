@@ -229,6 +229,10 @@ private:
   /// Rust picks Index over IndexMut.
   void strictResultIsRead(const Expr *E);
   llvm::DenseMap<const Expr *, InvalidateOriginFact *> StrictAccessorFacts;
+  /// The object accesses of library begin()/end() calls (and their c-, r-,
+  /// cr- forms, std::begin(x), std::end(x)), so a range made of a begin/end
+  /// pair can be one borrow (strictCallAccesses).
+  llvm::DenseMap<const Expr *, InvalidateOriginFact *> StrictRangeEndAccesses;
   /// Range-for __range declarations, to their loop.
   llvm::DenseMap<const DeclStmt *, const CXXForRangeStmt *> StrictRangeLoops;
   /// Marks the flows made since CurrentBlockFacts had \p From facts as

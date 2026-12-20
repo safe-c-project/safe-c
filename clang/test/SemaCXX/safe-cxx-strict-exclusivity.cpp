@@ -303,11 +303,22 @@ template <class T> struct [[gsl::Owner]] vector {
   T &operator[](size_t i);
   void push_back(const T &);
 };
+template <class I> void sort(I first, I last);
+template <class I, class T> I find(I first, I last, const T &v);
 } // namespace __1
 } // namespace std
 
 //--- iter.cpp
 #include <iter>
+
+// A begin/end pair of one object passed as one range is one borrow, as
+// Rust's `v[..].sort()` is.
+void sortParam(std::vector<int> &v) { std::sort(v.begin(), v.end()); }
+void sortLocal() {
+  std::vector<int> vec1;
+  std::sort(vec1.begin(), vec1.end());
+}
+void sortAdl(std::vector<int> &v) { sort(v.begin(), v.end()); }
 
 // The loop's element reference reborrows the loop's iterator, so a call
 // through it is not an access to the range: Rust accepts

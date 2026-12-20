@@ -26,6 +26,7 @@
 #include "clang/Basic/SourceManager.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/StringSwitch.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Signals.h"
 #include "llvm/Support/TimeProfiler.h"
@@ -3194,6 +3195,37 @@ void FactsGenerator::strictResultIsRead(const Expr *E) {
   }
 }
 
+// A library begin()/end() (or c-, r-, cr- form, or std::begin(x)): 1 for
+// the start of a range, 2 for its end, 0 for anything else. They only make
+// an iterator: none changes or reallocates what the object holds.
+static unsigned strictRangeEnd(const FunctionDecl *FD) {
+  if (!FD || !FD->getIdentifier() || !isInStlNamespace(FD))
+    return 0;
+  return llvm::StringSwitch<unsigned>(FD->getName())
+      .Cases({"begin", "cbegin", "rbegin", "crbegin"}, 1)
+      .Cases({"end", "cend", "rend", "crend"}, 2)
+      .Default(0);
+}
+
+// Whether \p A and \p B name the same place: one variable, this, or one
+// field reached from those by '.' or '->'.
+static bool strictSamePlace(const Expr *A, const Expr *B) {
+  A = A->IgnoreParenImpCasts();
+  B = B->IgnoreParenImpCasts();
+  if (const auto *DA = dyn_cast<DeclRefExpr>(A))
+    if (const auto *DB = dyn_cast<DeclRefExpr>(B))
+      return DA->getDecl() == DB->getDecl();
+  if (isa<CXXThisExpr>(A) && isa<CXXThisExpr>(B))
+    return true;
+  if (const auto *MA = dyn_cast<MemberExpr>(A))
+    if (const auto *MB = dyn_cast<MemberExpr>(B))
+      return MA->getMemberDecl() == MB->getMemberDecl() &&
+             MA->isArrow() == MB->isArrow() &&
+             isa<FieldDecl>(MA->getMemberDecl()) &&
+             strictSamePlace(MA->getBase(), MB->getBase());
+  return false;
+}
+
 InvalidateOriginFact *FactsGenerator::strictAccess(const Expr *E, bool Mutable,
                                                    const Expr *At) {
   if (!AC.getASTContext().getLangOpts().SafeCXX)
@@ -3271,11 +3303,71 @@ void FactsGenerator::strictCallAccesses(const Expr *Call,
         llvm::count(Ranges, Ranges[I]) > 1) {
       FactMgr.StrictRangeArgs[Args[I]] = Call;
       FactMgr.StrictRangeArgs[Args[I]->IgnoreParenImpCasts()] = Call;
-      FactMgr.StrictRangeAccesses.insert(F);
+      FactMgr.StrictRangeAccesses[F] = Call;
     }
     if (F && Mutable && I == 0 && ObjectArg && MD &&
         isSafeCXXElementAccessor(*MD))
       StrictAccessorFacts[Call] = F;
+    if (F && I == 0 && Args.size() == 1 && strictRangeEnd(FD))
+      StrictRangeEndAccesses[Call] = F;
+  }
+  // The arguments are evaluated before the call, so making one end of a
+  // range (v.end()) is an access to v while the other end (v.begin()) is
+  // live. A begin/end pair of one object passed as one range is one borrow,
+  // as Rust's &mut v[..] is: those two accesses do not conflict with the
+  // pair. Only a pair: copy(v.begin(), v.end(), v.begin()) is two borrows.
+  struct End {
+    unsigned Arg;
+    const Expr *Getter;
+  };
+  llvm::SmallVector<End, 4> Ends;
+  // Through the copy or temporary an argument is made with.
+  auto Inner = [](const Expr *E) -> const Expr * {
+    if (const auto *CE = dyn_cast<CXXConstructExpr>(E))
+      return CE->getNumArgs() == 1 ? CE->getArg(0) : nullptr;
+    if (const auto *ICE = dyn_cast<ImplicitCastExpr>(E))
+      return ICE->getSubExpr();
+    if (const auto *MTE = dyn_cast<MaterializeTemporaryExpr>(E))
+      return MTE->getSubExpr();
+    if (const auto *BTE = dyn_cast<CXXBindTemporaryExpr>(E))
+      return BTE->getSubExpr();
+    if (const auto *PE = dyn_cast<ParenExpr>(E))
+      return PE->getSubExpr();
+    return nullptr;
+  };
+  for (unsigned I = 0; I < Args.size(); ++I) {
+    if (Ranges[I].isNull() || llvm::count(Ranges, Ranges[I]) < 2)
+      continue;
+    for (const Expr *E = Args[I]; E; E = Inner(E))
+      if (StrictRangeEndAccesses.count(E)) {
+        Ends.push_back({I, E});
+        break;
+      }
+  }
+  auto ObjectOf = [](const Expr *Getter) -> const Expr * {
+    const auto *CE = cast<CallExpr>(Getter);
+    if (const auto *MC = dyn_cast<CXXMemberCallExpr>(CE))
+      return MC->getImplicitObjectArgument();
+    return CE->getArg(0);
+  };
+  auto Kind = [](const Expr *Getter) {
+    return strictRangeEnd(cast<CallExpr>(Getter)->getDirectCallee());
+  };
+  for (const End &A : Ends) {
+    const End *Pair = nullptr;
+    unsigned Same = 0;
+    for (const End &B : Ends)
+      if (&A != &B && Ranges[A.Arg] == Ranges[B.Arg] &&
+          strictSamePlace(ObjectOf(A.Getter), ObjectOf(B.Getter))) {
+        ++Same;
+        Pair = &B;
+      }
+    if (Same != 1 || Kind(A.Getter) == Kind(Pair->Getter))
+      continue;
+    FactMgr.StrictRangeAccesses[StrictRangeEndAccesses.lookup(A.Getter)] =
+        Call;
+    for (const Expr *E = Args[A.Arg]; E; E = E == A.Getter ? nullptr : Inner(E))
+      FactMgr.StrictRangeArgs[E] = Call;
   }
 }
 

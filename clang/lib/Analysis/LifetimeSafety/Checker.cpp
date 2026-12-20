@@ -1000,7 +1000,8 @@ public:
           continue;
         if (const auto *E = O.Ptr.dyn_cast<const Expr *>();
             E && FactMgr.StrictRangeAccesses.contains(IOF) &&
-            FactMgr.StrictRangeArgs.lookup(E) == IOF->getInvalidationExpr())
+            FactMgr.StrictRangeArgs.lookup(E) ==
+                FactMgr.StrictRangeAccesses.lookup(IOF))
           continue;
         bool HolderMutable = strictHolderMutable(O);
         if (!MutableAccess && !HolderMutable)

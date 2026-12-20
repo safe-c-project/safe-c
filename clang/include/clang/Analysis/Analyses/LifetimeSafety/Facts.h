@@ -638,9 +638,10 @@ public:
   /// while the other arguments are evaluated (v.push_back(v.size())).
   llvm::DenseSet<const Expr *> StrictTwoPhase;
   /// Pointer or iterator arguments of one type to one call (a range), to the
-  /// call, and the accesses passing them: they do not conflict.
+  /// call, and the accesses passing them or making them (v.end() in
+  /// sort(v.begin(), v.end())), to the call: they do not conflict.
   llvm::DenseMap<const Expr *, const Expr *> StrictRangeArgs;
-  llvm::DenseSet<const Fact *> StrictRangeAccesses;
+  llvm::DenseMap<const Fact *, const Expr *> StrictRangeAccesses;
   FactManager(const AnalysisDeclContext &AC, const CFG &Cfg,
               llvm::BumpPtrAllocator &Alloc)
       : LoanMgr(Alloc), OriginMgr(AC, Alloc), FactAllocator(Alloc) {
