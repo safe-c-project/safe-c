@@ -1,4 +1,4 @@
-// expect: cannot use 'v' as non-const because 'e' borrows it as const
+// expect: 'e' points into 'v', which a later call may move or free before 'e' is used
 #include <array>
 #include <cstdio>
 #include <optional>
