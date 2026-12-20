@@ -4,6 +4,7 @@
 // RUN: rm -rf %t && split-file %s %t
 // RUN: %clang_cc1 -std=c++20 -fsyntax-only -fsafe-cxx -isystem %t/sys -verify=strict,base %t/use.cpp
 // RUN: %clang_cc1 -std=c++20 -fsyntax-only -fsafe-cxx -isystem %t/sys -verify=strict %t/gaps.cpp
+// RUN: %clang_cc1 -std=c++20 -fsyntax-only -fsafe-cxx -isystem %t/sys -verify %t/iter.cpp
 
 //--- sys/vector
 #pragma clang system_header
@@ -276,4 +277,63 @@ struct Entry {
 int find(const int &key, int hash);
 int fieldsOfElements(std::vector<Entry> &e, int h) {
   return find(e[h].key, e[h].hash);
+}
+
+//--- sys/iter
+#pragma clang system_header
+#define _LIBCPP_VERSION 210000
+namespace std {
+inline namespace __1 {
+using size_t = decltype(sizeof(0));
+template <class P> struct __bounded_iter;
+template <class T> struct __bounded_iter<T *> {
+  using iterator_category = int;
+  using reference = T &;
+  T &operator*() const;
+  __bounded_iter &operator++();
+  bool operator!=(const __bounded_iter &) const;
+};
+template <class T> struct [[gsl::Owner]] vector {
+  using iterator = __bounded_iter<T *>;
+  vector();
+  ~vector();
+  iterator begin();
+  iterator end();
+  size_t size() const;
+  T &operator[](size_t i);
+  void push_back(const T &);
+};
+} // namespace __1
+} // namespace std
+
+//--- iter.cpp
+#include <iter>
+
+// The loop's element reference reborrows the loop's iterator, so a call
+// through it is not an access to the range: Rust accepts
+// `for row in v.iter_mut() { row.push(0) }`.
+using Row = std::vector<int>;
+struct Grid {
+  std::vector<Row> rows;
+  std::vector<Row>::iterator begin() { return rows.begin(); }
+  std::vector<Row>::iterator end() { return rows.end(); }
+  void add(const Row &r) { rows.push_back(r); }
+};
+void growWrapped(Grid &g) {
+  for (Row &row : g)
+    row.push_back(0);
+}
+void growLocal() {
+  std::vector<Row> vec;
+  for (Row &row : vec)
+    row.push_back(0);
+}
+// Changing the range itself in the loop is still refused.
+void pushWhileLooping(std::vector<int> &vec) { // expected-error {{the range-for loop's iterator points into 'vec'}}
+  for (auto &s : vec) // expected-note {{the range-for loop's iterator is used here}}
+    vec.push_back(s); // expected-note {{this call may move or free what 'vec' holds}}
+}
+void pushWrappedWhileLooping(Grid &g) { // expected-error {{the range-for loop's iterator points into 'g'}}
+  for (Row &row : g) // expected-note {{the range-for loop's iterator is used here}}
+    g.add(Row()); // expected-note {{this call may move or free what 'g' holds}}
 }

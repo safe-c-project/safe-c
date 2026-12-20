@@ -1072,6 +1072,16 @@ public:
       if (IOF->isInteriorOnly() &&
           DirectlyInvalidatedLoans.contains(L->getID()))
         return false;
+      // A strict reborrow (the range-for element reference 's' reborrowing
+      // the loop's iterator) is a loan of its own at the same place: a call
+      // through it goes through the loan it was made from just the same.
+      const LoanManager &LM = FactMgr.getLoanMgr();
+      if (IOF->isInteriorOnly() &&
+          llvm::any_of(DirectlyInvalidatedLoans, [&](LoanID D) {
+            return LM.isDerivedFrom(D, L->getID()) &&
+                   LM.getLoan(D)->getAccessPath() == L->getAccessPath();
+          }))
+        return false;
       // Safe C++: what a parameter borrows (P.**, P.**.**) is written as a
       // path under P but lies outside the object: the caller owns it, and
       // the caller's own check refused handing over a writable object that
