@@ -31,7 +31,7 @@ const expected = {
   'dangling_view.cpp': "input.cpp:8:10: error: stack memory associated with local variable 's' is returned [-Werror,-Wlifetime-safety-return-stack-addr]",
   'new_delete.cpp': "input.cpp:8:13: error: 'new' is not allowed; a raw owning pointer could be freed twice or used after it is freed [SCX0048]",
   'owners.cpp': null,
-  'sort_mixed.cpp': "input.cpp:10:28: error: an iterator range whose ends may come from different containers is not allowed in Safe C++; take both ends from the same container",
+  'sort_mixed.cpp': "input.cpp:10:28: error: this range's two iterators may come from different containers; a loop from one to the other could run off the end [SCX0003]",
 };
 
 // Every example the page offers must be listed above, so a new one cannot go untested.
