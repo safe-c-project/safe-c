@@ -1,4 +1,4 @@
-// expect: an argument that overlaps a mutable reference argument
+// expect: 's.v[0]' overlaps another argument the callee takes as a mutable borrow; a write through it could change or free what 's.v[0]' refers to [SCX0001]
 #include <functional>
 #include <map>
 #include <memory>

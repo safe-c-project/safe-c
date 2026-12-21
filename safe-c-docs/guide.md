@@ -14,8 +14,8 @@
 *Note: This project is very different from [Fil-C](https://fil-c.org). [Learn more](#compared-to-fil-c).*
 
 <p align="center">
-  <img src="assets/error-c.svg" alt="safecc rejects reading score after free(score); clang -Wall -Wextra gives no warning" width="410">
-  <img src="assets/error-cxx.svg" alt="safec++ rejects using a reference into a vector after push_back; clang++ -Wall -Wextra gives no warning" width="410">
+  <img src="assets/error-c.svg" alt="safecc rejects reading score after free(score); clang -Wall -Wextra doesn't warn" width="410">
+  <img src="assets/error-cxx.svg" alt="safec++ rejects using a reference into a vector after push_back; clang++ -Wall -Wextra doesn't warn" width="410">
 </p>
 
 **User Feedback**
@@ -72,7 +72,7 @@ Safe C and Safe C++ are built from an opinionated fork of Clang to ensure memory
 This fork prohibits unsafe standard library functions, adds Clang-specific ownership/lifetime attributes, and additional dataflow analysis. The result is compile errors with suggested safe alternatives. If it compiles, it's safe!
 
 <p align="center">
-  <a href="assets/spectrum.svg"><img src="assets/spectrum.svg" alt="Where Safe C and Safe C++ fit: memory safety the compiler enforces against what the language lets you say about memory. C says nothing about owners and checks nothing; C++ has owners but nothing checks them. Adding ownership, borrows, bounds and locks moves C up to Safe C; removing the unsafe parts and adding lifetime annotations moves C++ up to Safe C++. Both land next to Rust: they check the same kinds of bugs, and Rust can still say a little more, such as one borrow outliving another." width="760"></a>
+  <a href="assets/spectrum.svg"><img src="assets/spectrum.svg" alt="Where Safe C and Safe C++ fit: memory safety the compiler enforces against what the language lets you say about memory. C doesn't describe owners or check anything; C++ has owners, but nothing checks them. Adding ownership, borrows, bounds and locks moves C up to Safe C; removing the unsafe parts and adding lifetime annotations moves C++ up to Safe C++. Both land next to Rust: they check the same kinds of bugs, and Rust can still say a little more, such as one borrow outliving another." width="760"></a>
 </p>
 
 ### C++
@@ -96,6 +96,7 @@ sufficiently restrictive compiler to rule out these bugs at compile time.
 | | Safe C (`safecc`, `-fsafe-c`) | Safe C++ (`safec++`, `-fsafe-cxx`) |
 |---|---|---|
 | Ownership | new annotations: `_Owned`, `_Take`, `struct _View`, ... | C++'s own: `std::unique_ptr`, containers, `std::move` |
+| Lifetimes across calls | annotations where needed: `_Noescape`, `_Until_next_call`, `_In_pool`, `_In_pool_of` | inferred from function bodies, and a result borrows from all its arguments by default; optional annotations say more: `[[clang::lifetimebound]]`, `[[clang::lifetime_capture_by(x)]]`, and `[[clang::lifetime_params(...)]]` with `[[clang::lifetime(...)]]` for a struct that holds views |
 | What makes it strict | a borrow checker (on ClangIR) and null checks on `_Nullable` | a borrow checker: Clang's lifetime analysis (from Google) in a strict mode, extended with invalidation, overlap and thread rules and lifetime attributes for stored borrows; plus an allowlist of language features and library calls |
 | Bounds | Apple's `-fbounds-safety`: proven at compile time, or checked at run time | mostly by construction at compile time: no pointer arithmetic or C arrays, and a range is one container's `begin()`/`end()`; then libc++'s bounded iterators and hardening check what is left at run time |
 | What you change | add annotations | mainly keep the file inside the allowed subset (no `new`, pointer arithmetic, unions, ...) |
@@ -176,6 +177,7 @@ Safe C++ ([all the rules](safe-cxx-rules.md)):
 - No raw memory: `new`, `delete`, pointer math, unchecked casts and unions are refused.
 - A reference, view or iterator can't be used after something moves or frees what it points into.
 - Fields and containers hold owning types or checked view classes, not bare references.
+- One writer or many readers: two references to the same object can't be used to write and read at once ([temporal memory safety](exclusivity.md)).
 - No use after move, and no `*p` on a pointer or optional that may be null without a check.
 - Indexing and iterators are bounds checked by hardened libc++.
 - No mutable globals. A thread gets only what it owns, and shares data through a locked class, an atomic or a `std::shared_ptr<const T>`.
@@ -229,6 +231,17 @@ curl -fsSL https://raw.githubusercontent.com/safe-c-project/safe-c/main/clang/ut
 download `safe-c-<platform>.tar.gz` from
 [releases](https://github.com/safe-c-project/safe-c/releases) and run `bin/safecc`.
 
+**With a coding agent.** The [Safe C skills](https://github.com/safe-c-project/safe-c-skill) teach Claude Code, Codex
+and other agents the annotations, the common rewrites and the fix loop. In Claude Code:
+
+```
+/plugin marketplace add safe-c-project/safe-c-skill
+/plugin install safe-c@safe-c-project
+```
+
+The agent first asks what you want: an error count for your project, one module ported, the whole project, or only new
+code built with Safe C.
+
 **Note: You can do analysis only and not compile object files.**  This allows you to keep your existing toolchain. 
 
 For example
@@ -268,7 +281,7 @@ Fil-C fits a large program you want to run safely without touching it. Safe C fi
 ### Compared to P3390 (Sean Baxter's Safe C++)
 
 [P3390](https://safecpp.org/draft.html), Sean Baxter's Safe C++ proposal, implemented in his Circle compiler, adds a
-new dialect to C++. `-fsafe-cxx` takes the other route: it restricts C++ and changes no meaning.
+new dialect to C++. `-fsafe-cxx` takes the other route: it restricts C++ and doesn't change what any code means.
 
 | | P3390 (Circle) | `-fsafe-cxx` |
 |---|---|---|
@@ -294,7 +307,7 @@ Every P3390 example, the claims of [Why Safety Profiles Failed](https://www.circ
   guarantees it. Stroustrup's [P1962](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2019/p1962r0.pdf)
   names two ways to handle uncertainty in a design: add "improvements" until everybody feels well served, or "cut until
   there is nothing left to cut and all there is left is principled and fundamental". `-fsafe-cxx` takes the second.
-  It adds no syntax and cuts C++ down to what can be checked.
+  It keeps C++'s syntax and cuts C++ down to what can be checked.
 - **Clang's lifetime analysis** (Google) is the engine under the Safe C++ borrow checker; Safe C++ runs it in a strict
   mode and adds invalidation, overlap and thread rules.
 - **Apple's `-fbounds-safety`** gives Safe C its bounds: `__counted_by`, `__sized_by` and the other bounds
@@ -416,8 +429,10 @@ or not a test covers it. The bounds checks stay in the build you ship. ASan is s
 | Rules proved sound in Lean ([proofs](../safe-c-lean)) | 46 of 46, and each model's "not modeled" list audited against the compiler |
 | Real C libraries ported | 11 ([zlib](../safe-c-notes/ports/zlib), [lz4](../safe-c-notes/ports/lz4), [stb_image](../safe-c-notes/ports/stb_image), [parson](../safe-c-notes/ports/parson), [cJSON](../safe-c-notes/ports/cjson), [inih](../safe-c-notes/ports/inih), [jsmn](../safe-c-notes/ports/jsmn), [heatshrink](../safe-c-notes/ports/heatshrink), [lwrb](../safe-c-notes/ports/lwrb), [minmea](../safe-c-notes/ports/minmea), [puff](../safe-c-notes/ports/puff)) pass their own tests with bounds checks on; ownership checking is not turned on for them yet |
 | Real C++ libraries ported | [json11](../clang/utils/safe-cxx/ports/json11) (4.3% of lines changed) passes its own tests; [argparse](../clang/utils/safe-cxx/ports/argparse) (25% changed, 4 `__unsafe` functions) gives identical output, and the port found 172 real hazards in it |
-| Larger ports, each in its own repo with the whole port as one PR | Safe C: [zstd](https://github.com/safe-c-project/zstd-safe) ([diff](https://github.com/safe-c-project/zstd-safe/pull/1)), [md4c](https://github.com/safe-c-project/md4c-safe) ([diff](https://github.com/safe-c-project/md4c-safe/pull/1)), [littlefs](https://github.com/safe-c-project/littlefs-safe-c) ([diff](https://github.com/safe-c-project/littlefs-safe-c/pull/1)), [lz4](https://github.com/safe-c-project/lz4-safe-c) ([diff](https://github.com/safe-c-project/lz4-safe-c/pull/1)). Safe C++: [RE2](https://github.com/safe-c-project/re2-safe) ([diff](https://github.com/safe-c-project/re2-safe/pull/1)), [LevelDB](https://github.com/safe-c-project/leveldb-safe) ([diff](https://github.com/safe-c-project/leveldb-safe/pull/1)), [yaml-cpp](https://github.com/safe-c-project/yaml-cpp-safe) ([diff](https://github.com/safe-c-project/yaml-cpp-safe/pull/1)), [{fmt}](https://github.com/safe-c-project/fmt-safe) ([diff](https://github.com/safe-c-project/fmt-safe/pull/1)), [ninja](https://github.com/safe-c-project/ninja-safe) ([diff](https://github.com/safe-c-project/ninja-safe/pull/1)), [cxxopts](https://github.com/safe-c-project/cxxopts-safe) ([diff](https://github.com/safe-c-project/cxxopts-safe/pull/1)) |
+| Larger ports, each in its own repo with the whole port as one PR | Safe C: [zstd](https://github.com/safe-c-project/zstd-safe) ([diff](https://github.com/safe-c-project/zstd-safe/pull/1)), [md4c](https://github.com/safe-c-project/md4c-safe) ([diff](https://github.com/safe-c-project/md4c-safe/pull/1)), [littlefs](https://github.com/safe-c-project/littlefs-safe-c) ([diff](https://github.com/safe-c-project/littlefs-safe-c/pull/1)), [lz4](https://github.com/safe-c-project/lz4-safe-c) ([diff](https://github.com/safe-c-project/lz4-safe-c/pull/1)), [nginx](https://github.com/safe-c-project/nginx-safe) ([diff](https://github.com/safe-c-project/nginx-safe/pull/1), the files that held 2026 CVEs, ownership checking on). Safe C++: [RE2](https://github.com/safe-c-project/re2-safe) ([diff](https://github.com/safe-c-project/re2-safe/pull/1)), [LevelDB](https://github.com/safe-c-project/leveldb-safe) ([diff](https://github.com/safe-c-project/leveldb-safe/pull/1)), [yaml-cpp](https://github.com/safe-c-project/yaml-cpp-safe) ([diff](https://github.com/safe-c-project/yaml-cpp-safe/pull/1)), [{fmt}](https://github.com/safe-c-project/fmt-safe) ([diff](https://github.com/safe-c-project/fmt-safe/pull/1)), [ninja](https://github.com/safe-c-project/ninja-safe) ([diff](https://github.com/safe-c-project/ninja-safe/pull/1)), [cxxopts](https://github.com/safe-c-project/cxxopts-safe) ([diff](https://github.com/safe-c-project/cxxopts-safe/pull/1)) |
 | Safe C++ proposal (P3390) | 173 examples from the proposal, *Why Safety Profiles Failed* and the std2 tests: no memory error accepted ([comparison](https://github.com/safe-c-project/p3390-vs-fsafe-cxx)) |
+| C++ Profiles test cases ([P4415R0](https://wg21.link/p4415r0), [cases and results](../clang/utils/safe-cxx/p4415)) | 18 of the 19 adversarial dangling and use-after-free cases refused at compile time, 16 by the rule about the bug; the 19th holds a reference into a `std::map` across an insert, which is valid C++, and compiles |
+| Outside port: [markus](https://cristianadam.eu/20261217/porting-markus-to-safe-cpp/), a 9,000-line Markdown library, ported by its author with a local model | no `__unsafe`, its 727 tests pass |
 
 Safe C++: the core borrow rules are proved in Lean ([safe-c-lean/SafeCxx](../safe-c-lean/SafeCxx)), every hole found by its rounds and by the API generator is closed and kept as a test, and a generated gate checks the compiler against those rules on every change (about 8,500 programs: argument and value overlap, every way libc++ stores a view into a container, and each standard algorithm call against a checked loop doing the same work) (see [Safe C++](#safe-c-1) above).
 
@@ -496,8 +511,8 @@ A few parts have to live in the compiler:
   compiler that clang-tidy and plugins don't work on.
 - Bounds are checked at run time, so the checks have to be inserted when the code is generated.
 
-A plugin could do part of Safe C++, which adds no new syntax, but it has to be built for the exact Clang version it
-runs in.
+A plugin could do part of Safe C++, since it uses only C++ syntax, but it has to be built for the exact Clang version
+it runs in.
 
 ### How is this different from Fil-C?
 [Fil-C](https://fil-c.org) runs existing C and C++ unchanged and makes it safe at run time, with a garbage collector
@@ -519,7 +534,7 @@ Most of what a port adds is plain C or C++ that the compiler verifies as safe: n
 
 **C++:** mostly rewritten into standard C++ the checker accepts (spans, indexes, `unique_ptr`, `string_view`).
 
-| Port | Upstream lines | Lines changed | Net | Plain C++, verified safe | Lifetime annotations | `_Nullable` | `__unsafe` (trusted) |
+| Port | Upstream lines | Lines changed | Net | Plain C++, verified safe | Lifetime attributes | `_Nullable` | `__unsafe` (trusted) |
 |---|---|---|---|---|---|---|---|
 | re2 | 24,471 | 6,486 | +667 | **98%** | 0.6% | <0.1% | 1.6% |
 | leveldb | 6,913 | 3,123 | +1,117 | **95%** | 1.2% | 0% | 3.6% |
@@ -553,11 +568,11 @@ Pass the range instead. Examples with compiler output: [different containers](ht
 
 ### How does Safe C/C++ enforce exclusivity and catch aliasing bugs?
 Aliasing becomes a memory bug when one path frees, moves or destroys memory another path points into. Rust stops it with
-exclusivity: while a mutable reference exists, nothing else may use that memory. Safe C++ ends a borrow at any operation
+exclusivity: while a mutable reference exists, nothing else may use that memory. Safe C++ invalidates a borrow at any operation
 that may free, move or destroy what it points into, enforces exclusivity only at calls (an argument can't overlap a
 mutable one), and closes every other way into an object. Safe C does the same in terms of owners.
 
-[Exclusivity and aliasing](exclusivity.md) walks through each rule next to the Rust program that does the same job,
+[How Safe C/C++ achieves temporal and spatial memory safety](exclusivity.md) walks through each rule next to the Rust program that does the same job,
 with both compilers' output, and why the rules add up to a sound whole.
 
 ### What's the difference between the borrow checker and lifetimes?

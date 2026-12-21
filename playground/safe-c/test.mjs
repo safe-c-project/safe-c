@@ -29,9 +29,9 @@ const expected = {
   'iterator_erase.cpp': "input.cpp:6:13: error: 'it' points into 'v', which a later call may move or free before 'it' is used",
   'use_after_move.cpp': "input.cpp:10:10: error: 'name' is used after it was moved from; assign it a new value first",
   'dangling_view.cpp': "input.cpp:8:10: error: stack memory associated with local variable 's' is returned [-Werror,-Wlifetime-safety-return-stack-addr]",
-  'new_delete.cpp': "input.cpp:8:13: error: 'new' is not allowed in Safe C++; use std::make_unique, std::make_shared or a container",
+  'new_delete.cpp': "input.cpp:8:13: error: 'new' is not allowed; a raw owning pointer could be freed twice or used after it is freed [SCX0048]",
   'owners.cpp': null,
-  'sort_mixed.cpp': "input.cpp:10:28: error: an iterator range whose ends may come from different containers is not allowed in Safe C++; take both ends from the same container",
+  'sort_mixed.cpp': "input.cpp:10:28: error: this range's two iterators may come from different containers; a loop from one to the other could run off the end [SCX0003]",
 };
 
 // Every example the page offers must be listed above, so a new one cannot go untested.

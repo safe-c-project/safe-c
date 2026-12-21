@@ -903,7 +903,9 @@ static bool algorithmWritesInputs(const FunctionDecl *FD,
     return true;
   // The object of std::ranges::all_of(...) is no callable it is given.
   for (unsigned I = 0; I < Args.size(); ++I)
-    if (getParamForArg(*FD, I) && callableMayWriteArgs(Args[I]->getType()))
+    if (getParamForArg(*FD, I) &&
+        callableMayWriteArgs(Args[I]->getType(),
+                             safeCXXLibraryElementType(Args)))
       return true;
   return false;
 }
@@ -1003,22 +1005,22 @@ static bool isSafeCXXReadOnlyFormatArg(const FunctionDecl &FD,
           RD->getName() == "basic_string_view");
 }
 
-// span<const T>(v): std::span's range constructor takes R&&, so a non-const
-// container binds to a non-const reference, but [span.cons] says it only
-// initializes data_ with ranges::data(r) and size_ with ranges::size(r): it
-// never moves or frees what the range holds. With a const element type the
-// span reads the elements, so the container is a shared borrow. Only for the
-// library's own containers, whose data() and size() are the library's.
-static bool readsForConstSpan(const FunctionDecl *FD,
-                              ArrayRef<const Expr *> Args, unsigned I) {
+// std::span<T>(v): the range constructor takes R&&, so a non-const container
+// binds to a non-const reference, but [span.cons] says it only initializes
+// data_ with ranges::data(r) and size_ with ranges::size(r): it never moves or
+// frees what the range holds, so building the span invalidates no borrow of
+// the container. Writes made later through the span are the span's own calls
+// and are checked there. Only for the library's own containers, whose data()
+// and size() are the library's.
+static bool buildsSpanOfContainer(const FunctionDecl *FD,
+                                  ArrayRef<const Expr *> Args, unsigned I) {
   const auto *Ctor = dyn_cast<CXXConstructorDecl>(FD);
   const auto *Span =
       Ctor ? dyn_cast<ClassTemplateSpecializationDecl>(Ctor->getParent())
            : nullptr;
   if (!Span || !isInStlNamespace(Span) || !Span->getIdentifier() ||
       Span->getName() != "span" || Span->getTemplateArgs().size() == 0 ||
-      Span->getTemplateArgs()[0].getKind() != TemplateArgument::Type ||
-      !Span->getTemplateArgs()[0].getAsType().isConstQualified())
+      Span->getTemplateArgs()[0].getKind() != TemplateArgument::Type)
     return false;
   const auto *RD = Args[I]
                        ->getType()
@@ -1028,6 +1030,18 @@ static bool readsForConstSpan(const FunctionDecl *FD,
   return RD && isInStlNamespace(RD) && RD->getIdentifier() &&
          llvm::is_contained({"vector", "array", "basic_string", "span"},
                             RD->getName());
+}
+
+// span<const T>(v) also only reads the elements, so for the overlap check the
+// container is a shared borrow. A writable span stays a mutable one.
+static bool readsForConstSpan(const FunctionDecl *FD,
+                              ArrayRef<const Expr *> Args, unsigned I) {
+  return buildsSpanOfContainer(FD, Args, I) &&
+         cast<ClassTemplateSpecializationDecl>(
+             cast<CXXConstructorDecl>(FD)->getParent())
+             ->getTemplateArgs()[0]
+             .getAsType()
+             .isConstQualified();
 }
 
 // isInPlaceTransform with the call's arguments lined up with FD's parameters.
@@ -2545,6 +2559,8 @@ bool FactsGenerator::destructorMayUseBorrows(QualType Ty) const {
          Ty.isDestructedType() == QualType::DK_cxx_destructor &&
          (!isGslOwnerType(Base) || (BaseRD && getLifetimeParams(BaseRD)) ||
           (!Elem.isNull() && Elem.isDestructedType() != QualType::DK_none) ||
+          // A std::pmr container frees its memory through its resource.
+          isSafeCXXAllocatorView(Elem) ||
           UserOwnerOfTrusted());
 }
 
@@ -2855,6 +2871,18 @@ void FactsGenerator::handleInvalidatingCall(const Expr *Call,
             KeepsElementReferences, Targets));
       }
     };
+    // A std::pmr arena's release() frees all it handed out: every borrow of
+    // the arena ends (a container built on it holds &arena), not only borrows
+    // into it (safe-c-lean SafeCxx/Pmr.lean, Op.release).
+    if (MD && hasImplicitObjectArg(*MD) && !Args.empty() && MD->getIdentifier() &&
+        MD->getName() == "release" && isInStlNamespace(MD->getParent()) &&
+        MD->getParent()->getIdentifier() &&
+        (MD->getParent()->getName() == "monotonic_buffer_resource" ||
+         MD->getParent()->getName() == "unsynchronized_pool_resource" ||
+         MD->getParent()->getName() == "synchronized_pool_resource"))
+      if (OriginList *L = getOriginsList(*Args[0]))
+        CurrentBlockFacts.push_back(FactMgr.createFact<InvalidateOriginFact>(
+            L->getOuterOriginID(), Call, /*InteriorOnly=*/false));
     if (MD && hasImplicitObjectArg(*MD) && !Args.empty() && !MD->isConst() &&
         !isSafeCXXElementAccessor(*MD) && !RangeForAccessorCalls.contains(Call))
       Invalidate(Args[0], keepsSafeCXXElementReferences(*MD),
@@ -3010,7 +3038,7 @@ void FactsGenerator::handleInvalidatingCall(const Expr *Call,
                  !T->getPointeeType().isConstQualified() &&
                  !isSafeCXXReadOnlyFormatArg(*FD, *PVD) &&
                  !buildsStdViewElement(Call, FD, Args, I) &&
-                 !readsForConstSpan(FD, Args, I))
+                 !buildsSpanOfContainer(FD, Args, I))
         Invalidate(Args[I]);
       else if (!T->isReferenceType() && !T->isPointerType() &&
                getSafeCXXBorrowShape(Target) == SafeCXXBorrowShape::Unknown &&
@@ -3576,7 +3604,7 @@ bool FactsGenerator::flowFromElementView(const Expr *Call, OriginList *CallList,
   OriginID Result = CallList->getOuterOriginID();
   // A span, iterator, pointer or reference to the elements: it points into
   // the storage, and its elements still borrow what they did.
-  if (RV == E && CallList->getLength() > ELen) {
+  if (isSameSafeCXXView(RV, E) && CallList->getLength() > ELen) {
     CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
         Result, Target->getOuterOriginID(), Kill, Interior, nullptr, AnyDepth));
     if (OriginList *Dst = viewLevels(CallList, ELen))
@@ -3633,11 +3661,36 @@ void FactsGenerator::handleSafeCXXViewContainerCall(
   unsigned ELen = 1 + (N >= 2 ? N : 0);
   const auto *MD = dyn_cast<CXXMethodDecl>(FD);
   bool ObjectArg = hasImplicitObjectArg(*FD);
+  // A std::pmr container keeps the memory resource it was built with
+  // (safe-c-lean SafeCxx/Pmr.lean, St.post): assignment and clear() leave it
+  // in place, so its borrow never starts over, and the source's resource
+  // does not enter it (the elements are rebuilt on the target's). A copy is
+  // on the default resource (select_on_container_copy_construction), so it
+  // borrows nothing. Only a move takes the source's resource.
+  if (MD && isSafeCXXAllocatorView(E)) {
+    if (Step == ViewContainerStep::Replace)
+      return;
+    bool Assign = MD->isCopyAssignmentOperator() ||
+                  MD->isMoveAssignmentOperator() ||
+                  MD->getOverloadedOperator() == OO_Equal;
+    if (Assign && Step != ViewContainerStep::Result)
+      return;
+    // What enters a std::pmr container through a member is rebuilt on its
+    // resource (uses-allocator construction); a swap, splice or merge is
+    // accepted only between containers on one resource (Sema).
+    if (!isa<CXXConstructorDecl>(MD) && Step != ViewContainerStep::Result &&
+        isSafeCXXAllocatorView(
+            getSafeCXXContainedView(MD->getThisType()->getPointeeType())))
+      return;
+    if (const auto *Ctor = dyn_cast<CXXConstructorDecl>(MD);
+        Ctor && Ctor->isCopyConstructor() && Step == ViewContainerStep::Result)
+      return;
+  }
   // A span or an iterator only views the elements: the call cannot add to
   // a container through it (Sema allows it only where the call permutes).
   auto IsContainer = [&](const Expr *A) {
     return isSafeCXXViewContainer(A->getType()) &&
-           getSafeCXXContainedView(A->getType()) == E;
+           isSameSafeCXXView(getSafeCXXContainedView(A->getType()), E);
   };
   // A container the call may change: a non-const method's object, or a
   // non-const reference parameter (std::swap, std::ranges::fill).
@@ -3655,7 +3708,7 @@ void FactsGenerator::handleSafeCXXViewContainerCall(
   // element, so the element borrows what the derived object borrows.
   auto CarriesE = [&](QualType T) {
     QualType C = getSafeCXXCarriedView(T);
-    if (C == E)
+    if (isSameSafeCXXView(C, E))
       return true;
     const auto *Owner = T.getNonReferenceType()->getAsCXXRecordDecl();
     const auto *CD = C.isNull() ? nullptr : C->getAsCXXRecordDecl();
@@ -3903,7 +3956,7 @@ void FactsGenerator::handleSafeCXXViewContainerCall(
       if (AlgName.empty() || !P)
         return false;
       QualType T = P->getType().getNonReferenceType();
-      if (callableMayWriteArgs(T))
+      if (callableMayWriteArgs(T, safeCXXLibraryElementType(Args)))
         return true;
       const auto *RD = T->getAsCXXRecordDecl();
       return ResultIntoElements && RD &&
@@ -4012,7 +4065,7 @@ void FactsGenerator::handleSafeCXXViewContainerCall(
   // The result: a container the call builds or returns, or an element, a
   // reference, pointer or iterator to one, takes the borrows of every
   // container argument and of what may become an element.
-  if (getSafeCXXCarriedView(Call->getType()) != E)
+  if (!isSameSafeCXXView(getSafeCXXCarriedView(Call->getType()), E))
     return;
   OriginList *CallList = getOriginsList(*Call);
   OriginList *Dst = CallList ? viewLevels(CallList, ELen) : nullptr;

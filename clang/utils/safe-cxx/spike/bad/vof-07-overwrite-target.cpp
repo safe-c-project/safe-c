@@ -1,4 +1,4 @@
-// expect: an argument that overlaps a mutable reference argument
+// expect: 't' overlaps another argument the callee takes as a mutable borrow; a write through it could change or free what 't' refers to [SCX0001]
 #include <string>
 #include <string_view>
 #include <vector>

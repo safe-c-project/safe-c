@@ -288,6 +288,23 @@ const CXXRecordDecl *getSafeCXXTrustedClassOf(const FunctionDecl *FD);
 // element's.
 QualType getSafeCXXContainedView(QualType T);
 
+// Safe C++: a std allocator the library's notes call a view
+// (std::pmr::polymorphic_allocator: it points at its memory resource). A std
+// container of one carries it as its contained view.
+bool isSafeCXXAllocatorView(QualType T);
+
+// Safe C++: the same element view for the borrow checker: equal types, or two
+// allocator views of one template (their value types differ by rebind).
+bool isSameSafeCXXView(QualType A, QualType B);
+
+// Safe C++: T is a std::pmr container whose only borrow is of its resource.
+bool isSafeCXXPmrOnlyBorrow(QualType T);
+
+// Safe C++: a field of such a type not marked [[clang::lifetime]]. It is on
+// the default resource (Sema checks every initializer), so it borrows
+// nothing and its class may own it.
+bool isSafeCXXPmrDefaultField(const FieldDecl *F);
+
 // Safe C++: std::unique_ptr<T> or std::vector<T> of an __unsafe class T, with
 // the library's own deleter or allocator. As a field of an __unsafe class,
 // its checked members use it as they would a local of that type.
@@ -499,7 +516,33 @@ bool isStdCallableWrapperType(const CXXRecordDecl *RD);
 /// given: one of its call signatures takes a parameter by non-const
 /// reference, or calls a non-const member. A library algorithm that hands it
 /// elements may then change them, whatever the algorithm itself does.
-bool callableMayWriteArgs(QualType T);
+bool callableMayWriteArgs(QualType T, QualType Elem = QualType());
+
+/// Safe C++: the element type a library algorithm hands its callable, the
+/// value_type of its iterator or range arguments; null when there is none or
+/// when two ranges hold different types (a generic parameter is then judged
+/// as able to write).
+QualType safeCXXLibraryElementType(ArrayRef<const Expr *> Args);
+
+/// Safe C++: one way to call a callable object, as [over.call.object] lists
+/// them: an operator() or a conversion to a pointer or reference to function,
+/// own or inherited. A parameter is null when the type is not known.
+struct SafeCXXCallTarget {
+  llvm::SmallVector<QualType, 4> Params;
+  bool Variadic = false;
+  /// The operator() or conversion function, when there is one.
+  const FunctionDecl *Decl = nullptr;
+};
+void safeCXXCallTargets(const CXXRecordDecl *RD,
+                        llvm::SmallVectorImpl<SafeCXXCallTarget> &Out);
+void safeCXXFunctionTypeTargets(QualType FT,
+                                llvm::SmallVectorImpl<SafeCXXCallTarget> &Out);
+/// Whether a non-const borrow is reachable anywhere inside \p T; a type it
+/// cannot see into counts. \p Elem is what a generic parameter is given.
+bool safeCXXTypeCanWrite(QualType T, QualType Elem);
+/// Whether \p T reaches memory the caller has: a reference, pointer, view, or
+/// a type holding one at any depth. A number or an owned copy does not.
+bool safeCXXTypeReachesMemory(QualType T, QualType Elem);
 
 /// Safe C++: whether the standard library may call \p FD itself, with no
 /// checked call site to keep its arguments apart: a lambda's call operator, a

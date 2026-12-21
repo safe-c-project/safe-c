@@ -37,7 +37,7 @@ for pattern in \
   'limits.h' 'float.h' 'inttypes.h' 'iso646.h' \
   '__clang_hip_*.h' '__wasm*.h' \
   'unwind.h' 'tgmath.h' 'varargs.h' \
-  'safec.h' 'ptrcheck.h'; do
+  'safec.h' 'ptrcheck.h' 'safec-libc.apinotes' 'safecxx-std.apinotes'; do
   for h in "$ROOT"/clang/lib/Headers/$pattern; do
     [ -f "$h" ] && cp "$h" "$RESOURCE_DST/"
   done

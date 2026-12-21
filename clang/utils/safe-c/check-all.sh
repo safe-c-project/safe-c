@@ -16,7 +16,7 @@ GATES=(
   "headers|cmp clang/lib/Headers/safec.h safe-c-std/safec.h && echo 'safec.h: both copies identical' && bun clang/utils/safe-c/libc/apinotes-sync.ts"
   "libc|bash clang/utils/safe-c/libc/check.sh"
   "misuse|bash safe-c-std/misuse/check.sh"
-  "docs|bun clang/utils/safe-c/gen-readme.ts --check && bun clang/utils/safe-c/docs-check.ts"
+  "docs|bun clang/utils/safe-c/gen-readme.ts --check && bun clang/utils/safe-cxx/gen-errors.ts --check && bun clang/utils/safe-c/docs-check.ts && bun clang/utils/safe-c/prose-check.ts"
   "corpus|bun clang/utils/safe-c/corpus/check.ts"
   # The same programs against glibc's headers, which say nothing about sizes (issues 5 to 7).
   # The corpus against libcs whose headers say nothing about sizes, by Ubuntu's packages (libc-headers.sh).
@@ -46,9 +46,18 @@ GATES=(
   "respell|bun clang/utils/safe-cxx/respell/respell.ts --check --cxx $B/bin/clang++"
   # Safe C++ across files: disagreeing declarations fail to link or stop at startup.
   "cxxlink|CXX=$B/bin/clang++ bash clang/utils/safe-cxx/link/check.sh"
+  # Every Stmt/Expr kind in StmtNodes.td has one row in SafeCXXKinds.def, every Refused kind C++ can reach has a
+  # census test that shows it refused, and every function a row cites exists (clang/utils/safe-cxx/kinds).
+  "kinds|bun clang/utils/safe-cxx/kinds/check.ts"
   "cxxconform|CXX=$B/bin/clang++ bun clang/utils/safe-cxx/conformance/gen.ts --check"
   # The Safe C++ hole judges still call a known race and a known UBSan error a HOLE (plain clang++ as the checker).
+  # __bounds_proven under Safe C++: no libc++ bounds trap left at -O2 in a proven function, and the count still
+  # sees the trap in an unproven one (clang/utils/safe-cxx/bounds-proven).
+  "cxxbounds|CXX=$B/bin/clang++ bash clang/utils/safe-cxx/bounds-proven/measure.sh"
   "cxxjudge|bash clang/utils/safe-cxx/holes/selftest.sh"
+  # The 19 adversarial cases of the C++ Profiles report P4415R0: each gives the first error recorded in
+  # expected.txt, or compiles where it says accepted (A17, valid C++; see the folder's README).
+  "p4415|CXX=$B/bin/clang++ bash clang/utils/safe-cxx/p4415/run.sh"
   # The SafeCXXEffect notes (reads, keeps-elements) against libc++ at run time: a reference taken before
   # the call must name the same live element after it, under ASan (Homebrew clang++, the SDK's libc++); for reads an
   # iterator must too, and libc++ must declare the member const. Then coverage: no std member the spike programs

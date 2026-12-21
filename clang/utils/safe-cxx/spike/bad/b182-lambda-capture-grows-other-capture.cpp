@@ -1,4 +1,4 @@
-// expect: an argument that overlaps a mutable reference argument
+// expect: '&' overlaps another argument the callee takes as a mutable borrow; a write through it could change or free what '&' refers to [SCX0001]
 // A lambda given to an algorithm grows one capture while another capture
 // points into it: the captures are arguments of the call, compared pairwise.
 #include <algorithm>

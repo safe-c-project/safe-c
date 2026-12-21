@@ -1,4 +1,4 @@
-// expect: an argument that overlaps a mutable reference argument
+// expect: 'v.begin() + 1' overlaps another argument the callee takes as a mutable borrow; a write through it could change or free what 'v.begin() + 1' refers to [SCX0001]
 // The output starts one element in: the last result lands past the end.
 #include <algorithm>
 #include <vector>

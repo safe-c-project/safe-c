@@ -131,10 +131,13 @@ public:
   // 5, a function hands out the storage of a view its caller passed by
   // reference, where the caller keeps only what the view points into.
   virtual void reportSafeCXXCall(const Expr *Arg, unsigned Which) {}
+  // Safe C++ gave PVD an implicit lifetimebound from its function's body.
+  virtual void noteSafeCXXInferredLifetimeBound(const ParmVarDecl *PVD) {}
   virtual void reportSafeCXXAt(SourceLocation Loc, unsigned Which) {}
   // Kind 0, given both arguments (Arg overlaps Other), so the message can
-  // suggest a rewrite for the shape the two have.
-  virtual void reportSafeCXXOverlap(const Expr *Arg, const Expr *Other) {
+  // suggest a rewrite for the shape the two have or the callee (Call) takes.
+  virtual void reportSafeCXXOverlap(const Expr *Arg, const Expr *Other,
+                                    const Expr *Call) {
     reportSafeCXXCall(Arg, 0);
   }
 

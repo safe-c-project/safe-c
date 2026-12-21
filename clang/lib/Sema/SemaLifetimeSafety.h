@@ -15,6 +15,8 @@
 #ifndef LLVM_CLANG_LIB_SEMA_SEMALIFETIMESAFETY_H
 #define LLVM_CLANG_LIB_SEMA_SEMALIFETIMESAFETY_H
 
+#include "SafeCState.h"
+#include "SemaSafeCXX.h"
 #include "clang/Analysis/Analyses/LifetimeSafety/LifetimeAnnotations.h"
 #include "clang/Analysis/Analyses/LifetimeSafety/LifetimeSafety.h"
 #include "clang/Basic/DiagnosticSema.h"
@@ -185,16 +187,47 @@ class LifetimeSafetySemaHelperImpl final : public LifetimeSafetySemaHelper {
 public:
   LifetimeSafetySemaHelperImpl(Sema &S) : S(S) {}
 
+  void noteSafeCXXInferredLifetimeBound(const ParmVarDecl *PVD) override {
+    S.safeC().SafeCXXInferredLifetimeBound.insert(PVD);
+  }
+
   void reportSafeCXXCall(const Expr *Arg, unsigned Which) override {
+    if (Which == 0)
+      return SafeCXXRefuse(S, Arg->getExprLoc(), SafeCXXRule::ArgumentOverlap,
+                           {argText(Arg), ""});
     reportSafeCXXAt(Arg->getExprLoc(), Which);
   }
 
-  void reportSafeCXXOverlap(const Expr *Arg, const Expr *Other) override {
+  // The argument as written, quoted, or "this argument" when it is long or
+  // comes from a macro.
+  std::string argText(const Expr *E) {
+    const Expr *Src = E->IgnoreUnlessSpelledInSource();
+    if (Src->getBeginLoc().isMacroID() || Src->getEndLoc().isMacroID())
+      return "this argument";
+    StringRef T = Lexer::getSourceText(
+        CharSourceRange::getTokenRange(Src->getSourceRange()),
+        S.getSourceManager(), S.getLangOpts());
+    if (T.empty() || T.size() > 40 || T.contains('\n'))
+      return "this argument";
+    return ("'" + T + "'").str();
+  }
+
+  void reportSafeCXXOverlap(const Expr *Arg, const Expr *Other,
+                            const Expr *Call) override {
     std::string Hint = elementOverlapHint(Arg, Other);
-    if (Hint.empty())
+    if (!Hint.empty())
+      return SafeCXXRefuse(S, Arg->getExprLoc(), SafeCXXRule::ArgumentOverlap,
+                           {argText(Arg), Hint});
+    SourceLocation DeclLoc;
+    std::string Sig;
+    std::string Names =
+        SafeCXXConstParamsFix(S, Call, {Arg, Other}, Sig, DeclLoc);
+    if (Names.empty())
       return reportSafeCXXCall(Arg, 0);
-    S.Diag(Arg->getExprLoc(), diag::err_safe_cxx_banned)
-        << "an argument that overlaps a mutable reference argument" << Hint;
+    // The const fix is the second note in SafeCXXErrors.def; it goes at the
+    // declaration to change.
+    SafeCXXRefuse(S, Arg->getExprLoc(), SafeCXXRule::ArgumentOverlap,
+                  {argText(Arg), "", Names, Sig}, {SourceLocation(), DeclLoc});
   }
 
   // The container variable or field E names, if E is c[i], c.at(i),
@@ -274,52 +307,24 @@ public:
   }
 
   void reportSafeCXXAt(SourceLocation Loc, unsigned Which) override {
-    static const char *const What[][2] = {
-        {"an argument that overlaps a mutable reference argument",
-         "pass the object once, or copy what the call needs first"},
-        {"an iterator that may not come from this container",
-         "take the iterator from the same container, by name, in this call"},
-        {"an iterator range whose ends may come from different containers",
-         "take both ends from the same container"},
-        {"a call that may change memory a borrow still in use points into",
-         "take the borrow again after the call"},
-        {"a view class method returning by value a view of the object itself",
-         "a view class method returning a view may only return what the "
-         "class borrows; return a reference to borrow the object itself"},
-        {"handing out the view object a reference parameter refers to, "
-         "rather than what that view borrows",
-         "callers keep only what the view borrows alive; return a copy of "
-         "the value instead"},
-        {"a view class field that points into the object itself",
-         "a view class is copied and returned freely, so its fields may only "
-         "borrow what the constructor is given; store an index instead"},
-        {"storing in a [[clang::lifetime(p)]] field a borrow the "
-         "constructor's [[clang::lifetimes]] does not bind to p",
-         "bind the parameter it comes from to the field's lifetime "
-         "parameter, as in [[clang::lifetimes(p = arg)]]"},
-        {"returning a borrow the function's [[clang::lifetimes]] does not "
-         "bind to the result there",
-         "name where it comes from in the contract, as in "
-         "[[clang::lifetimes(return = arg)]] or (p = arg) for lifetime "
-         "parameter p of the result"},
-        {"a variable whose destructor may read what it borrows, holding a "
-         "borrow of a variable declared after it",
-         "on every exit from the scope, an exception's included, the later "
-         "variable is destroyed first; declare what it borrows before it"},
-        {"a view that overlaps one already in the container",
-         "a function given the container may write through one view while "
-         "it reads another; keep views that overlap in separate containers, "
-         "or store indices"},
-        {"filling a container of views that can write elements owning memory "
-         "other than one view at a time",
-         "one view could land in several elements; add each with push_back, "
-         "insert, emplace_back or v[i] = view"},
-        {"storing in a [[clang::lifetime_capture_by]] target a borrow of "
-         "something other than a parameter that names it",
-         "callers take the target to borrow only the arguments marked "
-         "[[clang::lifetime_capture_by(target)]]; mark this parameter, or "
-         "store a copy"}};
-    S.Diag(Loc, diag::err_safe_cxx_banned) << What[Which][0] << What[Which][1];
+    // Indexed by the analysis's report kind (reportSafeCXXCall's Which).
+    static const SafeCXXRule Rules[] = {
+        SafeCXXRule::ArgumentOverlap,
+        SafeCXXRule::IteratorFromOtherContainer,
+        SafeCXXRule::IteratorRangeSplit,
+        SafeCXXRule::CallChangesBorrowed,
+        SafeCXXRule::ViewMethodReturnsSelf,
+        SafeCXXRule::ViewParamObjectReturned,
+        SafeCXXRule::ViewFieldPointsIntoSelf,
+        SafeCXXRule::LifetimeFieldUnbound,
+        SafeCXXRule::ReturnUnbound,
+        SafeCXXRule::DropOrder,
+        SafeCXXRule::ViewOverlapsInContainer,
+        SafeCXXRule::ViewContainerBulkFill,
+        SafeCXXRule::CaptureByUnnamedBorrow};
+    if (Rules[Which] == SafeCXXRule::ArgumentOverlap)
+      return SafeCXXRefuse(S, Loc, Rules[Which], {"this argument", ""});
+    SafeCXXRefuse(S, Loc, Rules[Which]);
   }
 
   void reportUseAfterScope(const Expr *IssueExpr, const UseSite &Use,
@@ -972,6 +977,30 @@ private:
     reportUseNote(Use);
   }
 
+  // A library method (in a system header, not std) with no SafeCXXEffect note: the
+  // checker takes the worst case for it, not what it is known to do, so the
+  // message says that, naming the method as the notes would ('tp::vec::erase').
+  // Empty for anything else.
+  std::string unnotedLibraryMethod(const Expr *Call) {
+    const auto *CE = dyn_cast_or_null<CallExpr>(Call);
+    const auto *MD =
+        CE ? dyn_cast_or_null<CXXMethodDecl>(CE->getDirectCallee()) : nullptr;
+    if (!MD || MD->hasAttr<SafeCXXEffectAttr>() || !MD->getIdentifier())
+      return "";
+    SourceManager &SM = S.getSourceManager();
+    if (!SM.isInSystemHeader(SM.getExpansionLoc(MD->getLocation())))
+      return "";
+    const CXXRecordDecl *RD = MD->getParent();
+    // The std notes are the compiler's own: a std member left out of them
+    // (list::pop_front) is left out on purpose.
+    if (lifetimes::isInStlNamespace(RD))
+      return "";
+    std::string Class = RD->getQualifiedNameAsString();
+    if (const auto *Spec = dyn_cast<ClassTemplateSpecializationDecl>(RD))
+      Class = Spec->getSpecializedTemplate()->getQualifiedNameAsString();
+    return Class + "::" + MD->getNameAsString();
+  }
+
   // Safe C++ users meet this error first and most: say what dangles (the
   // reference, not the container), what the call may do, and the fix, in
   // plain words instead of "is later invalidated".
@@ -1060,6 +1089,13 @@ private:
                     "this temporary's destructor may change what %0 holds "
                     "when it runs"))
           << Container << InvalidationExpr->getSourceRange();
+    else if (std::string Name = unnotedLibraryMethod(InvalidationExpr);
+             !Name.empty())
+      S.Diag(InvalidationExpr->getExprLoc(),
+             Custom(DiagnosticIDs::CLASS_NOTE,
+                    "no notes for '%0', so the checker assumes it may move "
+                    "or free what %1 holds; describe it in API notes"))
+          << Name << Container << InvalidationExpr->getSourceRange();
     else
       S.Diag(InvalidationExpr->getExprLoc(),
              Custom(DiagnosticIDs::CLASS_NOTE,
