@@ -10,7 +10,7 @@ struct N { int n; };
 
 void before_first_case(int k) {
   switch (k) {
-    struct S s; // expected-note 2 {{jump bypasses initialization}}
+    struct S s = {0}; // expected-note 2 {{jump bypasses initialization}}
   case 1: // expected-error {{cannot jump from switch statement to this case label}}
     break;
   case 2: // expected-error {{cannot jump from switch statement to this case label}}
@@ -36,7 +36,7 @@ out:
 }
 void owner_array(int k) {
   switch (k) {
-    int *_Owned _Nullable a[2]; // expected-note {{jump bypasses initialization}}
+    int *_Owned _Nullable a[2] = {0}; // expected-note {{jump bypasses initialization}}
   case 1: // expected-error {{cannot jump from switch statement to this case label}}
     free(_Take(a[1]));
     break;

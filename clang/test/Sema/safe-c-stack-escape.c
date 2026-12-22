@@ -25,12 +25,12 @@ void global(void) {
 }
 
 int ok(void) {
-  struct S arr[2];
+  struct S arr[2] = {0};
   int y = 0;
   arr->p = &y; // a local array's element: still local
   int x = 1;
   int *p = &x;
-  struct S local;
+  struct S local = {0};
   local.p = &x;
   p = &x;
   return *p + (local.p ? *local.p : 0);

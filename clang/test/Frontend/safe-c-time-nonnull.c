@@ -20,7 +20,7 @@ time_t m(struct tm *_Nullable q) {
 }
 int good(void) {
   time_t t = time(0); // time() allows NULL
-  struct tm tm;
+  struct tm tm = {0};
   return localtime_r(&t, &tm) ? tm.tm_year : 0;
 }
 // expected-note@* {{above stopped the ownership check}}

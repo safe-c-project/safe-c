@@ -13,7 +13,7 @@
 int main(void) {
   struct stat st; stat("/tmp", &st);
   int fd = open("/dev/null", O_RDONLY); char b[8]; read(fd, b, 8); write(1, b, 1); close(fd);
-  time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm); strftime(b, 8, "%Y", &tm); gmtime_r(&t, &tm); mktime(&tm);
+  time_t t = time(NULL); struct tm tm = {0}; localtime_r(&t, &tm); strftime(b, 8, "%Y", &tm); gmtime_r(&t, &tm); mktime(&tm);
   struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); nanosleep(&ts, NULL);
   const char *__null_terminated _Nullable c = strchr("abc", 'b'); strcmp("a", "b"); strncmp("a", "b", 1); strstr("abc", "b"); strlcpy(b, "x", 8); strspn("a","b");
   unlink("/tmp/x"); mkdir("/tmp/x", 0700); getcwd(b, 8); access("/", 0); isatty(1); 

@@ -40,7 +40,7 @@ void send_ok(struct ok *_Owned __attribute__((annotate("safec_send"))) j);
 int used_after_send(void) {
   struct job *_Owned _Nullable j = calloc(1, sizeof *j);
   if (!j) return 1;
-  struct workers w;
+  struct workers w = {};
   workers_spawn(&w, work, j); // expected-note {{}}
   int r = j->p ? 1 : 0;       // expected-error {{'j' is used after it was passed to 'workers_spawn'}}
   return r + workers_join(&w);
@@ -51,14 +51,14 @@ int used_after_send(void) {
 int not_joined(void) {
   struct job *_Owned _Nullable j = calloc(1, sizeof *j);
   if (!j) return 1;
-  struct workers w;
+  struct workers w = {};
   workers_spawn(&w, work, j);
   return 0; // expected-error {{may still own memory}}
 }
 int joined(void) {
   struct job *_Owned _Nullable j = calloc(1, sizeof *j);
   if (!j) return 1;
-  struct workers w;
+  struct workers w = {};
   workers_spawn(&w, work, j);
   return workers_join(&w);
 }

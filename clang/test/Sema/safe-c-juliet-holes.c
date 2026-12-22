@@ -6,6 +6,7 @@
 typedef __SIZE_TYPE__ size_t;
 typedef __WCHAR_TYPE__ wchar_t;
 void *_Nullable __sized_by_or_null(n) malloc(size_t n);
+void *_Nullable __sized_by_or_null(n * m) calloc(size_t n, size_t m);
 void *_Nullable __sized_by_or_null(n) realloc(void *_Nullable p, size_t n);
 void free(void *_Nullable);
 int wprintf(const wchar_t *__null_terminated f, ...);
@@ -26,7 +27,7 @@ void other(void) {
   free(q);
 }
 void grow(void) {
-  struct P *_Nullable p = malloc(sizeof(struct P));
+  struct P *_Nullable p = calloc(1, sizeof(struct P));
   struct P *_Nullable q = realloc(p, 500 * sizeof(struct P)); // expected-error {{'struct P' holds pointers, and the memory 'realloc' adds is not zeroed}}
   free(q);
   int *_Nullable a = malloc(sizeof(int));

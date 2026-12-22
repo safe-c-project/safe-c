@@ -10,6 +10,7 @@
 
 typedef __SIZE_TYPE__ size_t;
 void *_Nullable malloc(size_t);
+void *_Nullable calloc(size_t, size_t);
 void free(void *_Nullable);
 
 struct node { int v; struct node *_Nullable _Owned next; };
@@ -24,7 +25,7 @@ void push(struct list * l, struct node *_Nullable _Owned n) {
 }
 
 void bad_stores(struct list * l, struct node *borrowed) {
-  struct node *_Nullable fresh = malloc(sizeof(struct node));
+  struct node *_Nullable fresh = calloc(1, sizeof(struct node));
   l->head = fresh;
   l->head = borrowed;
   struct node *_Nullable h = l->head;

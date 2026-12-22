@@ -34,7 +34,7 @@ size_t str_len(str_t *s);
 u_char get(str_t *s, size_t i) { return s->data[i]; }
 size_t use(void) {
   u_char buf[8] = {0};
-  str_t s;
+  str_t s = {0};
   s.len = sizeof buf;
   s.data = buf;
   return str_len(&s) + get(&s, 3);

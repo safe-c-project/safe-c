@@ -9,7 +9,7 @@
 #define _Take(p) __builtin_safec_take(p)
 typedef unsigned long size_t;
 typedef unsigned char u_char;
-void *_Nullable malloc(size_t n);
+void *_Nullable malloc(size_t n); void *_Nullable calloc(size_t n, size_t m);
 void free(void *_Nullable p);
 typedef struct ngx_pool_large_s ngx_pool_large_t;
 struct ngx_pool_large_s { ngx_pool_large_t *_Owned _Nullable next; };
@@ -113,7 +113,7 @@ int local(void) {
 }
 
 void in_malloc(void) {
-  buf_t *_Owned _Nullable b = malloc(sizeof(buf_t)); // expected-error {{a struct with '_In_pool' fields lives only in a pool's memory; allocate it with the pool's allocator}}
+  buf_t *_Owned _Nullable b = calloc(1, sizeof(buf_t)); // expected-error {{a struct with '_In_pool' fields lives only in a pool's memory; allocate it with the pool's allocator}}
   free(b);
 }
 

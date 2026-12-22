@@ -6,7 +6,7 @@
    '_Static' pointers, no borrows), so the new thread shares no memory with
    this one. The function it runs takes the job and frees it:
      int work(struct job *_Owned j);
-     struct workers w;
+     struct workers w = {};
      workers_spawn(&w, work, j);          j moves into the new thread
      int r = workers_join(&w);           waits for it; work's result
    A spawned thread must be joined: the compiler says so if a handle in a

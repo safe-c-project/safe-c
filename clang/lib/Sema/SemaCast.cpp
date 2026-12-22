@@ -4045,6 +4045,19 @@ bool Sema::isSafeCPlainData(const ASTContext &Ctx, QualType T,
   return true;
 }
 
+bool Sema::holdsSafeCPointer(const ASTContext &Ctx, QualType T) {
+  T = Ctx.getCanonicalType(T).getUnqualifiedType();
+  if (const auto *AT = T->getAs<AtomicType>())
+    return holdsSafeCPointer(Ctx, AT->getValueType());
+  if (const auto *AT = Ctx.getAsArrayType(T))
+    return holdsSafeCPointer(Ctx, AT->getElementType());
+  if (const auto *RD = T->getAsRecordDecl())
+    return llvm::any_of(RD->fields(), [&](const FieldDecl *F) {
+      return holdsSafeCPointer(Ctx, F->getType());
+    });
+  return T->isAnyPointerType() || T->isBlockPointerType();
+}
+
 static bool isPointerFree(ASTContext &Ctx, QualType T) {
   return Sema::isSafeCPlainData(Ctx, T);
 }
@@ -4183,14 +4196,21 @@ void Sema::checkSafeCVoidPointerConversion(const Expr *Src, QualType DestTy,
                              ? FD->getName()
                              : StringRef();
         unsigned ID = FD->getBuiltinID();
-        if (Name == "malloc" || Name == "calloc")
+        if (Name == "malloc")
           ID = Builtin::BImalloc;
+        else if (Name == "calloc")
+          ID = Builtin::BIcalloc;
         else if (Name == "realloc")
           ID = Builtin::BIrealloc;
         switch (ID) {
         case Builtin::BImalloc:
-        case Builtin::BIcalloc:
         case Builtin::BI__builtin_malloc:
+          // Safe C's own builds zero malloc's memory, but a file that is only
+          // checked is built by a compiler that does not.
+          if (holdsSafeCPointer(Context, D))
+            SafeCDiag(CE->getExprLoc(), "malloc-pointers") << D;
+          return;
+        case Builtin::BIcalloc:
         case Builtin::BI__builtin_calloc:
           return;
         case Builtin::BIrealloc:

@@ -1491,6 +1491,9 @@ public:
   /// diagnostics belong there, not in DiagnosticSemaKinds.td.
   SemaDiagnosticBuilder SafeCDiag(SourceLocation Loc, StringRef Key);
 
+  /// Safe C: whether a value of \p T has a pointer in it at any depth.
+  static bool holdsSafeCPointer(const ASTContext &Ctx, QualType T);
+
   /// Safe C: whether any bytes are a valid \p T: no pointers (bytes would
   /// forge one) and no _Bool (only 0 and 1 are valid, and code relies on it).
   /// \p VoidIsPlain: treat void (unknown memory) as plain.

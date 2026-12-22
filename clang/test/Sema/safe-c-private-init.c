@@ -16,7 +16,7 @@ void lists(struct run *r) {
   struct handle a = { .run = r };          // expected-error {{'run' is a field of 'handle', which is '_Private'}}
   struct handle b = { .result = 3 };       // expected-error {{'result' is a field of 'handle', which is '_Private'}}
   struct outer o = { 1, r, 3 };            // expected-error {{'run' is a field of 'handle', which is '_Private'}}
-  struct handle c;
+  struct handle c = {};
   c = (struct handle){ .result = 1 };      // expected-error {{'result' is a field of 'handle', which is '_Private'}}
   struct handle z = {};
   struct outer p = { .k = 2 };

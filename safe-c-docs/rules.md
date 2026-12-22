@@ -47,7 +47,7 @@ shows what they access.
 | Rule | Lean |
 |---|---|
 | A local is set on every path before it is read | core |
-| `malloc` memory starts zeroed; memory that does not (`realloc`, a VLA) can't hold pointers | core (zeroed heap) |
+| memory that holds pointers starts zeroed: a local needs an initializer such as `= {0}`, and heap memory comes from `calloc` | core (zeroed heap) |
 | A non-null pointer read from a field, element or global that was never set traps | core |
 
 ## 3. A pointer is only what its type declares
@@ -133,13 +133,13 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 
 **Type attributes** (24): `PtrBidiIndexable`, `PtrIndexable`, `PtrSingle`, `PtrUnsafeIndexable`, `PtrTerminatedBy`, `PtrEndedBy`, `CountedBy`, `CountedByOrNull`, `SizedBy`, `SizedByOrNull`, `TypeNonNull`, `TypeNullable`, `TypeNullableResult`, `TypeNullUnspecified`, `AnnotateType`, `LifetimeBound`, `NoEscape`, `VectorSize`, `ExtVectorType`, `NoReturn`, `MayAlias`, `Mode`, `CDecl`, `NoThrow`
 
-**Errors** (131; the bounds, null and lifetime errors of Clang itself are not listed):
+**Errors** (133; the bounds, null and lifetime errors of Clang itself are not listed):
 
 | Rule | Message |
 |---|---|
 | `address-of-wide-local` | the address of %0 is passed where a pointer to one element is stored, so %0 must be one too; declare it '__single' (as in 'T *__single _Owned _Nullable x') |
 | `aligned-typedef` | an 'aligned' type alias changes what a pointer to it promises without a cast Safe C can check; put '_Alignas' on the variable or field |
-| `alloc-pointers` | the memory %0 returns is not zeroed, and %1 holds pointers, which would be garbage; use 'calloc' (or 'malloc', which Safe C zeroes) |
+| `alloc-pointers` | the memory %0 returns is not zeroed, and %1 holds pointers, which would be garbage; use 'calloc' |
 | `alloc-size-differs` | an earlier declaration of %0 gives 'alloc_size' different sizes, and its callers took their bounds from it; give every declaration the same 'alloc_size' |
 | `alloc-size-redecl` | %0 is already defined, and its body was checked against the 'alloc_size' written there; put 'alloc_size' on the definition |
 | `alloca` | 'alloca' is checked only with a constant size and in a function with no variable-length array; use a fixed-size array, or 'malloc' and 'free' |
@@ -205,6 +205,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `main-args-const` | the strings in %0 are read only, since any thread may be handed one; declare them 'const char', as in 'const char *__null_terminated _Static const *__counted_by(argc) argv', or write 'char **argv' |
 | `main-count` | the only count 'main' is given is 'argc' |
 | `malloc-attr` | 'malloc' promises fresh memory and nothing checks it; use 'alloc_size', whose body Safe C checks returns only fresh memory |
+| `malloc-pointers` | %0 holds pointers, and 'malloc' does not zero the memory it returns, so they start as garbage; use 'calloc' |
 | `nested-count` | %0 holds the count of another field, so replacing it whole would change that count unseen; assign its fields one by one |
 | `no-bounds-checks-needs-unsafe` | %0 is '_No_bounds_checks', which compiles it without run-time bounds checks; that is a promise only an audited function can make, so mark it '__unsafe' too (and say in a comment why every access is in bounds) |
 | `not-in-safe-c` | Safe C has no rules for this ('%0'), so nothing would check it; write it with ordinary statements, expressions and casts |
@@ -256,6 +257,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `union-member-untracked` | %0 is reached through something whose tag cannot be followed here (an array element or a call result); take a pointer to the struct first ('struct T *e = &a[i];') and check 'e''s tag before using 'e->...' |
 | `union-member-unwritten` | the tag '%1' now names %0, but %0 has not been written since the tag changed, so the union still holds another member's bytes; write %0 first |
 | `unsafe-function` | '%0' %1; use %2 |
+| `unset-pointers` | %0 holds pointers and has no initializer, so they start as garbage; write '%1' or set them there |
 | `valist` | nothing checks these arguments against the format; write one function marked 'format(printf, ...)' that passes its own format and '...' on once, between 'va_start' and 'va_end' |
 | `vector-index` | the lane index of a vector is not checked; use a constant, or store the vector into an array first |
 | `vla-param` | a parameter whose row length is another parameter is not checked; pass one row at a time, or a flat array with '__counted_by(rows * cols)' |

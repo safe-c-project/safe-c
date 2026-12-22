@@ -225,7 +225,7 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "elements over ('_Take' each owned pointer)"},
     {"alloc-pointers", SafeCRule::NotZeroed,
      "the memory %0 returns is not zeroed, and %1 holds pointers, which would "
-     "be garbage; use 'calloc' (or 'malloc', which Safe C zeroes)"},
+     "be garbage; use 'calloc'"},
     {"printf-star", SafeCRule::Terminator,
      "nothing checks that this buffer holds as many characters as '%%.*s' is "
      "told to print; print it with 'fwrite(p, 1, n, file)', or pass a "
@@ -375,6 +375,12 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "'[a ... b] = x' runs 'x' once and copies the result into every "
      "element, so an owner or a call there would be shared by all of them; "
      "use a constant, or set the elements in a loop"},
+    {"unset-pointers", SafeCRule::NotZeroed,
+     "%0 holds pointers and has no initializer, so they start as garbage; "
+     "write '%1' or set them there"},
+    {"malloc-pointers", SafeCRule::NotZeroed,
+     "%0 holds pointers, and 'malloc' does not zero the memory it returns, so "
+     "they start as garbage; use 'calloc'"},
     {"vla-pointers", SafeCRule::NotZeroed,
      "a variable-length array is not zeroed, and %0 holds pointers, which "
      "would be garbage; use a fixed size, or 'calloc'"},
@@ -2211,6 +2217,20 @@ public:
         VLA && VD->isLocalVarDecl() &&
         !S.isSafeCPlainData(S.Context, VLA->getElementType(), true))
       S.SafeCDiag(VD->getLocation(), "vla-pointers") << VLA->getElementType();
+    // A plain pointer is left out: the ownership pass follows it from its
+    // declaration. It cannot follow a struct or array through a call.
+    else if (!VLA && VD->hasLocalStorage() && !isa<ParmVarDecl>(VD) &&
+             !VD->hasInit() && !VD->isInvalidDecl() &&
+             (VD->getType()->isRecordType() || VD->getType()->isArrayType()) &&
+             !S.Context.hasSameType(VD->getType(),
+                                    S.Context.getBuiltinVaListType()) &&
+             Sema::holdsSafeCPointer(S.Context, VD->getType()))
+      {
+      // Zeroing a '_Private' struct by name sets its fields, which is refused.
+      const auto *RD = S.Context.getBaseElementType(VD->getType())->getAsRecordDecl();
+      S.SafeCDiag(VD->getLocation(), "unset-pointers")
+          << VD->getType() << (RD && isPrivateRecord(RD) ? "= {}" : "= {0}");
+    }
     return true;
   }
 

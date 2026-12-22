@@ -23,7 +23,7 @@ void pointer_other_field(struct ed *e, int c) {
   put(&e->out, s); // expected-error {{two arguments of 'put' reach the same owner}}
 }
 void view_other_field(struct ed *e, int c) {
-  struct sv s;
+  struct sv s = {0};
   if (c)
     s = view(&e->msg);
   else
@@ -35,7 +35,7 @@ void pointer_same_field(struct ed *e, int c) {
   put(&e->msg, s); // expected-error {{two arguments of 'put' reach the same owner}}
 }
 void view_same_field(struct ed *e, int c) {
-  struct sv s;
+  struct sv s = {0};
   if (c)
     s = view(&e->msg);
   else
@@ -51,7 +51,7 @@ void pointer_after_change(struct ed *e, int c) {
   // expected-note@-3 {{get 's' again}}
 }
 void view_after_change(struct ed *e, int c) {
-  struct sv s;
+  struct sv s = {0};
   if (c)
     s = view(&e->msg);
   else
@@ -63,7 +63,7 @@ void view_after_change(struct ed *e, int c) {
   // expected-note@-3 {{get 's.p' again}}
 }
 void other_field_change_keeps_it(struct ed *e, int c) {
-  struct sv s;
+  struct sv s = {0};
   if (c)
     s = view(&e->msg);
   else
