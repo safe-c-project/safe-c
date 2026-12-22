@@ -54,6 +54,21 @@ StmtResult Parser::ParseStatement(SourceLocation *TrailingElseLoc,
   return Res;
 }
 
+bool Parser::isSafeCUnsafe(const LangOptions &LO,
+                           const ParsedAttributesView &Attrs) {
+  return LO.SafeC && llvm::any_of(Attrs, [](const ParsedAttr &A) {
+    if (A.getKind() != ParsedAttr::AT_Suppress)
+      return false;
+    for (unsigned I = 0, N = A.getNumArgs(); I != N; ++I)
+      if (A.isArgExpr(I))
+        if (const auto *S = dyn_cast_or_null<StringLiteral>(
+                A.getArgAsExpr(I)->IgnoreParenImpCasts()))
+          if (S->getString() == "safe-c")
+            return true;
+    return false;
+  });
+}
+
 StmtResult Parser::ParseStatementOrDeclaration(
     StmtVector &Stmts, ParsedStmtContext StmtCtx,
     SourceLocation *TrailingElseLoc,
@@ -79,18 +94,7 @@ StmtResult Parser::ParseStatementOrDeclaration(
   // Safe C: a statement marked __unsafe ([[clang::suppress("safe-c")]]) is
   // known before its body is parsed, so diagnostics raised while parsing it
   // can already be dropped.
-  bool SafeCUnsafe =
-      getLangOpts().SafeC && llvm::any_of(CXX11Attrs, [](const ParsedAttr &A) {
-        if (A.getKind() != ParsedAttr::AT_Suppress)
-          return false;
-        for (unsigned I = 0, N = A.getNumArgs(); I != N; ++I)
-          if (A.isArgExpr(I))
-            if (const auto *S = dyn_cast_or_null<StringLiteral>(
-                    A.getArgAsExpr(I)->IgnoreParenImpCasts()))
-              if (S->getString() == "safe-c")
-                return true;
-        return false;
-      });
+  bool SafeCUnsafe = isSafeCUnsafe(getLangOpts(), CXX11Attrs);
   if (SafeCUnsafe) {
     Actions.beginSafeCUnsafeRegion(CXX11Attrs.Range.getBegin(),
                                    /*IsFunction=*/false);
