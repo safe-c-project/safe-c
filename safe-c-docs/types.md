@@ -105,6 +105,43 @@ else is an error, and a plain redeclaration there doesn't give a contract, so `g
 A types file is trusted, like an `__unsafe` function: if it declares that a function doesn't free anything and the function does free, a
 use after free compiles. Write each declaration from the library's documentation, and add a test program.
 
+## Keep your own header clean
+
+Your library can use Safe C without putting annotations in its public header. Put them in a types file next to it.
+People who don't use Safe C never see them.
+
+```c
+// include/box.h: plain C, what your users read
+typedef struct box box;
+box *box_new(const int *values, size_t count);
+int box_sum(const box *b);
+void box_free(box *b);
+```
+
+```c
+// types/box.h: the same functions, for Safe C
+#include_next <box.h>
+#pragma clang safe_c types
+
+void box_free(box *_Owned _Nullable b);
+box *_Owned _Nullable box_new(const int *__counted_by(count) values, size_t count)
+    __attribute__((malloc(box_free, 1)));
+int box_sum(const box *b);
+```
+
+Programs that use the library, and the library itself, build with the types folder first:
+
+```sh
+safecc -I types -isystem include app.c box.c -o app
+```
+
+Now a double free of a `box` or a leak is a compile error, a count larger than the array is caught, and the header hasn't
+changed.
+
+- Include the header as `<box.h>`. With quotes, the compiler may find the plain header first and skip the types file.
+- `box.c` still needs the annotations on its own functions.
+- If you build `box.c` this way too, Safe C reports an error when the types file and `box.c` disagree on who frees what.
+
 ## Testing one
 
 Each library has programs in [safe-c-types/tests](../safe-c-types/tests): `zlib.c` builds against the system's own
