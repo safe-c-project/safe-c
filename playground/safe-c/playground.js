@@ -249,6 +249,15 @@ async function decodeShare(s) {
   return new TextDecoder().decode(fromB64url(s));
 }
 
+$('copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(editor.getValue());
+    statusEl.textContent = 'code copied';
+  } catch (e) {
+    statusEl.textContent = 'the browser blocked copying';
+  }
+});
+
 $('share').addEventListener('click', async () => {
   const url = `${location.origin}${location.pathname}${location.search}#lang=${lang}&code=${await encodeShare(editor.getValue())}`;
   history.replaceState(null, '', url);

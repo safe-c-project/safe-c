@@ -19,7 +19,8 @@ function compileArgs(resourceDir, safe, lang = 'c') {
     // libc++ headers come first, as the clang++ driver orders them.
     return [
       '-fsyntax-only',
-      ...(safe ? [L.safeFlag] : []),
+      // Stock C++ has none of these. safec.h defines them away for plain C, below.
+      ...(safe ? [L.safeFlag] : ['-D__unsafe=', '-D__bounds_proven=', '-D__bounds_unproven=']),
       '-x', 'c++', '-std=c++20',
       ...common,
       '-isystem', '/include/c++/v1',

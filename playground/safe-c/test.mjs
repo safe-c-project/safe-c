@@ -30,6 +30,7 @@ const expected = {
   'use_after_move.cpp': "input.cpp:10:10: error: 'name' is used after it was moved from; assign it a new value first",
   'dangling_view.cpp': "input.cpp:8:10: error: stack memory associated with local variable 's' is returned [-Werror,-Wlifetime-safety-return-stack-addr]",
   'new_delete.cpp': "input.cpp:8:13: error: 'new' is not allowed; a raw owning pointer could be freed twice or used after it is freed [SCX0048]",
+  'bounds_proven.cpp': "input.cpp:8:10: error: Safe C++ cannot prove 'i < a.size()' for 'a[i]'",
   'owners.cpp': null,
   'sort_mixed.cpp': "input.cpp:10:28: error: this range's two iterators may come from different containers; a loop from one to the other could run off the end [SCX0003]",
 };
