@@ -4489,3 +4489,33 @@ note: or fill a local variable and assign it afterwards
 
 - pass the variable itself, in an if and else when there are two
 - fill a local variable and assign it afterwards
+
+## SCX0230: changing one half of a std::pair that holds a view is not allowed
+
+```
+error: changing one half of a std::pair that holds a view is not allowed; the checker follows what a pair borrows only through the whole pair [SCX0230]
+note: assign the whole pair: p = {p.first, view}
+```
+
+**Rule 4, Lifetimes:** A borrow can't outlive its referent, and a returned borrow is tied to specific parameters in the function's signature.
+
+**Why:** the checker follows what a pair borrows only through the whole pair.
+
+**Fixes:**
+
+- assign the whole pair: p = {p.first, view}
+
+## SCX0231: making a std::pair that holds a view from a pair of another type is not allowed
+
+```
+error: making a std::pair that holds a view from a pair of another type is not allowed; the view may point into the other pair, and the checker does not follow that [SCX0231]
+note: build it from the two halves: {other.first, other.second}
+```
+
+**Rule 4, Lifetimes:** A borrow can't outlive its referent, and a returned borrow is tied to specific parameters in the function's signature.
+
+**Why:** the view may point into the other pair, and the checker does not follow that.
+
+**Fixes:**
+
+- build it from the two halves: {other.first, other.second}
