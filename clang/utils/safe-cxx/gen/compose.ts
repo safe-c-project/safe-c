@@ -21,7 +21,11 @@ mkdirSync(OUT, { recursive: true });
 
 const PRELUDE = `#include <algorithm>
 #include <array>
+#include <atomic>
+#include <cstdio>
 #include <cstdlib>
+#include <mutex>
+#include <thread>
 #include <deque>
 #include <functional>
 #include <list>
@@ -84,6 +88,32 @@ public:
   explicit Cursor(std::string_view t [[clang::lifetimebound]]) : s(t) {}
   std::string_view rest() const { return s; }
 };
+struct [[clang::lifetime_params(a)]] Token {
+  int id = 0;
+  [[clang::lifetime(a)]] std::string_view text;
+  [[clang::lifetimes(a = t)]] Token(int i, std::string_view t) : id(i), text(t) {}
+  [[clang::lifetimes(return = a)]] std::string_view get() const { return text; }
+  char first() const { return text[0]; }
+};
+struct [[clang::lifetime_params(k, v)]] Entry {
+  [[clang::lifetime(k)]] std::string_view key;
+  [[clang::lifetime(v)]] std::string_view val;
+  [[clang::lifetimes(k = a, v = b)]] Entry(std::string_view a, std::string_view b) : key(a), val(b) {}
+  [[clang::lifetimes(return = v)]] std::string_view value() const { return val; }
+  [[clang::lifetimes(k = v, v = k)]] Entry swapped() const { return Entry(val, key); }
+};
+struct [[clang::lifetime_params(a)]] RefTok {
+  [[clang::lifetime(a)]] const S &s;
+  [[clang::lifetimes(a = t)]] explicit RefTok(const S &t) : s(t) {}
+};
+inline Token tokOf(const V &v [[clang::lifetimebound]]) { return Token(1, v[0]); }
+inline unsigned long tlen(const Token &t) { return static_cast<unsigned char>(t.text[0]); }
+struct Plain { int n = 0; void inc() { n++; } int get() const { return n; } };
+struct Boxed { std::unique_ptr<int> p = std::make_unique<int>(0); void bump() const { ++*p; } };
+struct SharedBox { std::shared_ptr<int> p = std::make_shared<int>(0); void bump() const { ++*p; } };
+inline void setInt(int &x) { x = 7; }
+inline int readInt(const int &x) { return x; }
+inline void noSet(int &x) { if (x == 12345) x = 7; }
 struct Wiper { void operator()(V &v) const { v = V(); } };
 `;
 
@@ -106,6 +136,7 @@ const HOMES: Record<string, [string, string]> = {
 };
 // How a borrow 'b' is taken ($X the container), and how it is read.
 const N = "sum += b.size() + static_cast<unsigned char>(b[0]);";
+const U0 = "sum += static_cast<unsigned char>(b[0]);";
 const TAKES: Record<string, [string, string]> = {
   ref: ["const S &b = $X[0];", N],
   mutref: ["S &b = $X[0];", N],
@@ -146,6 +177,12 @@ const TAKES: Record<string, [string, string]> = {
   drop: ["auto b = $X | std::views::drop(1);", "sum += (*b.begin()).size();"],
   transform: ["auto b = $X | std::views::transform([](const S &s) { return s.size(); });", "sum += *b.begin();"],
   assign: ["S other = big(3); std::string_view b = other; b = $X[0];", N],
+  tok: ["Token b(1, $X[0]);", "sum += tlen(b);"], tokset: ["S o9 = big(3); Token b(1, o9); b.text = $X[0];", "sum += tlen(b);"], tokassign: ["S o9 = big(3); Token b(1, o9); Token c9(2, $X[0]); b = c9;", "sum += tlen(b);"],
+  tokcopy: ["Token c9(2, $X[0]); Token b = c9;", "sum += tlen(b);"], tokget: ["std::string_view b = Token(1, $X[0]).get();", N], tokof: ["Token b = tokOf($X);", "sum += static_cast<unsigned char>(b.first());"], tokofget: ["std::string_view b = tokOf($X).get();", N],
+  toktern: ["S o9 = big(3); Token b = sum ? Token(1, o9) : Token(2, $X[0]);", "sum += tlen(b);"], tokopt: ["std::optional<Token> b; b.emplace(1, $X[0]);", "if (b) sum += tlen(*b);"], tokvec: ["std::vector<Token> b; b.push_back(Token(1, $X[0]));", "sum += tlen(b[0]);"],
+  tokvecelem: ["std::vector<Token> c9; c9.push_back(Token(1, $X[0])); std::string_view b = c9[0].text;", N], tokloop: ["std::vector<Token> c9; c9.push_back(Token(1, $X[0])); std::string_view b; for (const Token &t : c9) b = t.text;", U0], toklambda: ["auto g = [](std::string_view s [[clang::lifetimebound]]) { return Token(1, s); }; Token b = g($X[0]);", "sum += tlen(b);"],
+  tokcond: ["S o9 = big(3); Token b(1, o9); if (sum == 0) b = Token(2, $X[0]);", "sum += tlen(b);"], tokswap: ["S o9 = big(3); Token b(1, o9); Token c9(2, $X[0]); std::swap(b, c9);", "sum += tlen(b);"], tokexch: ["S o9 = big(3); Token c9(2, $X[0]); Token b = std::exchange(c9, Token(1, o9));", "sum += tlen(b);"],
+  entry: ["S o9 = big(3); Entry b(o9, $X[0]);", "sum += static_cast<unsigned char>(b.value()[0]);"], entryswap: ["S o9 = big(3); Entry c9(o9, $X[0]); std::string_view b = c9.swapped().key;", N], entryval: ["S o9 = big(3); std::string_view b = Entry(o9, $X[0]).value();", N], reftok: ["RefTok b($X[0]);", "sum += static_cast<unsigned char>(b.s[0]);"], reftokref: ["RefTok c9($X[0]); const S &b = c9.s;", N],
   branch: ["std::string_view b; if (sum == 0) b = $X[0]; else b = \"k\";", N],
 };
 // How the memory is freed.
@@ -236,7 +273,41 @@ const FLOWS: Record<string, [string, string]> = {
   caught: ["$B try { $K throw 1; } catch (int) { $U }", "$B try { throw 1; } catch (int) { $U } $K"],
 };
 
-interface Pair { id: string; bug: string; twin: string }
+// Reads before the first write: $V is the variable, set by $W, read by $R. Judged by running with memory filled with a
+// pattern and with zeros: different answers mean the program read memory nothing had written.
+const VARS: Record<string, [string, string, string, string]> = { // declaration, set, read, how a function reads it
+  int: ["int x;", "x = 7;", "sum += static_cast<unsigned>(x);", "x"], array: ["std::array<int, 4> q;", "q[2] = 7;", "sum += static_cast<unsigned>(q[2]);", "q[2]"], arrayall: ["std::array<int, 4> q;", "q.fill(7);", "for (int e : q) sum += static_cast<unsigned>(e);", "q[1]"],
+  box: ["Box<int> q;", "q.v = 7;", "sum += static_cast<unsigned>(q.v);", "q.v"], uptr: ["auto q = std::make_unique_for_overwrite<int>();", "*q = 7;", "sum += static_cast<unsigned>(*q);", "*q"],
+  sptr: ["auto q = std::make_shared_for_overwrite<int>();", "*q = 7;", "sum += static_cast<unsigned>(*q);", "*q"], pair: ["std::pair<int, int> q;", "q.first = 7;", "sum += static_cast<unsigned>(q.first);", "q.first"], strgrow: ["S q; q.resize_and_overwrite(500, [](char *, std::size_t n) { return n; });", "q.assign(500, 'x');", "sum += static_cast<unsigned char>(q[400]);", "q[400]"],
+  dbl: ["double x;", "x = 7;", "sum += x > 1 ? 1u : 0u;", "x > 1"], boolean: ["bool x;", "x = true;", "sum += x;", "x"], uptrarr: ["auto q = std::make_unique_for_overwrite<std::array<int, 4>>();", "q->fill(7);", "sum += static_cast<unsigned>((*q)[1]);", "(*q)[1]"], tup: ["std::tuple<int, int> q;", "std::get<1>(q) = 7;", "sum += static_cast<unsigned>(std::get<1>(q));", "std::get<1>(q)"],
+  optarr: ["std::optional<std::array<int, 4>> q; q.emplace();", "q->fill(7);", "if (q) sum += static_cast<unsigned>((*q)[1]);", "(*q)[1]"], vecarr: ["std::vector<std::array<int, 4>> q(2);", "q[0].fill(7);", "sum += static_cast<unsigned>(q[0][1]);", "q[0][1]"], cstyle: ["int q[4];", "q[1] = 7;", "sum += static_cast<unsigned>(q[1]);", "q[1]"],
+};
+const ORDERS: Record<string, [string, string]> = {
+  never: ["$V $R", "$V $W $R"], after: ["$V $R $W", "$V $W $R $W"], onearm: ["$V if (sum == 9) { $W } $R", "$V if (sum == 9) { $W } else { $W } $R"], switchgap: ["$V switch (sum) { case 9: { $W break; } default: break; } $R", "$V switch (sum) { case 9: { $W break; } default: { $W } } $R"],
+  zeroloop: ["$V for (unsigned i9 = 0; i9 < sum; i9++) { $W } $R", "$V $W for (unsigned i9 = 0; i9 < sum; i9++) { $W } $R"], inlambda: ["$V auto k9 = [&] { $R }; k9(); $W", "$V $W auto k9 = [&] { $R }; k9();"], setterskipped: ["$V auto k9 = [&] { $W }; if (sum) k9(); $R", "$V $W auto k9 = [&] { $W }; if (sum) k9(); $R"],
+  byval: ["$V auto k9 = [=] { return $E; }; sum += static_cast<unsigned>(k9());", "$V $W auto k9 = [=] { return $E; }; sum += static_cast<unsigned>(k9());"], byref: ["$V sum += static_cast<unsigned>(readInt($E));", "$V $W sum += static_cast<unsigned>(readInt($E));"], maybeset: ["$V noSet($E); $R", "$V $W noSet($E); $R"],
+  thrown: ["$V try { if (sum == 0) throw 1; $W } catch (int) { } $R", "$V $W try { if (sum == 0) throw 1; $W } catch (int) { } $R"], shortcircuit: ["$V auto k9 = [&] { $W return true; }; if (sum && k9()) sum += 2; $R", "$V auto k9 = [&] { $W return true; }; if (k9() && sum) sum += 2; $R"], nextround: ["for (int i9 = 0; i9 < 2; i9++) { $V if (i9 == 0) { $W } $R }", "for (int i9 = 0; i9 < 2; i9++) { $V { $W } $R }"],
+};
+// Shared state: setup, what each thread runs on it, and the same with the sharing made safe. Judged by ThreadSanitizer.
+const A1 = "std::make_shared<std::atomic<int>>(0)";
+const SHARES: Record<string, [string, string, string, string, string]> = { // capture; bug setup, access; twin setup, access
+  sptr: ["p", "auto p = std::make_shared<int>(0);", "++*p;", `auto p = ${A1};`, "++*p;"], sptrobj: ["p", "auto p = std::make_shared<Plain>();", "p->inc();", `auto p = ${A1};`, "++*p;"], 
+  sptrboxed: ["p", "auto p = std::make_shared<const Boxed>();", "p->bump();", "auto p = std::make_shared<const Plain>();", "(void)p->get();"], sptrshared: ["p", "auto p = std::make_shared<const SharedBox>();", "p->bump();", "auto p = std::make_shared<const Plain>();", "(void)p->get();"], sharedcopy: ["p", "SharedBox p;", "p.bump();", "Plain p;", "(void)p.get();"],
+  sptruptr: ["p", "auto p = std::make_shared<const std::unique_ptr<int>>(std::make_unique<int>(0));", "++**p;", "auto p = std::make_shared<const std::unique_ptr<int>>(std::make_unique<int>(0));", "(void)**p;"], sptrvec: ["p", "auto p = std::make_shared<std::vector<int>>(4);", "p->push_back(1);", "auto p = std::make_shared<const std::vector<int>>(4);", "(void)p->size();"],
+  staticlocal: ["", "static int n9 = 0;", "++n9;", "static std::atomic<int> n9 = 0;", "++n9;"], ref: ["&n9", "int n9 = 0;", "++n9;", "", "(void)0;"], refwrap: ["w9", "int n9 = 0; auto w9 = std::ref(n9);", "++w9.get();", "int w9 = 0;", "(void)w9;"],
+  ptr: ["w9", "int n9 = 0; int *w9 = &n9;", "++*w9;", "int w9 = 0;", "(void)w9;"], view: ["w9", "std::vector<int> n9(4); std::span<int> w9 = n9;", "++w9[0];", "std::vector<int> w9(4);", "(void)w9[0];"], fnobj: ["w9", "auto n9 = std::make_shared<int>(0); std::function<void()> w9 = [n9] { ++*n9; };", "w9();", "std::string w9;", "(void)w9.size();"],
+  lambdaheld: ["w9", "auto n9 = std::make_shared<int>(0); auto w9 = [n9] { ++*n9; };", "w9();", "auto w9 = [] { return 1; };", "(void)w9();"], weak: ["w9, p", "auto p = std::make_shared<int>(0); std::weak_ptr<int> w9 = p;", "if (auto l = w9.lock()) ++*l;", `auto p = ${A1}; std::weak_ptr<std::atomic<int>> w9 = p;`, "if (auto l = w9.lock()) ++*l;"],
+  optsptr: ["w9", "std::optional<std::shared_ptr<int>> w9 = std::make_shared<int>(0);", "if (w9) ++**w9;", `std::optional<std::shared_ptr<std::atomic<int>>> w9 = ${A1};`, "if (w9) ++**w9;"], tuplesptr: ["w9", "std::tuple<int, std::shared_ptr<int>> w9{1, std::make_shared<int>(0)};", "++*std::get<1>(w9);", "std::tuple<int, int> w9{1, 1};", "(void)std::get<1>(w9);"],
+};
+const SPAWNS: Record<string, string> = {
+  two: "{ std::jthread t1([$C]() mutable { for (int i9 = 0; i9 < 200; i9++) { $A } }); std::jthread t2([$C]() mutable { for (int i9 = 0; i9 < 200; i9++) { $A } }); }",
+  self: "{ std::jthread t1([$C]() mutable { for (int i9 = 0; i9 < 200; i9++) { $A } }); for (int i9 = 0; i9 < 200; i9++) { $A } }",
+  named: "{ auto f9 = [$C]() mutable { for (int i9 = 0; i9 < 200; i9++) { $A } }; std::jthread t1(f9); std::jthread t2(f9); }",
+  pooled: "{ std::vector<std::jthread> ts; for (int k9 = 0; k9 < 3; k9++) ts.emplace_back([$C]() mutable { for (int i9 = 0; i9 < 200; i9++) { $A } }); }",
+};
+
+type Judge = "asan" | "init" | "tsan";
+interface Pair { id: string; bug: string; twin: string; judge?: Judge }
 const pairs: Pair[] = [];
 for (const [hn, [setup, X]] of Object.entries(HOMES)) for (const [kn, kill] of Object.entries(KILLS)) {
   const s = (t: string) => t.replaceAll("$X", X);
@@ -248,6 +319,15 @@ for (const [fn, F] of Object.entries(FAMILIES)) for (const [hn, [setup, X]] of O
   const s = (t: string) => setup.replaceAll("$T", F.type).replaceAll("$M", F.make) + " " + t.replaceAll("$B", take).replaceAll("$U", use).replaceAll("$K", kill).replaceAll("$X", X);
   pairs.push({ id: `${hn}/${fn}-${tn}/${fn}-${kn}/${on}`, bug: s(bug), twin: s(twin) });
 }
+for (const [vn, [V0, W, R, E]] of Object.entries(VARS)) for (const [on, [bug, twin]] of Object.entries(ORDERS)) {
+  const s = (t: string) => t.replaceAll("$V", V0).replaceAll("$W", W).replaceAll("$R", R).replaceAll("$E", E);
+  pairs.push({ id: `init/${vn}/${on}`, bug: s(bug), twin: s(twin), judge: "init" });
+}
+for (const [sn, [C, V0, A, V1, A1]] of Object.entries(SHARES)) for (const [pn, spawn] of Object.entries(SPAWNS)) {
+  const s = (v: string, a: string) => v + " " + spawn.replaceAll("$C", C === "&n9" && !v ? "" : C).replaceAll("$A", a);
+  pairs.push({ id: `race/${sn}/${pn}`, bug: s(V0, A), twin: s(V1, A1), judge: "tsan" });
+}
+const judgeOf = new Map(pairs.map((p) => ["bug:" + p.id, p.judge ?? "asan"]));
 let r = (SEED * 2654435761) >>> 0 || 1;
 const rnd = (n: number) => { r ^= r << 13; r >>>= 0; r ^= r >>> 17; r ^= r << 5; r >>>= 0; return r % n; };
 const ALL = process.argv.includes("--all");
@@ -256,10 +336,10 @@ const possible = sel.length;
 if (!ALL) { for (let i = sel.length - 1; i > 0; i--) { const j = rnd(i + 1); [sel[i], sel[j]] = [sel[j], sel[i]]; } sel = sel.slice(0, COUNT); }
 
 const run = async (cmd: string[], env: Record<string, string> = {}, ms = 0) => {
-  const p = Bun.spawn(cmd, { stdout: "ignore", stderr: "pipe", env: { ...process.env, ...env } });
+  const p = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe", env: { ...process.env, ...env } });
   const t = ms ? setTimeout(() => p.kill(9), ms) : null;
-  const err = await new Response(p.stderr).text(); const code = await p.exited; if (t) clearTimeout(t);
-  return { code, err };
+  const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]); const code = await p.exited; if (t) clearTimeout(t);
+  return { code, err, out };
 };
 async function pool<A>(xs: A[], n: number, f: (a: A, i: number) => Promise<void>) { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < xs.length) { const k = i++; await f(xs[k], k); } })); }
 const std = ["-std=c++23", "-isysroot", SDK, "-isystem", join(SDK, "usr/include/c++/v1"), "-w", "-ferror-limit=0"];
@@ -270,14 +350,16 @@ const pre = join(OUT, "prelude.h"); writeFileSync(pre, "#pragma once\n" + PRELUD
 // the refused functions is compiled again until nothing is refused.
 const refused = new Map<string, string>(); let crashes = 0;
 interface Fn { key: string; line: string }
-const fns: Fn[] = sel.flatMap((p, i) => [{ key: "bug:" + p.id, line: `int bug${i}() { unsigned long sum = 0; ${p.bug} return static_cast<int>(sum & 1); }` }, { key: "twin:" + p.id, line: `int twin${i}() { unsigned long sum = 0; ${p.twin} return static_cast<int>(sum & 1); }` }]);
+const fns: Fn[] = sel.flatMap((p, i) => [{ key: "bug:" + p.id, line: `unsigned long bug${i}() { unsigned long sum = 0; ${p.bug} return sum; }` }, { key: "twin:" + p.id, line: `unsigned long twin${i}() { unsigned long sum = 0; ${p.twin} return sum; }` }]);
 const chunks: Fn[][] = []; for (let i = 0; i < fns.length; i += 120) chunks.push(fns.slice(i, i + 120));
 const accepted: Fn[][] = [];
+// --unchecked: skip Safe C++ and judge every bug, which shows the judges see each kind of error.
+const UNCHECKED = process.argv.includes("--unchecked");
 await pool(chunks, JOBS, async (c, ci) => {
   let left = c; const f = join(OUT, `v${ci}.cpp`);
   for (;;) {
     writeFileSync(f, `#include "prelude.h"\n` + left.map((x) => x.line).join("\n") + "\n");
-    const b = await run([CXX, ...std, "-fsafe-cxx", "-fsyntax-only", f]);
+    const b = await run([CXX, ...std, UNCHECKED ? "-D__unsafe=" : "-fsafe-cxx", "-fsyntax-only", f]);
     if (/Stack dump|Assertion/.test(b.err)) { crashes++; console.log("compiler crash: " + f); return; }
     const bad = new Map<number, string>(); let elsewhere = "";
     // A diagnostic inside a header belongs to the function named by the notes that follow it.
@@ -299,13 +381,26 @@ const bugs = accepted.flat().filter((x) => x.key.startsWith("bug:"));
 // Build what was accepted in one program without Safe C++, and run each function on its own.
 const verdict = new Map<string, string>();
 if (bugs.length) {
-  const groups: Fn[][] = []; for (let i = 0; i < bugs.length; i += 400) groups.push(bugs.slice(i, i + 400));
-  await pool(groups, 2, async (g, gi) => {
-    const f = join(OUT, `run${gi}.cpp`), exe = join(OUT, `run${gi}`); const name = (x: Fn) => /int (\w+)\(/.exec(x.line)![1];
-    writeFileSync(f, `#include "prelude.h"\n` + g.map((x) => x.line).join("\n") + `\nint main(int, char **a) { switch (std::atoi(a[1])) {\n` + g.map((x, i) => `case ${i}: return ${name(x)}() & 0;`).join("\n") + `\n} return 0; }\n`);
-    const b = await run([ASAN, "-std=c++2b", "-isysroot", SDK, "-w", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-O0", f, "-o", exe]);
-    if (b.code) { console.log("asan build failed: " + b.err.slice(0, 600)); process.exitCode = 2; return; }
-    await pool(g, 2, async (x, i) => { const e = await run([exe, String(i)], { ASAN_OPTIONS: "symbolize=0:detect_leaks=0:detect_stack_use_after_return=1" }, 10000); verdict.set(x.key, /AddressSanitizer: ([\w-]+)|runtime error: (.*)/.exec(e.err)?.[0] ?? (e.code ? `exit ${e.code}` : "clean")); });
+  const groups: [Judge, Fn[]][] = [];
+  for (const j of ["asan", "init", "tsan"] as Judge[]) { const g = bugs.filter((x) => judgeOf.get(x.key) === j); for (let i = 0; i < g.length; i += 400) groups.push([j, g.slice(i, i + 400)]); }
+  const flags: Record<Judge, string[][]> = { asan: [["-fsanitize=address,undefined", "-fno-sanitize-recover=all"]], tsan: [["-fsanitize=thread"]], init: [["-ftrivial-auto-var-init=pattern"], ["-ftrivial-auto-var-init=zero"]] };
+  await pool(groups, 2, async ([judge, g], gi) => {
+    const f = join(OUT, `run${gi}.cpp`); const name = (x: Fn) => /unsigned long (\w+)\(/.exec(x.line)![1];
+    writeFileSync(f, `#include "prelude.h"\n` + g.map((x) => x.line).join("\n") + `\nint main(int, char **a) { unsigned long r = 0; switch (std::atoi(a[1])) {\n` + g.map((x, i) => `case ${i}: r = ${name(x)}(); break;`).join("\n") + `\n} std::printf("%lu\\n", r); return 0; }\n`);
+    const exes: string[] = [];
+    for (const [k, fl] of flags[judge].entries()) {
+      const exe = join(OUT, `run${gi}-${k}`); exes.push(exe);
+      const b = await run([ASAN, "-std=c++2b", "-isysroot", SDK, "-w", ...fl, "-O0", f, "-o", exe]);
+      if (b.code) { console.log("judge build failed: " + b.err.slice(0, 600)); process.exitCode = 2; return; }
+    }
+    await pool(g, 2, async (x, i) => {
+      if (judge === "init") { // the heap too: MallocPreScribble fills new blocks with 0xAA
+        const p = await run([exes[0], String(i)], { MallocPreScribble: "1" }, 10000), z = await run([exes[1], String(i)], {}, 10000);
+        verdict.set(x.key, p.code || z.code ? `exit ${p.code}/${z.code}` : p.out === z.out ? "clean" : `reads unset memory: ${p.out.trim()} or ${z.out.trim()}`); return;
+      }
+      const e = await run([exes[0], String(i)], { ASAN_OPTIONS: "symbolize=0:detect_leaks=0:detect_stack_use_after_return=1", TSAN_OPTIONS: "symbolize=0" }, 20000);
+      verdict.set(x.key, /(?:Address|Thread)Sanitizer: ([\w-]+(?: \w+)?)|runtime error: (.*)/.exec(e.err)?.[0] ?? (e.code ? `exit ${e.code}` : "clean"));
+    });
   });
 }
 // An ordinary C++ error (no SCX code, not from the borrow checker) is a mistake in this generator, not a refusal.
