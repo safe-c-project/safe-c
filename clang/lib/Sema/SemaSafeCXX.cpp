@@ -135,11 +135,13 @@ static void ban(Sema &S, SourceLocation Loc, StringRef What, StringRef Fix) {
 namespace {
 struct RuleText {
   unsigned Num;
+  SafetyRule Safety; // Here so that a code that names no rule does not build.
   const char *Error;
   const char *Notes;
 };
 const RuleText RuleTexts[] = {
-#define SCX(Num, Name, Error, Notes) {Num, Error, Notes},
+#define SCX(Num, Safety, Name, Error, Notes)                                   \
+  {Num, SafetyRule::Safety, Error, Notes},
 #include "clang/Sema/SafeCXXErrors.def"
 };
 } // namespace
