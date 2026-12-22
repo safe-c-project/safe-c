@@ -22,8 +22,12 @@ mkdirSync(OUT, { recursive: true });
 const PRELUDE = `#include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <deque>
 #include <functional>
+#include <list>
 #include <map>
+#include <set>
+#include <unordered_map>
 #include <iterator>
 #include <memory>
 #include <numeric>
@@ -64,12 +68,28 @@ inline unsigned long whileLast([[clang::noescape]] const auto &f, const S &s) { 
 template <class T> unsigned long whileGeneric(const T &v, [[clang::noescape]] const auto &f) { const auto &s = v[0]; f(); return s.size(); }
 inline void eachOf(const V &v, [[clang::noescape]] const auto &f) { for (const S &s : v) f(s); }
 inline void eachView(const V &v, [[clang::noescape]] const auto &f) { for (std::string_view s : v) f(s); }
+template <class T> struct Box { T v; int n = 0; };
+class Bag {
+  V v = make(); S name = big(3);
+public:
+  const S &at(int i) const [[clang::lifetimebound]] { return v[static_cast<unsigned long>(i)]; }
+  std::string_view title() const [[clang::lifetimebound]] { return name; }
+  std::span<const S> all() const [[clang::lifetimebound]] { return v; }
+  void drop() { v = V(); name = S(); }
+  void rename(int i) { name = big(i) + big(i) + big(i); v.clear(); v.shrink_to_fit(); }
+};
+class [[gsl::Pointer]] Cursor {
+  std::string_view s;
+public:
+  explicit Cursor(std::string_view t [[clang::lifetimebound]]) : s(t) {}
+  std::string_view rest() const { return s; }
+};
 struct Wiper { void operator()(V &v) const { v = V(); } };
 `;
 
 // Where the container lives: setup, and the expression that names it.
 // Refused whatever the program does, so sampled only with --all; if a twin of one starts to compile, move it out.
-const BANNED = new Set("capval capref tupleview pairview fnval fnptr invoke in-invokearg in-applyarg in-fnarg in-visitarg in-optarg ptr ptrlambda ptrarray plus fnlambda fncap uptr invokelambda refwrapcall memfn apply andthen guard outer addr drop transform tie refwrap transformself nestedlambda capalias lambda call bind setunion in-transform".split(" "));
+const BANNED = new Set("capval capref tupleview pairview fnval fnptr invoke in-invokearg in-applyarg in-fnarg in-visitarg in-optarg ptr ptrlambda ptrarray plus fnlambda fncap uptr invokelambda refwrapcall memfn apply andthen guard outer addr drop transform tie refwrap transformself nestedlambda capalias lambda call bind setunion in-transform map-find map-begin map-bind map-emplace map-elem map-extract umap-find umap-begin umap-bind umap-emplace umap-elem umap-extract deque-begin deque-rbegin list-begin list-rbegin set-begin set-elem set-view set-find set-insert".split(" "));
 const HOMES: Record<string, [string, string]> = {
   local: ["V x = make();", "x"],
   field: ["Holder h;", "h.v"],
@@ -173,6 +193,49 @@ const CALLEE: Record<string, [string, string]> = {
   min: ["(void)std::min($X[0], $X[1], [&](const S &e1, const S &e2) { ", " return e1 < e2; });"], removeif: ["(void)std::ranges::count_if($X, [&](const S &s) { ", " return s.empty(); });"], maxel: ["(void)std::ranges::max_element($X, [&](const S &e1, const S &e2) { ", " return e1 < e2; });"],
 };
 
+// Other containers: the type, how to make one, borrows into it (take, use) and changes that free what they point to.
+const U = "sum += static_cast<unsigned char>(b[0]);", UP = "sum += static_cast<unsigned char>(b->second[0]);", US = "sum += static_cast<unsigned char>((*b)[0]);";
+interface Family { type: string; make: string; takes: Record<string, [string, string]>; kills: Record<string, string> }
+const reset = (t: string) => ({ assign: `$X = ${t}();`, moved: `{ ${t} gone = std::move($X); (void)gone; }`, swap: `{ ${t} gone; std::swap($X, gone); }`, exchange: `(void)std::exchange($X, ${t}());`, lambda: `{ auto k = [&] { $X = ${t}(); }; k(); }`, call: `{ auto k = [&] { $X = ${t}(); }; call(k); }`, sortcmp: `{ std::array<int, 3> k{3, 1, 2}; std::sort(k.begin(), k.end(), [&](int i1, int i2) { $X = ${t}(); return i1 < i2; }); }`, foreach: `{ std::array<int, 2> k{1, 2}; std::for_each(k.begin(), k.end(), [&](int) { $X = ${t}(); }); }`,
+  ref: `{ auto &r = $X; r = ${t}(); }`, generic: "[](auto &v) { auto gone = std::move(v); (void)gone; }($X);", param: `[](${t} &v) { v = ${t}(); }($X);`, copyassign: `{ const ${t} k{}; $X = ${t}(k); }` });
+const without = <T,>(o: Record<string, T>, ...k: string[]) => Object.fromEntries(Object.entries(o).filter(([n]) => !k.includes(n)));
+const assoc = (t: string): Family => ({ type: t, make: `[] { ${t} m; for (int i = 0; i < 4; i++) m[i] = big(i); return m; }()`,
+  takes: { index: ["const S &b = $X[0];", U], at: ["const S &b = $X.at(1);", U], view: ["std::string_view b = $X.at(1);", U], find: ["auto b = $X.find(1);", UP], begin: ["auto b = $X.begin();", UP], bind: ["auto &[c, b] = *$X.begin();", U],
+    emplace: ["auto b = $X.emplace(9, big(1)).first;", UP], loopfirst: ["std::string_view b; for (const auto &[k, v] : $X) b = v;", U], elem: ["const auto &b = *$X.begin();", "sum += static_cast<unsigned char>(b.second[0]);"] },
+  kills: { ...reset(t), clear: "$X.clear();", erase: "$X.erase(0); $X.erase(1); $X.erase(9);", value: "for (auto &[k, v] : $X) v = big(5) + big(6) + big(7);", eraseif: "(void)std::erase_if($X, [](const auto &) { return true; });", extract: "{ auto n0 = $X.extract($X.begin()); auto n1 = $X.extract(1); (void)n0; (void)n1; }" } });
+const seq = (t: string): Family => ({ type: t, make: `[] { ${t} m; for (int i = 0; i < 4; i++) m.push_back(big(i)); return m; }()`,
+  takes: { last: ["std::string_view b; for (const S &e : $X) b = e;", U], front: ["const S &b = $X.front();", U], back: ["std::string_view b = $X.back();", U], begin: ["auto b = $X.begin();", US], rbegin: ["auto b = $X.rbegin();", US] },
+  kills: { ...reset(t), clear: "$X.clear();", pop: "while (!$X.empty()) $X.pop_front();", popback: "while (!$X.empty()) $X.pop_back();", erase: "(void)std::erase_if($X, [](const S &) { return true; });", assignn: "$X.assign(2, big(1) + big(2) + big(3));", resize: "$X.resize(0);" } });
+const FAMILIES: Record<string, Family> = {
+  map: assoc("std::map<int, S>"), umap: assoc("std::unordered_map<int, S>"), deque: seq("std::deque<S>"), list: seq("std::list<S>"),
+  set: { type: "std::set<S>", make: "std::set<S>{big(0), big(1), big(2)}", takes: { begin: ["auto b = $X.begin();", US], elem: ["const S &b = *$X.begin();", U], view: ["std::string_view b = *$X.begin();", U], last: ["std::string_view b; for (const S &e : $X) b = e;", U], find: ["S key = big(1); auto b = $X.find(key);", US], insert: ["auto b = $X.insert(big(4)).first;", US] },
+    kills: { ...reset("std::set<S>"), clear: "$X.clear();", erase: "while (!$X.empty()) $X.erase($X.begin());", eraseif: "(void)std::erase_if($X, [](const S &) { return true; });", merge: "{ std::set<S> o; o.merge($X); }" } },
+  string: { type: "S", make: "big(1)", takes: { view: ["std::string_view b = $X;", U], char: ["const char &b = std::as_const($X)[0];", "sum += static_cast<unsigned char>(b);"], begin: ["auto b = $X.begin();", "sum += static_cast<unsigned char>(*b);"], span: ["std::span<const char> b = $X;", U], substr: ["auto b = std::string_view($X).substr(2);", U], cursor: ["Cursor b{$X};", "sum += static_cast<unsigned char>(b.rest()[0]);"], cursorrest: ["Cursor k{$X}; std::string_view b = k.rest();", U] },
+    kills: { ...reset("S"), append: "$X += big(2) + big(3) + big(4);", push: "for (int i = 0; i < 500; i++) $X.push_back('x');", reserve: "$X.reserve(9000);", insert: "$X.insert(0, 900, 'x');", replace: "$X.replace(0, 5, big(2) + big(3) + big(4));", resize: "$X.resize(9000);", clear: "$X.clear(); $X.shrink_to_fit();", assignn: "$X.assign(900, 'q');" } },
+  uptr: { type: "std::unique_ptr<S>", make: "std::make_unique<S>(big(1))", takes: { deref: ["const S &b = *$X;", U], view: ["std::string_view b = *$X;", U], arrow: ["auto b = $X->begin();", "sum += static_cast<unsigned char>(*b);"] },
+    kills: { ...without(reset("std::unique_ptr<S>"), "copyassign"), reset: "$X.reset();", null: "$X = nullptr;", remake: "$X = std::make_unique<S>(big(2));", pointee: "*$X = big(2) + big(3) + big(4);" } },
+  sptr: { type: "std::shared_ptr<const S>", make: "std::make_shared<const S>(big(1))", takes: { deref: ["const S &b = *$X;", U], view: ["std::string_view b = *$X;", U], arrow: ["auto b = $X->begin();", "sum += static_cast<unsigned char>(*b);"] }, kills: { ...reset("std::shared_ptr<const S>"), reset: "$X.reset();", null: "$X = nullptr;", remake: "$X = std::make_shared<const S>(big(2));" } },
+  opt: { type: "std::optional<S>", make: "std::optional<S>(big(1))", takes: { deref: ["const S &b = *$X;", U], value: ["const S &b = $X.value();", U], view: ["std::string_view b = *$X;", U], arrow: ["auto b = $X->begin();", "sum += static_cast<unsigned char>(*b);"] }, kills: { ...reset("std::optional<S>"), reset: "$X.reset();", null: "$X = std::nullopt;", emplace: "$X.emplace(900, 'z');", pointee: "*$X = big(2) + big(3) + big(4);" } },
+  var: { type: "std::variant<int, S>", make: "std::variant<int, S>(big(1))", takes: { get: ["const S &b = std::get<1>($X);", U], view: ["std::string_view b = std::get<S>($X);", U] }, kills: { ...reset("std::variant<int, S>"), other: "$X = 5;", emplace: "$X.emplace<0>(5);", emplacesame: "$X.emplace<1>(900, 'z');" } },
+  bag: { type: "Bag", make: "Bag()", takes: { at: ["const S &b = $X.at(0);", U], title: ["std::string_view b = $X.title();", U], all: ["std::span<const S> b = $X.all();", "sum += static_cast<unsigned char>(b[0][0]);"], cursor: ["Cursor b{$X.title()};", "sum += static_cast<unsigned char>(b.rest()[0]);"] }, kills: { assign: "{ Bag o9; o9.drop(); $X = o9; }", moved: "{ Bag gone = std::move($X); (void)gone; }", drop: "$X.drop();", rename: "$X.rename(2);", call: "{ auto k = [&] { $X.drop(); }; call(k); }", generic: "[](auto &v) { v.drop(); }($X);" } },
+};
+const PLACES: Record<string, [string, string]> = {
+  local: ["$T x = $M;", "x"], field: ["Box<$T> h{$M};", "h.v"], unique: ["auto u = std::make_unique<$T>($M);", "(*u)"], uniquefield: ["auto u = std::make_unique<Box<$T>>(Box<$T>{$M});", "u->v"], nested: ["std::vector<$T> vv; vv.push_back($M); vv.push_back($M);", "vv[0]"],
+  array: ["std::array<$T, 2> a{$M, $M};", "a[1]"], mapped: ["std::map<int, $T> m; m.emplace(1, $M);", "m.at(1)"], alias: ["$T own = $M; $T &x = own;", "x"], optfield: ["std::optional<Box<$T>> o; o.emplace(Box<$T>{$M});", "o->v"],
+};
+// How the steps are ordered: $B takes the borrow, $U uses it, $K makes the change.
+const FLOWS: Record<string, [string, string]> = {
+  straight: ["$B $K $U", "$B $U $K"],
+  branch: ["$B if (sum < 99) { $K } $U", "$B if (sum < 99) { $U } $K"],
+  otherarm: ["$B if (sum > 99) { sum++; } else { $K } $U", "$B if (sum > 99) { $K } else { $U }"],
+  loop: ["$B for (int i9 = 0; i9 < 2; i9++) { if (i9 == 1) { $U } if (i9 == 0) { $K } }", "$B for (int i9 = 0; i9 < 2; i9++) { $U } $K"],
+  loopbreak: ["$B for (;;) { $K break; } $U", "$B for (;;) { $U break; } $K"],
+  dowhile: ["$B int i9 = 0; do { if (i9 == 1) { $U } else { $K } } while (++i9 < 2);", "$B int i9 = 0; do { $U } while (++i9 < 2); $K"],
+  switched: ["$B switch (sum) { case 0: { $K break; } default: break; } $U", "$B switch (sum) { case 0: { $U break; } default: break; } $K"],
+  continued: ["$B for (int i9 = 0; i9 < 2; i9++) { if (i9 == 0) { $K continue; } $U }", "$B for (int i9 = 0; i9 < 2; i9++) { if (i9 == 0) continue; $U } $K"],
+  caught: ["$B try { $K throw 1; } catch (int) { $U }", "$B try { throw 1; } catch (int) { $U } $K"],
+};
+
 interface Pair { id: string; bug: string; twin: string }
 const pairs: Pair[] = [];
 for (const [hn, [setup, X]] of Object.entries(HOMES)) for (const [kn, kill] of Object.entries(KILLS)) {
@@ -180,6 +243,10 @@ for (const [hn, [setup, X]] of Object.entries(HOMES)) for (const [kn, kill] of O
   for (const [tn, [take, use]] of Object.entries(TAKES)) pairs.push({ id: `${hn}/${tn}/${kn}`, bug: s(`${setup} ${take} ${kill} ${use}`), twin: s(`${setup} ${take} ${use} ${kill}`) });
   for (const [cn, [open, close]] of Object.entries(INSIDE)) pairs.push({ id: `${hn}/in-${cn}/${kn}`, bug: s(`${setup} ${open}${kill} ${N}${close}`), twin: s(`${setup} ${open}${N}${close} ${kill}`) });
   for (const [cn, [open, close]] of Object.entries(CALLEE)) pairs.push({ id: `${hn}/callee-${cn}/${kn}`, bug: s(`${setup} ${open}${kill}${close}`), twin: s(`${setup} ${open}sum++;${close} ${kill}`) });
+}
+for (const [fn, F] of Object.entries(FAMILIES)) for (const [hn, [setup, X]] of Object.entries(PLACES)) for (const [tn, [take, use]] of Object.entries(F.takes)) for (const [kn, kill] of Object.entries(F.kills)) for (const [on, [bug, twin]] of Object.entries(FLOWS)) {
+  const s = (t: string) => setup.replaceAll("$T", F.type).replaceAll("$M", F.make) + " " + t.replaceAll("$B", take).replaceAll("$U", use).replaceAll("$K", kill).replaceAll("$X", X);
+  pairs.push({ id: `${hn}/${fn}-${tn}/${fn}-${kn}/${on}`, bug: s(bug), twin: s(twin) });
 }
 let r = (SEED * 2654435761) >>> 0 || 1;
 const rnd = (n: number) => { r ^= r << 13; r >>>= 0; r ^= r >>> 17; r ^= r << 5; r >>>= 0; return r % n; };
@@ -242,7 +309,7 @@ if (bugs.length) {
   });
 }
 // An ordinary C++ error (no SCX code, not from the borrow checker) is a mistake in this generator, not a refusal.
-const invalid = [...refused].filter(([k, e]) => k.startsWith("bug:") && !/SCX\d|later call may move or free|-Wlifetime-safety|later invalidated/.test(e));
+const invalid = [...refused].filter(([k, e]) => k.startsWith("bug:") && !/SCX\d|Safe C\+\+|is not allowed; |later call may move or free|-Wlifetime-safety|later invalidated/.test(e));
 if (invalid.length) { console.log(`${invalid.length} programs are not valid C++, e.g. ${invalid[0][0]}: ${invalid[0][1]}`); process.exitCode = 2; }
 const notCxx = new Set(invalid.map(([k]) => k));
 const holes = [...verdict].filter(([, v]) => v !== "clean"), tested = sel.filter((p) => ok.has("twin:" + p.id) && refused.has("bug:" + p.id) && !notCxx.has("bug:" + p.id)), untested = sel.filter((p) => refused.has("twin:" + p.id));
