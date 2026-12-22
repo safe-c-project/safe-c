@@ -1355,6 +1355,7 @@ void DepGroup::FinalizePreAssignCheck(Sema &SemaRef,
       (void)Succ;
       assert(Succ);
     }
+    MateredExprsUpFront.clear();
   }
 
   if (getFirstAssign() != LastBoundsCheckExpr) {
@@ -1495,10 +1496,13 @@ void DepGroup::Finalize(Sema &SemaRef, ParentMap &PM) {
 
   HadError |= CheckDynamicCountAssignments(SemaRef);
 
-  if (HadError)
-    return;
+  if (!HadError)
+    EmitChecksToAST(SemaRef, PM);
 
-  EmitChecksToAST(SemaRef, PM);
+  // A group in a system header may get no check and no error, and then nothing
+  // binds its operands. Each is used once, so evaluate it where it is written.
+  for (OpaqueValueExpr *OVE : MateredExprsUpFront)
+    OVE->setIsUnique(true);
 }
 
 // Check assignment to dynamic count pointer. Use the computed dependent values
