@@ -53,7 +53,7 @@ for (const e of entries) {
 const rules = [...readFileSync(join(root, "clang/include/clang/Sema/SafetyRules.def"), "utf8").matchAll(
   new RegExp(String.raw`^SAFETY_RULE\((\d+),\s*(\w+),\s*(${lit}),\s*(${lit})\)`, "gm"))]
   .map((m) => ({ num: Number(m[1]), name: m[2], title: cstr(m[3]), text: cstr(m[4]) }));
-if (rules.length < 9) problems.push(`only ${rules.length} safety rules parsed`);
+if (rules.length < 11) problems.push(`only ${rules.length} safety rules parsed`);
 for (const e of entries) if (!rules.some((r) => r.name === e.rule)) problems.push(`${e.code} names no safety rule: ${e.rule}`);
 for (const r of rules) if (!entries.some((e) => e.rule === r.name)) problems.push(`no code enforces rule ${r.num}, ${r.title}`);
 

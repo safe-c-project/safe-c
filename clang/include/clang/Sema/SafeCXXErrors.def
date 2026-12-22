@@ -779,7 +779,7 @@ SCX(152, TypedAccess, CallThroughFunctionPointerPassesReturns,
     "it cannot check what the result borrows",
     "call it by name\n"
     "or pass a lambda to a template")
-SCX(153, TypedAccess, CallingMain,
+SCX(153, UndefinedBehavior, CallingMain,
     "calling main is not allowed; C++ does not allow it, and main's argv "
     "rules assume one call",
     "move its body into a function main and you both call")
@@ -1094,5 +1094,78 @@ SCX(214, Lifetimes, PmrFieldNotDefault,
     "copy it (the copy takes the default resource)\n"
     "or keep the container in a local variable declared after the arena\n"
     "or, for a parameter, mark it [[clang::lifetimebound]]")
+
+// Refusals reported outside refuse(): by the lifetime analysis, by ban(), and by
+// Clang's own warnings (TextDiagnosticPrinter.cpp gives those their code).
+// doc: The message is written for the code at hand; this is its general form.
+SCX(215, Lifetimes, BorrowOutlives,
+    "this borrow is used, returned or stored after what it points into is "
+    "gone; it would dangle",
+    "keep what it points into alive longer\n"
+    "or return or store an owning value")
+// doc: The message is written for the code at hand; this is its general form.
+SCX(216, Null, MayBeNull,
+    "a pointer, optional or expected that may be empty is used or stored as "
+    "one that is not; dereferencing it would read through null",
+    "check it first: if (p)\n"
+    "or give it a value")
+// doc: The message is written for the code at hand; this is its general form.
+SCX(217, Initialization, UsedAfterMove,
+    "a variable is used after it was moved from; it may be empty",
+    "assign it a new value first")
+// doc: The message is written for the code at hand; this is its general form.
+SCX(218, Initialization, ReadBeforeSet,
+    "a variable or field is read before it is set; it holds garbage until "
+    "then",
+    "give it a value where it is declared")
+// doc: The message is written for the code at hand; this is its general form.
+SCX(219, TypedAccess, FormatString,
+    "a printf format is not a literal or does not match its arguments; "
+    "printf would read an argument as another type",
+    "write the format as a string literal that matches the arguments")
+// doc: The message is written for the code at hand; this is its general form.
+SCX(220, TypedAccess, KindNotChecked,
+    "this kind of statement, expression or conversion is not one the "
+    "checker follows; what it does to memory is unknown",
+    "write it another way")
+// doc: The message is written for the code at hand; this is its general form.
+SCX(221, DataRaces, ReaderLock,
+    "a reader lock is not allowed; a method holding one could still write "
+    "what other readers read",
+    "use safe::synchronized<T> from <safe/synchronized.hpp>\n"
+    "or safe::guarded<T>")
+// doc: The message is written for the code at hand; this is its general form.
+SCX(222, Lifetimes, CoroutineBorrow,
+    "a coroutine hands out a borrow through co_yield or co_return; the "
+    "borrow checker does not follow it out of the coroutine",
+    "produce an owned value (std::string, not std::string_view)")
+// doc: The message is written for the code at hand; this is its general form.
+SCX(223, MutableAliasing, CoroutineWritesCaller,
+    "a coroutine can write to the caller's object; it runs later, where the "
+    "caller cannot see its writes",
+    "take the parameter by const reference, a read-only view or by value\n"
+    "or make the member function const")
+// doc: The message is written for the code at hand; this is its general form.
+SCX(224, DataRaces, HeldAcrossAwait,
+    "a lock, or an object tied to one thread, is held across co_await; the "
+    "coroutine may resume on another thread",
+    "end its scope before the co_await")
+// doc: The message is written for the code at hand; this is its general form.
+SCX(225, Encapsulation, TrustAttribute,
+    "an attribute that states what the checker trusts, or a pragma that "
+    "turns a check off, is used in checked code; nothing verifies it there",
+    "state it in the library's header or API notes")
+// doc: The message is written for the code at hand; this is its general form.
+SCX(226, UndefinedBehavior, UndefinedArithmetic,
+    "a division by a constant zero, a shift by a constant wider than the "
+    "type, or a constant too large for the integer it converts to is not "
+    "allowed; the result is undefined",
+    "use a value in range")
+// doc: The message is written for the code at hand; this is its general form.
+SCX(227, UndefinedBehavior, MissingReturn,
+    "a function that returns a value can end without returning one, or a "
+    "[[noreturn]] function can return; what runs next is undefined",
+    "return a value on every path\n"
+    "or remove [[noreturn]]")
 
 #undef SCX

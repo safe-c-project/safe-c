@@ -15,7 +15,7 @@ note: pass the object once
 note: or copy what the call needs into a local first
 ```
 
-**Rule 2, No mutable aliasing across a call:** A callee can assume its mutable references don't alias anything else it can reach. Within one function, mutable references may alias.
+**Rule 2, Mutable aliasing:** Not allowed between a call's arguments, or with anything else the callee can reach. Allowed inside a function.
 
 **Why:** a write through it could change or free what … refers to.
 
@@ -294,7 +294,7 @@ note: keep views that overlap in separate containers
 note: or store indices
 ```
 
-**Rule 2, No mutable aliasing across a call:** A callee can assume its mutable references don't alias anything else it can reach. Within one function, mutable references may alias.
+**Rule 2, Mutable aliasing:** Not allowed between a call's arguments, or with anything else the callee can reach. Allowed inside a function.
 
 **Why:** a function given the container could write through one while it reads the other.
 
@@ -310,7 +310,7 @@ error: this fills a container of writable views other than one view at a time; o
 note: add each view with push_back, insert, emplace_back or v[i] = view
 ```
 
-**Rule 2, No mutable aliasing across a call:** A callee can assume its mutable references don't alias anything else it can reach. Within one function, mutable references may alias.
+**Rule 2, Mutable aliasing:** Not allowed between a call's arguments, or with anything else the callee can reach. Allowed inside a function.
 
 **Why:** one view could land in several elements.
 
@@ -433,7 +433,7 @@ error: field '…' has no default value; a constructor that forgets it leaves ga
 note: give it one: …
 ```
 
-**Rule 6, Initialization:** No reads of uninitialized memory, including during construction and static initialization.
+**Rule 6, Initialization:** Uninitialized or moved-from memory can't be read, including during construction and static initialization.
 
 **Why:** a constructor that forgets it leaves garbage there.
 
@@ -497,7 +497,7 @@ error: '…' is a hand-written copy or move assignment; the library assigns an o
 note: write = default and let each member assign itself
 ```
 
-**Rule 2, No mutable aliasing across a call:** A callee can assume its mutable references don't alias anything else it can reach. Within one function, mutable references may alias.
+**Rule 2, Mutable aliasing:** Not allowed between a call's arguments, or with anything else the callee can reach. Allowed inside a function.
 
 **Why:** the library assigns an object to itself, which it may not handle.
 
@@ -551,7 +551,7 @@ error: '…' names a comparator whose parameters are writable references; the li
 note: take the comparator's parameters by value or const reference
 ```
 
-**Rule 2, No mutable aliasing across a call:** A callee can assume its mutable references don't alias anything else it can reach. Within one function, mutable references may alias.
+**Rule 2, Mutable aliasing:** Not allowed between a call's arguments, or with anything else the callee can reach. Allowed inside a function.
 
 **Why:** the library may pass it the same object twice.
 
@@ -647,7 +647,7 @@ error: '…' is __unsafe and returns a borrow without saying from what; its body
 note: mark the parameters (or this) it borrows from [[clang::lifetimebound]]
 ```
 
-**Rule 9, Encapsulation of __unsafe:** Checked code can't break an invariant that __unsafe or library code depends on.
+**Rule 9, Encapsulation:** Checked code can't break an invariant that __unsafe or library code depends on.
 
 **Why:** its body is not checked, so callers go by its declaration.
 
@@ -664,7 +664,7 @@ note: or make it const
 note: or, for a number, bool or enum shared across threads, use std::atomic<T>
 ```
 
-**Rule 2, No mutable aliasing across a call:** A callee can assume its mutable references don't alias anything else it can reach. Within one function, mutable references may alias.
+**Rule 2, Mutable aliasing:** Not allowed between a call's arguments, or with anything else the callee can reach. Allowed inside a function.
 
 **Why:** any function could change it while a caller holds a borrow into it.
 
@@ -697,7 +697,7 @@ note: hold trivially destructible values, strings or library containers of those
 note: or make it a local of main
 ```
 
-**Rule 6, Initialization:** No reads of uninitialized memory, including during construction and static initialization.
+**Rule 6, Initialization:** Uninitialized or moved-from memory can't be read, including during construction and static initialization.
 
 **Why:** at exit it may read a static that is already destroyed.
 
@@ -816,7 +816,7 @@ note: (a fix written for the code at hand, when the compiler can build one)
 note: use a standard container, algorithm or other listed alternative
 ```
 
-**Rule 1, Typed access:** No raw pointer dereferences, type punning or calls the checker can't resolve.
+**Rule 1, Typed access:** Raw pointer dereferences, type punning and calls the checker can't resolve aren't allowed.
 
 **Why:** the checker does not know what it keeps, changes or frees.
 
@@ -923,7 +923,7 @@ note: make …'s parameters read-only: …
 note: make …'s parameters read-only: std::span<const T> for views, const references or values for the rest
 ```
 
-**Rule 2, No mutable aliasing across a call:** A callee can assume its mutable references don't alias anything else it can reach. Within one function, mutable references may alias.
+**Rule 2, Mutable aliasing:** Not allowed between a call's arguments, or with anything else the callee can reach. Allowed inside a function.
 
 **Why:** two mutable views of one element are not allowed.
 
@@ -963,7 +963,7 @@ error: … is forwarded to a constructor as a pointer, string literal or iterato
 note: build the object first and pass it: v.push_back(std::string("ab")), not v.emplace_back("ab")
 ```
 
-**Rule 1, Typed access:** No raw pointer dereferences, type punning or calls the checker can't resolve.
+**Rule 1, Typed access:** Raw pointer dereferences, type punning and calls the checker can't resolve aren't allowed.
 
 **Why:** the checker cannot see what the new object keeps of it.
 
@@ -995,7 +995,7 @@ note: move owned data in, and capture by value
 note: or share a std::shared_ptr<const T>, an atomic or a monitor class
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** the thread may outlive what it points to.
 
@@ -1101,7 +1101,7 @@ error: '…' is a monitor field of another object; that object's lock is not hel
 note: call a method on that object, so its own lock is taken
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** that object's lock is not held here.
 
@@ -1131,7 +1131,7 @@ error: a declaration in namespace std is not allowed; the checker would trust it
 note: declare it in a namespace of our own
 ```
 
-**Rule 9, Encapsulation of __unsafe:** Checked code can't break an invariant that __unsafe or library code depends on.
+**Rule 9, Encapsulation:** Checked code can't break an invariant that __unsafe or library code depends on.
 
 **Why:** the checker would trust it as the library's own.
 
@@ -1146,7 +1146,7 @@ error: a declaration in a reserved-name namespace is not allowed; names starting
 note: use a namespace of our own
 ```
 
-**Rule 9, Encapsulation of __unsafe:** Checked code can't break an invariant that __unsafe or library code depends on.
+**Rule 9, Encapsulation:** Checked code can't break an invariant that __unsafe or library code depends on.
 
 **Why:** names starting with __ or _ and a capital are the library's, and the checker trusts them unchecked.
 
@@ -1161,7 +1161,7 @@ error: a specialization of a library class template is not allowed; it would be 
 note: write a class of our own (only hash, formatter, tuple_size and other customization templates may be specialized)
 ```
 
-**Rule 9, Encapsulation of __unsafe:** Checked code can't break an invariant that __unsafe or library code depends on.
+**Rule 9, Encapsulation:** Checked code can't break an invariant that __unsafe or library code depends on.
 
 **Why:** it would be trusted as the library's own.
 
@@ -1177,7 +1177,7 @@ note: keep each view in a variable of its own
 note: or store indices
 ```
 
-**Rule 2, No mutable aliasing across a call:** A callee can assume its mutable references don't alias anything else it can reach. Within one function, mutable references may alias.
+**Rule 2, Mutable aliasing:** Not allowed between a call's arguments, or with anything else the callee can reach. Allowed inside a function.
 
 **Why:** two of its views may overlap, and a write through one can free what the other reads.
 
@@ -1208,7 +1208,7 @@ error: std::cin other than std::getline or >> into a number is not allowed; ever
 note: read a line with std::getline(std::cin, line)
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** every thread shares its settings (width, flags, locale) unlocked.
 
@@ -1223,7 +1223,7 @@ error: a global standard stream is not allowed; every thread shares its formatti
 note: use std::println, std::printf or std::puts
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** every thread shares its formatting state unlocked.
 
@@ -1238,7 +1238,7 @@ error: a library variable that is not a constant is not allowed; every thread sh
 note: keep the state in a local and pass it by reference
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** every thread shares it unlocked, and nothing tracks a reference into it.
 
@@ -1283,7 +1283,7 @@ error: reinterpret_cast is not allowed; it reads memory as a type it does not ho
 note: use std::bit_cast between integers (not bool), std::byte, float, double and arrays of those
 ```
 
-**Rule 1, Typed access:** No raw pointer dereferences, type punning or calls the checker can't resolve.
+**Rule 1, Typed access:** Raw pointer dereferences, type punning and calls the checker can't resolve aren't allowed.
 
 **Why:** it reads memory as a type it does not hold, which can forge a pointer.
 
@@ -1298,7 +1298,7 @@ error: const_cast is not allowed; it lets code write an object that others hold 
 note: take a non-const reference in the first place
 ```
 
-**Rule 1, Typed access:** No raw pointer dereferences, type punning or calls the checker can't resolve.
+**Rule 1, Typed access:** Raw pointer dereferences, type punning and calls the checker can't resolve aren't allowed.
 
 **Why:** it lets code write an object that others hold as const, or that sits in read-only memory.
 
@@ -1313,7 +1313,7 @@ error: a static_cast down a class hierarchy is not allowed; nothing checks that 
 note: use dynamic_cast
 ```
 
-**Rule 1, Typed access:** No raw pointer dereferences, type punning or calls the checker can't resolve.
+**Rule 1, Typed access:** Raw pointer dereferences, type punning and calls the checker can't resolve aren't allowed.
 
 **Why:** nothing checks that the object really is the derived type.
 
@@ -1328,7 +1328,7 @@ error: a static_cast from 'void *' is not allowed; nothing checks that the memor
 note: keep the pointer's real type
 ```
 
-**Rule 1, Typed access:** No raw pointer dereferences, type punning or calls the checker can't resolve.
+**Rule 1, Typed access:** Raw pointer dereferences, type punning and calls the checker can't resolve aren't allowed.
 
 **Why:** nothing checks that the memory holds that type.
 
@@ -1343,7 +1343,7 @@ error: a C-style cast to a pointer or reference type is not allowed; it can do a
 note: use a named cast (static_cast, dynamic_cast)
 ```
 
-**Rule 1, Typed access:** No raw pointer dereferences, type punning or calls the checker can't resolve.
+**Rule 1, Typed access:** Raw pointer dereferences, type punning and calls the checker can't resolve aren't allowed.
 
 **Why:** it can do a reinterpret_cast or const_cast without saying so.
 
@@ -1373,7 +1373,7 @@ error: taking the address of an object is not allowed; the checker follows refer
 note: use a reference
 ```
 
-**Rule 1, Typed access:** No raw pointer dereferences, type punning or calls the checker can't resolve.
+**Rule 1, Typed access:** Raw pointer dereferences, type punning and calls the checker can't resolve aren't allowed.
 
 **Why:** the checker follows references, not raw pointers, so it would not see the pointer outlive the object.
 
@@ -1450,7 +1450,7 @@ error: fcntl other than fcntl(fd, F_GETFL) and fcntl(fd, F_SETFL, flags) is not 
 note: set O_NONBLOCK with fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
 ```
 
-**Rule 1, Typed access:** No raw pointer dereferences, type punning or calls the checker can't resolve.
+**Rule 1, Typed access:** Raw pointer dereferences, type punning and calls the checker can't resolve aren't allowed.
 
 **Why:** other commands take pointers or make new descriptors.
 
@@ -1465,7 +1465,7 @@ error: signal other than the statement signal(SIGPIPE, SIG_IGN) is not allowed; 
 note: ignore SIGPIPE and check send's result for EPIPE
 ```
 
-**Rule 1, Typed access:** No raw pointer dereferences, type punning or calls the checker can't resolve.
+**Rule 1, Typed access:** Raw pointer dereferences, type punning and calls the checker can't resolve aren't allowed.
 
 **Why:** a handler interrupts any code at any point.
 
@@ -1511,7 +1511,7 @@ note: catch by const reference
 note: or by value to change a copy
 ```
 
-**Rule 2, No mutable aliasing across a call:** A callee can assume its mutable references don't alias anything else it can reach. Within one function, mutable references may alias.
+**Rule 2, Mutable aliasing:** Not allowed between a call's arguments, or with anything else the callee can reach. Allowed inside a function.
 
 **Why:** the exception object may still be held elsewhere (a rethrow, a std::exception_ptr), and a write would change it there.
 
@@ -1559,7 +1559,7 @@ error: va_arg is not allowed; nothing checks the type or number of arguments it 
 note: use a variadic template
 ```
 
-**Rule 1, Typed access:** No raw pointer dereferences, type punning or calls the checker can't resolve.
+**Rule 1, Typed access:** Raw pointer dereferences, type punning and calls the checker can't resolve aren't allowed.
 
 **Why:** nothing checks the type or number of arguments it reads.
 
@@ -1575,7 +1575,7 @@ note: this one is refused because …
 note: use a library function or a compiler builtin instead
 ```
 
-**Rule 1, Typed access:** No raw pointer dereferences, type punning or calls the checker can't resolve.
+**Rule 1, Typed access:** Raw pointer dereferences, type punning and calls the checker can't resolve aren't allowed.
 
 **Why:** only assembly that computes an integer from integers is.
 
@@ -1644,7 +1644,7 @@ note: capture the members you need
 note: or make the method const
 ```
 
-**Rule 2, No mutable aliasing across a call:** A callee can assume its mutable references don't alias anything else it can reach. Within one function, mutable references may alias.
+**Rule 2, Mutable aliasing:** Not allowed between a call's arguments, or with anything else the callee can reach. Allowed inside a function.
 
 **Why:** the lambda could change the object while other code still holds a reference into it.
 
@@ -1660,7 +1660,7 @@ error: capturing a view or iterator that can write is not allowed; the lambda co
 note: capture a view of const elements (span<const T>)
 ```
 
-**Rule 2, No mutable aliasing across a call:** A callee can assume its mutable references don't alias anything else it can reach. Within one function, mutable references may alias.
+**Rule 2, Mutable aliasing:** Not allowed between a call's arguments, or with anything else the callee can reach. Allowed inside a function.
 
 **Why:** the lambda could write through it while another view of the same elements is in use.
 
@@ -1691,7 +1691,7 @@ note: capture it as const, e.g. [&x = std::as_const(x)]
 note: or by value
 ```
 
-**Rule 2, No mutable aliasing across a call:** A callee can assume its mutable references don't alias anything else it can reach. Within one function, mutable references may alias.
+**Rule 2, Mutable aliasing:** Not allowed between a call's arguments, or with anything else the callee can reach. Allowed inside a function.
 
 **Why:** the lambda could change it while code outside still holds a reference into it.
 
@@ -1769,7 +1769,7 @@ error: a structured binding of a [[gsl::Owner]] class is not allowed; binding it
 note: add a method
 ```
 
-**Rule 9, Encapsulation of __unsafe:** Checked code can't break an invariant that __unsafe or library code depends on.
+**Rule 9, Encapsulation:** Checked code can't break an invariant that __unsafe or library code depends on.
 
 **Why:** binding its fields would change them without the class's own methods.
 
@@ -1814,7 +1814,7 @@ error: a bit cast to or from a type with pointers is not allowed; it could forge
 note: bit cast only plain data
 ```
 
-**Rule 1, Typed access:** No raw pointer dereferences, type punning or calls the checker can't resolve.
+**Rule 1, Typed access:** Raw pointer dereferences, type punning and calls the checker can't resolve aren't allowed.
 
 **Why:** it could forge a pointer from bytes.
 
@@ -1830,7 +1830,7 @@ note: give it one owner (std::unique_ptr)
 note: or share it read-only with std::shared_ptr<const T>
 ```
 
-**Rule 2, No mutable aliasing across a call:** A callee can assume its mutable references don't alias anything else it can reach. Within one function, mutable references may alias.
+**Rule 2, Mutable aliasing:** Not allowed between a call's arguments, or with anything else the callee can reach. Allowed inside a function.
 
 **Why:** another copy of the pointer may hold a reference into the object, and the change could free what it points to.
 
@@ -1847,7 +1847,7 @@ note: use std::unique_ptr<const T>
 note: or a non-const unique_ptr
 ```
 
-**Rule 2, No mutable aliasing across a call:** A callee can assume its mutable references don't alias anything else it can reach. Within one function, mutable references may alias.
+**Rule 2, Mutable aliasing:** Not allowed between a call's arguments, or with anything else the callee can reach. Allowed inside a function.
 
 **Why:** const on the pointer leaves the object writable, so code sharing it as const could see it change.
 
@@ -1863,7 +1863,7 @@ error: converting a [[gsl::Owner]] class to its private base is not allowed; the
 note: add a method to the class
 ```
 
-**Rule 9, Encapsulation of __unsafe:** Checked code can't break an invariant that __unsafe or library code depends on.
+**Rule 9, Encapsulation:** Checked code can't break an invariant that __unsafe or library code depends on.
 
 **Why:** the base's fields could then change without the class's own methods.
 
@@ -1908,7 +1908,7 @@ error: a field of an __unsafe class reached from outside the class is not allowe
 note: call one of its methods
 ```
 
-**Rule 9, Encapsulation of __unsafe:** Checked code can't break an invariant that __unsafe or library code depends on.
+**Rule 9, Encapsulation:** Checked code can't break an invariant that __unsafe or library code depends on.
 
 **Why:** its unchecked code relies on its fields changing only through its methods.
 
@@ -1924,7 +1924,7 @@ note: hold it in a std::unique_ptr or std::shared_ptr
 note: or by reference
 ```
 
-**Rule 1, Typed access:** No raw pointer dereferences, type punning or calls the checker can't resolve.
+**Rule 1, Typed access:** Raw pointer dereferences, type punning and calls the checker can't resolve aren't allowed.
 
 **Why:** nothing would track whether the object is still alive.
 
@@ -1940,7 +1940,7 @@ error: a pointer to a member of a [[gsl::Owner]] class is not allowed; it reache
 note: add a method to the class
 ```
 
-**Rule 9, Encapsulation of __unsafe:** Checked code can't break an invariant that __unsafe or library code depends on.
+**Rule 9, Encapsulation:** Checked code can't break an invariant that __unsafe or library code depends on.
 
 **Why:** it reaches the class's fields without its methods.
 
@@ -1955,7 +1955,7 @@ error: a std::unique_ptr or std::vector field of __unsafe objects named through 
 note: call a member on that object
 ```
 
-**Rule 9, Encapsulation of __unsafe:** Checked code can't break an invariant that __unsafe or library code depends on.
+**Rule 9, Encapsulation:** Checked code can't break an invariant that __unsafe or library code depends on.
 
 **Why:** the other object's elements could be freed while this still uses them.
 
@@ -1970,7 +1970,7 @@ error: a field of a [[gsl::Owner]] class reached from outside the class is not a
 note: add a method to the class
 ```
 
-**Rule 9, Encapsulation of __unsafe:** Checked code can't break an invariant that __unsafe or library code depends on.
+**Rule 9, Encapsulation:** Checked code can't break an invariant that __unsafe or library code depends on.
 
 **Why:** the class relies on its fields changing only through its methods.
 
@@ -2124,7 +2124,7 @@ error: detaching a thread is not allowed; a detached thread outlives what it use
 note: let the jthread join
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** a detached thread outlives what it uses.
 
@@ -2139,7 +2139,7 @@ error: locking or unlocking by hand is not allowed; a lock taken by hand can sta
 note: lock with std::scoped_lock at the start of a monitor method
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** a lock taken by hand can stay held after an early return or exception.
 
@@ -2184,7 +2184,7 @@ error: using a directory iterator other than as a range-for range is not allowed
 note: loop with for (const auto &e : directory_iterator(dir))
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** copies share one position, so advancing one changes the other's entry.
 
@@ -2216,7 +2216,7 @@ error: std::in_place_type is not allowed; it builds a type the arguments do not 
 note: assign a value instead
 ```
 
-**Rule 1, Typed access:** No raw pointer dereferences, type punning or calls the checker can't resolve.
+**Rule 1, Typed access:** Raw pointer dereferences, type punning and calls the checker can't resolve aren't allowed.
 
 **Why:** it builds a type the arguments do not show.
 
@@ -2231,7 +2231,7 @@ error: moving, swapping or passing a lock is not allowed; a lock moved out of it
 note: pass a std::unique_lock only to a condition variable's wait
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** a lock moved out of its scope could outlive the references it guards.
 
@@ -2246,7 +2246,7 @@ error: a const view of a std::shared_ptr that has a mutable owner is not allowed
 note: make it std::make_shared<const T>(...) from the start
 ```
 
-**Rule 2, No mutable aliasing across a call:** A callee can assume its mutable references don't alias anything else it can reach. Within one function, mutable references may alias.
+**Rule 2, Mutable aliasing:** Not allowed between a call's arguments, or with anything else the callee can reach. Allowed inside a function.
 
 **Why:** the mutable owner can still change the object while this view reads it.
 
@@ -2279,7 +2279,7 @@ note: mark what it borrows from [[clang::lifetimebound]]
 note: or return a value
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** it may refer to a static every caller and thread shares.
 
@@ -2377,7 +2377,7 @@ note: drop the policy
 note: or use std::jthread with safe::synchronized<T> for the shared state
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** a parallel algorithm runs the callable on several threads at once.
 
@@ -2393,7 +2393,7 @@ error: std::as_bytes of a span that is not const, or of elements with padding, p
 note: view a std::span<const T> of bytes, integers or padding-free structs
 ```
 
-**Rule 1, Typed access:** No raw pointer dereferences, type punning or calls the checker can't resolve.
+**Rule 1, Typed access:** Raw pointer dereferences, type punning and calls the checker can't resolve aren't allowed.
 
 **Why:** writing the bytes could forge a pointer, bool or enum, and padding bytes hold garbage.
 
@@ -2485,7 +2485,7 @@ error: registering an exit handler is not allowed; the handler runs after main r
 note: do the work before main returns
 ```
 
-**Rule 6, Initialization:** No reads of uninitialized memory, including during construction and static initialization.
+**Rule 6, Initialization:** Uninitialized or moved-from memory can't be read, including during construction and static initialization.
 
 **Why:** the handler runs after main returns, when what it uses may be destroyed.
 
@@ -2622,7 +2622,7 @@ error: a function taking writable references handed to a library function is not
 note: take views as views of const (std::span<const T>) and other parameters by value or const reference
 ```
 
-**Rule 2, No mutable aliasing across a call:** A callee can assume its mutable references don't alias anything else it can reach. Within one function, mutable references may alias.
+**Rule 2, Mutable aliasing:** Not allowed between a call's arguments, or with anything else the callee can reach. Allowed inside a function.
 
 **Why:** the library may pass the same object twice.
 
@@ -2637,7 +2637,7 @@ error: removing elements from a container of views that can write memory-owning 
 note: build a new container of the views to keep
 ```
 
-**Rule 2, No mutable aliasing across a call:** A callee can assume its mutable references don't alias anything else it can reach. Within one function, mutable references may alias.
+**Rule 2, Mutable aliasing:** Not allowed between a call's arguments, or with anything else the callee can reach. Allowed inside a function.
 
 **Why:** the library copies a view over another and keeps both.
 
@@ -2814,7 +2814,7 @@ error: calling a library operator by name through a pointer is not allowed; the 
 note: use the operator on the object: (*this)[i], *x, x->m
 ```
 
-**Rule 1, Typed access:** No raw pointer dereferences, type punning or calls the checker can't resolve.
+**Rule 1, Typed access:** Raw pointer dereferences, type punning and calls the checker can't resolve aren't allowed.
 
 **Why:** the checker follows library operators only when they are written as operators.
 
@@ -2829,7 +2829,7 @@ error: a call through a member function pointer is not allowed; the checker cann
 note: call the method by name
 ```
 
-**Rule 1, Typed access:** No raw pointer dereferences, type punning or calls the checker can't resolve.
+**Rule 1, Typed access:** Raw pointer dereferences, type punning and calls the checker can't resolve aren't allowed.
 
 **Why:** the checker cannot see which method it calls.
 
@@ -2845,7 +2845,7 @@ note: call it by name
 note: or pass a lambda to a template
 ```
 
-**Rule 1, Typed access:** No raw pointer dereferences, type punning or calls the checker can't resolve.
+**Rule 1, Typed access:** Raw pointer dereferences, type punning and calls the checker can't resolve aren't allowed.
 
 **Why:** the checker cannot see which function it calls, so it cannot check what the result borrows.
 
@@ -2861,7 +2861,7 @@ error: calling main is not allowed; C++ does not allow it, and main's argv rules
 note: move its body into a function main and you both call
 ```
 
-**Rule 1, Typed access:** No raw pointer dereferences, type punning or calls the checker can't resolve.
+**Rule 11, Other undefined behavior:** Code certain to be undefined isn't allowed, such as dividing by a constant zero or not returning a value.
 
 **Why:** C++ does not allow it, and main's argv rules assume one call.
 
@@ -2891,7 +2891,7 @@ error: calling a method from a member initializer is not allowed; the members af
 note: compute the value with a static function
 ```
 
-**Rule 6, Initialization:** No reads of uninitialized memory, including during construction and static initialization.
+**Rule 6, Initialization:** Uninitialized or moved-from memory can't be read, including during construction and static initialization.
 
 **Why:** the members after this one are not built at that point.
 
@@ -2906,7 +2906,7 @@ error: reading a member before it is built is not allowed; until then it is unin
 note: read only members declared before this one
 ```
 
-**Rule 6, Initialization:** No reads of uninitialized memory, including during construction and static initialization.
+**Rule 6, Initialization:** Uninitialized or moved-from memory can't be read, including during construction and static initialization.
 
 **Why:** until then it is uninitialized memory.
 
@@ -2966,7 +2966,7 @@ error: __unsafe on a later declaration only is not allowed; calls checked before
 note: mark the first declaration too
 ```
 
-**Rule 9, Encapsulation of __unsafe:** Checked code can't break an invariant that __unsafe or library code depends on.
+**Rule 9, Encapsulation:** Checked code can't break an invariant that __unsafe or library code depends on.
 
 **Why:** calls checked before here took the function as checked.
 
@@ -3026,7 +3026,7 @@ error: using a monitor's mutex other than to lock it is not allowed; the monitor
 note: lock it with std::scoped_lock at the start of the method
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** the monitor's fields are safe only if every method holds its mutex for the whole body.
 
@@ -3041,7 +3041,7 @@ error: a condition variable wait's time that is not a local or a temporary is no
 note: copy it into a local first
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** the wait reads it again after unlocking the monitor.
 
@@ -3056,7 +3056,7 @@ error: a monitor method calling another on this is not allowed; the mutex is alr
 note: move the shared code into a private function that takes the fields it needs
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** the mutex is already held, so locking it again would wait forever.
 
@@ -3071,7 +3071,7 @@ error: an operator new or operator delete of our own is not allowed; the library
 note: use the standard one
 ```
 
-**Rule 9, Encapsulation of __unsafe:** Checked code can't break an invariant that __unsafe or library code depends on.
+**Rule 9, Encapsulation:** Checked code can't break an invariant that __unsafe or library code depends on.
 
 **Why:** the library trusts it for memory.
 
@@ -3086,7 +3086,7 @@ error: a monitor method that returns a borrow or a shared object is not allowed;
 note: return an owned copy
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** the borrow would outlive the lock.
 
@@ -3101,7 +3101,7 @@ error: a monitor method that does not lock first is not allowed; its fields woul
 note: begin it with std::scoped_lock g(m_); on the monitor's mutex
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** its fields would be read or written without the lock.
 
@@ -3117,7 +3117,7 @@ note: use the standard one, which moves member by member
 note: or a swap whose parameters cannot name one object (another type, by non-const reference)
 ```
 
-**Rule 2, No mutable aliasing across a call:** A callee can assume its mutable references don't alias anything else it can reach. Within one function, mutable references may alias.
+**Rule 2, Mutable aliasing:** Not allowed between a call's arguments, or with anything else the callee can reach. Allowed inside a function.
 
 **Why:** the library calls it with an object and itself.
 
@@ -3133,7 +3133,7 @@ error: a comparison operator that can write is not allowed; the library compares
 note: make it const and take const references
 ```
 
-**Rule 2, No mutable aliasing across a call:** A callee can assume its mutable references don't alias anything else it can reach. Within one function, mutable references may alias.
+**Rule 2, Mutable aliasing:** Not allowed between a call's arguments, or with anything else the callee can reach. Allowed inside a function.
 
 **Why:** the library compares an object with itself.
 
@@ -3163,7 +3163,7 @@ error: a C variadic function is not allowed; nothing checks the type or number o
 note: use a variadic template
 ```
 
-**Rule 1, Typed access:** No raw pointer dereferences, type punning or calls the checker can't resolve.
+**Rule 1, Typed access:** Raw pointer dereferences, type punning and calls the checker can't resolve aren't allowed.
 
 **Why:** nothing checks the type or number of its arguments.
 
@@ -3178,7 +3178,7 @@ error: a function-try-block on a constructor or destructor is not allowed; its h
 note: catch inside the body
 ```
 
-**Rule 6, Initialization:** No reads of uninitialized memory, including during construction and static initialization.
+**Rule 6, Initialization:** Uninitialized or moved-from memory can't be read, including during construction and static initialization.
 
 **Why:** its handler runs after the members are destroyed.
 
@@ -3304,7 +3304,7 @@ error: a class derived from a monitor is not allowed; its fields would be reache
 note: hold the monitor as a field
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** its fields would be reached without the lock.
 
@@ -3319,7 +3319,7 @@ error: a monitor with more than one mutex is not allowed; a field could be chang
 note: guard every field with one mutex
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** a field could be changed under one mutex while another thread holds the other.
 
@@ -3334,7 +3334,7 @@ error: a class nested in a monitor is not allowed; it reaches the fields without
 note: declare it outside
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** it reaches the fields without the lock.
 
@@ -3349,7 +3349,7 @@ error: a char_traits or allocator of our own is not allowed; the library trusts 
 note: use the standard one
 ```
 
-**Rule 9, Encapsulation of __unsafe:** Checked code can't break an invariant that __unsafe or library code depends on.
+**Rule 9, Encapsulation:** Checked code can't break an invariant that __unsafe or library code depends on.
 
 **Why:** the library trusts it for lengths and memory.
 
@@ -3364,7 +3364,7 @@ error: a union is not allowed; nothing records which member is live, so a read c
 note: use std::variant
 ```
 
-**Rule 1, Typed access:** No raw pointer dereferences, type punning or calls the checker can't resolve.
+**Rule 1, Typed access:** Raw pointer dereferences, type punning and calls the checker can't resolve aren't allowed.
 
 **Why:** nothing records which member is live, so a read could use another member's bytes.
 
@@ -3396,7 +3396,7 @@ error: a 'mutable' field is not allowed; code sharing the object as const (anoth
 note: change the object only in non-const methods
 ```
 
-**Rule 2, No mutable aliasing across a call:** A callee can assume its mutable references don't alias anything else it can reach. Within one function, mutable references may alias.
+**Rule 2, Mutable aliasing:** Not allowed between a call's arguments, or with anything else the callee can reach. Allowed inside a function.
 
 **Why:** code sharing the object as const (another thread, a reader) could see it change.
 
@@ -3456,7 +3456,7 @@ error: an aggregate [[gsl::Owner]] class is not allowed; brace initialization wo
 note: give it a constructor
 ```
 
-**Rule 9, Encapsulation of __unsafe:** Checked code can't break an invariant that __unsafe or library code depends on.
+**Rule 9, Encapsulation:** Checked code can't break an invariant that __unsafe or library code depends on.
 
 **Why:** brace initialization would set its fields from outside the class.
 
@@ -3566,7 +3566,7 @@ note: make it constexpr
 note: or a static inside the function that needs it
 ```
 
-**Rule 6, Initialization:** No reads of uninitialized memory, including during construction and static initialization.
+**Rule 6, Initialization:** Uninitialized or moved-from memory can't be read, including during construction and static initialization.
 
 **Why:** its constructor runs before main, in an order the linker picks, and may use a global that is not built at that point.
 
@@ -3583,7 +3583,7 @@ note: hold '…' as a field instead of a base
 note: or mark '…' __unsafe too
 ```
 
-**Rule 9, Encapsulation of __unsafe:** Checked code can't break an invariant that __unsafe or library code depends on.
+**Rule 9, Encapsulation:** Checked code can't break an invariant that __unsafe or library code depends on.
 
 **Why:** a conversion to '…' would drop what the object borrows, and the base's public members would reach state the class's unchecked code relies on.
 
@@ -3600,7 +3600,7 @@ note: hold '…' as a field instead of a base
 note: or mark '…' __unsafe too
 ```
 
-**Rule 9, Encapsulation of __unsafe:** Checked code can't break an invariant that __unsafe or library code depends on.
+**Rule 9, Encapsulation:** Checked code can't break an invariant that __unsafe or library code depends on.
 
 **Why:** it would reach the fields that the base's unchecked code relies on.
 
@@ -3617,7 +3617,7 @@ note: move this use into a member marked __unsafe
 note: or call a member marked __unsafe that does it
 ```
 
-**Rule 9, Encapsulation of __unsafe:** Checked code can't break an invariant that __unsafe or library code depends on.
+**Rule 9, Encapsulation:** Checked code can't break an invariant that __unsafe or library code depends on.
 
 **Why:** the class's __unsafe members are what keep it valid, and the checker does not follow it.
 
@@ -3634,7 +3634,7 @@ note: touch it only in methods marked __unsafe
 note: or call a method of the class that does
 ```
 
-**Rule 9, Encapsulation of __unsafe:** Checked code can't break an invariant that __unsafe or library code depends on.
+**Rule 9, Encapsulation:** Checked code can't break an invariant that __unsafe or library code depends on.
 
 **Why:** what is live in it is the class's own invariant, and a checked copy of the pointer could be freed twice.
 
@@ -3651,7 +3651,7 @@ note: add the case to the class itself
 note: or mark the specialization __unsafe
 ```
 
-**Rule 9, Encapsulation of __unsafe:** Checked code can't break an invariant that __unsafe or library code depends on.
+**Rule 9, Encapsulation:** Checked code can't break an invariant that __unsafe or library code depends on.
 
 **Why:** it is not the class's own code, but it would reach the fields that code keeps right.
 
@@ -3667,7 +3667,7 @@ error: the constructor of the view class '…' is __unsafe; the constructor says
 note: remove __unsafe from the constructor
 ```
 
-**Rule 9, Encapsulation of __unsafe:** Checked code can't break an invariant that __unsafe or library code depends on.
+**Rule 9, Encapsulation:** Checked code can't break an invariant that __unsafe or library code depends on.
 
 **Why:** the constructor says what the view borrows, so it must be checked.
 
@@ -3682,7 +3682,7 @@ error: monitor '…' has friends; a friend reaches its fields without the lock [
 note: remove the friend and add a method that takes the lock
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** a friend reaches its fields without the lock.
 
@@ -3697,7 +3697,7 @@ error: monitor '…' has a base class; the base's members are not guarded by the
 note: hold the base as a private field
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** the base's members are not guarded by the monitor's lock.
 
@@ -3712,7 +3712,7 @@ error: monitor field '…' is not private; other code would reach it without the
 note: make it private and add a method that takes the lock
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** other code would reach it without the lock.
 
@@ -3728,7 +3728,7 @@ note: make it a method that takes the lock
 note: or move it out of the class
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** it reaches the monitor's fields without its lock.
 
@@ -3745,7 +3745,7 @@ note: pass an owned value (by value)
 note: or an atomic, a monitor or a std::shared_ptr<const T>
 ```
 
-**Rule 7, No data races:** Threads share mutable state only through locks or atomics.
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
 
 **Why:** the method would share it across threads.
 
@@ -3929,5 +3929,517 @@ Lines scan() {
   scratch.push_back(1);
   Lines l{std::pmr::vector<int>(scratch)};
   return l;
+}
+```
+
+## SCX0215: this borrow is used, returned or stored after what it points into is gone
+
+```
+error: this borrow is used, returned or stored after what it points into is gone; it would dangle [SCX0215]
+note: keep what it points into alive longer
+note: or return or store an owning value
+```
+
+**Rule 4, Lifetimes:** A borrow can't outlive its referent, and a returned borrow is tied to specific parameters in the function's signature.
+
+**Why:** it would dangle. The message is written for the code at hand; this is its general form.
+
+**Fixes:**
+
+- keep what it points into alive longer
+- return or store an owning value
+
+Refused:
+
+```cpp
+#include <string>
+#include <string_view>
+std::string_view name() {
+  std::string s = "Ada Lovelace";
+  return s;
+}
+```
+
+Accepted:
+
+```cpp
+#include <string>
+std::string name() {
+  std::string s = "Ada Lovelace";
+  return s;
+}
+```
+
+## SCX0216: a pointer, optional or expected that may be empty is used or stored as one that is not
+
+```
+error: a pointer, optional or expected that may be empty is used or stored as one that is not; dereferencing it would read through null [SCX0216]
+note: check it first: if (p)
+note: or give it a value
+```
+
+**Rule 10, Null:** Every dereference of a pointer that may be null is refused or checked at run time.
+
+**Why:** dereferencing it would read through null. The message is written for the code at hand; this is its general form.
+
+**Fixes:**
+
+- check it first: if (p)
+- give it a value
+
+Refused:
+
+```cpp
+#include <optional>
+std::optional<int> find(int id) {
+  if (id == 7)
+    return id;
+  return std::nullopt;
+}
+int get(int id) {
+  auto found = find(id);
+  return *found;
+}
+```
+
+Accepted:
+
+```cpp
+#include <optional>
+std::optional<int> find(int id) {
+  if (id == 7)
+    return id;
+  return std::nullopt;
+}
+int get(int id) {
+  auto found = find(id);
+  return found.value_or(0);
+}
+```
+
+## SCX0217: a variable is used after it was moved from
+
+```
+error: a variable is used after it was moved from; it may be empty [SCX0217]
+note: assign it a new value first
+```
+
+**Rule 6, Initialization:** Uninitialized or moved-from memory can't be read, including during construction and static initialization.
+
+**Why:** it may be empty. The message is written for the code at hand; this is its general form.
+
+**Fixes:**
+
+- assign it a new value first
+
+Refused:
+
+```cpp
+#include <string>
+#include <utility>
+#include <vector>
+size_t add(std::vector<std::string> &names, std::string name) {
+  names.push_back(std::move(name));
+  return name.size();
+}
+```
+
+Accepted:
+
+```cpp
+#include <string>
+#include <utility>
+#include <vector>
+size_t add(std::vector<std::string> &names, std::string name) {
+  size_t size = name.size();
+  names.push_back(std::move(name));
+  return size;
+}
+```
+
+## SCX0218: a variable or field is read before it is set
+
+```
+error: a variable or field is read before it is set; it holds garbage until then [SCX0218]
+note: give it a value where it is declared
+```
+
+**Rule 6, Initialization:** Uninitialized or moved-from memory can't be read, including during construction and static initialization.
+
+**Why:** it holds garbage until then. The message is written for the code at hand; this is its general form.
+
+**Fixes:**
+
+- give it a value where it is declared
+
+Refused:
+
+```cpp
+int sign(int x) {
+  int s;
+  if (x > 0)
+    s = 1;
+  else if (x < 0)
+    s = -1;
+  return s;
+}
+```
+
+Accepted:
+
+```cpp
+int sign(int x) {
+  int s = 0;
+  if (x > 0)
+    s = 1;
+  else if (x < 0)
+    s = -1;
+  return s;
+}
+```
+
+## SCX0219: a printf format is not a literal or does not match its arguments
+
+```
+error: a printf format is not a literal or does not match its arguments; printf would read an argument as another type [SCX0219]
+note: write the format as a string literal that matches the arguments
+```
+
+**Rule 1, Typed access:** Raw pointer dereferences, type punning and calls the checker can't resolve aren't allowed.
+
+**Why:** printf would read an argument as another type. The message is written for the code at hand; this is its general form.
+
+**Fixes:**
+
+- write the format as a string literal that matches the arguments
+
+Refused:
+
+```cpp
+#include <cstdio>
+void show(double ratio) {
+  std::printf("%s\n", ratio);
+}
+```
+
+Accepted:
+
+```cpp
+#include <cstdio>
+void show(double ratio) {
+  std::printf("%f\n", ratio);
+}
+```
+
+## SCX0220: this kind of statement, expression or conversion is not one the checker follows
+
+```
+error: this kind of statement, expression or conversion is not one the checker follows; what it does to memory is unknown [SCX0220]
+note: write it another way
+```
+
+**Rule 1, Typed access:** Raw pointer dereferences, type punning and calls the checker can't resolve aren't allowed.
+
+**Why:** what it does to memory is unknown. The message is written for the code at hand; this is its general form.
+
+**Fixes:**
+
+- write it another way
+
+Refused:
+
+```cpp
+#include <string>
+#include <string_view>
+struct [[gsl::Pointer]] Name {
+  std::string_view text;
+};
+std::string full() { return "Ada Lovelace"; }
+size_t length() {
+  Name n(full());
+  return n.text.size();
+}
+```
+
+Accepted:
+
+```cpp
+#include <string>
+struct Name {
+  std::string text;
+};
+std::string full() { return "Ada Lovelace"; }
+size_t length() {
+  Name n{full()};
+  return n.text.size();
+}
+```
+
+## SCX0221: a reader lock is not allowed
+
+```
+error: a reader lock is not allowed; a method holding one could still write what other readers read [SCX0221]
+note: use safe::synchronized<T> from <safe/synchronized.hpp>
+note: or safe::guarded<T>
+```
+
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
+
+**Why:** a method holding one could still write what other readers read. The message is written for the code at hand; this is its general form.
+
+**Fixes:**
+
+- use safe::synchronized<T> from <safe/synchronized.hpp>
+- safe::guarded<T>
+
+Refused:
+
+```cpp
+#include <mutex>
+#include <shared_mutex>
+class Counter {
+  std::shared_mutex mu;
+  int value = 0;
+
+public:
+  void set(int next) {
+    std::shared_lock lock(mu);
+    value = next;
+  }
+};
+```
+
+Accepted:
+
+```cpp
+#include <safe/synchronized.hpp>
+class Counter {
+  safe::synchronized<int> value{0};
+
+public:
+  void set(int next) {
+    *value.write() = next;
+  }
+};
+```
+
+## SCX0222: a coroutine hands out a borrow through co_yield or co_return
+
+```
+error: a coroutine hands out a borrow through co_yield or co_return; the borrow checker does not follow it out of the coroutine [SCX0222]
+note: produce an owned value (std::string, not std::string_view)
+```
+
+**Rule 4, Lifetimes:** A borrow can't outlive its referent, and a returned borrow is tied to specific parameters in the function's signature.
+
+**Why:** the borrow checker does not follow it out of the coroutine. The message is written for the code at hand; this is its general form.
+
+**Fixes:**
+
+- produce an owned value (std::string, not std::string_view)
+
+Refused:
+
+```cpp
+#include <safe/generator.hpp>
+#include <string>
+#include <string_view>
+safe::generator<std::string_view> names() {
+  std::string s = "Ada Lovelace";
+  co_yield std::string_view(s);
+}
+```
+
+Accepted:
+
+```cpp
+#include <safe/generator.hpp>
+#include <string>
+safe::generator<std::string> names() {
+  std::string s = "Ada Lovelace";
+  co_yield s;
+}
+```
+
+## SCX0223: a coroutine can write to the caller's object
+
+```
+error: a coroutine can write to the caller's object; it runs later, where the caller cannot see its writes [SCX0223]
+note: take the parameter by const reference, a read-only view or by value
+note: or make the member function const
+```
+
+**Rule 2, Mutable aliasing:** Not allowed between a call's arguments, or with anything else the callee can reach. Allowed inside a function.
+
+**Why:** it runs later, where the caller cannot see its writes. The message is written for the code at hand; this is its general form.
+
+**Fixes:**
+
+- take the parameter by const reference, a read-only view or by value
+- make the member function const
+
+Refused:
+
+```cpp
+#include <safe/generator.hpp>
+#include <vector>
+safe::generator<int> grow(std::vector<int> &v) {
+  co_yield 0;
+  v.push_back(1);
+}
+```
+
+Accepted:
+
+```cpp
+#include <safe/generator.hpp>
+#include <vector>
+safe::generator<int> each(std::vector<int> v) {
+  for (int x : v)
+    co_yield x;
+}
+```
+
+## SCX0224: a lock, or an object tied to one thread, is held across co_await
+
+```
+error: a lock, or an object tied to one thread, is held across co_await; the coroutine may resume on another thread [SCX0224]
+note: end its scope before the co_await
+```
+
+**Rule 7, Data races:** Threads can share mutable state only through locks or atomics.
+
+**Why:** the coroutine may resume on another thread. The message is written for the code at hand; this is its general form.
+
+**Fixes:**
+
+- end its scope before the co_await
+
+Refused:
+
+```cpp
+#include <mutex>
+#include <safe/task.hpp>
+safe::task<int> load(int id) { co_return id; }
+safe::task<int> total(int id) {
+  std::mutex mu;
+  std::lock_guard lock(mu);
+  int n = co_await load(id);
+  co_return n + 1;
+}
+```
+
+Accepted:
+
+```cpp
+#include <mutex>
+#include <safe/task.hpp>
+safe::task<int> load(int id) { co_return id; }
+safe::task<int> total(int id) {
+  int n = co_await load(id);
+  std::mutex mu;
+  std::lock_guard lock(mu);
+  co_return n + 1;
+}
+```
+
+## SCX0225: an attribute that states what the checker trusts, or a pragma that turns a check off, is used in checked code
+
+```
+error: an attribute that states what the checker trusts, or a pragma that turns a check off, is used in checked code; nothing verifies it there [SCX0225]
+note: state it in the library's header or API notes
+```
+
+**Rule 9, Encapsulation:** Checked code can't break an invariant that __unsafe or library code depends on.
+
+**Why:** nothing verifies it there. The message is written for the code at hand; this is its general form.
+
+**Fixes:**
+
+- state it in the library's header or API notes
+
+Refused:
+
+```cpp
+#include <vector>
+int get(const std::vector<int> &v, unsigned i) {
+  [[assume(i < 4)]];
+  return v[i];
+}
+```
+
+Accepted:
+
+```cpp
+#include <vector>
+int get(const std::vector<int> &v, unsigned i) {
+  return v[i];
+}
+```
+
+## SCX0226: a division by a constant zero, a shift by a constant wider than the type, or a constant too large for the integer it converts to is not allowed
+
+```
+error: a division by a constant zero, a shift by a constant wider than the type, or a constant too large for the integer it converts to is not allowed; the result is undefined [SCX0226]
+note: use a value in range
+```
+
+**Rule 11, Other undefined behavior:** Code certain to be undefined isn't allowed, such as dividing by a constant zero or not returning a value.
+
+**Why:** the result is undefined. The message is written for the code at hand; this is its general form.
+
+**Fixes:**
+
+- use a value in range
+
+Refused:
+
+```cpp
+int half(int x) { return x / 0; }
+```
+
+Accepted:
+
+```cpp
+int half(int x) { return x / 2; }
+```
+
+## SCX0227: a function that returns a value can end without returning one, or a [[noreturn]] function can return
+
+```
+error: a function that returns a value can end without returning one, or a [[noreturn]] function can return; what runs next is undefined [SCX0227]
+note: return a value on every path
+note: or remove [[noreturn]]
+```
+
+**Rule 11, Other undefined behavior:** Code certain to be undefined isn't allowed, such as dividing by a constant zero or not returning a value.
+
+**Why:** what runs next is undefined. The message is written for the code at hand; this is its general form.
+
+**Fixes:**
+
+- return a value on every path
+- remove [[noreturn]]
+
+Refused:
+
+```cpp
+int sign(int x) {
+  if (x > 0)
+    return 1;
+  if (x < 0)
+    return -1;
+}
+```
+
+Accepted:
+
+```cpp
+int sign(int x) {
+  if (x > 0)
+    return 1;
+  if (x < 0)
+    return -1;
+  return 0;
 }
 ```
