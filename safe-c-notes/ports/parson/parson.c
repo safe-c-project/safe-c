@@ -1308,7 +1308,7 @@ static JSON_Status json_serialize_number(double num, JSON_Writer *writer) {
 static JSON_Status json_serialize_r(const JSON_Value *_Nullable value, JSON_Writer *writer, int level, parson_bool_t is_pretty)
 {
     const char *_Nullable __null_terminated key = NULL;
-    JSON_Chars string;
+    JSON_Chars string = {0};
     JSON_Array *_Nullable array = NULL;
     JSON_Object *_Nullable object = NULL;
     size_t i = 0, count = 0;
@@ -1883,7 +1883,7 @@ void json_value_free(JSON_Value *_Nullable _Owned value) {
  JSON_Value *_Owned _Nullable json_value_deep_copy(const JSON_Value *_Nullable value) {
     size_t i = 0;
     JSON_Value *_Nullable _Owned return_value = NULL;
-    JSON_Chars temp_string;
+    JSON_Chars temp_string = {0};
     const char *_Nullable __null_terminated temp_key = NULL;
     char *_Nullable _Owned temp_string_copy = NULL;
     JSON_Array *_Nullable temp_array = NULL, *_Nullable temp_array_copy = NULL;
@@ -2427,7 +2427,7 @@ JSON_Status json_validate(const JSON_Value *_Nullable schema, const JSON_Value *
 int json_value_equals(const JSON_Value *_Nullable a, const JSON_Value *_Nullable b) {
     JSON_Object *a_object = NULL, *b_object = NULL;
     JSON_Array *a_array = NULL, *b_array = NULL;
-    JSON_Chars a_string, b_string;
+    JSON_Chars a_string = {0}, b_string = {0};
     const char *__null_terminated key = NULL;
     size_t a_count = 0, b_count = 0, i = 0;
     JSON_Value_Type a_type, b_type;

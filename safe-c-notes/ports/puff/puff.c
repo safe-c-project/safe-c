@@ -800,7 +800,7 @@ struct puff_result puff_n(unsigned char *_Nullable __counted_by_or_null(destlen)
                           const unsigned char *__counted_by(sourcelen) source,
                           unsigned long sourcelen)
 {
-    struct state s;             /* input/output state */
+    struct state s = {0};             /* input/output state */
     int last, type;             /* block information */
     int err;                    /* return value */
 

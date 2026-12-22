@@ -3909,7 +3909,7 @@ static stbi_uc *_Owned _Nullable __indexable load_jpeg_image(stbi__context *s, s
       stbi_uc *_Owned _Nullable __indexable output;
       int row_off[4] = { 0, 0, 0, 0 }; // (Safe C port: where each unresampled row is in its plane)
 
-      stbi__resample res_comp[4];
+      stbi__resample res_comp[4] = {0};
 
       for (k=0; k < decode_n; ++k) {
          stbi__resample *r = &res_comp[k];
@@ -4573,7 +4573,7 @@ static int stbi__parse_zlib(stbi__zbuf *a, stbi__zout *o, int parse_header)
 static char *_Owned _Nullable __indexable stbi__zlib_decode_owned(const stbi_uc *__counted_by(len) buffer, int len, int initial_size, int *outlen, int parse_header)
 {
    stbi__zbuf a = { buffer, len, 0 };
-   stbi__zout o;
+   stbi__zout o = {0};
    char *_Owned _Nullable __indexable p = stbi__malloc(initial_size);
    if (p == NULL) return NULL;
    o.zout_start = p;
@@ -5362,7 +5362,7 @@ static stbi_uc *_Owned _Nullable __indexable stbi__do_png(stbi__context *s, stbi
 
 static stbi_uc *_Owned _Nullable __indexable stbi__png_load(stbi__context *s, int *x, int *y, int *_Nullable comp, int req_comp, stbi__result_info *ri)
 {
-   stbi__png p;
+   stbi__png p = {0};
    p.idata = NULL; p.idata_len = 0;
    p.out = NULL;
    return stbi__do_png(s, &p, x,y,comp,req_comp, ri);
@@ -5378,7 +5378,7 @@ static int stbi__png_test(stbi__context *s)
 
 static int stbi__png_info(stbi__context *s, stbi_info_res *res) 
 {
-   stbi__png p;
+   stbi__png p = {0};
    int r;
    p.idata = NULL; p.idata_len = 0;
    p.out = NULL;

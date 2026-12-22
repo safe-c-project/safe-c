@@ -6,7 +6,7 @@ void get_ops(struct ops *o);
 int main(void) {
   struct handle *_Owned _Nullable h = handle_new(3);
   if (!h) return 1;
-  struct ops o;
+  struct ops o = {0};
   get_ops(&o);
   o.f(h);
   printf("%d\n", handle_get(h));
