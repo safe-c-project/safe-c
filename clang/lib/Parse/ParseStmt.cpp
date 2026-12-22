@@ -54,16 +54,17 @@ StmtResult Parser::ParseStatement(SourceLocation *TrailingElseLoc,
   return Res;
 }
 
-bool Parser::isSafeCUnsafe(const LangOptions &LO,
-                           const ParsedAttributesView &Attrs) {
-  return LO.SafeC && llvm::any_of(Attrs, [](const ParsedAttr &A) {
+bool Parser::isSafeCUnsafe(const ParsedAttributesView &Attrs) const {
+  bool CXX = getLangOpts().SafeCXX;
+  return llvm::any_of(Attrs, [CXX](const ParsedAttr &A) {
     if (A.getKind() != ParsedAttr::AT_Suppress)
       return false;
     for (unsigned I = 0, N = A.getNumArgs(); I != N; ++I)
       if (A.isArgExpr(I))
         if (const auto *S = dyn_cast_or_null<StringLiteral>(
                 A.getArgAsExpr(I)->IgnoreParenImpCasts()))
-          if (S->getString() == "safe-c")
+          if (S->getString() == "safe-c" ||
+              (CXX && S->getString() == "safe-cxx"))
             return true;
     return false;
   });
@@ -94,7 +95,7 @@ StmtResult Parser::ParseStatementOrDeclaration(
   // Safe C: a statement marked __unsafe ([[clang::suppress("safe-c")]]) is
   // known before its body is parsed, so diagnostics raised while parsing it
   // can already be dropped.
-  bool SafeCUnsafe = isSafeCUnsafe(getLangOpts(), CXX11Attrs);
+  bool SafeCUnsafe = getLangOpts().SafeC && isSafeCUnsafe(CXX11Attrs);
   if (SafeCUnsafe) {
     Actions.beginSafeCUnsafeRegion(CXX11Attrs.Range.getBegin(),
                                    /*IsFunction=*/false);

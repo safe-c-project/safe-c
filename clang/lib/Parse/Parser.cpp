@@ -860,9 +860,9 @@ Parser::ParseExternalDeclaration(ParsedAttributes &Attrs,
     return ParseExternalDeclaration(Attrs, DeclSpecAttrs);
   }
   case tok::kw_asm: {
-    // Safe C: '__unsafe asm("...")' outside a function, as before a statement.
-    bool SafeCUnsafe = Attrs.size() == 1 &&
-                       isSafeCUnsafe(getLangOpts(), Attrs);
+    // Safe C and Safe C++: '__unsafe asm("...")' outside a function.
+    bool SafeCUnsafe = (getLangOpts().SafeC || getLangOpts().SafeCXX) &&
+                       Attrs.size() == 1 && isSafeCUnsafe(Attrs);
     if (SafeCUnsafe) {
       Actions.beginSafeCUnsafeRegion(Attrs.Range.getBegin(),
                                      /*IsFunction=*/false);
@@ -887,12 +887,14 @@ Parser::ParseExternalDeclaration(ParsedAttributes &Attrs,
 
     ExpectAndConsume(tok::semi, diag::err_expected_after,
                      "top-level asm block");
+
+    if (!Result.isInvalid())
+      SingleDecl =
+          Actions.ActOnFileScopeAsmDecl(Result.get(), StartLoc, EndLoc);
     if (SafeCUnsafe)
       Actions.endSafeCUnsafeRegion(EndLoc);
-
-    if (Result.isInvalid())
+    if (!SingleDecl)
       return nullptr;
-    SingleDecl = Actions.ActOnFileScopeAsmDecl(Result.get(), StartLoc, EndLoc);
     // On the asm itself: a region is found by its place in the file, and every
     // asm that one macro expands to is at the same place.
     if (SafeCUnsafe) {
