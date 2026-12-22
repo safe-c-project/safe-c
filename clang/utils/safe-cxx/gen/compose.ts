@@ -1,0 +1,251 @@
+// Whole-program hole hunt for Safe C++. Each program picks where a container lives, how a borrow into it is
+// taken and passed on, and how the change that frees the borrowed memory is hidden (a callback, a function
+// pointer, a destructor, ...). It is written twice: the bug (change, then use) and its twin (use, then change).
+//   hole     the bug compiles, and ASan sees a memory error
+//   tested   the twin compiles and the bug is refused: the refusal is about the bug and nothing else
+//   untested the twin is refused too, so the pair says nothing
+// Usage: bun compose.ts [--seed N] [--count N | --all] [--jobs N] [--out DIR] [--filter REGEX]
+import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const opt = (k: string, d: string) => { const i = process.argv.indexOf(k); return i < 0 ? d : process.argv[i + 1]; };
+const ROOT = resolve(import.meta.dir, "../../../..");
+const CXX = process.env.CXX ?? join(ROOT, "build.noindex/bin/clang++");
+const ASAN = process.env.ASAN_CXX ?? "/usr/bin/clang++";
+const SDK = process.env.SDKROOT ?? Bun.spawnSync(["xcrun", "--show-sdk-path"]).stdout.toString().trim();
+const OUT = resolve(opt("--out", join(tmpdir(), "safe-cxx-compose")));
+const JOBS = +opt("--jobs", "6"), COUNT = +opt("--count", "3000"), SEED = +opt("--seed", "1");
+const FILTER = new RegExp(opt("--filter", ""));
+mkdirSync(OUT, { recursive: true });
+
+const PRELUDE = `#include <algorithm>
+#include <array>
+#include <cstdlib>
+#include <functional>
+#include <map>
+#include <iterator>
+#include <memory>
+#include <numeric>
+#include <optional>
+#include <ranges>
+#include <span>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
+#include <variant>
+#include <vector>
+using S = std::string;
+using V = std::vector<S>;
+inline S big(int i) { return S(100, static_cast<char>('a' + i)); }
+inline V make() { V v; for (int i = 0; i < 4; i++) v.push_back(big(i)); return v; }
+struct Holder { V v = make(); int n = 0; void wipe() { v = V(); } const S &first() const [[clang::lifetimebound]] { return v[0]; } };
+inline const S &pass(const S &s [[clang::lifetimebound]]) { return s; }
+template <class T> const T &tpass(const T &t [[clang::lifetimebound]]) { return t; }
+inline const S &firstOf(const V &v [[clang::lifetimebound]]) { return v[0]; }
+inline std::string_view viewOf(const V &v [[clang::lifetimebound]]) { return v[0]; }
+inline void wipe(V &v) { v = V(); }
+inline void grow(V &v) { for (int i = 0; i < 64; i++) v.push_back(big(1)); }
+inline void call([[clang::noescape]] const auto &f) { f(); }
+inline void callTwice([[clang::noescape]] const auto &f) { call(f); call([&] { f(); }); }
+inline void callOn([[clang::noescape]] const auto &f, V &v) { f(v); }
+inline void callPtr(void (*f)()) { f(); }
+inline unsigned long len(const S &s) { return s.size() + static_cast<unsigned char>(s[0]); }
+// The callee holds a borrow of its argument while it runs a callback.
+inline unsigned long whileRef(const S &s, [[clang::noescape]] const auto &f) { f(); return len(s); }
+inline unsigned long whileView(std::string_view s, [[clang::noescape]] const auto &f) { f(); return static_cast<unsigned char>(s[0]); }
+inline unsigned long whileSpan(std::span<const S> s, [[clang::noescape]] const auto &f) { f(); return s[0].size(); }
+inline unsigned long whileVec(const V &v, [[clang::noescape]] const auto &f) { const S &s = v[0]; f(); return len(s); }
+inline unsigned long whileLoop(const V &v, [[clang::noescape]] const auto &f) { unsigned long n = 0; for (const S &s : v) { f(); n += len(s); } return n; }
+inline unsigned long whileDeep(const V &v, [[clang::noescape]] const auto &f) { return whileRef(v[0], f); }
+inline unsigned long whileMut(V &v, [[clang::noescape]] const auto &f) { S &s = v[0]; f(); return len(s); }
+inline unsigned long whileLast([[clang::noescape]] const auto &f, const S &s) { f(); return len(s); }
+template <class T> unsigned long whileGeneric(const T &v, [[clang::noescape]] const auto &f) { const auto &s = v[0]; f(); return s.size(); }
+inline void eachOf(const V &v, [[clang::noescape]] const auto &f) { for (const S &s : v) f(s); }
+inline void eachView(const V &v, [[clang::noescape]] const auto &f) { for (std::string_view s : v) f(s); }
+struct Wiper { void operator()(V &v) const { v = V(); } };
+`;
+
+// Where the container lives: setup, and the expression that names it.
+// Refused whatever the program does, so sampled only with --all; if a twin of one starts to compile, move it out.
+const BANNED = new Set("capval capref tupleview pairview fnval fnptr invoke in-invokearg in-applyarg in-fnarg in-visitarg in-optarg ptr ptrlambda ptrarray plus fnlambda fncap uptr invokelambda refwrapcall memfn apply andthen guard outer addr drop transform tie refwrap transformself nestedlambda capalias lambda call bind setunion in-transform".split(" "));
+const HOMES: Record<string, [string, string]> = {
+  local: ["V x = make();", "x"],
+  field: ["Holder h;", "h.v"],
+  unique: ["auto u = std::make_unique<V>(make());", "(*u)"],
+  uniquefield: ["auto u = std::make_unique<Holder>();", "u->v"],
+  nested: ["std::vector<V> vv(2, make());", "vv[0]"],
+  array: ["std::array<V, 2> a{make(), make()};", "a[1]"],
+  mapped: ["std::map<int, V> m; m[1] = make();", "m[1]"],
+  optional: ["std::optional<V> o = make();", "(*o)"],
+  alias: ["V own = make(); V &x = own;", "x"],
+  pair: ["std::pair<int, V> p{1, make()};", "p.second"],
+  tuple: ["std::tuple<int, V> t{1, make()};", "std::get<1>(t)"],
+  variant: ["std::variant<int, V> w = make();", "std::get<1>(w)"],
+};
+// How a borrow 'b' is taken ($X the container), and how it is read.
+const N = "sum += b.size() + static_cast<unsigned char>(b[0]);";
+const TAKES: Record<string, [string, string]> = {
+  ref: ["const S &b = $X[0];", N],
+  mutref: ["S &b = $X[0];", N],
+  front: ["auto &b = $X.front();", N],
+  view: ["std::string_view b = $X[0];", N],
+  substr: ["std::string_view b = std::string_view($X[1]).substr(1);", N],
+  charref: ["const char &b = std::as_const($X)[0][0];", "sum += static_cast<unsigned char>(b);"],
+  iter: ["auto b = $X.begin();", "sum += b->size();"],
+  span: ["std::span<const S> b = $X;", "sum += b[0].size();"],
+  subspan: ["std::span<S> b = std::span<S>($X).subspan(1);", "sum += b[0].size();"],
+  optview: ["std::optional<std::string_view> b = std::string_view($X[0]);", "if (b) sum += static_cast<unsigned char>((*b)[0]);"],
+  pairview: ["std::pair<int, std::string_view> b{1, $X[0]};", "sum += static_cast<unsigned char>(b.second[0]);"],
+  tupleview: ["auto b = std::make_tuple(1, std::string_view($X[0]));", "sum += static_cast<unsigned char>(std::get<1>(b)[0]);"],
+  arrview: ["std::array<std::string_view, 2> b{$X[0], $X[1]};", "sum += static_cast<unsigned char>(b[1][0]);"],
+  vecview: ["std::vector<std::string_view> b; b.push_back($X[0]);", "sum += static_cast<unsigned char>(b[0][0]);"],
+  bind: ["std::pair<int, const S &> z{1, $X[0]}; auto &[c, b] = z;", "sum += b.size() + c;"],
+  pass: ["const S &b = pass($X[0]);", N],
+  tpass: ["const S &b = tpass($X[0]);", N],
+  firstof: ["const S &b = firstOf($X);", N],
+  viewof: ["std::string_view b = viewOf($X);", N],
+  lambda: ["auto g = [](const V &v [[clang::lifetimebound]]) -> const S & { return v[0]; }; const S &b = g($X);", N],
+  capture: ["auto g = [&]() -> const S & { return $X[0]; }; const S &b = g();", N],
+  capview: ["auto g = [&] { return std::string_view($X[0]); }; std::string_view b = g();", N],
+  late: ["auto b = [&] { return $X[0].size(); }; const S &d = $X[0];", "sum += d.size();"],
+  capval: ["auto b = [s = std::string_view($X[0])] { return static_cast<unsigned char>(s[0]); };", "sum += b();"],
+  capref: ["const S &r = $X[0]; auto b = [&r] { return r.size(); };", "sum += b();"],
+  fnval: ["std::string_view s = $X[0]; std::function<int()> b = [s] { return static_cast<int>(s[0]); };", "sum += b();"],
+  fnptr: ["const S &(*g)(const V &) = firstOf; const S &b = g($X);", N],
+  invoke: ["const S &b = std::invoke(firstOf, $X);", N],
+  min: ["const S &b = std::min($X[0], $X[1]);", N],
+  ternary: ["const S &b = sum ? $X[0] : $X[1];", N],
+  find: ["V &z = $X; auto b = std::find_if(z.begin(), z.end(), [](const S &s) { return s[0] == 'b'; });", "sum += b->size();"],
+  rfind: ["S key = big(1); auto b = std::ranges::find($X, key);", "sum += b->size();"],
+  maxel: ["auto b = std::ranges::max_element($X);", "sum += b->size();"],
+  asconst: ["const S &b = std::as_const($X)[0];", N],
+  addr: ["std::reference_wrapper<const S> b = std::cref($X[0]);", "sum += b.get().size();"],
+  drop: ["auto b = $X | std::views::drop(1);", "sum += (*b.begin()).size();"],
+  transform: ["auto b = $X | std::views::transform([](const S &s) { return s.size(); });", "sum += *b.begin();"],
+  assign: ["S other = big(3); std::string_view b = other; b = $X[0];", N],
+  branch: ["std::string_view b; if (sum == 0) b = $X[0]; else b = \"k\";", N],
+};
+// How the memory is freed.
+const KILLS: Record<string, string> = {
+  assign: "$X = V();", clear: "$X.clear(); $X.shrink_to_fit();", push: "for (int i = 0; i < 64; i++) $X.push_back(big(1));",
+  element: "$X[0] = big(5) + big(6) + big(7); $X[1] = big(5) + big(6) + big(7);",
+  resize: "$X.resize(500);", reserve: "$X.reserve(5000);", insert: "{ V &y = $X; for (int i = 0; i < 64; i++) y.insert(y.begin(), big(2)); }", erase: "{ V &y = $X; y.erase(y.begin(), y.end()); y.shrink_to_fit(); }",
+  moved: "{ V gone = std::move($X); (void)gone; }", exchange: "(void)std::exchange($X, V());", swap: "{ V gone; $X.swap(gone); }", stdswap: "{ V gone; std::swap($X, gone); }",
+  func: "wipe($X);", grow: "grow($X);", ref: "{ V &r = $X; r = V(); }", refgrow: "{ auto &r = $X; grow(r); }",
+  lambda: "[&] { $X = V(); }();", named: "auto k = [&] { $X = V(); }; k();", param: "[](V &v) { v = V(); }($X);", generic: "[](auto &v) { v.clear(); v.shrink_to_fit(); }($X);",
+  nestedlambda: "[&] { [&] { $X = V(); }(); }();", capalias: "[&r = $X] { r = V(); }();",
+  ptr: "{ void (*k)(V &) = wipe; k($X); }", ptrlambda: "{ void (*k)(V &) = [](V &v) { v = V(); }; k($X); }", callptr: "$X = V(); callPtr([] {});", plus: "(+[](V &v) { v = V(); })($X);",
+  ptrarray: "{ std::array<void (*)(V &), 2> k{grow, wipe}; k[1]($X); }",
+  fn: "{ std::function<void(V &)> k = wipe; k($X); }", fnlambda: "{ std::function<void(V &)> k = [](V &v) { v = V(); }; k($X); }", fncap: "{ std::function<void()> k = [&] { $X = V(); }; k(); }", 
+  call: "call([&] { $X = V(); });", calltwice: "{ auto k = [&] { $X = V(); }; callTwice(k); }", callnamed: "{ auto k = [&] { $X = V(); }; call(k); }", callgrow: "{ auto k = [&] { grow($X); }; call(k); }",
+  accumulate: "{ std::array<int, 2> k{1, 2}; (void)std::accumulate(k.begin(), k.end(), 0, [&](int p, int q) { $X = V(); return p + q; }); }", mincmp: "(void)std::min(1, 2, [&](int p, int q) { $X = V(); return p < q; });",
+  setunion: "{ std::array<int, 2> k{1, 2}; std::array<int, 4> o{}; std::ranges::set_union(k, k, o.begin(), [&](int p, int q) { $X = V(); return p < q; }); }", eraseifother: "{ std::vector<int> k{1, 2}; (void)std::erase_if(k, [&](int) { $X = V(); return true; }); }",
+  proj: "{ std::array<int, 3> k{3, 1, 2}; std::ranges::sort(k, {}, [&](int p) { $X = V(); return p; }); }", whilekill: "{ S t = big(1); auto k = [&] { $X = V(); }; (void)whileRef(t, k); }", callonlambda: "callOn([](V &v) { v = V(); }, $X);", functor: "Wiper{}($X);", callonfunctor: "callOn(Wiper{}, $X);",
+  invoke: "std::invoke(wipe, $X);", invokelambda: "std::invoke([&] { $X = V(); });", apply: "std::apply(wipe, std::tie($X));", memfn: "std::invoke(&V::clear, $X); $X.shrink_to_fit();",
+  foreach: "{ std::array<int, 2> k{1, 2}; std::for_each(k.begin(), k.end(), [&](int) { $X = V(); }); }", rforeach: "{ std::array<int, 2> k{1, 2}; std::ranges::for_each(k, [&](int) { grow($X); }); }",
+  countif: "{ std::array<int, 2> k{1, 2}; (void)std::count_if(k.begin(), k.end(), [&](int i) { $X = V(); return i > 1; }); }", sortcmp: "{ std::array<int, 3> k{3, 1, 2}; std::sort(k.begin(), k.end(), [&](int p, int q) { $X = V(); return p < q; }); }",
+  generate: "{ std::array<int, 2> k{1, 2}; std::generate(k.begin(), k.end(), [&] { $X = V(); return 1; }); }", outer: "std::ranges::for_each(std::span<V>(&$X, 1), [](V &v) { v = V(); });",
+  visit: "{ std::variant<int, char> k = 1; std::visit([&](auto) { $X = V(); }, k); }", andthen: "{ std::optional<int> k = 1; (void)k.transform([&](int i) { $X = V(); return i; }); }",
+  guard: "{ struct K { V &v; explicit K(V &r [[clang::lifetimebound]]) : v(r) {} ~K() { v = V(); } }; K k($X); }", uptr: "{ auto k = std::make_unique<std::function<void()>>([&] { $X = V(); }); (*k)(); }",
+  condexpr: "(sum == 12345 ? grow($X) : wipe($X));", comma: "(void)(sum++, $X = V());", loop: "for (int i = 0; i < 2; i++) $X = V();", refwrap: "{ auto k = std::ref($X); k.get() = V(); }", refwrapcall: "wipe(std::ref($X));",
+  tie: "std::get<0>(std::tie($X)) = V();", copyassign: "{ const V k; $X = k; }", assignrange: "$X.assign(300, big(4));", eraseif: "(void)std::erase_if($X, [](const S &) { return true; }); $X.shrink_to_fit();",
+  sortself: "std::ranges::sort($X, std::greater<S>()); $X.resize(1); $X.shrink_to_fit();", transformself: "std::ranges::transform($X, $X.begin(), [](const S &s) { return s + s + s + big(1); });",
+};
+// The change happens inside a call that was given the borrow. 'use' reads the parameter 'b'.
+const INSIDE: Record<string, [string, string]> = {
+  foreach: ["V &z = $X; std::for_each(z.begin(), z.end(), [&](const S &b) { ", " });"], rforeach: ["std::ranges::for_each($X, [&](const S &b) { ", " });"], rangefor: ["for (const S &b : $X) { ", " }"],
+  lambdaarg: ["[&](const S &b) { ", " }($X[0]);"], lambdaview: ["[&](std::string_view b) { ", " }($X[0]);"], fnarg: ["{ std::function<void(const S &)> f = [&](const S &b) { ", " }; f($X[0]); }"],
+  invokearg: ["std::invoke([&](const S &b) { ", " }, $X[0]);"], findif: ["V &z = $X; (void)std::find_if(z.begin(), z.end(), [&](const S &b) { ", " return false; });"], anyof: ["(void)std::ranges::any_of($X, [&](const S &b) { ", " return false; });"],
+  transform: ["{ std::vector<int> out(4); std::ranges::transform($X, out.begin(), [&](const S &b) { ", " return 1; }); }"], applyarg: ["std::apply([&](const S &b) { ", " }, std::tie($X[0]));"],
+  visitarg: ["{ std::variant<std::string_view> k = std::string_view($X[0]); std::visit([&](std::string_view b) { ", " }, k); }"], optarg: ["{ std::optional<std::string_view> k = std::string_view($X[0]); (void)k.transform([&](std::string_view b) { ", " return 1; }); }"],
+};
+
+// The callee holds the borrow while the callback makes the change.
+const CALLEE: Record<string, [string, string]> = {
+  ref: ["sum += whileRef($X[0], [&] { ", " });"], view: ["sum += whileView($X[0], [&] { ", " });"], span: ["sum += whileSpan($X, [&] { ", " });"], vec: ["sum += whileVec($X, [&] { ", " });"], loop: ["sum += whileLoop($X, [&] { ", " });"],
+  deep: ["sum += whileDeep($X, [&] { ", " });"], mut: ["sum += whileMut($X, [&] { ", " });"], last: ["sum += whileLast([&] { ", " }, $X[0]);"], generic: ["sum += whileGeneric($X, [&] { ", " });"],
+  named: ["{ auto f = [&] { ", " }; sum += whileRef($X[0], f); }"], each: ["eachOf($X, [&](const S &) { ", " });"], eachview: ["eachView($X, [&](std::string_view) { ", " });"],
+  foreach: ["std::ranges::for_each($X, [&](const S &) { ", " });"], sort: ["std::ranges::sort($X, [&](const S &p, const S &q) { ", " return p < q; });"], sorttwo: ["{ V &z = $X; std::sort(z.begin(), z.end(), [&](const S &p, const S &q) { ", " return p < q; }); }"],
+  eraseif: ["(void)std::erase_if($X, [&](const S &) { ", " return true; });"], find: ["(void)std::ranges::find_if($X, [&](const S &) { ", " return false; });"], proj: ["std::ranges::sort($X, {}, [&](const S &p) { ", " return p.size(); });"],
+  min: ["(void)std::min($X[0], $X[1], [&](const S &p, const S &q) { ", " return p < q; });"], removeif: ["(void)std::ranges::count_if($X, [&](const S &s) { ", " return s.empty(); });"], maxel: ["(void)std::ranges::max_element($X, [&](const S &p, const S &q) { ", " return p < q; });"],
+};
+
+interface Pair { id: string; bug: string; twin: string }
+const pairs: Pair[] = [];
+for (const [hn, [setup, X]] of Object.entries(HOMES)) for (const [kn, kill] of Object.entries(KILLS)) {
+  const s = (t: string) => t.replaceAll("$X", X);
+  for (const [tn, [take, use]] of Object.entries(TAKES)) pairs.push({ id: `${hn}/${tn}/${kn}`, bug: s(`${setup} ${take} ${kill} ${use}`), twin: s(`${setup} ${take} ${use} ${kill}`) });
+  for (const [cn, [open, close]] of Object.entries(INSIDE)) pairs.push({ id: `${hn}/in-${cn}/${kn}`, bug: s(`${setup} ${open}${kill} ${N}${close}`), twin: s(`${setup} ${open}${N}${close} ${kill}`) });
+  for (const [cn, [open, close]] of Object.entries(CALLEE)) pairs.push({ id: `${hn}/callee-${cn}/${kn}`, bug: s(`${setup} ${open}${kill}${close}`), twin: s(`${setup} ${open}sum++;${close} ${kill}`) });
+}
+let r = (SEED * 2654435761) >>> 0 || 1;
+const rnd = (n: number) => { r ^= r << 13; r >>>= 0; r ^= r >>> 17; r ^= r << 5; r >>>= 0; return r % n; };
+const ALL = process.argv.includes("--all");
+let sel = pairs.filter((p) => FILTER.test(p.id) && (ALL || !p.id.split("/").some((x) => BANNED.has(x))));
+const possible = sel.length;
+if (!ALL) { for (let i = sel.length - 1; i > 0; i--) { const j = rnd(i + 1); [sel[i], sel[j]] = [sel[j], sel[i]]; } sel = sel.slice(0, COUNT); }
+
+const run = async (cmd: string[], env: Record<string, string> = {}, ms = 0) => {
+  const p = Bun.spawn(cmd, { stdout: "ignore", stderr: "pipe", env: { ...process.env, ...env } });
+  const t = ms ? setTimeout(() => p.kill(9), ms) : null;
+  const err = await new Response(p.stderr).text(); const code = await p.exited; if (t) clearTimeout(t);
+  return { code, err };
+};
+async function pool<A>(xs: A[], n: number, f: (a: A, i: number) => Promise<void>) { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < xs.length) { const k = i++; await f(xs[k], k); } })); }
+const std = ["-std=c++23", "-isysroot", SDK, "-isystem", join(SDK, "usr/include/c++/v1"), "-w", "-ferror-limit=0"];
+const pre = join(OUT, "prelude.h"); writeFileSync(pre, "#pragma once\n" + PRELUDE);
+{ const b = await run([CXX, ...std, "-fsafe-cxx", "-fsyntax-only", "-x", "c++", pre]); if (b.code) { console.log("prelude refused:\n" + b.err.split("\n").filter((l) => /error/.test(l)).join("\n")); process.exit(2); } }
+
+// Many functions per file, one per line. An error can stop later checks in the file, so what is left after removing
+// the refused functions is compiled again until nothing is refused.
+const refused = new Map<string, string>(); let crashes = 0;
+interface Fn { key: string; line: string }
+const fns: Fn[] = sel.flatMap((p, i) => [{ key: "bug:" + p.id, line: `int bug${i}() { unsigned long sum = 0; ${p.bug} return static_cast<int>(sum & 1); }` }, { key: "twin:" + p.id, line: `int twin${i}() { unsigned long sum = 0; ${p.twin} return static_cast<int>(sum & 1); }` }]);
+const chunks: Fn[][] = []; for (let i = 0; i < fns.length; i += 120) chunks.push(fns.slice(i, i + 120));
+const accepted: Fn[][] = [];
+await pool(chunks, JOBS, async (c, ci) => {
+  let left = c; const f = join(OUT, `v${ci}.cpp`);
+  for (;;) {
+    writeFileSync(f, `#include "prelude.h"\n` + left.map((x) => x.line).join("\n") + "\n");
+    const b = await run([CXX, ...std, "-fsafe-cxx", "-fsyntax-only", f]);
+    if (/Stack dump|Assertion/.test(b.err)) { crashes++; console.log("compiler crash: " + f); return; }
+    const bad = new Map<number, string>(); let elsewhere = "";
+    // A diagnostic inside a header belongs to the function named by the notes that follow it.
+    let open = "";
+    for (const l of b.err.split("\n")) {
+      const m = /^(.*?):(\d+):\d+: (error|note): (.*)/.exec(l); if (!m) { if (/error:/.test(l)) elsewhere = l; continue; }
+      if (m[3] === "error") open = m[4];
+      if (m[1] === f && open) { const n = +m[2] - 2; if (!bad.has(n)) bad.set(n, open); if (m[3] === "error") open = ""; }
+    }
+    if (b.code === 0) break;
+    if (!bad.size) { console.log(`cannot place an error in ${f}: ${elsewhere || b.err.slice(0, 300)}`); process.exitCode = 2; return; }
+    for (const [n, e] of bad) if (left[n]) refused.set(left[n].key, e);
+    left = left.filter((_, i) => !bad.has(i));
+  }
+  accepted.push(left);
+});
+const ok = new Set(accepted.flat().map((x) => x.key));
+const bugs = accepted.flat().filter((x) => x.key.startsWith("bug:"));
+// Build what was accepted in one program without Safe C++, and run each function on its own.
+const verdict = new Map<string, string>();
+if (bugs.length) {
+  const groups: Fn[][] = []; for (let i = 0; i < bugs.length; i += 400) groups.push(bugs.slice(i, i + 400));
+  await pool(groups, 2, async (g, gi) => {
+    const f = join(OUT, `run${gi}.cpp`), exe = join(OUT, `run${gi}`); const name = (x: Fn) => /int (\w+)\(/.exec(x.line)![1];
+    writeFileSync(f, `#include "prelude.h"\n` + g.map((x) => x.line).join("\n") + `\nint main(int, char **a) { switch (std::atoi(a[1])) {\n` + g.map((x, i) => `case ${i}: return ${name(x)}() & 0;`).join("\n") + `\n} return 0; }\n`);
+    const b = await run([ASAN, "-std=c++2b", "-isysroot", SDK, "-w", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-O0", f, "-o", exe]);
+    if (b.code) { console.log("asan build failed: " + b.err.slice(0, 600)); process.exitCode = 2; return; }
+    await pool(g, 2, async (x, i) => { const e = await run([exe, String(i)], { ASAN_OPTIONS: "symbolize=0:detect_leaks=0:detect_stack_use_after_return=1" }, 10000); verdict.set(x.key, /AddressSanitizer: ([\w-]+)|runtime error: (.*)/.exec(e.err)?.[0] ?? (e.code ? `exit ${e.code}` : "clean")); });
+  });
+}
+const holes = [...verdict].filter(([, v]) => v !== "clean"), tested = sel.filter((p) => ok.has("twin:" + p.id) && refused.has("bug:" + p.id)), untested = sel.filter((p) => refused.has("twin:" + p.id));
+const tally = (xs: string[]) => { const m = new Map<string, number>(); for (const x of xs) m.set(x, (m.get(x) ?? 0) + 1); return [...m].sort((a, b) => b[1] - a[1]); };
+writeFileSync(join(OUT, "results.json"), JSON.stringify(sel.map((p) => ({ id: p.id, bug: refused.get("bug:" + p.id) ?? verdict.get("bug:" + p.id), twin: refused.get("twin:" + p.id) ?? "accepted", src: p.bug })), null, 1));
+console.log(`pairs ${sel.length} of ${possible}: tested ${tested.length}, untested ${untested.length} (twin refused), bug accepted and clean ${verdict.size - holes.length}, HOLES ${holes.length}, crashes ${crashes}`);
+for (const [k, v] of holes.slice(0, 40)) console.log(`HOLE ${k.slice(4)}: ${v}`);
+for (const axis of [0, 1, 2]) { const un = tally(untested.map((p) => p.id.split("/")[axis])), all = new Map(tally(sel.map((p) => p.id.split("/")[axis]))); console.log(`never tested, ${["home", "borrow", "change"][axis]}: ` + (un.filter(([k, n]) => n === all.get(k)).map(([k]) => k).join(" ") || "none")); }
+console.log("why twins are refused:"); for (const [e, n] of tally(untested.map((p) => refused.get("twin:" + p.id)!.replace(/'[^']*'/g, "'…'").slice(0, 110))).slice(0, 14)) console.log(`  ${n}  ${e}`);
+console.log("accepted and clean, by change: " + tally([...verdict].filter(([, v]) => v === "clean").map(([k]) => k.split("/").slice(1).join("/"))).slice(0, 12).map(([k, n]) => `${k} ${n}`).join(", "));
+if (holes.length || crashes) process.exitCode = 1;
