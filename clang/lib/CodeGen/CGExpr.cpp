@@ -148,12 +148,28 @@ void CodeGenFunction::EmitPtrCastLECheck(llvm::Value *LHS, llvm::Value *RHS,
 void CodeGenFunction::EmitBoundsSafetyBoundsCheck(
     llvm::Type *ElemTy, llvm::Value *Ptr, llvm::Value *Upper,
     llvm::Value *Lower, bool AcceptNullPtr, BoundsSafetyTrapCtx::Kind TrapCtx,
-    PartialDiagnostic *PD) {
+    PartialDiagnostic *PD, llvm::Type *WholeTy) {
   if (!Upper && !Lower)
     return;
   if (safeCSkipBoundsCheck())
     return;
   assert(TrapCtx != BoundsSafetyTrapCtx::UNKNOWN);
+
+  // With WholeTy, a pointer whose bounds are exactly one WholeTy, starting at
+  // the pointer, also passes the checks that its end does not wrap: it is a
+  // __single pointer that has not moved. The kernel returns an error as a
+  // pointer in the last page (ERR_PTR), whose end wraps to a low address, and
+  // code must be able to pass it on to ask IS_ERR. A dereference has no
+  // WholeTy, so it still stops there.
+  auto OrIsWhole = [&](llvm::Value *Check) -> llvm::Value * {
+    if (!WholeTy || !Upper || !Lower)
+      return Check;
+    llvm::Value *End =
+        Builder.CreateGEP(WholeTy, Ptr, llvm::ConstantInt::get(SizeTy, 1));
+    llvm::Value *IsWhole = Builder.CreateAnd(Builder.CreateICmpEQ(Ptr, Lower),
+                                             Builder.CreateICmpEQ(End, Upper));
+    return Builder.CreateOr(Check, IsWhole);
+  };
 
   // rdar://109574814: opt-remarks could be added here.
   llvm::BasicBlock *NullBB = nullptr;
@@ -207,7 +223,8 @@ void CodeGenFunction::EmitBoundsSafetyBoundsCheck(
       EmitBoundsSafetyTrapCheck(Builder.CreateICmpULE(OnePastTheEndPtr, Upper),
                                 BNS_TRAP_PTR_GT_UPPER_BOUND, TrapCtx,
                                 PD ? &UpperBoundTR : nullptr);
-      EmitBoundsSafetyTrapCheck(Builder.CreateICmpULE(Ptr, OnePastTheEndPtr),
+      EmitBoundsSafetyTrapCheck(
+          OrIsWhole(Builder.CreateICmpULE(Ptr, OnePastTheEndPtr)),
                                 BNS_TRAP_PTR_GT_UPPER_BOUND, TrapCtx,
                                 PD ? &OverflowTR : nullptr);
     } else {
@@ -237,7 +254,7 @@ void CodeGenFunction::EmitBoundsSafetyBoundsCheck(
       const bool NoBytes =
           STy && !STy->isOpaque() && STy->getNumElements() == 0;
       llvm::Value *Check = NoBytes ? Builder.CreateICmpULE(Ptr, Upper)
-                                   : Builder.CreateICmpULT(Ptr, Upper);
+                                   : OrIsWhole(Builder.CreateICmpULT(Ptr, Upper));
 
       TrapReason UpperTR;
       if (PD) {
@@ -296,6 +313,34 @@ void CodeGenFunction::EmitBoundsSafetyRangeCheck(llvm::Value *LowerBound,
   }
 }
 
+/// Whether E reads a local variable that may hold a __single pointer as it was
+/// given: one that starts as a __single pointer, or a pointer to a struct or
+/// union that starts null or with no value. Other pointers usually walk
+/// through a buffer, and an extra test there costs time in hot loops (6% of
+/// lz4's level 9).
+static bool mayHoldSinglePointer(const Expr *E) {
+  const auto *Load = dyn_cast<ImplicitCastExpr>(E->IgnoreParens());
+  if (!Load || Load->getCastKind() != CK_LValueToRValue)
+    return false;
+  const auto *Ref = dyn_cast<DeclRefExpr>(Load->getSubExpr()->IgnoreParens());
+  const auto *VD = Ref ? dyn_cast<VarDecl>(Ref->getDecl()) : nullptr;
+  if (!VD || isa<ParmVarDecl>(VD))
+    return false;
+  const bool ToRecord = VD->getType()->getPointeeType()->isRecordType();
+  const Expr *Init = VD->getInit();
+  if (!Init)
+    return ToRecord;
+  Init = Init->IgnoreParens();
+  while (const auto *CE = dyn_cast<CastExpr>(Init)) {
+    if (CE->getCastKind() == CK_NullToPointer)
+      return ToRecord;
+    if (CE->getType()->isSinglePointerType())
+      return true;
+    Init = CE->getSubExpr()->IgnoreParens();
+  }
+  return Init->getType()->isSinglePointerType();
+}
+
 llvm::Value *CodeGenFunction::EmitWideToRawPtr(const Expr *E, bool BoundsCheck,
                                                BoundsSafetyTrapCtx::Kind TrapCtx,
                                                bool LowerOnlyCheck,
@@ -311,11 +356,29 @@ llvm::Value *CodeGenFunction::EmitWideToRawPtr(const Expr *E, bool BoundsCheck,
   llvm::Value *Lower = PT->isBidiIndexable()
                            ? GetWidePointerElement(PtrAddress, WPIndex::Lower)
                            : nullptr;
+  // What the pointer pointed to before casts to another type, such as the
+  // 'const void *' of IS_ERR: its bounds are of that type.
+  llvm::Type *WholeTy = nullptr;
+  if (getLangOpts().SafeC && BoundsCheck && Lower &&
+      TrapCtx == BoundsSafetyTrapCtx::CAST) {
+    const Expr *Src = E->IgnoreParens();
+    while (const auto *CE = dyn_cast<CastExpr>(Src)) {
+      if (CE->getCastKind() != CK_BitCast && CE->getCastKind() != CK_NoOp)
+        break;
+      Src = CE->getSubExpr()->IgnoreParens();
+    }
+    if (const auto *SrcPT = Src->getType()->getAs<PointerType>();
+        SrcPT && SrcPT->isBidiIndexable() && mayHoldSinglePointer(Src)) {
+      llvm::Type *Ty = ConvertTypeForMem(SrcPT->getPointeeType());
+      if (Ty->isSized())
+        WholeTy = Ty;
+    }
+  }
   // XXX: Lower bound check only for wide to counted_by
   if (BoundsCheck || LowerOnlyCheck)
     EmitBoundsSafetyBoundsCheck(ConvertTypeForMem(PT->getPointeeType()), Ptr,
                              LowerOnlyCheck ? nullptr : Upper, Lower,
-                             IsNullAllowed, TrapCtx);
+                             IsNullAllowed, TrapCtx, /*PD=*/nullptr, WholeTy);
   if (UpperPtr)
     *UpperPtr = Upper;
   if (LowerPtr)
