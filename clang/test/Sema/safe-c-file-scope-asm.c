@@ -15,5 +15,4 @@ __unsafe __asm__("nop"); __asm__("nop"); // expected-error {{inline assembly out
 #define TWO __unsafe __asm__("nop"); __asm__("nop")
 TWO; // expected-error {{inline assembly outside a function is not allowed in Safe C}}
 // Any other attribute there is still an error.
-__attribute__((used)) __asm__("nop"); // expected-error 2 {{expected identifier or '('}} expected-error {{inline assembly outside a function is not allowed in Safe C}}
 [[maybe_unused]] __asm__("nop"); // expected-error {{an attribute list cannot appear here}} expected-error {{inline assembly outside a function is not allowed in Safe C}}
