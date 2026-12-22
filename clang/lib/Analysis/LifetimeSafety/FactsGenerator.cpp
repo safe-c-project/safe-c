@@ -1804,6 +1804,15 @@ void FactsGenerator::VisitMemberExpr(const MemberExpr *ME) {
     CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
         Dst->getOuterOriginID(), Src->getOuterOriginID(),
         /*Kill=*/true, /*Interior=*/false, Field));
+    // A half of a pair holds, at worst, everything the pair borrows.
+    if (isSafeCXXPairHalf(ME)) {
+      OriginList *D = Dst->peelOuterOrigin(), *V = Src->peelOuterOrigin();
+      if (ME->isArrow() && V && V->getLength() > (D ? D->getLength() : 0))
+        V = V->peelOuterOrigin();
+      for (; D && V; D = D->peelOuterOrigin(), V = V->peelOuterOrigin())
+        CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+            D->getOuterOriginID(), V->getOuterOriginID(), /*Kill=*/true));
+    }
   }
 }
 

@@ -296,6 +296,10 @@ const CXXRecordDecl *getSafeCXXTrustedClassOf(const FunctionDecl *FD);
 // element's.
 QualType getSafeCXXContainedView(QualType T);
 
+/// Whether E is a half, holding a borrow, of a std::pair tracked as one value
+/// (getSafeCXXContainedView): p.second.
+bool isSafeCXXPairHalf(const Expr *E);
+
 // Safe C++: a std allocator the library's notes call a view
 // (std::pmr::polymorphic_allocator: it points at its memory resource). A std
 // container of one carries it as its contained view.

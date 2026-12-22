@@ -5396,7 +5396,13 @@ public:
       return;
     QualType T = Obj->IgnoreParenImpCasts()->getType();
     if (!T->isPointerType()) {
-      if (mayBeInnerContainer(Obj))
+      const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+      if (lifetimes::isSafeCXXPairHalf(Obj)) {
+        if (MD && MD->isInstance() && !MD->isConst() && isInStd(FD) &&
+            lifetimes::isSafeCXXViewContainer(T) &&
+            !lifetimes::isSafeCXXElementAccessor(*MD))
+          refuse(S, Obj->getBeginLoc(), Rule::ChangingPairHalf);
+      } else if (mayBeInnerContainer(Obj))
         checkViewContainerTargets(FD, Obj, /*Shift=*/1);
       return;
     }
@@ -5534,6 +5540,8 @@ public:
         refuse(S, Loc, Rule::Assigning_UnsafeClassObjectThroughReference);
       return;
     }
+    if (lifetimes::isSafeCXXPairHalf(E))
+      return refuse(S, Loc, Rule::ChangingPairHalf);
     if (isa<DeclRefExpr>(E) || isa<MemberExpr>(E))
       return;
     if (const Expr *Obj = lifetimes::getSafeCXXElementContainer(E);
@@ -6218,6 +6226,28 @@ public:
       }
   }
 
+  // pair<int, string_view>(pair<int, string> &) borrows from the other pair's
+  // string: nothing in the call says so.
+  void checkPairConversion(const FunctionDecl *FD, ArrayRef<const Expr *> Args,
+                           unsigned Shift, SourceLocation Loc) {
+    const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+    if (!MD || !isInStd(FD) ||
+        (!isa<CXXConstructorDecl>(MD) &&
+         MD->getOverloadedOperator() != OO_Equal))
+      return;
+    QualType T = S.Context.getCanonicalTagType(MD->getParent());
+    if (stdRecordName(T) != "pair" ||
+        lifetimes::getSafeCXXContainedView(T).isNull())
+      return;
+    for (const Expr *A : Args.drop_front(Shift)) {
+      QualType AT = A->getType().getNonReferenceType();
+      StringRef N = stdRecordName(AT);
+      if ((N == "pair" || N == "tuple" || N == "array") && Args.size() - Shift == 1 &&
+          !S.Context.hasSameUnqualifiedType(AT, T))
+        refuse(S, Loc, Rule::PairFromOtherPair);
+    }
+  }
+
   // A parameter the callee may store borrows in must be given the caller's own
   // variable: the lifetime checker adds what goes in to the origin the argument
   // names, and 'c ? v : w', a cast or a comma names one of its own.
@@ -6246,6 +6276,7 @@ public:
   void checkArgsRest(const FunctionDecl *FD, ArrayRef<const Expr *> Args,
                      unsigned Shift, SourceLocation Loc) {
     checkCaptureTargets(FD, Args, Shift);
+    checkPairConversion(FD, Args, Shift, Loc);
     checkViewContainerTargets(FD, Args, Shift);
     checkViewChannelArgs(FD, Args, Shift);
     checkViewChannelArgsToOwnCode(FD, Args, Shift);

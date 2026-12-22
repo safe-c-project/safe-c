@@ -562,6 +562,29 @@ QualType getSafeCXXContainedView(QualType T) {
       return {};
     return E.getCanonicalType().getUnqualifiedType();
   }
+  // A pair holds what its halves borrow: read-only views of one type, or
+  // containers of them, next to a half that borrows nothing.
+  if (CTSD->getName() == "pair") {
+    QualType V;
+    for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray()) {
+      if (A.getKind() != TemplateArgument::Type)
+        return {};
+      QualType H = A.getAsType();
+      if (H->isReferenceType())
+        return {};
+      if (!containsSafeCXXBorrow(H))
+        continue;
+      QualType In = isSafeCXXElementView(H)
+                        ? H.getCanonicalType().getUnqualifiedType()
+                        : isGslPointerType(H) ? QualType()
+                                              : getSafeCXXContainedView(H);
+      if (In.isNull() || isSafeCXXAllocatorView(In) ||
+          !isSafeCXXReadOnlyView(In) || (!V.isNull() && V != In))
+        return {};
+      V = In;
+    }
+    return V;
+  }
   // A smart pointer to an __unsafe class object holds what the object
   // borrows, like an optional of it.
   bool TrustedOwner =
@@ -581,6 +604,19 @@ QualType getSafeCXXContainedView(QualType T) {
   if (E->isReferenceType() || !isSafeCXXElementView(E))
     return {};
   return E.getCanonicalType().getUnqualifiedType();
+}
+
+bool isSafeCXXPairHalf(const Expr *E) {
+  const auto *ME = dyn_cast<MemberExpr>(E->IgnoreParenImpCasts());
+  const auto *F = ME ? dyn_cast<FieldDecl>(ME->getMemberDecl()) : nullptr;
+  if (!F || !containsSafeCXXBorrow(F->getType()))
+    return false;
+  const auto *RD = dyn_cast<CXXRecordDecl>(F->getParent());
+  return RD && RD->getIdentifier() && RD->getName() == "pair" &&
+         isInStlNamespace(RD) &&
+         !getSafeCXXContainedView(
+              F->getASTContext().getCanonicalTagType(RD))
+              .isNull();
 }
 
 bool isSafeCXXTrustedOwnerType(QualType T) {

@@ -1179,5 +1179,14 @@ SCX(229, Lifetimes, CaptureTargetNotVariable,
     "holds them after the call",
     "pass the variable itself, in an if and else when there are two\n"
     "or fill a local variable and assign it afterwards")
+SCX(230, Lifetimes, ChangingPairHalf,
+    "changing one half of a std::pair that holds a view is not allowed; the "
+    "checker follows what a pair borrows only through the whole pair",
+    "assign the whole pair: p = {p.first, view}")
+SCX(231, Lifetimes, PairFromOtherPair,
+    "making a std::pair that holds a view from a pair of another type is not "
+    "allowed; the view may point into the other pair, and the checker does "
+    "not follow that",
+    "build it from the two halves: {other.first, other.second}")
 
 #undef SCX
