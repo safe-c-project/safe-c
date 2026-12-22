@@ -1701,7 +1701,7 @@ __unsafe int LZ4_compress_destSize(const char* __counted_by(*srcSizePtr) src, ch
 
  LZ4_stream_t* _Nullable LZ4_createStream(void)
 {
-    LZ4_stream_t* _Nullable const lz4s = (LZ4_stream_t*)ALLOC(sizeof(LZ4_stream_t));
+    LZ4_stream_t* _Nullable const lz4s = (LZ4_stream_t*)ALLOC_AND_ZERO(sizeof(LZ4_stream_t));
     LZ4_STATIC_ASSERT(sizeof(LZ4_stream_t) >= sizeof(LZ4_stream_t_internal));
     /* Safe C port: LZ4_stream_t lost its char[LZ4_STREAM_MINSIZE] member, which fixed its size */
     LZ4_STATIC_ASSERT((sizeof(void*) != 8) || (sizeof(LZ4_stream_t) == LZ4_STREAM_MINSIZE));
