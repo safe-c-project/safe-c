@@ -12,7 +12,7 @@ static int work(struct job *_Owned j) {
   return 0;
 }
 static int go(int *_Static _Nullable s) {
-  struct workers w[2];
+  struct workers w[2] = {};
   for (int k = 0; k < 2; k++) {
     struct job *_Owned _Nullable j = calloc(1, sizeof *j);
     if (!j) return 1;

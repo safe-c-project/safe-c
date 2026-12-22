@@ -9,7 +9,7 @@ int main(void) {
   struct vj *_Owned _Nullable j = calloc(1, sizeof *j);
   if (!j) return 1;
   j->p = &counter;
-  struct workers w; workers_spawn(&w, work, j);
+  struct workers w = {}; workers_spawn(&w, work, j);
   for (int n = 0; n < 100000; n++) counter++;
   return workers_join(&w);
 }

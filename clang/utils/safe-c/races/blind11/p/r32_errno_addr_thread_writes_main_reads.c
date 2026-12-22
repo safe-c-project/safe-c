@@ -18,7 +18,7 @@ int main(void) {
   if (!j) return 1;
   j->n = 2000000;
   j->err = __error();
-  struct workers a;
+  struct workers a = {};
   workers_spawn(&a, w, j);
   long seen = 0;
   for (int i = 0; i < 2000000; i++) seen += errno;

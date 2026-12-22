@@ -20,7 +20,7 @@ int main(int argc, char **argv, char **envp, char **apple) {
   if (!j) return 1;
   j->n = 2000000;
   j->s = apple[0];
-  struct workers a;
+  struct workers a = {};
   workers_spawn(&a, w, j);
   for (int i = 0; i < 2000000; i++) put(apple[0], (i & 1) ? 'a' : 'b');
   workers_join(&a);

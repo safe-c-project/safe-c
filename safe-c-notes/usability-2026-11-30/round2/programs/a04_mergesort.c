@@ -13,7 +13,7 @@ static void list_free(struct node *_Owned _Nullable n) {
 }
 
 static struct node *_Owned _Nullable push(struct node *_Owned _Nullable head, int v) {
-  struct node *_Owned _Nullable n = malloc(sizeof *n);
+  struct node *_Owned _Nullable n = calloc(1, sizeof *n);
   if (!n) {
     list_free(head);
     return NULL;

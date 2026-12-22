@@ -25,7 +25,7 @@ int main(void) {
   struct job2 *_Owned _Nullable j = calloc(1, sizeof *j); if (!j) return 1;
   long *__counted_by(4) c = (long[4]){0};
   j->n = N; j->p = c;
-  struct peers t; peers_spawn(&t, peer, j);
+  struct peers t = {}; peers_spawn(&t, peer, j);
   for (int i = 0; i < N; i++) c[0] = i;
   peers_join(&t);
   return 0;

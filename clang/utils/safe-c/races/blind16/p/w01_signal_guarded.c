@@ -12,7 +12,7 @@ static int work(struct job *_Owned j) { for (int n = 0; n < 1000; n++) raise(SIG
 int main(void) {
   signal(SIGUSR1, h);
   struct job *_Owned _Nullable j = calloc(1, sizeof *j); if (!j) return 1;
-  struct workers w; workers_spawn(&w, work, j);
+  struct workers w = {}; workers_spawn(&w, work, j);
   for (int n = 0; n < 100000; n++) { mutex_lock(&l); x++; mutex_unlock(&l); }
   return workers_join(&w);
 }

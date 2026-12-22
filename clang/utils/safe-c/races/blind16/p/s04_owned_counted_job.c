@@ -10,6 +10,6 @@ int main(void) {
   int *_Owned _Nullable d = calloc(4, sizeof(int));
   if (!d) { free(j); return 1; }
   _Set(j->p, j->n, d, 4);
-  struct workers w; workers_spawn(&w, work, j);
+  struct workers w = {}; workers_spawn(&w, work, j);
   return workers_join(&w) != 4;
 }

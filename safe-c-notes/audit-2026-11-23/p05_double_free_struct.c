@@ -3,7 +3,7 @@
 struct B { int *_Nullable p; };
 static void drop(struct B *b) { free(b->p); }
 int main(void) {
-  struct B a; 
+  struct B a = {0}; 
   a.p = malloc(sizeof(int));
   struct B c = a;
   drop(&a);

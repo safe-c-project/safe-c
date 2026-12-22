@@ -25,7 +25,7 @@ static unsigned rnd(void) { rs = rs * 6364136223846793005ULL + 14426950408889634
 /* Inflates all of in, out_chunk bytes of room at a time; returns the last
    return code and sets *n to the bytes written. */
 static int run(int safe, int wbits, const unsigned char *in, size_t m, unsigned char *out, size_t cap, size_t chunk, size_t *n) {
-  z_stream z; memset(&z, 0, sizeof z);
+  z_stream z = {0}; memset(&z, 0, sizeof z);
   int r = safe ? inflateInit2_(&z, wbits, ZLIB_VERSION, (int)sizeof z) : z_inflateInit2_(&z, wbits, ZLIB_VERSION, (int)sizeof z);
   if (r != Z_OK) return 100 + r;
   z.next_in = in; z.avail_in = (unsigned)m;
@@ -85,7 +85,7 @@ int main(int argc, char **argv) {
     size_t n = make(data, c % 4 ? 8192 : CAP);
     static const int wb[] = {-15, 15, 31, -9, 9};
     int w = wb[rnd() % 5];
-    z_stream z; memset(&z, 0, sizeof z);
+    z_stream z = {0}; memset(&z, 0, sizeof z);
     if (z_deflateInit2_(&z, (int)(rnd() % 10), Z_DEFLATED, w, 1 + (int)(rnd() % 9), (int)(rnd() % 5), ZLIB_VERSION, (int)sizeof z) != Z_OK) return 2;
     z.next_in = data; z.avail_in = (unsigned)n; z.next_out = comp; z.avail_out = sizeof comp;
     if (z_deflate(&z, Z_FINISH) != Z_STREAM_END) return 3;

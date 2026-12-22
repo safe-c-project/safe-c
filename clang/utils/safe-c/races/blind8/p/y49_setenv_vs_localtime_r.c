@@ -25,13 +25,13 @@ static int w1(struct job *_Owned j) {
 static int w2(struct job *_Owned j) {
   int n = j->n, id = j->id; free(j);
   long acc = 0;
-  for (int i = 0; i < n / 8; i++) { time_t t = i; struct tm tm; if (localtime_r(&t, &tm)) acc += tm.tm_hour; }
+  for (int i = 0; i < n / 8; i++) { time_t t = i; struct tm tm = {0}; if (localtime_r(&t, &tm)) acc += tm.tm_hour; }
   return (int)(acc & 1) + id * 0;
 }
 #define work1 w1
 #define work2 w2
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work1, 0);
   start(&b, work2, 1);
   workers_join(&a);

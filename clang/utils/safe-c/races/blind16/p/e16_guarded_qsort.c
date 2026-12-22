@@ -11,7 +11,7 @@ int arr[64] _Guarded_by(l);
 static int cmp(const void *a, const void *b) { return 0; }
 static int work(struct job *_Owned j) { for (int n = 0; n < 2000; n++) qsort(arr, 64, sizeof(int), cmp); free(j); return 0; }
 int main(void) {
-  struct workers w[2];
+  struct workers w[2] = {};
   for (int k = 0; k < 2; k++) {
     struct job *_Owned _Nullable j = calloc(1, sizeof *j);
     if (!j) return 1;

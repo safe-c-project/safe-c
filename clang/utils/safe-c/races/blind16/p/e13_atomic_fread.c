@@ -9,7 +9,7 @@ struct job { int k; };
 _Atomic int g;
 static int work(struct job *_Owned j) { FILE *_Nullable f = fopen("/dev/zero", "r"); if (!f) { free(j); return 0; } for (int n = 0; n < 10000; n++) { if (j->k) fread(&g, sizeof g, 1, f); else atomic_fetch_add(&g, 1); } fclose(f); free(j); return 0; }
 int main(void) {
-  struct workers w[2];
+  struct workers w[2] = {};
   for (int k = 0; k < 2; k++) {
     struct job *_Owned _Nullable j = calloc(1, sizeof *j);
     if (!j) return 1;

@@ -13,7 +13,7 @@ static int w(struct job *_Owned j) {
   return 0;
 }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   struct job *_Owned _Nullable j1 = calloc(1, sizeof *j1);
   struct job *_Owned _Nullable j2 = calloc(1, sizeof *j2);
   if (!j1 || !j2) { free(j1); free(j2); return 1; }

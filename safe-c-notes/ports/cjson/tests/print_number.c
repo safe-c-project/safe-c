@@ -28,7 +28,7 @@ static void assert_print_number(const char *expected, double input)
 {
     unsigned char new_buffer[26];
     unsigned int i = 0;
-    cJSON item[1];
+    cJSON item[1] = {0};
     printbuffer buffer = { 0, 0, 0, 0, 0, 0, { 0, 0, 0 } };
     /* the original pointed buffer at new_buffer but left length at 1024 */
     /* unsafe: a stack buffer in an owned field; nothing here frees it */

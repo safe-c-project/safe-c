@@ -2,7 +2,7 @@
 typedef struct { char *_Owned _Nullable a; } st;
 static void use(st *_Exclusive s) { if (s->a != NULL) { s->a[0] = 1; } }
 int main(void) {
-  st u;
+  st u = {0};
   char *d = (char *)malloc(5);
   if (d == NULL) { exit(1); }
   free(d);

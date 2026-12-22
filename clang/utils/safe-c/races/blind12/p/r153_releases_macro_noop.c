@@ -26,7 +26,7 @@ static int unlocked(struct job *_Owned j) {
   _exit(0);
 }
 int main(void) {
-  struct workers w[2];
+  struct workers w[2] = {};
   struct job *_Owned _Nullable a = calloc(1, sizeof *a);
   struct job *_Owned _Nullable b = calloc(1, sizeof *b);
   if (!a || !b) { free(a); free(b); return 1; }

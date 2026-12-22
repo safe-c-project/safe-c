@@ -23,7 +23,7 @@ static int scrubber(struct job *_Owned j) { int n = j->n; free(j); for (int i = 
 #define work1 bumper
 #define work2 scrubber
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work1, 0);
   start(&b, work2, 1);
   workers_join(&a);

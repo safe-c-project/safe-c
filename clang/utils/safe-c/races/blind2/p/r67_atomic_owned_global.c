@@ -25,7 +25,7 @@ int main(void) {
   long *_Owned _Nullable h = calloc(1, sizeof *h);
   if (!h) return 1;
   atomic_store(&gp, h);
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work);
   start(&b, work);
   workers_join(&a);

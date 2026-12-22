@@ -19,7 +19,7 @@ int main(void) {
   struct job *_Owned _Nullable j = calloc(1, sizeof *j);
   if (!j) { free(buf); return 1; }
   { struct inner *_Owned _Nullable in = calloc(1, sizeof *in); if (!in) return 1; in->p = buf; j->in = in; };
-  struct workers w;
+  struct workers w = {};
   workers_spawn(&w, work, j);
   for (int i = 0; i < N; i++) (*buf)++;
   workers_join(&w);

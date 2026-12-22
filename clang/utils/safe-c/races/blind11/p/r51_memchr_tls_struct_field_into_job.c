@@ -22,7 +22,7 @@ int main(void) {
   char key = 0; (void)key; (void)cmp;
   j->n = 2000000;
   j->v = memchr(ts.name, 'a', 8);
-  struct workers a;
+  struct workers a = {};
   workers_spawn(&a, w, j);
   for (int i = 0; i < 2000000; i++) { ts.name[0] = (char)('a' + (i & 1)); }
   workers_join(&a);

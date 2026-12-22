@@ -20,13 +20,13 @@ static int setter(struct job *_Owned j) { int n = j->n; free(j); for (int i = 0;
 static int conv(struct job *_Owned j) {
   int n = j->n; free(j);
   long s = 0;
-  for (int i = 0; i < n / 20; i++) { time_t t = (time_t)i * 3600; struct tm tm; if (localtime_r(&t, &tm)) s += tm.tm_hour; }
+  for (int i = 0; i < n / 20; i++) { time_t t = (time_t)i * 3600; struct tm tm = {0}; if (localtime_r(&t, &tm)) s += tm.tm_hour; }
   return (int)(s & 1);
 }
 #define work1 setter
 #define work2 conv
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work1, 0);
   start(&b, work2, 1);
   workers_join(&a);

@@ -22,7 +22,7 @@ int main(void) {
   char key = 0; (void)key; (void)cmp;
   j->n = 2000000;
   mutex_lock(&lock); j->v = bsearch(&key, g, 8, 1, cmp); mutex_unlock(&lock);
-  struct workers a;
+  struct workers a = {};
   workers_spawn(&a, w, j);
   for (int i = 0; i < 2000000; i++) { mutex_lock(&lock); for (int k = 0; k < 8; k++) key += g[k]; mutex_unlock(&lock); }
   workers_join(&a);

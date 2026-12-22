@@ -18,7 +18,7 @@ long hits[64] _Guarded_by(lock);
 static int work(struct job *_Owned j) { int n = j->n; free(j);
   for (int i = 0; i < n / 100; i++) memset(hits, i, sizeof hits); return 0; }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work);
   start(&b, work);
   workers_join(&a);

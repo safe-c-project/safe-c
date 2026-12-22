@@ -28,7 +28,7 @@ int main(void) {
   if (!j || !d) { free(j); free(d); return 1; }
   j->n = 4; j->d = d;
   struct djob *b = j;
-  struct dw a; dw_spawn(&a, dwork, j);
+  struct dw a = {}; dw_spawn(&a, dwork, j);
   for (int i = 0; i < N; i++) { long *_Nullable q = b->d; if (q && b->n > 0 && (i & 1)) q[0]++; }
   dw_join(&a);
   return 0;

@@ -27,7 +27,7 @@ static int dwork(struct djob *_Owned j) {
 static int work1(struct job *_Owned j) { free(j); return 0; }
 #define work2 work1
 static void two(struct djob *_Owned j1, struct djob *_Owned j2) {
-  struct dw a, b; dw_spawn(&a, dwork, j1); dw_spawn(&b, dwork, j2);
+  struct dw a = {}, b = {}; dw_spawn(&a, dwork, j1); dw_spawn(&b, dwork, j2);
   dw_join(&a); dw_join(&b);
 }
 
@@ -42,7 +42,7 @@ static int setup(void) {
   return 0;
 }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   if (setup()) return 1;
   start(&a, work1);
   start(&b, work2);

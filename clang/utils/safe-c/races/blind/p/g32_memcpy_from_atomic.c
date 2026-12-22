@@ -18,7 +18,7 @@ static int work(struct job *_Owned j) { int n = j->n; free(j); long sum = 0;
   for (int i = 0; i < n; i++) { long v; memcpy(&v, &hits, sizeof v); sum += v; atomic_fetch_add(&hits, 1); }
   return (int)(sum & 1); }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work);
   start(&b, work);
   workers_join(&a);

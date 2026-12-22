@@ -26,7 +26,7 @@ struct _View pv { int *_Nullable q; };
 int main(void) {
   struct job *_Owned _Nullable j = mkjob(); if (!j) return 1;
   struct pv v = { j->p };
-  struct workers w; workers_spawn(&w, work, j);
+  struct workers w = {}; workers_spawn(&w, work, j);
   for (int n = 0; v.q && n < 100000; n++) v.q[0]++;
   return workers_join(&w);
 }

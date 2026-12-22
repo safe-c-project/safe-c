@@ -664,7 +664,7 @@ int minmea_getdatetime(struct tm *tm, const struct minmea_date *date, const stru
 
 int minmea_gettime(struct timespec *ts, const struct minmea_date *date, const struct minmea_time *time_)
 {
-    struct tm tm;
+    struct tm tm = {0};
     if (minmea_getdatetime(&tm, date, time_))
         return -1;
 

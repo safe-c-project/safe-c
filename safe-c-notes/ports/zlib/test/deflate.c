@@ -105,7 +105,7 @@ static void make_mixed(unsigned char *p, size_t n) {
    return code and output byte into h; returns the bytes written to comp. */
 static size_t run(const api *a, unsigned long long seed, const unsigned char *in, size_t n,
                   int level, int wbits, int mem, int strategy) {
-  z_stream z; memset(&z, 0, sizeof z);
+  z_stream z = {0}; memset(&z, 0, sizeof z);
   rs = seed;
   int r = a->init2(&z, level, Z_DEFLATED, wbits, mem, strategy, ZLIB_VERSION, (int)sizeof z);
   mixi(r);
@@ -135,7 +135,7 @@ static size_t run(const api *a, unsigned long long seed, const unsigned char *in
 
 /* stock inflate of comp[0..m) must give in[0..n) */
 static int inflates_to(const unsigned char *in, size_t n, size_t m, int wbits) {
-  z_stream z; memset(&z, 0, sizeof z);
+  z_stream z = {0}; memset(&z, 0, sizeof z);
   if (wbits > 0 && wbits < 16) wbits = 15;  /* zlib and gzip headers carry the window */
   if (wbits < 0) wbits = -15;
   if (wbits > 16) wbits = 31;
@@ -174,7 +174,7 @@ static int t_roundtrip(void) {
   static const char *const names[] = {"empty", "1 byte", "100 KB of one byte", "64 KB random",
                                       "200 KB text", "1.2 MB mixed"};
   size_t sizes[] = {0, 1, 100000, 65536, 200000, BIG};
-  unsigned char *in[6];
+  unsigned char *in[6] = {0};
   for (int k = 0; k < 6; k++) in[k] = malloc(sizes[k] ? sizes[k] : 1);
   rs = 7;
   in[1][0] = 'x';
@@ -202,7 +202,7 @@ out:
 static void t_api(const api *a) {
   size_t n = 300000;
   for (int raw = 0; raw < 2; raw++) {
-    z_stream z; memset(&z, 0, sizeof z);
+    z_stream z = {0}; memset(&z, 0, sizeof z);
     mixi(a->init2(&z, 1, Z_DEFLATED, raw ? -15 : 15, 8, Z_DEFAULT_STRATEGY, ZLIB_VERSION, (int)sizeof z));
     mixi((long)a->bound(&z, (uLong)n));
     if (raw) mixi(a->prime(&z, 5, 0x15));
@@ -233,7 +233,7 @@ static void t_dict(const api *a) {
   static const int wb[] = {15, -15, 9};
   static const size_t dl[] = {60, 70000, 600};
   for (int t = 0; t < 3; t++) {
-    z_stream z; memset(&z, 0, sizeof z);
+    z_stream z = {0}; memset(&z, 0, sizeof z);
     mixi(a->init2(&z, 6, Z_DEFLATED, wb[t], 8, Z_DEFAULT_STRATEGY, ZLIB_VERSION, (int)sizeof z));
     mixi(a->setdict(&z, data + 1000, (uInt)dl[t]));
     mixi((long)z.adler);
@@ -262,7 +262,7 @@ static void plain_free(void *opaque, void *p) { (void)opaque; free(p); }
    streams then finish the same input and must write the same bytes */
 static void t_copy(const api *a) {
   for (int level = 0; level <= 9; level += 3) {
-    z_stream z, c; memset(&z, 0, sizeof z);
+    z_stream z = {0}, c = {0}; memset(&z, 0, sizeof z);
     z.zalloc = dirty_alloc; z.zfree = plain_free;
     mixi(a->init2(&z, level, Z_DEFLATED, 31, 8, Z_DEFAULT_STRATEGY, ZLIB_VERSION, (int)sizeof z));
     z.next_in = data; z.avail_in = 150000; z.next_out = comp; z.avail_out = 999;
@@ -288,13 +288,13 @@ static void t_header(const api *a) {
   for (size_t i = 0; i < nl; i++) name[i] = (unsigned char)('a' + i % 26);
   name[nl] = 0;
   for (int t = 0; t < 4; t++) {
-    gz_header hd; memset(&hd, 0, sizeof hd);
+    gz_header hd = {0}; memset(&hd, 0, sizeof hd);
     hd.text = t & 1; hd.time = 0x12345678; hd.os = 3; hd.hcrc = t != 2;
     hd.extra = extra; hd.extra_len = (uInt)(t < 2 ? xl : 17);
     hd.name = t == 3 ? NULL : name;
     hd.comment = (Bytef *)"a comment";
     if (t & 1) { hd.extra_max = (uInt)xl; hd.name_max = (uInt)nl + 1; hd.comm_max = 10; }
-    z_stream z; memset(&z, 0, sizeof z);
+    z_stream z = {0}; memset(&z, 0, sizeof z);
     mixi(a->init2(&z, 6, Z_DEFLATED, 31, 1, Z_DEFAULT_STRATEGY, ZLIB_VERSION, (int)sizeof z));
     mixi(a->sethdr(&z, &hd));
     mixi((long)a->bound(&z, 2000));
@@ -310,7 +310,7 @@ static void t_header(const api *a) {
     mixi(a->end(&z));
 
     unsigned char ex[4000], nm[1100], cm[20];
-    gz_header g; memset(&g, 0, sizeof g);
+    gz_header g = {0}; memset(&g, 0, sizeof g);
     g.extra = ex; g.extra_max = sizeof ex; g.name = nm; g.name_max = sizeof nm;
     g.comment = cm; g.comm_max = sizeof cm;
     memset(&z, 0, sizeof z);
@@ -334,10 +334,10 @@ static int trap(const char *what) {
   unsigned char *extra = malloc(16), *name = malloc(8);
   memset(extra, 1, 16);
   memcpy(name, "12345678", 8);  /* no 0 */
-  gz_header hd; memset(&hd, 0, sizeof hd);
+  gz_header hd = {0}; memset(&hd, 0, sizeof hd);
   if (!strcmp(what, "extra")) { hd.extra = extra; hd.extra_len = 17; hd.extra_max = 16; }
   else { hd.name = name; hd.name_max = 8; }
-  z_stream z; memset(&z, 0, sizeof z);
+  z_stream z = {0}; memset(&z, 0, sizeof z);
   deflateInit2_(&z, 6, Z_DEFLATED, 31, 8, Z_DEFAULT_STRATEGY, ZLIB_VERSION, (int)sizeof z);
   deflateSetHeader(&z, &hd);
   z.next_in = data; z.avail_in = 100; z.next_out = comp; z.avail_out = 1000;
@@ -352,7 +352,7 @@ static int cmpd(const void *a, const void *b) { double x = *(const double *)a, y
 static int bench(const char *file) {
   FILE *f = fopen(file, "rb"); if (!f) return 1;
   fseek(f, 0, SEEK_END); size_t n = (size_t)ftell(f); rewind(f);
-  unsigned char *in = malloc(n), *out[2];
+  unsigned char *in = malloc(n), *out[2] = {0};
   if (fread(in, 1, n, f) != n) return 1;
   fclose(f);
   size_t cap = n + n / 100 + 1000, got[2];
@@ -363,7 +363,7 @@ static int bench(const char *file) {
     for (int r = 0; r < 5; r++)
       for (int k = 0; k < 2; k++) {
         const api *a = k ? &safe : &stock;
-        z_stream z; memset(&z, 0, sizeof z);
+        z_stream z = {0}; memset(&z, 0, sizeof z);
         double t0 = now();
         a->init2(&z, levels[l], Z_DEFLATED, 15, 8, Z_DEFAULT_STRATEGY, ZLIB_VERSION, (int)sizeof z);
         z.next_in = in; z.avail_in = (uInt)n; z.next_out = out[k]; z.avail_out = (uInt)cap;

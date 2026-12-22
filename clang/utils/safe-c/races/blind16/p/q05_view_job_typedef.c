@@ -10,7 +10,7 @@ int main(void) {
   sv *_Owned _Nullable j = calloc(1, sizeof *j);
   if (!j) return 1;
   *j = (struct str){ buf, 7 };
-  struct workers w; workers_spawn(&w, work, j);
+  struct workers w = {}; workers_spawn(&w, work, j);
   for (int n = 0; n < 100000; n++) buf[0] = (char)n;
   return workers_join(&w);
 }

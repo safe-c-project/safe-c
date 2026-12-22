@@ -36,7 +36,7 @@ s += callit();
   return (int)s;
 }
 int main(void) {
-  struct workers w[2];
+  struct workers w[2] = {};
   for (int k = 0; k < 2; k++) {
     struct job *_Owned _Nullable j = mkjob(k);
     if (!j) return 1;

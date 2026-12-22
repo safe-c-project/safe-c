@@ -21,7 +21,7 @@ static int w(struct job *_Owned j) { int n = j->n; char *__null_terminated _Stat
 int main(int argc, char *__null_terminated _Static const *__counted_by(argc) argv, char *__null_terminated _Static const *__null_terminated envp) {
   (void)argv;
   if (!envp[0]) return 0;
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, w, envp[0]);
   start(&b, w, envp[0]);
   workers_join(&a);

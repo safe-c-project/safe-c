@@ -40,7 +40,7 @@ int main(void) {
   if (!j) { fclose(f); return 1; }
   j->f = f;
   j->n = N;
-  struct writers w;
+  struct writers w = {};
   writers_spawn(&w, writer, j);
   long s = 0;
   for (int i = 0; i < N; i++) s += (long)size;

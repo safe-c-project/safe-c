@@ -10,7 +10,7 @@ static int work(struct job *_Owned j) { free(j); return 0; }
 int helper(void) _Requires(l) { return x; }
 int main2(void) _Requires(l);
 int main(void) {
-  struct workers w[2];
+  struct workers w[2] = {};
   for (int k = 0; k < 2; k++) {
     struct job *_Owned _Nullable j = calloc(1, sizeof *j);
     if (!j) return 1;

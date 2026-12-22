@@ -20,7 +20,7 @@ static int work(struct job *_Owned j) { int n = j->n; free(j);
   for (int i = 0; i < n / 100; i++) { int v[8] = {5, 3, 1, 7, 2, 8, 6, 4}; qsort(v, 8, sizeof v[0], cmp); }
   return 0; }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work);
   start(&b, work);
   workers_join(&a);

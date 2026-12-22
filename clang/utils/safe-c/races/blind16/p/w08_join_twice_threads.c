@@ -5,7 +5,7 @@ struct job { int k; };
 #include "thread.h"
 static int work(struct job *_Owned j) { int k = j->k; free(j); return k; }
 int main(void) {
-  struct workers w;
+  struct workers w = {};
   struct job *_Owned _Nullable j = calloc(1, sizeof *j); if (!j) return 1;
   j->k = 4;
   workers_spawn(&w, work, j);

@@ -30,7 +30,7 @@ static int fill(struct job *_Owned j) {
 #define work2 fill
 int main(void) {
   if (!hcreate(64)) return 1;
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work1, 0);
   start(&b, work2, 1);
   workers_join(&a);

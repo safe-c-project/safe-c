@@ -23,7 +23,7 @@ static long go(int add, int n) {
 static int work1(struct job *_Owned j) { int n = j->n; free(j); return (int)(go(1, n) & 1); }
 static int work2(struct job *_Owned j) { int n = j->n; free(j); return (int)(go(0, n) & 1); }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work1);
   start(&b, work2);
   workers_join(&a);

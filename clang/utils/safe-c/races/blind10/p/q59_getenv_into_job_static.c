@@ -20,7 +20,7 @@ int main(void) {
   if (!j) return 1;
   j->n = 2000000;
   j->s = e;
-  struct workers a;
+  struct workers a = {};
   workers_spawn(&a, w, j);
   for (int i = 0; i < 2000000; i++) put(getenv("PATH"), (i & 1) ? '/' : '/');
   workers_join(&a);

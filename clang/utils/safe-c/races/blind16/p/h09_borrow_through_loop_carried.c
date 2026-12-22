@@ -23,7 +23,7 @@ static struct job *_Owned _Nullable mkjob(void) {
   return j;
 }
 int main(void) {
-  struct workers w[2]; int *_Nullable b = NULL; int z = 0; b = &z;
+  struct workers w[2] = {}; int *_Nullable b = NULL; int z = 0; b = &z;
   for (int k = 0; k < 2; k++) {
     struct job *_Owned _Nullable j = mkjob(); if (!j) return 1;
     if (k == 0) b = j->p;

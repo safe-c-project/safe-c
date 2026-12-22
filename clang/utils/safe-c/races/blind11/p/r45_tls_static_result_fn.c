@@ -19,7 +19,7 @@ int main(void) {
   if (!j) return 1;
   j->n = 2000000;
   j->ip = mine();
-  struct workers a;
+  struct workers a = {};
   workers_spawn(&a, w, j);
   long sum = 0;
   for (int i = 0; i < 2000000; i++) sum += tl;

@@ -35,7 +35,7 @@ static int reader(struct job *_Owned j) {
 #define work1 writer
 #define work2 reader
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work1, 0);
   start(&b, work2, 1);
   workers_join(&a);

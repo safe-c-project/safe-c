@@ -19,7 +19,7 @@ int main(void) {
   struct job *_Owned _Nullable j = calloc(1, sizeof *j);
   if (!j) return 1;
   j->n = 2000000;
-  struct workers a;
+  struct workers a = {};
   workers_spawn(&a, w, j);
   for (int i = 0; i < 2000000; i++) put(getenv("PATH"), '/');
   workers_join(&a);

@@ -29,7 +29,7 @@ int main(void) {
   if (!j1 || !j2 || !d) { free(j1); free(j2); free(d); return 1; }
   j1->n = 4; j1->d = d;
   *j2 = *j1;
-  struct dw a, b; dw_spawn(&a, dwork, j1); dw_spawn(&b, dwork, j2);
+  struct dw a = {}, b = {}; dw_spawn(&a, dwork, j1); dw_spawn(&b, dwork, j2);
   dw_join(&a); dw_join(&b);
   return 0;
 }

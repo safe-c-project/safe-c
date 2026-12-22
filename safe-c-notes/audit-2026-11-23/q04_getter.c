@@ -4,7 +4,7 @@ struct T { int *_Nullable item; };
 static int *_Nullable get(struct T *t) { return t->item; }
 static void destroy(struct T *t) { free(t->item); t->item = 0; }
 int main(void) {
-  struct T t; t.item = malloc(sizeof(int));
+  struct T t = {0}; t.item = malloc(sizeof(int));
   int *_Nullable it = get(&t);
   if (!it) return 1;
   *it = 3;

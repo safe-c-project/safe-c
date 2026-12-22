@@ -22,7 +22,7 @@ int main(void) {
   if (!buf || !j) { free(buf); free(j); return 1; }
   j->n = 200000;
   snprintf(j->addr, sizeof j->addr, "%p", (void *)buf);
-  struct workers a;
+  struct workers a = {};
   workers_spawn(&a, w, j);
   for (int i = 0; i < 200000; i++) buf[0] = (i & 1) ? 'x' : 'y';
   workers_join(&a);

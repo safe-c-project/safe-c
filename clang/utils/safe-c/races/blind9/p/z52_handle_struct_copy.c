@@ -19,13 +19,13 @@ static int work(struct job *_Owned j) { free(j); return 0; }
 #define work1 work
 #define work2 work
 static int copy_and_join(void) {
-  struct workers a; start(&a, work, 0);
+  struct workers a = {}; start(&a, work, 0);
   struct workers b = a;
   workers_join(&b);
   return workers_join(&a);
 }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work1, 0);
   start(&b, work2, 1);
   workers_join(&a);

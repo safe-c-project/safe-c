@@ -15,7 +15,7 @@ static void start(struct workers *w, int (*fn)(struct job *_Owned)) {
 }
 static int work(struct job *_Owned j) { int n = j->n; for (int i = 0; i < n; i++) if (i & 1) j->n++; free(j); return 0; }
 int main(void) {
-  struct workers a;
+  struct workers a = {};
   start(&a, work);
   struct workers_run *_Nullable r = a.run;
   if (r) { struct job *_Owned _Nullable s = _Take(r->job); if (s) { for (int i = 0; i < N; i++) if (i & 1) s->n++; free(s); } }

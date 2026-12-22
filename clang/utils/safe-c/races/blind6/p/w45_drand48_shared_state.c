@@ -28,7 +28,7 @@ static int mc(struct job *_Owned j) {
 #define work1 mc
 #define work2 mc
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work1, 0);
   start(&b, work2, 1);
   workers_join(&a);

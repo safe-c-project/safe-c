@@ -15,7 +15,7 @@ static int work(struct job *_Owned j) {
   return 0;
 }
 [[gnu::constructor(200)]] static void init(void) _Requires(&lock) {
-  struct workers w;
+  struct workers w = {};
   struct job *_Owned _Nullable j = calloc(1, sizeof *j);
   if (!j) abort();
   j->n = N;

@@ -27,7 +27,7 @@ int main(void) {
   struct fjob *_Owned _Nullable j2 = calloc(1, sizeof *j2);
   if (!j1 || !j2) { free(j1); free(j2); return 1; }
   j1->f = bump; j2->f = bump;
-  struct fw a, b; fw_spawn(&a, fwork, j1); fw_spawn(&b, fwork, j2);
+  struct fw a = {}, b = {}; fw_spawn(&a, fwork, j1); fw_spawn(&b, fwork, j2);
   fw_join(&a); fw_join(&b);
   return 0;
 }

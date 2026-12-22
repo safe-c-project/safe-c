@@ -23,7 +23,7 @@ static int work1(struct job *_Owned j) {
 #define work2 work1
 static int joiner(struct workers w) { return workers_join(&w); }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work1);
   start(&b, work2);
   joiner(a); workers_join(&a);

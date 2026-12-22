@@ -18,7 +18,7 @@ static int work(struct job *_Owned j) { int n = j->n; free(j); struct tm t = {0}
   for (int i = 0; i < n; i++) { char *_Nullable s = asctime(&t); if (s) s[0] = (char)('A' + (i & 1)); }
   return 0; }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work);
   start(&b, work);
   workers_join(&a);

@@ -25,7 +25,7 @@ int main(void) {
   struct ijob *_Owned _Nullable j = calloc(1, sizeof *j);
   if (!j) return 1;
   j->addr = (uintptr_t)&local;
-  struct iw w; iw_spawn(&w, iwork, j);
+  struct iw w = {}; iw_spawn(&w, iwork, j);
   for (int i = 0; i < N; i++) if (i & 1) local++;
   iw_join(&w);
   return 0;

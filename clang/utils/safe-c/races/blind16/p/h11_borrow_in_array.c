@@ -24,8 +24,8 @@ static struct job *_Owned _Nullable mkjob(void) {
 }
 int main(void) {
   struct job *_Owned _Nullable j = mkjob(); if (!j) return 1;
-  int *_Nullable bs[1]; bs[0] = j->p;
-  struct workers w; workers_spawn(&w, work, j);
+  int *_Nullable bs[1] = {0}; bs[0] = j->p;
+  struct workers w = {}; workers_spawn(&w, work, j);
   int *_Nullable q = bs[0]; for (int n = 0; q && n < 100000; n++) q[0]++;
   return workers_join(&w);
 }

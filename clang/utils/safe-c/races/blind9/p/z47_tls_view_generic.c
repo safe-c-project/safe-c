@@ -30,14 +30,14 @@ static int owner(struct job *_Owned jj) {
   struct job3 *_Owned _Nullable j = calloc(1, sizeof *j); if (!j) return 0;
   j->n = n * 4;
   j->p = _Generic(0, int: all(tl, 4)).p;
-  struct peers t; peers_spawn(&t, peer, j);
+  struct peers t = {}; peers_spawn(&t, peer, j);
   for (int i = 0; i < n * 4; i++) tl[i & 3] = i;
   peers_join(&t);
   return 0;
 }
 static int idle(struct job *_Owned j) { free(j); return 0; }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, owner, 0);
   start(&b, idle, 1);
   workers_join(&a);

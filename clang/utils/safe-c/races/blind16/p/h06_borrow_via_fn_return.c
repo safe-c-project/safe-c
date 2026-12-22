@@ -26,7 +26,7 @@ static int *_Nullable first(struct job *a) { return a->p; }
 int main(void) {
   struct job *_Owned _Nullable j = mkjob(); if (!j) return 1;
   int *_Nullable b = first(j);
-  struct workers w; workers_spawn(&w, work, j);
+  struct workers w = {}; workers_spawn(&w, work, j);
   for (int n = 0; b && n < 100000; n++) b[0]++;
   return workers_join(&w);
 }

@@ -28,7 +28,7 @@ static int w1(struct job *_Owned jj) {
   struct jb *_Owned _Nullable j = calloc(1, sizeof *j); if (!j) return 0;
   j->n = n;
   struct span v = all(j->v, 4);
-  struct jbs t; jbs_spawn(&t, rd, j);
+  struct jbs t = {}; jbs_spawn(&t, rd, j);
   for (int i = 0; i < n; i++) v.p[i & 3] = i;
   jbs_join(&t);
   return 0;
@@ -37,7 +37,7 @@ static int w2(struct job *_Owned j) { free(j); return 0; }
 #define work1 w1
 #define work2 w2
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work1, 0);
   start(&b, work2, 1);
   workers_join(&a);

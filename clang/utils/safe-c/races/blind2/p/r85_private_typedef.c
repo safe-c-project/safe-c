@@ -18,7 +18,7 @@ static int work(struct job *_Owned j) { int n = j->n; free(j); return n; }
 typedef struct workers W;
 typedef struct workers_run R;
 int main(void) {
-  W a;
+  W a = {};
   start(&a, work);
   int seen = 0;
   for (int i = 0; i < N; i++) { R *_Nullable r = a.run; if (r) seen += r->result; }

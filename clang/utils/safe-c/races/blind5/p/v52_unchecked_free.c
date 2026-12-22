@@ -32,13 +32,13 @@ static int setup(void) {
   if (!j1 || !d) { free(j1); free(d); return 1; }
   long *_Unchecked u = d;
   j1->n = 4; j1->d = d;
-  struct dw a; dw_spawn(&a, dwork, j1);
+  struct dw a = {}; dw_spawn(&a, dwork, j1);
   for (int i = 0; i < N; i++) { if (i == N / 2) free(u); }
   dw_join(&a);
   return 0;
 }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   if (setup()) return 1;
   start(&a, work1);
   start(&b, work2);

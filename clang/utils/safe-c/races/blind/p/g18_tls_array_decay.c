@@ -24,7 +24,7 @@ int main(void) {
   struct sjob *_Owned _Nullable j = calloc(1, sizeof *j);
   if (!j) return 1;
   j->p = mine; j->n = N;
-  struct sw w; sw_spawn(&w, swork, j);
+  struct sw w = {}; sw_spawn(&w, swork, j);
   for (int i = 0; i < N; i++) if (i & 1) mine[0]++;
   sw_join(&w);
   return 0;

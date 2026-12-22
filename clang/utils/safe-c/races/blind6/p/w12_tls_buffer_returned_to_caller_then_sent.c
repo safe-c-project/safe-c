@@ -35,7 +35,7 @@ int main(void) {
   if (!j) return 1;
   j->msg = describe(1);
   j->n = N;
-  struct printers p;
+  struct printers p = {};
   printers_spawn(&p, printer, j);
   for (int i = 0; i < N; i++) describe(i);
   printers_join(&p);

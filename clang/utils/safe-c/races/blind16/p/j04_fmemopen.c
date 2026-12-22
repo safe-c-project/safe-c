@@ -15,7 +15,7 @@ int main(void) {
   struct job *_Owned _Nullable j = calloc(1, sizeof *j);
   if (!j) return 1;
   j->f = fmemopen(buf, sizeof buf, "w");
-  struct workers w; workers_spawn(&w, work, j);
+  struct workers w = {}; workers_spawn(&w, work, j);
   long s = 0;
   for (int n = 0; n < 200000; n++) { s += buf[0]; buf[1] = 'z'; }
   workers_join(&w);

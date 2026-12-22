@@ -199,7 +199,7 @@ HSE_poll_res heatshrink_encoder_poll(heatshrink_encoder *hse,
     }
     *output_size = 0;
 
-    output_info oi;
+    output_info oi = {0};
     oi.buf = out_buf;
     oi.buf_size = out_buf_size;
     oi.output_size = output_size;

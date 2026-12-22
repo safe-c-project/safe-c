@@ -18,7 +18,7 @@ int main(void) {
   pair *_Owned _Nullable j = calloc(1, sizeof *j);
   if (!j) { free(buf); return 1; }
   (*j)[0] = buf;
-  struct workers w;
+  struct workers w = {};
   workers_spawn(&w, work, j);
   for (int i = 0; i < N; i++) (*buf)++;
   workers_join(&w);

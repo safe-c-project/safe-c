@@ -21,7 +21,7 @@ static int work(struct job *_Owned j) { int n = j->n; free(j);
   for (int i = 0; i < n; i++) { mutex_lock(&g[k].m); g[0].x++; mutex_unlock(&g[k].m); }
   return 0; }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work);
   start(&b, work);
   workers_join(&a);

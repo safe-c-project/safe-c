@@ -20,7 +20,7 @@ int main(int argc, char *__null_terminated _Static const *__counted_by(argc) arg
   if (!j) return 1;
   j->n = N;
   j->s = *envp;
-  struct workers t;
+  struct workers t = {};
   workers_spawn(&t, w, j);
   char *__null_terminated _Static me = *envp;
   for (int i = 0; i < N; i++) *me = (i & 1) ? 'c' : 'd';

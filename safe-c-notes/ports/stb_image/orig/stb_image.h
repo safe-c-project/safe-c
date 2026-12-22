@@ -1466,7 +1466,7 @@ STBIDEF stbi_us *stbi_load_16(char const *filename, int *x, int *y, int *comp, i
 
 STBIDEF stbi_us *stbi_load_16_from_memory(stbi_uc const *buffer, int len, int *x, int *y, int *channels_in_file, int desired_channels)
 {
-   stbi__context s;
+   stbi__context s = {0};
    stbi__start_mem(&s,buffer,len);
    return stbi__load_and_postprocess_16bit(&s,x,y,channels_in_file,desired_channels);
 }
@@ -1474,7 +1474,7 @@ STBIDEF stbi_us *stbi_load_16_from_memory(stbi_uc const *buffer, int len, int *x
 STBIDEF stbi_us *stbi_load_16_from_callbacks(stbi_io_callbacks const *clbk, void *user, int *x, int *y, int *channels_in_file, int desired_channels)
 {
    stbi_us *result;
-   stbi__context s;
+   stbi__context s = {0};
    stbi__start_callbacks(&s, (stbi_io_callbacks *)clbk, user);
    result = stbi__load_and_postprocess_16bit(&s,x,y,channels_in_file,desired_channels);
    stbi__stop(&s);
@@ -1483,7 +1483,7 @@ STBIDEF stbi_us *stbi_load_16_from_callbacks(stbi_io_callbacks const *clbk, void
 
 STBIDEF stbi_uc *stbi_load_from_memory(stbi_uc const *buffer, int len, int *x, int *y, int *comp, int req_comp)
 {
-   stbi__context s;
+   stbi__context s = {0};
    stbi__start_mem(&s,buffer,len);
    return stbi__load_and_postprocess_8bit(&s,x,y,comp,req_comp);
 }
@@ -1491,7 +1491,7 @@ STBIDEF stbi_uc *stbi_load_from_memory(stbi_uc const *buffer, int len, int *x, i
 STBIDEF stbi_uc *stbi_load_from_callbacks(stbi_io_callbacks const *clbk, void *user, int *x, int *y, int *comp, int req_comp)
 {
    stbi_uc *result;
-   stbi__context s;
+   stbi__context s = {0};
    stbi__start_callbacks(&s, (stbi_io_callbacks *) clbk, user);
    result = stbi__load_and_postprocess_8bit(&s,x,y,comp,req_comp);
    stbi__stop(&s);
@@ -1501,7 +1501,7 @@ STBIDEF stbi_uc *stbi_load_from_callbacks(stbi_io_callbacks const *clbk, void *u
 #ifndef STBI_NO_GIF
 STBIDEF stbi_uc *stbi_load_gif_from_memory(stbi_uc const *buffer, int len, int **delays, int *x, int *y, int *z, int *comp, int req_comp)
 {
-   stbi__context s;
+   stbi__context s = {0};
    stbi__start_mem(&s,buffer,len);
 
    if (req_comp < 0 || req_comp > 4)
@@ -3970,7 +3970,7 @@ static stbi_uc *load_jpeg_image(stbi__jpeg *z, int *out_x, int *out_y, int *comp
       stbi_uc *output;
       stbi_uc *coutput[4] = { NULL, NULL, NULL, NULL };
 
-      stbi__resample res_comp[4];
+      stbi__resample res_comp[4] = {0};
 
       for (k=0; k < decode_n; ++k) {
          stbi__resample *r = &res_comp[k];
@@ -4599,7 +4599,7 @@ static int stbi__do_zlib(stbi__zbuf *a, char *obuf, int olen, int exp, int parse
 
 STBIDEF char *stbi_zlib_decode_malloc_guesssize(const char *buffer, int len, int initial_size, int *outlen)
 {
-   stbi__zbuf a;
+   stbi__zbuf a = {0};
    char *p = (char *) stbi__malloc(initial_size);
    if (p == NULL) return NULL;
    a.zbuffer = (stbi_uc *) buffer;
@@ -4620,7 +4620,7 @@ STBIDEF char *stbi_zlib_decode_malloc(char const *buffer, int len, int *outlen)
 
 STBIDEF char *stbi_zlib_decode_malloc_guesssize_headerflag(const char *buffer, int len, int initial_size, int *outlen, int parse_header)
 {
-   stbi__zbuf a;
+   stbi__zbuf a = {0};
    char *p = (char *) stbi__malloc(initial_size);
    if (p == NULL) return NULL;
    a.zbuffer = (stbi_uc *) buffer;
@@ -4636,7 +4636,7 @@ STBIDEF char *stbi_zlib_decode_malloc_guesssize_headerflag(const char *buffer, i
 
 STBIDEF int stbi_zlib_decode_buffer(char *obuffer, int olen, char const *ibuffer, int ilen)
 {
-   stbi__zbuf a;
+   stbi__zbuf a = {0};
    a.zbuffer = (stbi_uc *) ibuffer;
    a.zbuffer_end = (stbi_uc *) ibuffer + ilen;
    if (stbi__do_zlib(&a, obuffer, olen, 0, 1))
@@ -4647,7 +4647,7 @@ STBIDEF int stbi_zlib_decode_buffer(char *obuffer, int olen, char const *ibuffer
 
 STBIDEF char *stbi_zlib_decode_noheader_malloc(char const *buffer, int len, int *outlen)
 {
-   stbi__zbuf a;
+   stbi__zbuf a = {0};
    char *p = (char *) stbi__malloc(16384);
    if (p == NULL) return NULL;
    a.zbuffer = (stbi_uc *) buffer;
@@ -4663,7 +4663,7 @@ STBIDEF char *stbi_zlib_decode_noheader_malloc(char const *buffer, int len, int 
 
 STBIDEF int stbi_zlib_decode_noheader_buffer(char *obuffer, int olen, const char *ibuffer, int ilen)
 {
-   stbi__zbuf a;
+   stbi__zbuf a = {0};
    a.zbuffer = (stbi_uc *) ibuffer;
    a.zbuffer_end = (stbi_uc *) ibuffer + ilen;
    if (stbi__do_zlib(&a, obuffer, olen, 0, 0))
@@ -5372,7 +5372,7 @@ static void *stbi__do_png(stbi__png *p, int *x, int *y, int *n, int req_comp, st
 
 static void *stbi__png_load(stbi__context *s, int *x, int *y, int *comp, int req_comp, stbi__result_info *ri)
 {
-   stbi__png p;
+   stbi__png p = {0};
    p.s = s;
    return stbi__do_png(&p, x,y,comp,req_comp, ri);
 }
@@ -5387,7 +5387,7 @@ static int stbi__png_test(stbi__context *s)
 
 static int stbi__png_info(stbi__context *s, stbi_info_res *res) 
 {
-   stbi__png p;
+   stbi__png p = {0};
    p.s = s;
    if (!stbi__parse_png_file(&p, STBI__SCAN_header, 0)) {
       stbi__rewind( p.s );
@@ -7517,7 +7517,7 @@ STBIDEF int stbi_is_16_bit_from_file(FILE *f)
 
 STBIDEF int stbi_info_from_memory(stbi_uc const *buffer, int len, int *x, int *y, int *comp)
 {
-   stbi__context s;
+   stbi__context s = {0};
    stbi__start_mem(&s,buffer,len);
    return stbi__info_main(&s,x,y,comp);
 }
@@ -7525,7 +7525,7 @@ STBIDEF int stbi_info_from_memory(stbi_uc const *buffer, int len, int *x, int *y
 STBIDEF int stbi_info_from_callbacks(stbi_io_callbacks const *c, void *user, int *x, int *y, int *comp)
 {
    int result;
-   stbi__context s;
+   stbi__context s = {0};
    stbi__start_callbacks(&s, (stbi_io_callbacks *) c, user);
    result = stbi__info_main(&s,x,y,comp);
    stbi__stop(&s);
@@ -7534,21 +7534,21 @@ STBIDEF int stbi_info_from_callbacks(stbi_io_callbacks const *c, void *user, int
 
 STBIDEF stbi_info_res stbi_info2_from_memory(stbi_uc const *buffer, int len)
 {
-   stbi__context s;
+   stbi__context s = {0};
    stbi__start_mem(&s,buffer,len);
    return stbi__info2_main(&s);
 }
 
 STBIDEF stbi_info_res stbi_info2_from_callbacks(stbi_io_callbacks const *c, void *user)
 {
-   stbi__context s;
+   stbi__context s = {0};
    stbi__start_callbacks(&s, (stbi_io_callbacks *) c, user);
    return stbi__info2_main(&s);
 }
 
 STBIDEF int stbi_is_16_bit_from_memory(stbi_uc const *buffer, int len)
 {
-   stbi__context s;
+   stbi__context s = {0};
    stbi_info_res r;
    stbi__start_mem(&s,buffer,len);
    r = stbi__info2_main(&s);
@@ -7557,7 +7557,7 @@ STBIDEF int stbi_is_16_bit_from_memory(stbi_uc const *buffer, int len)
 
 STBIDEF int stbi_is_16_bit_from_callbacks(stbi_io_callbacks const *c, void *user)
 {
-   stbi__context s;
+   stbi__context s = {0};
    stbi_info_res r;
    stbi__start_callbacks(&s, (stbi_io_callbacks *) c, user);
    r = stbi__info2_main(&s);

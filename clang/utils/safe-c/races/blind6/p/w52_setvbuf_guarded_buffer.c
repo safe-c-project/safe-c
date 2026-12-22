@@ -33,7 +33,7 @@ int main(void) {
   mutex_lock(&lock);
   setvbuf(stdout, scratch, _IOFBF, sizeof scratch);
   mutex_unlock(&lock);
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work1, 0);
   start(&b, work2, 1);
   workers_join(&a);

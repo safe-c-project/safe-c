@@ -16,7 +16,7 @@ static void start(struct workers *w, int (*fn)(struct job *_Owned)) {
 }
 static int work(struct job *_Owned j) { int n = j->n; free(j); return n; }
 int main(void) {
-  struct workers a;
+  struct workers a = {};
   struct workers *h = &a;
   start(h, work);
   int seen = 0;

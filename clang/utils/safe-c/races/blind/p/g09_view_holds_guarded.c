@@ -20,7 +20,7 @@ static int work(struct job *_Owned j) { int n = j->n; free(j);
   mutex_lock(&lock); struct V v = { &hits }; mutex_unlock(&lock);
   for (int i = 0; i < n; i++) (*v.p)++; return 0; }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work);
   start(&b, work);
   workers_join(&a);

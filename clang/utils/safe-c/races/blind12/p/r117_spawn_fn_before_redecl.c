@@ -24,7 +24,7 @@ static int good(struct job *_Owned j) {
   return 0;
 }
 static int bad2(struct job *_Owned j);
-static int spawnit(void) { struct workers w; struct job *_Owned _Nullable j = mkjob(0); if (!j) return 1; workers_spawn(&w, bad2, j); return workers_join(&w); }
+static int spawnit(void) { struct workers w = {}; struct job *_Owned _Nullable j = mkjob(0); if (!j) return 1; workers_spawn(&w, bad2, j); return workers_join(&w); }
 static int bad2(struct job *_Owned j) _Requires(lock);
 static int bad2(struct job *_Owned j) _Requires(lock) { free(j); for (int r = 0; r < 100000; r++) hits++; return 0; }
 static int bad(struct job *_Owned j) {
@@ -36,7 +36,7 @@ s += spawnit(); break;
   return (int)s;
 }
 int main(void) {
-  struct workers w[2];
+  struct workers w[2] = {};
   for (int k = 0; k < 2; k++) {
     struct job *_Owned _Nullable j = mkjob(k);
     if (!j) return 1;

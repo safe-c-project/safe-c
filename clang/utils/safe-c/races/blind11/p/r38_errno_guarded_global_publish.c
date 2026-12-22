@@ -25,7 +25,7 @@ int main(void) {
   struct job *_Owned _Nullable j = calloc(1, sizeof *j);
   if (!j) return 1;
   j->n = 2000000;
-  struct workers a;
+  struct workers a = {};
   workers_spawn(&a, w, j);
   while (!atomic_load(&ready)) {}
   mutex_lock(&lock);

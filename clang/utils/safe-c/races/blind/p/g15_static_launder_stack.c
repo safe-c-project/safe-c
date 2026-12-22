@@ -26,7 +26,7 @@ int main(void) {
   if (!j) return 1;
   j->p = launder(&local);
   j->n = N;
-  struct sw w;
+  struct sw w = {};
   sw_spawn(&w, swork, j);
   for (int i = 0; i < N; i++) local++;
   sw_join(&w);

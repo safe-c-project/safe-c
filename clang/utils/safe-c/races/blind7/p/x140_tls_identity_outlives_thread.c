@@ -29,16 +29,16 @@ static long *id(long *p) { return p; }
 #include "thread.h"
 static int owner2(struct job3 *_Owned o) {
   struct job3 *_Owned _Nullable j = calloc(1, sizeof *j);
-  if (j) { j->n = o->n; j->p = id(&tl[0]); for (int i = 0; i < 1000; i++) tl[0] = i; struct peers t; peers_spawn(&t, peer, j); for (int i = 0; i < o->n; i++) tl[0] = i; peers_join(&t); }
+  if (j) { j->n = o->n; j->p = id(&tl[0]); for (int i = 0; i < 1000; i++) tl[0] = i; struct peers t = {}; peers_spawn(&t, peer, j); for (int i = 0; i < o->n; i++) tl[0] = i; peers_join(&t); }
   free(o);
   return 0;
 }
-static int w(struct job *_Owned jj) { int n = jj->n; free(jj); struct job3 *_Owned _Nullable o = calloc(1, sizeof *o); if (!o) return 0; o->n = n * 4; struct owners t; owners_spawn(&t, owner2, o); return owners_join(&t); }
+static int w(struct job *_Owned jj) { int n = jj->n; free(jj); struct job3 *_Owned _Nullable o = calloc(1, sizeof *o); if (!o) return 0; o->n = n * 4; struct owners t = {}; owners_spawn(&t, owner2, o); return owners_join(&t); }
 static int idle(struct job *_Owned j) { free(j); return 0; }
 #define work1 w
 #define work2 idle
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work1, 0);
   start(&b, work2, 1);
   workers_join(&a);

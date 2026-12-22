@@ -23,7 +23,7 @@ static int work1(struct job *_Owned j) {
 #define work2 work1
 struct pair { struct workers w; int k; };
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work1);
   start(&b, work2);
   workers_join(&(struct pair){ a, 1 }.w); workers_join(&a);

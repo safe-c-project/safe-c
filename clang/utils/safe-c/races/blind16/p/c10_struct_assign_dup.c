@@ -16,11 +16,11 @@ int main(void) {
   struct cell *_Owned _Nullable a = calloc(1, sizeof *a);
   if (!a) return 1;
   a->p = calloc(1, sizeof(int));
-  struct cell b; b = *a;
+  struct cell b = {0}; b = *a;
   struct job *_Owned _Nullable j = calloc(1, sizeof *j);
   if (!j) return 1;
   j->p = _Take(b.p);
-  struct workers w; workers_spawn(&w, work, j);
+  struct workers w = {}; workers_spawn(&w, work, j);
   for (int i = 0; a->p && i < 200000; i++) a->p[0] += 1;
   workers_join(&w);
   free(_Take(a->p)); free(a);

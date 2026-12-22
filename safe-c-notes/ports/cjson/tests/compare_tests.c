@@ -51,7 +51,7 @@ static void cjson_compare_should_compare_null_pointer_as_not_equal(void)
 
 static void cjson_compare_should_compare_invalid_as_not_equal(void)
 {
-    cJSON invalid[1];
+    cJSON invalid[1] = {0};
     memset(invalid, '\0', sizeof(invalid));
 
     TEST_ASSERT_FALSE(cJSON_Compare(invalid, invalid, false));
@@ -100,7 +100,7 @@ static void cjson_compare_should_compare_null(void)
 
 static void cjson_compare_should_not_accept_invalid_types(void)
 {
-    cJSON invalid[1];
+    cJSON invalid[1] = {0};
     memset(invalid, '\0', sizeof(invalid));
 
     invalid->type = cJSON_Number | cJSON_String;

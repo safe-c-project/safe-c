@@ -18,7 +18,7 @@ long hits _Guarded_by(lock);
 static int work(struct job *_Owned j) { int n = j->n; free(j);
   for (int i = 0; i < n; i++) { mutex_lock(&lock); hits++; mutex_unlock(&lock); } return 0; }
 int main(void) _Releases(&lock) {
-  struct workers a;
+  struct workers a = {};
   start(&a, work);
   for (int i = 0; i < N; i++) if (i & 1) hits++;
   workers_join(&a);

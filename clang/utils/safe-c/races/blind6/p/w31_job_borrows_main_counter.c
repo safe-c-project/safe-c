@@ -29,7 +29,7 @@ int main(void) {
   if (!j) return 1;
   j->counter = &counter;
   j->n = N;
-  struct bumpers b;
+  struct bumpers b = {};
   bumpers_spawn(&b, bumper, j);
   for (int i = 0; i < N; i++) counter++;
   bumpers_join(&b);

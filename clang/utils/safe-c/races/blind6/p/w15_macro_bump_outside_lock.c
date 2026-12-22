@@ -29,7 +29,7 @@ static int worker(struct job *_Owned j) {
 #define work1 worker
 #define work2 worker
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work1, 0);
   start(&b, work2, 1);
   workers_join(&a);

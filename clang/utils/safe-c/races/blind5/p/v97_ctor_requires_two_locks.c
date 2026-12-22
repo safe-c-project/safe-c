@@ -16,7 +16,7 @@ static int work(struct job *_Owned j) {
 }
 struct mutex other = MUTEX_INIT;
 [[gnu::constructor]] static void init(void) _Requires(&lock, &other) {
-  struct workers w;
+  struct workers w = {};
   struct job *_Owned _Nullable j = calloc(1, sizeof *j);
   if (!j) abort();
   j->n = N;

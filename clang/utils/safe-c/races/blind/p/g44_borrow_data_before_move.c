@@ -28,7 +28,7 @@ int main(void) {
   if (!j || !d) { free(j); free(d); return 1; }
   long *__counted_by(4) b = d;
   j->n = 4; j->d = d;
-  struct dw a; dw_spawn(&a, dwork, j);
+  struct dw a = {}; dw_spawn(&a, dwork, j);
   for (int i = 0; i < N; i++) if (i & 1) b[0]++;
   dw_join(&a);
   return 0;

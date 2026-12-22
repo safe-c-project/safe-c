@@ -4,7 +4,7 @@
 #include <time.h>
 
 static int format_utc(time_t t, char *__counted_by(cap) out, size_t cap) {
-  struct tm tm;
+  struct tm tm = {0};
   if (!gmtime_r(&t, &tm))
     return 0;
   return strftime(out, cap, "%Y-%m-%d %H:%M:%S", &tm) > 0;

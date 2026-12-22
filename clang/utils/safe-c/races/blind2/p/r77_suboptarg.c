@@ -20,7 +20,7 @@ static int work(struct job *_Owned j) {
   return t & 1;
 }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work);
   start(&b, work);
   workers_join(&a);

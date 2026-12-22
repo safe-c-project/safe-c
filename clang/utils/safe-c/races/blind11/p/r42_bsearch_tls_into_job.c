@@ -20,7 +20,7 @@ int main(void) {
   char key = 0;
   j->n = 2000000;
   j->v = bsearch(&key, tl, 8, 1, cmp);
-  struct workers a;
+  struct workers a = {};
   workers_spawn(&a, w, j);
   long sum = 0;
   for (int i = 0; i < 2000000; i++) for (int k = 0; k < 8; k++) sum += tl[k];

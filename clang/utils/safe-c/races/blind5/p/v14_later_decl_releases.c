@@ -29,7 +29,7 @@ static int work2(struct job *_Owned j) {
 }
 static void bump(long *p) _Releases(&lock) { mutex_unlock(&lock); for (int i = 0; i < N; i++) (*p)++; }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work1);
   start(&b, work2);
   workers_join(&a);

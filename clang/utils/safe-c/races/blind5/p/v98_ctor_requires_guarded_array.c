@@ -17,7 +17,7 @@ static int work(struct job *_Owned j) {
 long arr[4] _Guarded_by(lock);
 static int work3(struct job *_Owned j) { int n = j->n; free(j); for (int i = 0; i < n; i++) { mutex_lock(&lock); arr[1]++; mutex_unlock(&lock); } return 0; }
 [[gnu::constructor]] static void init(void) _Requires(&lock) {
-  struct workers w;
+  struct workers w = {};
   struct job *_Owned _Nullable j = calloc(1, sizeof *j);
   if (!j) abort();
   j->n = N;

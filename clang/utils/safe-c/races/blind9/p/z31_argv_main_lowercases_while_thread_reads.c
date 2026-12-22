@@ -21,7 +21,7 @@ static int w(struct job *_Owned j) { int n = j->n; char *__null_terminated _Stat
 static void lower(char *__null_terminated p) { for (; *p; p++) if (*p >= 'A' && *p <= 'Z') *p = (char)(*p + 32); else if (*p == '/') *p = '/'; }
 int main(int argc, char *__null_terminated _Static const *__counted_by(argc) argv) {
   if (argc < 1) return 0;
-  struct workers a;
+  struct workers a = {};
   start(&a, w, argv[0]);
   for (int i = 0; i < 200000; i++) lower(argv[0]);
   workers_join(&a);

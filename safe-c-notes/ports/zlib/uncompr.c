@@ -28,7 +28,7 @@
 */
 int ZEXPORT uncompress2_z(Bytef *dest, z_size_t *destLen, const Bytef *source,
                           z_size_t *sourceLen) {
-    z_stream stream;
+    z_stream stream = {0};
     int err;
     const uInt max = (uInt)-1;
     z_size_t len, left;

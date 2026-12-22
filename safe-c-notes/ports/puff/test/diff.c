@@ -29,7 +29,7 @@ static size_t make(unsigned char *p, size_t cap) {
 }
 
 static size_t deflate_raw(const unsigned char *in, size_t n, unsigned char *out, size_t cap) {
-  z_stream z; memset(&z, 0, sizeof z);
+  z_stream z = {0}; memset(&z, 0, sizeof z);
   static const int strat[] = {Z_DEFAULT_STRATEGY, Z_FILTERED, Z_HUFFMAN_ONLY, Z_RLE, Z_FIXED};
   if (deflateInit2(&z, (int)(rnd() % 10), Z_DEFLATED, -15, 1 + (int)(rnd() % 9), strat[rnd() % 5]) != Z_OK) exit(2);
   z.next_in = (unsigned char *)in; z.avail_in = (unsigned)n;

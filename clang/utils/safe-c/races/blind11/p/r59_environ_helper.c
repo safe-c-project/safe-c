@@ -24,7 +24,7 @@ static int w(struct job *_Owned j) {
   return 0;
 }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, w);
   start(&b, w);
   workers_join(&a);

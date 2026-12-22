@@ -26,7 +26,7 @@ int main(void) {
   struct job *_Owned _Nullable j = mkjob(); if (!j) return 1;
   j->next = calloc(1, sizeof(struct sub)); if (j->next) j->next->p = calloc(1, sizeof(int));
   struct sub *_Nullable inner = j->next;
-  struct workers w; workers_spawn(&w, work, j);
+  struct workers w = {}; workers_spawn(&w, work, j);
   for (int n = 0; inner && inner->p && n < 100000; n++) inner->p[0]++;
   return workers_join(&w);
 }

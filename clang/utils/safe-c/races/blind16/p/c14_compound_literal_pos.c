@@ -17,7 +17,7 @@ int main(void) {
   int *_Owned _Nullable d = calloc(1, sizeof(int));
   if (!d) { free(j); return 1; }
   *j = (struct job){ d };
-  struct workers w; workers_spawn(&w, work, j);
+  struct workers w = {}; workers_spawn(&w, work, j);
   for (int i = 0; i < 200000; i++) d[0] += 1;
   workers_join(&w);
   free(d);

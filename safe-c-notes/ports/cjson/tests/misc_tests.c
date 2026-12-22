@@ -153,8 +153,8 @@ static void cjson_get_object_item_case_sensitive_should_not_crash_with_array(voi
 
 static void typecheck_functions_should_check_type(void)
 {
-    cJSON invalid[1];
-    cJSON item[1];
+    cJSON invalid[1] = {0};
+    cJSON item[1] = {0};
     invalid->type = cJSON_Invalid;
     invalid->type |= cJSON_StringIsConst;
     item->type = cJSON_False;

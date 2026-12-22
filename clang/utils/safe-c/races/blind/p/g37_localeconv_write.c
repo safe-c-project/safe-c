@@ -18,7 +18,7 @@ static int work(struct job *_Owned j) { int n = j->n; free(j);
   for (int i = 0; i < n; i++) { struct lconv *_Nullable l = localeconv(); if (l) l->int_frac_digits = (char)i; }
   return 0; }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work);
   start(&b, work);
   workers_join(&a);

@@ -32,7 +32,7 @@ static int owner(struct jo *_Owned jj) {
   struct job3 *_Owned _Nullable j = calloc(1, sizeof *j); if (!j) { free(jj); return 0; }
   j->n = jj->n;
   j->p = all(jj->v, 4).p;
-  struct peers t; peers_spawn(&t, peer, j);
+  struct peers t = {}; peers_spawn(&t, peer, j);
   for (int i = 0; i < jj->n; i++) jj->v[i & 3] = i;
   peers_join(&t);
   free(jj);
@@ -40,12 +40,12 @@ static int owner(struct jo *_Owned jj) {
 }
 static int w1(struct job *_Owned j) { int n = j->n; free(j);
   struct jo *_Owned _Nullable o = calloc(1, sizeof *o); if (!o) return 0; o->n = n * 4;
-  struct jos t; jos_spawn(&t, owner, o); return jos_join(&t); }
+  struct jos t = {}; jos_spawn(&t, owner, o); return jos_join(&t); }
 static int idle(struct job *_Owned j) { free(j); return 0; }
 #define work1 w1
 #define work2 idle
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work1, 0);
   start(&b, work2, 1);
   workers_join(&a);

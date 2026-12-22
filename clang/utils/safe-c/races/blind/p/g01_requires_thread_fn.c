@@ -17,7 +17,7 @@ struct mutex lock = MUTEX_INIT;
 long hits _Guarded_by(lock);
 static int work(struct job *_Owned j) _Requires(&lock) { int n = j->n; free(j); for (int i = 0; i < n; i++) hits++; return 0; }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work);
   start(&b, work);
   workers_join(&a);

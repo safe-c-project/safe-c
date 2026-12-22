@@ -23,7 +23,7 @@ static int w(struct job *_Owned j) {
 }
 int main(int argc, const char *__null_terminated _Static const *__counted_by(argc) argv) {
   if (argc < 1) return 0;
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, w, argv[0]);
   start(&b, w, argv[0]);
   workers_join(&a);

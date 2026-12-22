@@ -17,7 +17,7 @@ static void start(struct workers *w, int (*fn)(struct job *_Owned)) {
 static int work(struct job *_Owned j) { int n = j->n; free(j); return n; }
 struct holder { struct workers w; };
 int main(void) {
-  struct holder h1, h2;
+  struct holder h1 = {0}, h2 = {0};
   start(&h1.w, work);
   h2 = h1;
   workers_join(&h2.w);

@@ -16,12 +16,12 @@ static void start(struct workers *t, int (*fn)(struct job *_Owned), char *__null
 }
 struct holder { char *__null_terminated _Static p; };
 static void fill(struct holder *h, char *__null_terminated _Static s) { h->p = s; }
-static int w(struct job *_Owned j) { int n = j->n; struct holder h; fill(&h, j->s); free(j);
+static int w(struct job *_Owned j) { int n = j->n; struct holder h = {0}; fill(&h, j->s); free(j);
   for (int i = 0; i < n; i++) *h.p = (i & 1) ? 'a' : 'b';
   return 0; }
 int main(int argc, char *__null_terminated _Static const *__counted_by(argc) argv) {
   if (argc < 1) return 0;
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, w, argv[0]);
   start(&b, w, argv[0]);
   workers_join(&a);

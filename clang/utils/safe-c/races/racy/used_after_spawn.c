@@ -15,7 +15,7 @@ int main(void) {
   if (!j) return 1;
   struct job *b = j;
   j->n = 100000;
-  struct workers w;
+  struct workers w = {};
   workers_spawn(&w, work, j);
   for (int i = 0; i < 100000; i++) b->v++;
   workers_join(&w);

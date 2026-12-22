@@ -21,7 +21,7 @@ static void start(struct workers *w) {
   workers_spawn(w, work, j);
 }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a);
   start(&b);
   workers_join(&a);

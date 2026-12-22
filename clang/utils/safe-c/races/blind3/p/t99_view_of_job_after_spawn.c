@@ -13,7 +13,7 @@ static int work(struct job *_Owned j) {
 }
 struct _View V { long *_Nullable p; };
 int main(void) {
-  struct workers w;
+  struct workers w = {};
   struct job *_Owned _Nullable j = calloc(1, sizeof *j);
   if (!j) return 1;
   long *_Owned _Nullable d = calloc(1, sizeof(long));

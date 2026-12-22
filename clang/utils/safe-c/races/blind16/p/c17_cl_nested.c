@@ -19,7 +19,7 @@ int main(void) {
   if (!d) { free(j); return 1; }
   struct outer o = (struct outer){ { d } };
   j->p = _Take(o.in.p);
-  struct workers w; workers_spawn(&w, work, j);
+  struct workers w = {}; workers_spawn(&w, work, j);
   for (int i = 0; i < 200000; i++) d[0] += 1;
   workers_join(&w);
   free(d);

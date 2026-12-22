@@ -21,7 +21,7 @@ static int hwork(struct hjob *_Owned j) { for (int i=0;i<1000;i++) if (j->p) j->
 int main(void) {
   struct hjob *_Owned _Nullable j = calloc(1, sizeof *j);
   if (!j) return 1;
-  struct hw h;
+  struct hw h = {};
   hw_spawn(&h, hwork, j);
   return hw_join(&h);
 }

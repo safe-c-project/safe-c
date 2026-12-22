@@ -63,7 +63,7 @@ static void make(void) {
 
 /* deflate data with wbits; dict if given; Z_FULL_FLUSH every flush bytes */
 static void deflate_it(int wbits, const unsigned char *d, gz_headerp hd, int flush) {
-  z_stream z; memset(&z, 0, sizeof z);
+  z_stream z = {0}; memset(&z, 0, sizeof z);
   z_deflateInit2_(&z, 6, Z_DEFLATED, wbits, 8, Z_DEFAULT_STRATEGY, ZLIB_VERSION, (int)sizeof z);
   if (d) z_deflateSetDictionary(&z, d, (uInt)sizeof dict);
   if (hd) z_deflateSetHeader(&z, hd);
@@ -97,13 +97,13 @@ static int drive(const api *a, z_streamp z, size_t chunk, size_t *at) {
 static void t_header(const api *a) {
   unsigned char extra[100], ex[10], name[5], comm[7];
   for (int i = 0; i < 100; i++) extra[i] = (unsigned char)(i * 7);
-  gz_header hd; memset(&hd, 0, sizeof hd);
+  gz_header hd = {0}; memset(&hd, 0, sizeof hd);
   hd.text = 1; hd.time = 1234; hd.os = 3; hd.extra = extra; hd.extra_len = 100;
   hd.name = (Bytef *)"a-long-file-name.txt"; hd.comment = (Bytef *)"a comment, longer than 7"; hd.hcrc = 1;
   deflate_it(31, NULL, &hd, N);
   for (size_t chunk = 1; chunk <= 9; chunk += 4) {
-    z_stream z; memset(&z, 0, sizeof z);
-    gz_header g; memset(&g, 0, sizeof g);
+    z_stream z = {0}; memset(&z, 0, sizeof z);
+    gz_header g = {0}; memset(&g, 0, sizeof g);
     memset(ex, 0, sizeof ex); memset(name, 0, sizeof name); memset(comm, 0, sizeof comm);
     g.extra = ex; g.extra_max = sizeof ex; g.name = name; g.name_max = sizeof name;
     g.comment = comm; g.comm_max = sizeof comm;
@@ -121,7 +121,7 @@ static void t_header(const api *a) {
 static void t_dict(const api *a) {
   for (int raw = 0; raw < 2; raw++) {
     deflate_it(raw ? -15 : 15, dict, NULL, N);
-    z_stream z; memset(&z, 0, sizeof z);
+    z_stream z = {0}; memset(&z, 0, sizeof z);
     mixi(a->init2(&z, raw ? -15 : 15, ZLIB_VERSION, (int)sizeof z));
     if (raw) mixi(a->setdict(&z, dict, (uInt)sizeof dict));
     size_t at = 0;
@@ -153,7 +153,7 @@ static void plain_free(void *opaque, void *p) { (void)opaque; free(p); }
 
 static void t_copy(const api *a) {
   deflate_it(15, NULL, NULL, N);
-  z_stream z, c; memset(&z, 0, sizeof z);
+  z_stream z = {0}, c = {0}; memset(&z, 0, sizeof z);
   z.zalloc = dirty_alloc; z.zfree = plain_free;
   mixi(a->init2(&z, 15, ZLIB_VERSION, (int)sizeof z));
   size_t at = 0;
@@ -175,7 +175,7 @@ static void t_copy(const api *a) {
 static void t_sync(const api *a) {
   deflate_it(-15, NULL, NULL, 1500);
   for (int i = 3; i < 60; i++) comp[i] ^= 0x5a;        /* damage the first block */
-  z_stream z; memset(&z, 0, sizeof z);
+  z_stream z = {0}; memset(&z, 0, sizeof z);
   mixi(a->init2(&z, -15, ZLIB_VERSION, (int)sizeof z));
   size_t at = 0;
   for (int tries = 0; tries < 20; tries++) {

@@ -23,10 +23,10 @@ static int work1(struct job *_Owned j) {
 #define work2 work1
 
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work1);
   start(&b, work2);
-  struct workers c; memcpy(&c, &a, sizeof a); workers_join(&c); workers_join(&a);
+  struct workers c = {}; memcpy(&c, &a, sizeof a); workers_join(&c); workers_join(&a);
   workers_join(&b);
   return 0;
 }

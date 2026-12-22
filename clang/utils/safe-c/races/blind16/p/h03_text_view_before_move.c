@@ -14,7 +14,7 @@ int main(void) {
   if (!b) { free(j); return 1; }
   struct str s = { b, 8 };
   j->p = b; j->n = 8;
-  struct workers w; workers_spawn(&w, work, j);
+  struct workers w = {}; workers_spawn(&w, work, j);
   long sum = 0;
   for (int k = 0; k < 100000; k++) if (s.len) sum += s.p[0];
   return workers_join(&w) + (int)(sum & 1);

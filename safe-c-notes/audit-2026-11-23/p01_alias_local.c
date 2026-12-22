@@ -2,9 +2,9 @@
 #include <stdio.h>
 struct N { int v; struct N *_Nullable next; };
 int main(void) {
-  struct N *_Nullable a = malloc(sizeof(struct N));
+  struct N *_Nullable a = calloc(1, sizeof(struct N));
   if (!a) return 1;
-  struct N *_Nullable b = malloc(sizeof(struct N));
+  struct N *_Nullable b = calloc(1, sizeof(struct N));
   if (!b) return 1;
   a->next = b; b->v = 7;
   free(b);

@@ -34,7 +34,7 @@ int main(void) {
   j->buf = scratch;
   j->cnt = 8;
   j->n = N;
-  struct helpers h;
+  struct helpers h = {};
   helpers_spawn(&h, helper, j);
   for (int i = 0; i < N; i++) scratch[0] += i;
   helpers_join(&h);

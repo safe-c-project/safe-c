@@ -30,7 +30,7 @@ static void start(struct workers *t, int id) {
   workers_spawn(t, w, j);
 }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, 0);
   start(&b, 1);
   workers_join(&a);

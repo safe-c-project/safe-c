@@ -25,7 +25,7 @@ static int uniq(const struct lines *in, int n, struct run *__counted_by(max) out
 }
 
 int main(void) {
-  struct run runs[NLINES];
+  struct run runs[NLINES] = {0};
   int n = uniq(&lines, NLINES, runs, NLINES);
   for (int i = 0; i < n; i++)
     printf("%4d %s\n", runs[i].count, runs[i].line);

@@ -18,7 +18,7 @@ int main(void) {
   if (!j) return 1;
   j->n = 2000000;
   j->ip = &errno;
-  struct workers a;
+  struct workers a = {};
   workers_spawn(&a, w, j);
   for (int i = 0; i < 2000000; i++) errno = i & 7;
   workers_join(&a);

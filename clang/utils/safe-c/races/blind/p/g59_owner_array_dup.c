@@ -23,14 +23,14 @@ static int dwork(struct djob *_Owned j) {
   free(_Take(j->d)); free(j); return 0; }
 static int work(struct job *_Owned j) { free(j); return 0; }
 int main(void) {
-  long *_Owned _Nullable arr[1];
+  long *_Owned _Nullable arr[1] = {0};
   arr[0] = calloc(4, sizeof(long));
   struct djob *_Owned _Nullable j1 = calloc(1, sizeof *j1);
   struct djob *_Owned _Nullable j2 = calloc(1, sizeof *j2);
   if (!j1 || !j2) { free(j1); free(j2); free(_Take(arr[0])); return 1; }
   j1->n = 4; j1->d = arr[0];
   j2->n = 4; j2->d = arr[0];
-  struct dw a, b; dw_spawn(&a, dwork, j1); dw_spawn(&b, dwork, j2);
+  struct dw a = {}, b = {}; dw_spawn(&a, dwork, j1); dw_spawn(&b, dwork, j2);
   dw_join(&a); dw_join(&b);
   return 0;
 }

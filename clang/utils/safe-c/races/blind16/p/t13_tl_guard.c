@@ -9,7 +9,7 @@ _Thread_local struct mutex tl2 = MUTEX_INIT;
 int x _Guarded_by(tl2);
 static int work(struct job *_Owned j) { for (int n = 0; n < 100000; n++) { mutex_lock(&tl2); x++; mutex_unlock(&tl2); } free(j); return 0; }
 int main(void) {
-  struct workers w[2];
+  struct workers w[2] = {};
   for (int k = 0; k < 2; k++) {
     struct job *_Owned _Nullable j = calloc(1, sizeof *j);
     if (!j) return 1;

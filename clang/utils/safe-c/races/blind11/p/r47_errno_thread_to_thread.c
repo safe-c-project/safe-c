@@ -20,7 +20,7 @@ static int top(struct job *_Owned j) {
   if (!k) return 1;
   k->n = n;
   k->ip = &errno;
-  struct workers s;
+  struct workers s = {};
   workers_spawn(&s, sub, k);
   for (int i = 0; i < n; i++) errno = i & 3;
   return workers_join(&s);
@@ -29,7 +29,7 @@ int main(void) {
   struct job *_Owned _Nullable j = calloc(1, sizeof *j);
   if (!j) return 1;
   j->n = 2000000;
-  struct workers a;
+  struct workers a = {};
   workers_spawn(&a, top, j);
   return workers_join(&a);
 }

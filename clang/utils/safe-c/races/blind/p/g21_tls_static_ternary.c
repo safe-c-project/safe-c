@@ -26,7 +26,7 @@ int main(void) {
   if (!j) return 1;
   int c = rand() >= 0;
   j->p = c ? &mine : &mine2; j->n = N;
-  struct sw w; sw_spawn(&w, swork, j);
+  struct sw w = {}; sw_spawn(&w, swork, j);
   for (int i = 0; i < N; i++) if (i & 1) mine++;
   sw_join(&w);
   return 0;

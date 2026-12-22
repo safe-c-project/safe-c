@@ -18,7 +18,7 @@ int main(void) {
   struct job *_Owned _Nullable j = calloc(1, sizeof *j);
   if (!j) return 1;
   j->p = _Take(arr[0]);
-  struct workers w; workers_spawn(&w, work, j);
+  struct workers w = {}; workers_spawn(&w, work, j);
   for (int i = 0; keep && i < 200000; i++) keep[0] += 1;
   workers_join(&w);
   (void)_Take(keep);

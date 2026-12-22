@@ -29,7 +29,7 @@ static int look(struct job *_Owned j) {
   return bad;
 }
 int main(void) {
-  struct workers w[3];
+  struct workers w[3] = {};
   for (int k = 0; k < 3; k++) {
     struct job *_Owned _Nullable j = calloc(1, sizeof *j);
     if (!j) return 1;

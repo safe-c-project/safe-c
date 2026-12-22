@@ -20,7 +20,7 @@ static void show(const char *what, unsigned long r, size_t n) {
 int main(int argc, char **argv) {
   if (argc != 2) return 2;
   seed = (unsigned)atoi(argv[1]);
-  lwrb_t a, b;
+  lwrb_t a = {0}, b = {0};
   lwrb_sz_t sa = 1 + rnd(299), sb = 1 + rnd(299);
   printf("init %u %u\n", lwrb_init(&a, mem_a, sa), lwrb_init(&b, mem_b, sb));
   if (rnd(2)) lwrb_set_evt_fn(&a, on_event);

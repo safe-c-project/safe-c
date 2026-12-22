@@ -10,7 +10,7 @@ static void start(struct workers *__counted_by(1) w) {
   workers_spawn(&w[0], work, j);
 }
 int main(void) {
-  struct workers w[1];
+  struct workers w[1] = {};
   start(w);
   int big[512]; for (int i = 0; i < 512; i++) big[i] = i;
   return workers_join(&w[0]) + big[3] - 3;

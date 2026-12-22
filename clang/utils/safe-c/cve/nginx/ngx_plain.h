@@ -26,7 +26,7 @@ typedef struct { ngx_pool_large_t *large; ngx_pool_cleanup_t *cleanup; } ngx_poo
 static ngx_pool_t *ngx_create_pool(void) { return calloc(1, sizeof(ngx_pool_t)); }
 
 static void *ngx_palloc(ngx_pool_t *pool, size_t size) {
-  ngx_pool_large_t *l = malloc(sizeof *l);
+  ngx_pool_large_t *l = calloc(1, sizeof *l);
   void *p = malloc(size);
   if (l == NULL || p == NULL) { free(l); free(p); return NULL; }
   l->alloc = p; l->next = pool->large; pool->large = l;

@@ -27,13 +27,13 @@ static int w1(struct job *_Owned j) { free(j); return 0; }
 static int w2(struct job *_Owned jj) {
   free(jj);
   struct job2 *_Owned _Nullable j = mkjob(); if (!j) return 0;
-  if (!j->buf) { free(j); return 0; } char *e = j->buf + 64; char *__ended_by(e) p = j->buf; struct bufw t; bufw_spawn(&t, consume, j); for (int r = 0; r < 20000; r++) if (e - p > 0) p[r & 63] = (char)r; bufw_join(&t);
+  if (!j->buf) { free(j); return 0; } char *e = j->buf + 64; char *__ended_by(e) p = j->buf; struct bufw t = {}; bufw_spawn(&t, consume, j); for (int r = 0; r < 20000; r++) if (e - p > 0) p[r & 63] = (char)r; bufw_join(&t);
   return 0;
 }
 #define work1 w1
 #define work2 w2
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work1, 0);
   start(&b, work2, 1);
   workers_join(&a);

@@ -13,7 +13,7 @@ int main(void) {
   if (!s) { free(j); return 1; }
   *s = (struct str){ buf, 7 };
   j->s = s;
-  struct workers w; workers_spawn(&w, work, j);
+  struct workers w = {}; workers_spawn(&w, work, j);
   for (int n = 0; n < 100000; n++) buf[0] = (char)n;
   return workers_join(&w);
 }

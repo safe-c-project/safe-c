@@ -24,7 +24,7 @@ static int work(struct job *_Owned j) {
 }
 static void bump(void) _Requires(&lock) { hits++; }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work);
   start(&b, work);
   workers_join(&a);

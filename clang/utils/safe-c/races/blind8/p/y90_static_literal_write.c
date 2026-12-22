@@ -16,7 +16,7 @@ int main(void) {
   if (!j) return 1;
   j->n = 1;
   j->s = "abc";
-  struct workers t;
+  struct workers t = {};
   workers_spawn(&t, w, j);
   return workers_join(&t);
 }

@@ -15,7 +15,7 @@ static void start(struct workers *w, int (*fn)(struct job *_Owned)) {
 }
 static int work(struct job *_Owned j) { int n = j->n; free(j); long s = 0; for (int i = 0; i < n * 10; i++) s += i; return (int)s; }
 int main(void) {
-  struct workers a;
+  struct workers a = {};
   start(&a, work);
   free(_Take(a.run));
   workers_join(&a);

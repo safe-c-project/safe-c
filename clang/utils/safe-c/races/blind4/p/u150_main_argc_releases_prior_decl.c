@@ -14,7 +14,7 @@ static int work(struct job *_Owned j) {
 }
 int main(int argc, char **argv) {
   (void)argv;
-  struct workers w;
+  struct workers w = {};
   struct job *_Owned _Nullable j = calloc(1, sizeof *j);
   if (!j) return 1;
   j->n = 200000;

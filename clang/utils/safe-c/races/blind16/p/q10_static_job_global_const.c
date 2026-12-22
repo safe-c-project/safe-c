@@ -7,6 +7,6 @@ int main(void) {
   const char *_Static *_Owned _Nullable j = calloc(1, sizeof *j);
   if (!j) return 1;
   *j = "hi";
-  struct workers w; workers_spawn(&w, work, j);
+  struct workers w = {}; workers_spawn(&w, work, j);
   return workers_join(&w);
 }

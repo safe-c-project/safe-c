@@ -25,7 +25,7 @@ static void start(struct workers *t, char *__null_terminated _Static s) {
 }
 int main(int argc, char *__null_terminated _Static const *__counted_by(argc) argv) {
   if (argc < 1) return 0;
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, argv[0]);
   start(&b, argv[0]);
   workers_join(&a);

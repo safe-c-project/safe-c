@@ -19,7 +19,7 @@ static int work(struct job *_Owned j) { int n = j->n; free(j);
   for (int i = 0; i < n / 100; i++) { struct passwd *_Nullable p = getpwuid(0); if (p) p->pw_uid = (uid_t)i; }
   return 0; }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work);
   start(&b, work);
   workers_join(&a);

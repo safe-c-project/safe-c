@@ -18,7 +18,7 @@ static int work(struct job *_Owned j) { int n = j->n; free(j);
   for (int i = 0; i < n / 10; i++) { char path[16] = "/a/bcd"; char *_Nullable s = basename(path); if (s && s[0]) s[0] = (char)('A' + (i & 1)); }
   return 0; }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work);
   start(&b, work);
   workers_join(&a);

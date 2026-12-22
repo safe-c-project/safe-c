@@ -14,7 +14,7 @@ static void on_trap(int sig, siginfo_t *si, void *ctx) {
 #else
   void *pc = (void *)uc->uc_mcontext->__ss.__rip;
 #endif
-  Dl_info info;
+  Dl_info info = {0};
   int ours = dladdr(pc, &info) && info.dli_fbase == (void *)&_mh_execute_header;
   if (ours)
     write(2, "JULIET-TRAP: program\n", 21);

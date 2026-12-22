@@ -17,8 +17,8 @@ int main(void) {
     int i, r = Z_OK, calls = 0;
     unsigned char out[64];
     unsigned char *extra = malloc(16);  /* on the heap, so ASan sees it */
-    z_stream s;
-    gz_header head;
+    z_stream s = {0};
+    gz_header head = {0};
 
     /* gzip header with FEXTRA, the extra field, an empty stored final block,
        then CRC-32 and length (both 0 for no data) */

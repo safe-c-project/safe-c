@@ -23,7 +23,7 @@ int main(int argc, const char *__null_terminated _Static const *__counted_by(arg
          char *__null_terminated _Static const *__null_terminated apple) {
   (void)argv; (void)envp;
   if (!apple[0]) return 0;
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, w, apple[0]);
   start(&b, w, apple[0]);
   workers_join(&a);

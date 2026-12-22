@@ -13,7 +13,7 @@ int main(void) {
   atexit(bye);
   struct job *_Owned _Nullable j = calloc(1, sizeof *j);
   if (!j) return 1;
-  struct workers w; workers_spawn(&w, work, j);
+  struct workers w = {}; workers_spawn(&w, work, j);
   for (int n = 0; n < 1000000; n++) tl++;
   return workers_join(&w);
 }

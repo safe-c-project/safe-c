@@ -29,7 +29,7 @@ int main(void) {
   int *b = d;
   free(_Take(j->p));
   j->p = d;
-  struct workers w; workers_spawn(&w, work, j);
+  struct workers w = {}; workers_spawn(&w, work, j);
   for (int n = 0; n < 100000; n++) b[0]++;
   return workers_join(&w);
 }

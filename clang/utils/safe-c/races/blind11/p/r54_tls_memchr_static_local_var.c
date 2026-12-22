@@ -20,7 +20,7 @@ int main(void) {
   const void *_Static _Nullable __sized_by(1) p = memchr(&ti, 0, sizeof ti);
   j->n = 2000000;
   j->v = p;
-  struct workers a;
+  struct workers a = {};
   workers_spawn(&a, w, j);
   for (int i = 0; i < 2000000; i++) ti = i;
   workers_join(&a);

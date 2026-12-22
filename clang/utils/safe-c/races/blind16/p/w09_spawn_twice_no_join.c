@@ -5,7 +5,7 @@ struct job { int *_Owned _Nullable p; };
 #include "thread.h"
 static int work(struct job *_Owned j) { for (int n = 0; j->p && n < 100000; n++) j->p[0]++; free(_Take(j->p)); free(j); return 0; }
 int main(void) {
-  struct workers w;
+  struct workers w = {};
   for (int k = 0; k < 2; k++) {
     struct job *_Owned _Nullable j = calloc(1, sizeof *j); if (!j) return 1;
     j->p = calloc(1, sizeof(int));

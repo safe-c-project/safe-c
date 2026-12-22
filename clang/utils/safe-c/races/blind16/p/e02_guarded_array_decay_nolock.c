@@ -11,7 +11,7 @@ int arr[4] _Guarded_by(l);
 static void bump(int *__counted_by(n) p, int n) { if (n > 0) p[0] += 1; }
 static int work(struct job *_Owned j) { for (int n = 0; n < 100000; n++) bump(arr, 4); free(j); return 0; }
 int main(void) {
-  struct workers w[2];
+  struct workers w[2] = {};
   for (int k = 0; k < 2; k++) {
     struct job *_Owned _Nullable j = calloc(1, sizeof *j);
     if (!j) return 1;

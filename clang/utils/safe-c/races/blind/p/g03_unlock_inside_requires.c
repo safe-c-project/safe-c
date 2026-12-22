@@ -23,7 +23,7 @@ static void bump(long *p, int n) _Requires(&lock) {
 static int work(struct job *_Owned j) { int n = j->n; free(j);
   mutex_lock(&lock); bump(&hits, n); mutex_unlock(&lock); return 0; }
 int main(void) {
-  struct workers a, b;
+  struct workers a = {}, b = {};
   start(&a, work);
   start(&b, work);
   workers_join(&a);

@@ -8,7 +8,7 @@ int main(void) {
   int *_Nullable q = arr[0];
   if (q) printf("scope: %x\n", *q);
   int *_Nullable p = malloc(4); if (!p) return 0;
-  int **_Nullable h = malloc(sizeof(int *)); if (!h) return 0;
+  int **_Nullable h = calloc(1, sizeof(int *)); if (!h) return 0;
   *h = p; free(p);
   int *_Nullable s = malloc(4); if (!s) return 1; *s = 0x59595959;
   printf("heap slot: %x\n", **h);

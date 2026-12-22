@@ -30,7 +30,7 @@ static int mapper(struct cjob *_Owned j) {
 static int work1(struct job *_Owned j) { free(j); return 0; }
 static int work2(struct job *_Owned j) { free(j); return 0; }
 int main(void) {
-  struct mappers m[2];
+  struct mappers m[2] = {};
   for (int k = 0; k < 2; k++) {
     struct cjob *_Owned _Nullable j = calloc(1, sizeof *j);
     if (!j) return 1;

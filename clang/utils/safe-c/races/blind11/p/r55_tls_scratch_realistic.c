@@ -21,7 +21,7 @@ int main(void) {
   snprintf(line, sizeof line, "key value");
   j->n = 2000000;
   j->rest = memchr(line, ' ', sizeof line);
-  struct workers a;
+  struct workers a = {};
   workers_spawn(&a, w, j);
   for (int i = 0; i < 2000000; i++) line[3] = (i & 1) ? ' ' : '=';
   workers_join(&a);

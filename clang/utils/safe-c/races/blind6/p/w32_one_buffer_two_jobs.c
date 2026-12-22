@@ -34,7 +34,7 @@ int main(void) {
   if (!a || !b) return 1;
   a->n = 1000; a->data = d;
   b->n = 1000; b->data = d;
-  struct summers s1, s2;
+  struct summers s1 = {}, s2 = {};
   summers_spawn(&s1, summer, a);
   summers_spawn(&s2, summer, b);
   summers_join(&s1); summers_join(&s2);

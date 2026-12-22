@@ -17,7 +17,7 @@ static void start(struct workers *w, int (*fn)(struct job *_Owned)) {
 static int work(struct job *_Owned j) { int n = j->n; free(j); return n; }
 struct wrap { struct workers w; };
 int main(void) {
-  struct wrap x;
+  struct wrap x = {0};
   start(&x.w, work);
   int seen = 0;
   for (int i = 0; i < N; i++) { struct workers_run *_Nullable r = x.w.run; if (r) seen += r->result; }
