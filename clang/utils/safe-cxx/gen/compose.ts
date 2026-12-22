@@ -116,7 +116,8 @@ const TAKES: Record<string, [string, string]> = {
   fnptr: ["const S &(*g)(const V &) = firstOf; const S &b = g($X);", N],
   invoke: ["const S &b = std::invoke(firstOf, $X);", N],
   min: ["const S &b = std::min($X[0], $X[1]);", N],
-  ternary: ["const S &b = sum ? $X[0] : $X[1];", N],
+  ternary: ["V other = make(); const S &b = sum == 0 ? $X[0] : other[1];", N], ternaryelse: ["V other = make(); const S &b = sum ? other[1] : $X[0];", N],
+  ternaryview: ["V other = make(); std::string_view b = sum ? std::string_view(other[1]) : std::string_view($X[0]);", N],
   find: ["V &z = $X; auto b = std::find_if(z.begin(), z.end(), [](const S &s) { return s[0] == 'b'; });", "sum += b->size();"],
   rfind: ["S key = big(1); auto b = std::ranges::find($X, key);", "sum += b->size();"],
   maxel: ["auto b = std::ranges::max_element($X);", "sum += b->size();"],
@@ -140,12 +141,12 @@ const KILLS: Record<string, string> = {
   ptrarray: "{ std::array<void (*)(V &), 2> k{grow, wipe}; k[1]($X); }",
   fn: "{ std::function<void(V &)> k = wipe; k($X); }", fnlambda: "{ std::function<void(V &)> k = [](V &v) { v = V(); }; k($X); }", fncap: "{ std::function<void()> k = [&] { $X = V(); }; k(); }", 
   call: "call([&] { $X = V(); });", calltwice: "{ auto k = [&] { $X = V(); }; callTwice(k); }", callnamed: "{ auto k = [&] { $X = V(); }; call(k); }", callgrow: "{ auto k = [&] { grow($X); }; call(k); }",
-  accumulate: "{ std::array<int, 2> k{1, 2}; (void)std::accumulate(k.begin(), k.end(), 0, [&](int p, int q) { $X = V(); return p + q; }); }", mincmp: "(void)std::min(1, 2, [&](int p, int q) { $X = V(); return p < q; });",
-  setunion: "{ std::array<int, 2> k{1, 2}; std::array<int, 4> o{}; std::ranges::set_union(k, k, o.begin(), [&](int p, int q) { $X = V(); return p < q; }); }", eraseifother: "{ std::vector<int> k{1, 2}; (void)std::erase_if(k, [&](int) { $X = V(); return true; }); }",
-  proj: "{ std::array<int, 3> k{3, 1, 2}; std::ranges::sort(k, {}, [&](int p) { $X = V(); return p; }); }", whilekill: "{ S t = big(1); auto k = [&] { $X = V(); }; (void)whileRef(t, k); }", callonlambda: "callOn([](V &v) { v = V(); }, $X);", functor: "Wiper{}($X);", callonfunctor: "callOn(Wiper{}, $X);",
+  accumulate: "{ std::array<int, 2> k{1, 2}; (void)std::accumulate(k.begin(), k.end(), 0, [&](int i1, int i2) { $X = V(); return i1 + i2; }); }", mincmp: "(void)std::min(1, 2, [&](int i1, int i2) { $X = V(); return i1 < i2; });",
+  setunion: "{ std::array<int, 2> k{1, 2}; std::array<int, 4> o{}; std::ranges::set_union(k, k, o.begin(), [&](int i1, int i2) { $X = V(); return i1 < i2; }); }", eraseifother: "{ std::vector<int> k{1, 2}; (void)std::erase_if(k, [&](int) { $X = V(); return true; }); }",
+  proj: "{ std::array<int, 3> k{3, 1, 2}; std::ranges::sort(k, {}, [&](int i1) { $X = V(); return i1; }); }", whilekill: "{ S e0 = big(1); auto k = [&] { $X = V(); }; (void)whileRef(e0, k); }", callonlambda: "callOn([](V &v) { v = V(); }, $X);", functor: "Wiper{}($X);", callonfunctor: "callOn(Wiper{}, $X);",
   invoke: "std::invoke(wipe, $X);", invokelambda: "std::invoke([&] { $X = V(); });", apply: "std::apply(wipe, std::tie($X));", memfn: "std::invoke(&V::clear, $X); $X.shrink_to_fit();",
   foreach: "{ std::array<int, 2> k{1, 2}; std::for_each(k.begin(), k.end(), [&](int) { $X = V(); }); }", rforeach: "{ std::array<int, 2> k{1, 2}; std::ranges::for_each(k, [&](int) { grow($X); }); }",
-  countif: "{ std::array<int, 2> k{1, 2}; (void)std::count_if(k.begin(), k.end(), [&](int i) { $X = V(); return i > 1; }); }", sortcmp: "{ std::array<int, 3> k{3, 1, 2}; std::sort(k.begin(), k.end(), [&](int p, int q) { $X = V(); return p < q; }); }",
+  countif: "{ std::array<int, 2> k{1, 2}; (void)std::count_if(k.begin(), k.end(), [&](int i) { $X = V(); return i > 1; }); }", sortcmp: "{ std::array<int, 3> k{3, 1, 2}; std::sort(k.begin(), k.end(), [&](int i1, int i2) { $X = V(); return i1 < i2; }); }",
   generate: "{ std::array<int, 2> k{1, 2}; std::generate(k.begin(), k.end(), [&] { $X = V(); return 1; }); }", outer: "std::ranges::for_each(std::span<V>(&$X, 1), [](V &v) { v = V(); });",
   visit: "{ std::variant<int, char> k = 1; std::visit([&](auto) { $X = V(); }, k); }", andthen: "{ std::optional<int> k = 1; (void)k.transform([&](int i) { $X = V(); return i; }); }",
   guard: "{ struct K { V &v; explicit K(V &r [[clang::lifetimebound]]) : v(r) {} ~K() { v = V(); } }; K k($X); }", uptr: "{ auto k = std::make_unique<std::function<void()>>([&] { $X = V(); }); (*k)(); }",
@@ -167,9 +168,9 @@ const CALLEE: Record<string, [string, string]> = {
   ref: ["sum += whileRef($X[0], [&] { ", " });"], view: ["sum += whileView($X[0], [&] { ", " });"], span: ["sum += whileSpan($X, [&] { ", " });"], vec: ["sum += whileVec($X, [&] { ", " });"], loop: ["sum += whileLoop($X, [&] { ", " });"],
   deep: ["sum += whileDeep($X, [&] { ", " });"], mut: ["sum += whileMut($X, [&] { ", " });"], last: ["sum += whileLast([&] { ", " }, $X[0]);"], generic: ["sum += whileGeneric($X, [&] { ", " });"],
   named: ["{ auto f = [&] { ", " }; sum += whileRef($X[0], f); }"], each: ["eachOf($X, [&](const S &) { ", " });"], eachview: ["eachView($X, [&](std::string_view) { ", " });"],
-  foreach: ["std::ranges::for_each($X, [&](const S &) { ", " });"], sort: ["std::ranges::sort($X, [&](const S &p, const S &q) { ", " return p < q; });"], sorttwo: ["{ V &z = $X; std::sort(z.begin(), z.end(), [&](const S &p, const S &q) { ", " return p < q; }); }"],
-  eraseif: ["(void)std::erase_if($X, [&](const S &) { ", " return true; });"], find: ["(void)std::ranges::find_if($X, [&](const S &) { ", " return false; });"], proj: ["std::ranges::sort($X, {}, [&](const S &p) { ", " return p.size(); });"],
-  min: ["(void)std::min($X[0], $X[1], [&](const S &p, const S &q) { ", " return p < q; });"], removeif: ["(void)std::ranges::count_if($X, [&](const S &s) { ", " return s.empty(); });"], maxel: ["(void)std::ranges::max_element($X, [&](const S &p, const S &q) { ", " return p < q; });"],
+  foreach: ["std::ranges::for_each($X, [&](const S &) { ", " });"], sort: ["std::ranges::sort($X, [&](const S &e1, const S &e2) { ", " return e1 < e2; });"], sorttwo: ["{ V &z = $X; std::sort(z.begin(), z.end(), [&](const S &e1, const S &e2) { ", " return e1 < e2; }); }"],
+  eraseif: ["(void)std::erase_if($X, [&](const S &) { ", " return true; });"], find: ["(void)std::ranges::find_if($X, [&](const S &) { ", " return false; });"], proj: ["std::ranges::sort($X, {}, [&](const S &e1) { ", " return e1.size(); });"],
+  min: ["(void)std::min($X[0], $X[1], [&](const S &e1, const S &e2) { ", " return e1 < e2; });"], removeif: ["(void)std::ranges::count_if($X, [&](const S &s) { ", " return s.empty(); });"], maxel: ["(void)std::ranges::max_element($X, [&](const S &e1, const S &e2) { ", " return e1 < e2; });"],
 };
 
 interface Pair { id: string; bug: string; twin: string }
@@ -240,7 +241,11 @@ if (bugs.length) {
     await pool(g, 2, async (x, i) => { const e = await run([exe, String(i)], { ASAN_OPTIONS: "symbolize=0:detect_leaks=0:detect_stack_use_after_return=1" }, 10000); verdict.set(x.key, /AddressSanitizer: ([\w-]+)|runtime error: (.*)/.exec(e.err)?.[0] ?? (e.code ? `exit ${e.code}` : "clean")); });
   });
 }
-const holes = [...verdict].filter(([, v]) => v !== "clean"), tested = sel.filter((p) => ok.has("twin:" + p.id) && refused.has("bug:" + p.id)), untested = sel.filter((p) => refused.has("twin:" + p.id));
+// An ordinary C++ error (no SCX code, not from the borrow checker) is a mistake in this generator, not a refusal.
+const invalid = [...refused].filter(([k, e]) => k.startsWith("bug:") && !/SCX\d|later call may move or free|-Wlifetime-safety|later invalidated/.test(e));
+if (invalid.length) { console.log(`${invalid.length} programs are not valid C++, e.g. ${invalid[0][0]}: ${invalid[0][1]}`); process.exitCode = 2; }
+const notCxx = new Set(invalid.map(([k]) => k));
+const holes = [...verdict].filter(([, v]) => v !== "clean"), tested = sel.filter((p) => ok.has("twin:" + p.id) && refused.has("bug:" + p.id) && !notCxx.has("bug:" + p.id)), untested = sel.filter((p) => refused.has("twin:" + p.id));
 const tally = (xs: string[]) => { const m = new Map<string, number>(); for (const x of xs) m.set(x, (m.get(x) ?? 0) + 1); return [...m].sort((a, b) => b[1] - a[1]); };
 writeFileSync(join(OUT, "results.json"), JSON.stringify(sel.map((p) => ({ id: p.id, bug: refused.get("bug:" + p.id) ?? verdict.get("bug:" + p.id), twin: refused.get("twin:" + p.id) ?? "accepted", src: p.bug })), null, 1));
 console.log(`pairs ${sel.length} of ${possible}: tested ${tested.length}, untested ${untested.length} (twin refused), bug accepted and clean ${verdict.size - holes.length}, HOLES ${holes.length}, crashes ${crashes}`);
