@@ -563,7 +563,9 @@ QualType getSafeCXXContainedView(QualType T) {
     return E.getCanonicalType().getUnqualifiedType();
   }
   // A pair holds what its halves borrow: read-only views of one type, or
-  // containers of them, next to a half that borrows nothing.
+  // containers of them, next to a half that is a plain value. A half that owns
+  // memory (pair<string, string_view>) stays refused: the one set of borrows
+  // would also hold the string the pair was built from.
   if (CTSD->getName() == "pair") {
     QualType V;
     for (const TemplateArgument &A : CTSD->getTemplateArgs().asArray()) {
@@ -572,8 +574,11 @@ QualType getSafeCXXContainedView(QualType T) {
       QualType H = A.getAsType();
       if (H->isReferenceType())
         return {};
-      if (!containsSafeCXXBorrow(H))
+      if (!containsSafeCXXBorrow(H)) {
+        if (!H->isScalarType())
+          return {};
         continue;
+      }
       QualType In = isSafeCXXElementView(H)
                         ? H.getCanonicalType().getUnqualifiedType()
                         : isGslPointerType(H) ? QualType()

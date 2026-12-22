@@ -5311,7 +5311,8 @@ public:
            lifetimes::isSafeCXXElementAccessor(*MD) &&
            lifetimes::isSafeCXXViewContainer(
                Obj->IgnoreParenImpCasts()->getType()) &&
-           (namesContainerVariable(Obj) || isInnerContainer(Obj));
+           (namesContainerVariable(Obj) || isInnerContainer(Obj) ||
+            lifetimes::isSafeCXXPairHalf(Obj));
   }
 
   // A library call that may change a container of views (a non-const method,
@@ -5336,7 +5337,8 @@ public:
         // (getSafeCXXElementContainer).
         if (MD && lifetimes::isSafeCXXElementAccessor(*MD)) {
           Named = lifetimes::ignoreStdReferenceCasts(Named);
-          Changes = Changes && !isInnerContainer(Args[I]);
+          Changes = Changes && !isInnerContainer(Args[I]) &&
+                    !lifetimes::isSafeCXXPairHalf(Args[I]);
         }
       } else {
         if (I - Shift >= FD->getNumParams())
