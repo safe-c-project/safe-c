@@ -125,8 +125,10 @@ __bounds_proven int index_loop(const std::vector<int> &v) {
 }
 __bounds_proven int signed_index_loop(const std::vector<int> &v) {
   int s = 0;
+  // An 'int' wraps before it counts every element of a large enough vector:
+  // use size_t.
   for (int i = 0; i < v.size(); ++i)
-    s += v[i];
+    s += v[i]; // expected-error {{cannot prove '0 <= i && i < v.size()'}} expected-note {{}}
   return s;
 }
 __bounds_proven int range_for_span(std::span<const int> s) {

@@ -57,9 +57,8 @@ compilers see no unknown attribute. The compiler reads only the annotation
 Flow-sensitive over the CFG. Facts are difference constraints `x - y <= c`
 between integer locals, parameters, field paths, ghost variables for the offset
 and count of local pointers, and derived variables for sums and differences of
-two values. Values are mathematical integers: signed arithmetic of int rank or
-more is exact because Safe C traps signed overflow; unsigned arithmetic only
-where the facts show it does not wrap.
+two values. Values are mathematical integers: arithmetic, signed (which wraps
+in Safe C) or unsigned, counts only where the facts show it does not wrap.
 
 - Sources: constants, unsigned types, array sizes, `__counted_by` and
   `__sized_by` counts, branch conditions on the edge taken, loop conditions,
