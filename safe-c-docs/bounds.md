@@ -55,7 +55,7 @@ Below is the same function each way, built with `-O2`: source on the left, the A
 
 Nothing says that `i` is below `n`, so the compiler adds the check. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.PY1BCsIwEEX3OcUHN62IPYDiRUSGNDPaQZlIMimoeHfbjbv3Fo-3UUuPxoJjdWa57qdTUHPcxLuUrTpW2xKl3MyFaXx11iPuUPUt5LA_aY9PAIp4K4Z41ssBGAZYBtG45FzpWfIsa5IRkSZJd2hFXM6MSYqEb_gB)
 
-```text
+```c
 int get(const int *__counted_by(n) a, │   get:
         size_t n, size_t i) {         │
   // not proven: check added          │
@@ -71,7 +71,7 @@ int get(const int *__counted_by(n) a, │   get:
 
 The comparison is your own `if`. The access itself is one load. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.PY7RCsIwDEXf-xUXfNlEnO_qfkSkdGu2BiSVNhWm-O92IMtTAufcmx3L-CiecMnqPU3H0Btrh1jEZ_tM8UViWBQzaTNGyYr12ls7VkTJ22FppIU7IPObrEK2jVt8DMATGkZ_RcUSaUmC0xnoOiyxJCitmRkaCLUvTlX5Y-7G90puU5UcIVEDy7w6rn7sESiR-Zof)
 
-```text
+```c
 __bounds_proven                       │
 int get(const int *__counted_by(n) a, │   get:
         size_t n, size_t i) {         │
@@ -88,7 +88,7 @@ int get(const int *__counted_by(n) a, │   get:
 `_Pre` moves the proof to the callers. A caller that can't prove it doesn't compile, so this function doesn't need a
 test. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.JY3BCoMwEETv-Yo5iRbB3mv_ofdSQjSLLsimbFZBpP_e1F5mmMeD8X5Iq8Ts35o2EsdimMjqMUk2_NbF-7EoRtEPey0NQnty-Rc38A-l-or-DkZVlehRtMMBSraqIDz5dQO6DrSR7hjDspAiLEoh7jivI9ha5ARJNrNM4IwQY-EzKbmP-wI)
 
-```text
+```c
 __bounds_proven                       │
 int get(const int *__counted_by(n) a, │   get:
         int n, int i)                 │
@@ -109,7 +109,7 @@ note: check it first, for example: if (0 > i) return -1;
 
 Checked at run time, by hardened libc++. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.JctBCsIwEAXQfU7xwU2lQve19CIiUicfM1hGSaalKN7diNsHb6cm8xKJoTwnG4Oa40Zvise-_9EgDyuO6iPWA_6uL16q7fEOQKYv2bCe9HwEug6zXqVtIYlyL_DEuiM3JGaGT_gC)
 
-```text
+```cpp
 int get(std::span<const int> v,   │   get:
         std::size_t i) {          │
   // not proven: libc++ checks it │
@@ -124,7 +124,7 @@ int get(std::span<const int> v,   │   get:
 Proven. The bounds check is gone. The one that remains is a null check, which `__bounds_proven` doesn't remove in C++.
 [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.XY5BCsIwEEX3OcUHNy2IdV1rLyIlaDq1wTIpySSg4t1NqCtn-eb9P7OzbJY4ErqwXrlXWt9c5DHo1btErCwL7iRVkLFti9IZx0GQeY-0x8bti3RmNd4KsBMqi_6MdCiLqq7hSaJnHE9A0-DpoodQaQmQmZBvuSknf1q62CGb_5OTwYEdtg9hZjKPUrHQJJjJk_qoLw)
 
-```text
+```cpp
 __bounds_proven                 │
 int get(std::span<const int> v, │   get:
         std::size_t i) {        │
@@ -368,7 +368,7 @@ struct buf {
 };
 ```
 
-```text
+```c
 int get(const struct buf *b,      │   get:
         size_t i) {               │
   // address, from the field      │
