@@ -9,7 +9,7 @@ struct In { int i; };
 struct O { struct In t; int k; };
 struct Bits { int b : 4; unsigned u : 3; };
 enum E { A, B };
-int rd(const int *__counted_by(n) p, int n, int i, int x) _Pre(i >= 0 && i < n);
+int rd(const int *__counted_by(n) p, int n, int i, int x) _Pre(i >= 0 && i < n); // expected-note 0+{{}}
 
 // A null pointer's count may be negative.
 __bounds_proven int null_count(const int *__counted_by_or_null(n) _Nullable p, int n) {
