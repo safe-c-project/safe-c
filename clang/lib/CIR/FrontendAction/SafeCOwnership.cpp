@@ -800,8 +800,10 @@ private:
       return fail(SafeCRule::NotTheOwner, "this points at static data, which owns nothing");
     if (N->K == Node::Borrow && !N->Capable)
       return fail(SafeCRule::NotTheOwner,
-                  "this pointer is 'const', so what its object owns cannot be "
-                  "changed through it; take a pointer that is not 'const'");
+                  "this pointer is 'const' or was made from one that is, so what "
+                  "its object owns cannot be changed through it; take a pointer "
+                  "that is not 'const', or if a call returned it for the caller "
+                  "to free, declare that result '_Owned'");
     Value Root = rootOf(*S, V);
     // A caller keeps its blocks across a call that is given their pool for
     // '_In_pool_of' parameters or result (call): so here the pool changes
@@ -2356,7 +2358,8 @@ void FunctionCheck::flow(mlir::Block *To, mlir::ValueRange Args, State O) {
         J.Block = inBlock(Was, K) && inBlock(O, K);
         J.H = X.H == Y->H ? X.H : Home();
       } else
-        J.Why = "it points to different things on different paths";
+        J.Why = "it points to different things on different paths; use it "
+                "inside each branch, before they join";
     } else {
       J.Why = "it was moved on one path";
     }
