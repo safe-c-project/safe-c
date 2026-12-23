@@ -2,13 +2,22 @@
 
 [Back to the README](../README.md)
 
-**Rule:** every access is checked when the program runs, or proven in bounds when it compiles. A wrong index stops the
-program before the access.
+**Rule:** Every access is either proven in bounds at compile time or checked at run time, as long as you build with Safe C.
+If you build with another compiler, only the proven ones are safe.
+
+| An access is | When | How | A wrong index |
+|---|---|---|---|
+| **Proven at compile time** | in a `__bounds_proven` function | the compiler proves it from your tests and annotations | doesn't compile |
+| **Checked at run time** | by default, when you build with `safecc` or `safec++` | C: against the pointer's count, or the bounds a local [wide pointer](#say-what-a-pointer-points-to) holds. C++: by [hardened libc++](https://libcxx.llvm.org/Hardening.html) | stops the program before the access |
+| **Neither** | when you only check with Safe C and build with another compiler | nothing checks it | reads or writes out of bounds, as in ordinary C and C++ |
+
+To check with Safe C and build with another compiler, prove everything: `-fsafe-c-bounds=proven` in C, `__bounds_proven`
+on each function in C++. In C++ you can also turn on your own library's hardening.
 
 There are two separate questions:
 
 1. **How does the compiler know the bounds?** In C you say so once, on the pointer. In C++ the container knows its size.
-2. **When is an access checked?** When the program runs, unless you ask for a proof at compile time.
+2. **Is it proven or checked?** Checked at run time, unless you ask for a proof at compile time.
 
 The answers combine freely. An annotation never changes when the check happens, and choosing when never changes what an
 annotation means.

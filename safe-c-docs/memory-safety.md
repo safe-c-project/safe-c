@@ -301,7 +301,7 @@ If the body is in another file, or a class holds borrows, you may need to
 
 ### 5. Bounds
 
-**Rule:** Every index is checked when the program runs, or proven at compile time in a `__bounds_proven` function; indexing a raw pointer is refused.
+**Rule:** Every index is proven in bounds at compile time (in a `__bounds_proven` function) or checked at run time by hardened libc++; indexing a raw pointer is refused. If you build with another compiler, only the proven ones are safe.
 
 **Example (unsafe):** a raw pointer doesn't know how many elements it has. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.NY7BDoIwEAXv-xUvMVHwIMYjID9iPNR2Yxtx25QFD4R_N0I8T2YyuyC2Hx2jndhqzB0FUagP2RU2yqAY1NX1Btsg2mE_lZgJqCoYZPNBikGUM7wZIBE9y1M9AZv_6x0TrphOzqgpyoaAzDpmQbpd7s1askYOigfDerYvdrTQevI2QYoS8984N1joCw)
 
@@ -694,7 +694,7 @@ A borrow that crosses a call can be described with `_Noescape`, `_Until_next_cal
 
 ### 5. Bounds
 
-**Rule:** Every access is checked when the program runs, or proven at compile time in a `__bounds_proven` function; a pointer with no count points to one object. [How bounds checks work](bounds.md).
+**Rule:** Every access is proven in bounds at compile time (in a `__bounds_proven` function) or checked at run time against the pointer's bounds; a pointer parameter or field with no count points to one object. If you build with another compiler, only the proven ones are safe. [How bounds checks work](bounds.md).
 
 **Example (unsafe):** `p` points to one `int`, and the code reads the third. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.NcsxDsIwDEDR3af4Y9sliLVHQR2gKcIDdpQ4LFXvXoHE-qSXEoXiatEIx21DLUQtiJfWPKxuLb7GVEZ2gbpFr0a5XZcZUsJ74E8e3i03OeS333e14eOaR_Z_ucwccgI)
 
