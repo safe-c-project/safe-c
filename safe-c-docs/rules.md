@@ -135,16 +135,18 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 
 **Type attributes** (24): `PtrBidiIndexable`, `PtrIndexable`, `PtrSingle`, `PtrUnsafeIndexable`, `PtrTerminatedBy`, `PtrEndedBy`, `CountedBy`, `CountedByOrNull`, `SizedBy`, `SizedByOrNull`, `TypeNonNull`, `TypeNullable`, `TypeNullableResult`, `TypeNullUnspecified`, `AnnotateType`, `LifetimeBound`, `NoEscape`, `VectorSize`, `ExtVectorType`, `NoReturn`, `MayAlias`, `Mode`, `CDecl`, `NoThrow`
 
-**Errors** (140; the bounds, null and lifetime errors of Clang itself are not listed):
+**Errors** (143; the bounds, null and lifetime errors of Clang itself are not listed):
 
 | Rule | Message |
 |---|---|
 | `address-of-wide-local` | the address of %0 is passed where a pointer to one element is stored, so %0 must be one too; declare it '__single' (as in 'T *__single _Owned _Nullable x') |
 | `aligned-typedef` | an 'aligned' type alias changes what a pointer to it promises without a cast Safe C can check; put '_Alignas' on the variable or field |
+| `alloc-align` | this block may not be aligned for %0, which needs %1 bytes; pass that type's '_Alignof' as the alignment |
 | `alloc-pointers` | the memory %0 returns is not zeroed, and %1 holds pointers, which would be garbage; use 'calloc' (or 'malloc', which Safe C zeroes) |
 | `alloc-size-differs` | an earlier declaration of %0 gives 'alloc_size' different sizes, and its callers took their bounds from it; give every declaration the same 'alloc_size' |
 | `alloc-size-redecl` | %0 is already defined, and its body was checked against the 'alloc_size' written there; put 'alloc_size' on the definition |
 | `alloca` | 'alloca' is checked only with a constant size and in a function with no variable-length array; use a fixed-size array, or 'malloc' and 'free' |
+| `atomic-bool-math` | %0 is a bool, and this can leave a value in it that is not 0 or 1; use 'atomic_exchange' or 'atomic_store', or make it an 'atomic_int' |
 | `atomic-cast` | a pointer to an '_Atomic' object used as a plain pointer makes unsynchronized accesses; keep the '_Atomic' type |
 | `atomic-init` | 'atomic_init' is not an atomic operation, so another thread's atomic access races with it; assign it ('x = 0;' is atomic) or use 'atomic_store' |
 | `atomic-member` | a field of an '_Atomic' struct is accessed without synchronization; load or store the whole struct |
@@ -171,6 +173,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `cast-alias` | %0 and %1 pointers to the same memory: the optimizer takes them as never overlapping, so a read could miss a write; 'memcpy' the bytes into a variable of type %1 |
 | `cast-align` | %0 needs stricter alignment than %1 has, and the address may not have it; 'memcpy' the bytes into a variable of type %0 |
 | `cast-incomplete` | %0 is not complete here, so nothing says what the memory holds; move the cast after the struct's definition |
+| `compiler-function` | the compiler calls %0 itself, and a bounds check may depend on what it does; use another name, or in a program with no C library define it '__unsafe' |
 | `compound-literal-store` | this compound literal's storage ends with the block it is written in, and the pointer assigned here may outlive it; declare it as a named variable in the block where the pointer is used (as in 'int vals[] = {1, 2};'), or initialize a new pointer with it |
 | `const-end` | %0 would set a pointer that can write to text that must not change; pass NULL for the end, and use 'str_int' (text.h) to know where a number ends |
 | `constructor-needs-unsafe` | a '%0' function runs before or after 'main', in an order the linker picks, so it can run before the program's startup checks (that every struct the files pass between them has one definition); mark it '__unsafe', or call it from 'main' |

@@ -1444,7 +1444,7 @@ private:
             // is determined by the RHS: X && 0 -> 0, X || 1 -> 1.
             if (RHS.isTrue() == (Bop->getOpcode() == BO_LOr))
               return RHS.isTrue();
-          } else {
+          } else if (BuildOpts.PruneIncorrectLogic) {
             TryResult BopRes = checkIncorrectLogicOperator(Bop);
             if (BopRes.isKnown())
               return BopRes.isTrue();

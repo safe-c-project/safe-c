@@ -258,6 +258,7 @@ public:
     ComplexPairTy RHS;
     QualType Ty; // Computation Type.
     FPOptions FPFeatures;
+    SourceLocation Loc;
   };
 
   BinOpInfo EmitBinOps(const BinaryOperator *E,
@@ -1116,9 +1117,33 @@ ComplexPairTy ComplexExprEmitter::EmitBinDiv(const BinOpInfo &Op) {
     llvm::Value *Tmp8 = Builder.CreateMul(LHSr, RHSi); // a*d
     llvm::Value *Tmp9 = Builder.CreateSub(Tmp7, Tmp8); // bc-ad
 
-    if (Op.Ty->castAs<ComplexType>()
-            ->getElementType()
-            ->isUnsignedIntegerType()) {
+    const bool Unsigned =
+        Op.Ty->castAs<ComplexType>()->getElementType()->isUnsignedIntegerType();
+    // No sanitizer checks these divisions, and poison lets the optimizer drop
+    // later bounds checks.
+    if (CGF.getLangOpts().SafeC || CGF.getLangOpts().SafeCXX) {
+      SanitizerDebugLocation SanScope(&CGF,
+                                      {SanitizerKind::SO_IntegerDivideByZero},
+                                      SanitizerHandler::DivremOverflow);
+      llvm::Type *T = Tmp6->getType();
+      llvm::Value *Ok = Builder.CreateIsNotNull(Tmp6);
+      if (!Unsigned) {
+        llvm::Value *Min = llvm::ConstantInt::get(
+            T, llvm::APInt::getSignedMinValue(T->getScalarSizeInBits()));
+        llvm::Value *NoMin = Builder.CreateAnd(Builder.CreateICmpNE(Tmp3, Min),
+                                               Builder.CreateICmpNE(Tmp9, Min));
+        llvm::Value *NotM1 =
+            Builder.CreateICmpNE(Tmp6, llvm::Constant::getAllOnesValue(T));
+        Ok = Builder.CreateAnd(Ok, Builder.CreateOr(NoMin, NotM1));
+      }
+      CGF.EmitCheck(std::make_pair(Ok, SanitizerKind::SO_IntegerDivideByZero),
+                    SanitizerHandler::DivremOverflow,
+                    {CGF.EmitCheckSourceLocation(Op.Loc),
+                     CGF.EmitCheckTypeDescriptor(
+                         Op.Ty->castAs<ComplexType>()->getElementType())},
+                    {Tmp3, Tmp6});
+    }
+    if (Unsigned) {
       DSTr = Builder.CreateUDiv(Tmp3, Tmp6);
       DSTi = Builder.CreateUDiv(Tmp9, Tmp6);
     } else {
@@ -1227,6 +1252,7 @@ ComplexExprEmitter::EmitBinOps(const BinaryOperator *E,
   else
     Ops.Ty = E->getType();
   Ops.FPFeatures = E->getFPFeaturesInEffect(CGF.getLangOpts());
+  Ops.Loc = E->getExprLoc();
   return Ops;
 }
 
@@ -1239,6 +1265,7 @@ LValue ComplexExprEmitter::EmitCompoundAssignLValue(
 
   BinOpInfo OpInfo;
   OpInfo.FPFeatures = E->getFPFeaturesInEffect(CGF.getLangOpts());
+  OpInfo.Loc = E->getExprLoc();
   CodeGenFunction::CGFPOptionsRAII FPOptsRAII(CGF, OpInfo.FPFeatures);
 
   const bool IsComplexDivisor = E->getOpcode() == BO_DivAssign &&

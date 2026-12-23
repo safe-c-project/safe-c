@@ -1335,6 +1335,9 @@ public:
     bool AddVirtualBaseBranches = false;
     bool OmitImplicitValueInitializers = false;
     bool AssumeReachableDefaultInSwitchStatements = false;
+    // 'x < 10 || x > 5' is taken as always true. False for a NaN, and for an
+    // x another thread or a device changes between the two reads.
+    bool PruneIncorrectLogic = true;
 
     BuildOptions() = default;
 

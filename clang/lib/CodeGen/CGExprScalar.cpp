@@ -957,6 +957,7 @@ public:
   // non powers of two.
   Value *ConstrainShiftValue(Value *LHS, Value *RHS, const Twine &Name);
 
+  void EmitSafeCLaneCheck(const BinOpInfo &Ops, bool IsShift);
   Value *EmitDiv(const BinOpInfo &Ops);
   Value *EmitRem(const BinOpInfo &Ops);
   Value *EmitAdd(const BinOpInfo &Ops);
@@ -2240,8 +2241,10 @@ Value *ScalarExprEmitter::VisitShuffleVectorExpr(ShuffleVectorExpr *E) {
   for (unsigned i = 2; i < E->getNumSubExprs(); ++i) {
     llvm::APSInt Idx = E->getShuffleMaskIdx(i - 2);
     // Check for -1 and output it as undef in the IR.
+    // (Safe C: any element will do, but poison would not.)
     if (Idx.isSigned() && Idx.isAllOnes())
-      Indices.push_back(-1);
+      Indices.push_back(
+          CGF.getLangOpts().SafeC || CGF.getLangOpts().SafeCXX ? 0 : -1);
     else
       Indices.push_back(Idx.getZExtValue());
   }
@@ -4576,7 +4579,48 @@ void ScalarExprEmitter::EmitUndefinedBehaviorIntegerDivAndRemCheck(
     EmitBinOpCheck(Checks, Ops);
 }
 
+/// Traps when a lane of an integer vector (or matrix) operation is undefined:
+/// a zero divisor, the minimum over -1, or a shift by the width or more. The
+/// sanitizers check only scalars, and the poison a lane gives lets the
+/// optimizer drop the bounds checks on that path.
+void ScalarExprEmitter::EmitSafeCLaneCheck(const BinOpInfo &Ops,
+                                           bool IsShift) {
+  auto *VT = dyn_cast<llvm::VectorType>(Ops.LHS->getType());
+  if (!(CGF.getLangOpts().SafeC || CGF.getLangOpts().SafeCXX) || !VT ||
+      !VT->getElementType()->isIntegerTy())
+    return;
+  const auto Kind = IsShift ? SanitizerKind::SO_ShiftExponent
+                            : SanitizerKind::SO_IntegerDivideByZero;
+  SanitizerDebugLocation SanScope(&CGF, {Kind},
+                                  IsShift ? SanitizerHandler::ShiftOutOfBounds
+                                          : SanitizerHandler::DivremOverflow);
+  Value *RHS = Ops.RHS;
+  if (!RHS->getType()->isVectorTy()) // matrix / number
+    RHS = Builder.CreateVectorSplat(VT->getElementCount(), RHS);
+  Value *Ok;
+  if (IsShift)
+    Ok = Builder.CreateICmpULE(
+        RHS, llvm::ConstantInt::get(RHS->getType(),
+                                    VT->getScalarSizeInBits() - 1));
+  else {
+    Ok = Builder.CreateICmpNE(RHS, llvm::Constant::getNullValue(RHS->getType()));
+    if (!Ops.Ty->hasUnsignedIntegerRepresentation()) {
+      Value *Min = llvm::ConstantInt::get(
+          VT, llvm::APInt::getSignedMinValue(VT->getScalarSizeInBits()));
+      Ok = Builder.CreateAnd(
+          Ok, Builder.CreateOr(
+                  Builder.CreateICmpNE(Ops.LHS, Min),
+                  Builder.CreateICmpNE(
+                      RHS, llvm::Constant::getAllOnesValue(RHS->getType()))));
+    }
+  }
+  if (auto *K = dyn_cast<llvm::Constant>(Ok); K && K->isAllOnesValue())
+    return;
+  EmitBinOpCheck(std::make_pair(Builder.CreateAndReduce(Ok), Kind), Ops);
+}
+
 Value *ScalarExprEmitter::EmitDiv(const BinOpInfo &Ops) {
+  EmitSafeCLaneCheck(Ops, /*IsShift=*/false);
   {
     SanitizerDebugLocation SanScope(&CGF,
                                     {SanitizerKind::SO_IntegerDivideByZero,
@@ -4632,6 +4676,7 @@ Value *ScalarExprEmitter::EmitDiv(const BinOpInfo &Ops) {
 }
 
 Value *ScalarExprEmitter::EmitRem(const BinOpInfo &Ops) {
+  EmitSafeCLaneCheck(Ops, /*IsShift=*/false);
   // Rem in C can't be a floating point type: C99 6.5.5p2.
   if ((CGF.SanOpts.has(SanitizerKind::IntegerDivideByZero) ||
        CGF.SanOpts.has(SanitizerKind::SignedIntegerOverflow)) &&
@@ -5396,6 +5441,7 @@ Value *ScalarExprEmitter::EmitShl(const BinOpInfo &Ops) {
   Value *RHS = Ops.RHS;
   if (Ops.LHS->getType() != RHS->getType())
     RHS = Builder.CreateIntCast(RHS, Ops.LHS->getType(), false, "sh_prom");
+  EmitSafeCLaneCheck(Ops, /*IsShift=*/true);
 
   bool SanitizeSignedBase = CGF.SanOpts.has(SanitizerKind::ShiftBase) &&
                             Ops.Ty->hasSignedIntegerRepresentation() &&
@@ -5485,6 +5531,7 @@ Value *ScalarExprEmitter::EmitShr(const BinOpInfo &Ops) {
   Value *RHS = Ops.RHS;
   if (Ops.LHS->getType() != RHS->getType())
     RHS = Builder.CreateIntCast(RHS, Ops.LHS->getType(), false, "sh_prom");
+  EmitSafeCLaneCheck(Ops, /*IsShift=*/true);
 
   // OpenCL 6.3j: shift values are effectively % word size of LHS.
   if (CGF.getLangOpts().OpenCL || CGF.getLangOpts().HLSL)
