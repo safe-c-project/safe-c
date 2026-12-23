@@ -30,8 +30,10 @@ compile. [Proof](memory-safety.md#proof) shows the rules are sound across calls 
 struct Node { std::vector<Node> children; int value = 42; };
 
 void walk(std::span<std::span<Node>> views) {
-  views[0][0].children.reserve(100);  // may free what views[1] points into
-  std::printf("%d\n", views[1][0].value);  // use after free
+  // may free what views[1] points into
+  views[0][0].children.reserve(100);
+  // use after free
+  std::printf("%d\n", views[1][0].value);
 }
 
 std::vector<Node> roots(1);
@@ -43,14 +45,14 @@ walk(views);
 ```
 
 ```text
-example.cpp:18:19: error: this view overlaps one already in the container; a function given the container could write through one while it reads the other [SCX0011]
+example.cpp:20:19: error: this view overlaps one already in the container; a function given the container could write through one while it reads the other [SCX0011]
    18 |   views.push_back(std::span<Node>(roots[0].children));
       |                   ^
-example.cpp:18:19: note: keep views that overlap in separate containers
-example.cpp:18:19: note: or store indices
+example.cpp:20:19: note: keep views that overlap in separate containers
+example.cpp:20:19: note: or store indices
 ```
 
-[Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.jVHLbsIwELz7K0agSomEklD1RGg-of0AiioTb4rVxI78CKKIf69iA41aDvVp7Z2dmR3PpapbLwjr2johdcXmtxfbczW9D1Q7bSrGrDO-dnjRgnCCdWK1ir31-FSh3stWGFIlpHIYeOsJz3h6LHEuGctzvCoCNx--I-UW2HmHQdLBbpZb9FoqZ8dBjY46bY6XXrFFzRUaQ5SxQUuBA28_k6A-Ol3_VMFFFedSnBhuFJtim13dZYYsmYGSZVGkJa4nz9HxY9CB2xN2vmnI3DXIEJfvjVSuSWYP4k3NFjfoKDaMy0f2PIe3BN44MoGenRkbA-q4VEn0-TdLo7WzyTItGWL9ewX5RZf2dPh-GCMqFFnv7f59x-tpgAGZBJE0EP4LOvUTx8K_xPBLdmbf)
+[Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.jVFLbsIwEN37FE-gSomEklB1RWiO0B6AosokE7Ca2JE_QRRx98o2pVHLorvxzLzPPM-FrDvXENa1sY1QFZvfOmbgcvoeqbZKV4wZq11t8aIawhnGNqtVnK19q0J9EF2jSZYQ0mLknSM84-mxxKVkLM_xKglc711P0i6wcxajoKPZLLcYlJDWeKBCT73Sp-us2KLmEq0mytioRIMj7z6SoO6drn-q4KKKuBRnBuQ5en4KYNgDYefalvRdVYab4KbYZt-3ZJoM6ZGSZVGkZaR0hsBbSzoQM8QoBi2kbZPZQ_MmZ4ubhicLUaQluzDmk-m5kEk0-DdErZQ1yTJohfq3G_FJ1_EUfD8FvxWKbHDm8L7j9TS5sJkEkTQQ_mt16ifCwofE1P2NXw)
 
 **Accepted: one argument, overlapping read-only views.** The views overlap, but nothing writes through them, so nothing frees.
 
@@ -58,6 +60,7 @@ example.cpp:18:19: note: or store indices
 int sum(std::span<const std::span<const Node>> views) {
   int total = 0;
   for (std::span<const Node> v : views)
+    // reads only, so overlap is fine
     for (const Node &n : v) total += n.value;
   return total;
 }
@@ -68,7 +71,7 @@ views.push_back(std::span<const Node>(roots[0].children));
 sum(views);
 ```
 
-[Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.lVHBTsMwDL3nK542gVoxuoE4tVs_gQNXQChrXRrRJVXidhrT_h0l7cbEEBI3289-fs-eKl00XUlYFo5LZXIxPVVcK_V53lPBxuZCOLZdwXg0JWEPx2WaDtjSl3IUtWpKSzqD0oxeNh1hhYf7DIdMiPkcTyTLW6ObHXpFW4eN3MH0ZBvZptCGa6XfsbWKyc3gzKlUWSKXCM_quk0UNnuVy8Jox_iZBzX5sCPGXiDoYcOywQqLTACVsbjgGVz0SMdRAYyd3ziutcfjke5mBZ0Ep57VEndWD1AmDiIo3kilo0HG5cmsMeyiuzhM-_h58Zoc75hYcuqTRvh8-C_HvjcESdu5-m0ti4_fnUZhYRzI5_PjIxy4JlTKOg40M6w7hj1-7n_k526GRaG5tUpzFU2uyhc9mYWfDheP_dW-AA)
+[Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.lVHLTsMwELz7K0ZUoESUBBCnpu0ncOAKCJlkQy1Su_JuUhXEvyNvClSAkLjtc2Z2duJ83fUNYV6zNC4szeSzwhvrD_OBaglxaQxL7GvBdWgIr2BpZrOxN0-lJeqV65pIvoLzgsF2PWGBq8sKb5UxZYkbss1Z8N0Og6MtY213CAPFzm5m8EFWzj9hG50QT8Hhs9RGIi5MQuV-nSlzUjmvg2fB91zVLEeOHK8GqkeC2A4LnFcGaEPED5zxigGz_aoBgLJEJNswkm5VtVcMx2idJ51SvC8UnPiEku9JTxfwhfqRuCNJH_3Yqsyb0bvW1vlsFPvT2BiCcHaR63aKb8_viw-3i0jsXmjfPlz-y5c0q0Gx6Xn18Gjr59_9yJQwV_Cy_DieIStC6yKLwkzx2Isapf_9H_jhNSORDm-i89JmR8fNnT-a6ufHv-TJtXc)
 
 ## Functions the library calls
 
@@ -76,6 +79,7 @@ sum(views);
 
 ```cpp
 bool cmp(std::span<int> a, std::span<int> b) {
+  // a and b may be the same span
   a[0] = b[0];
   return true;
 }
@@ -84,7 +88,7 @@ std::equal(vs.begin(), vs.end(), vs.begin(), vs.end(), cmp);
 ```
 
 ```text
-example.cpp:16:65: error: std::equal may call 'cmp' with the same element as both arguments, and 'cmp' takes mutable views; two mutable views of one element are not allowed [SCX0031]
+example.cpp:17:65: error: std::equal may call 'cmp' with the same element as both arguments, and 'cmp' takes mutable views; two mutable views of one element are not allowed [SCX0031]
    16 |   return std::equal(vs.begin(), vs.end(), vs.begin(), vs.end(), cmp);
       |                                                                 ^
 example.cpp:6:6: note: make cmp's parameters read-only: bool cmp(std::span<const int> a, std::span<const int> b)
@@ -92,7 +96,7 @@ example.cpp:6:6: note: make cmp's parameters read-only: bool cmp(std::span<const
       |      ^
 ```
 
-[Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.bVDLboMwELz7K0bKBSQEaY9A-REUVcasghVsUz9Iqij_Xm2omrTqbXdmZ2d2d9qqOY2EVs5H53WcTCd2P2BYpH3uV1LR-U6IqkKIY13TR5IzjPzEJO0IZRbEiRCkIbAY8awVlWJwbmY2u6uYabWNHWSBP8iQ4yoA2e8PeMPQ7w-NADzF5C2iT9SImxDaRhipbbZNc3vpWXB9KfB6Y8l97xa4_e3RYQ08sYZySWF6H6Q6ZZecoaoCee98vZ0iTxRgUpTDTFg1nUODFOgps3I2RPbvHikfn8nWUA505JwF25Edv6t_UGWWnI_7Ag)
+[Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.bVDLbsIwELz7K0biEiREaI9A8yMRqtbOiljETvAjUCH-vdqkKlD15p31vHZhvelyw9hTd-yDTa2r1OIXjAP553lkk_pQKVWWiKnZbvmcqYOjL7TkGxg3ILWMSI4hZKSLNbxWuu872RYTSzZ761MFWuEPope4KaAsQRBJPalrftVVANWbAz6g681hp4DAKQePFDLv1F0p6xMcWV_MejJeayHc3lZ4vwtlcp4r7V9TVBij_Bjjesix_dRkTsV1KVBZgkPow3YuSyeOcDmR7hij5UvcIUd-amV6H5P4V4-Uj9sVY1xrPkrOldixb35e_6DGDUsp9w0)
 
 A lambda or function passed to an algorithm, and operators like `<`, `==` and `=`, follow one contract:
 - its reference and view parameters may be the same object;
@@ -127,23 +131,25 @@ Entry make(const std::string &a, const std::string &b);
 std::string_view value_of(const std::string &name) {
   std::string key = std::string("k:") + name;
   Entry e = make(key, name);
-  return e.v;   // ok: v borrows from name, which the caller owns
+  // ok: v borrows from name, which the caller owns
+  return e.v;
 }
 
 std::string_view key_of(const std::string &name) {
   std::string key = std::string("k:") + name;
   Entry e = make(key, name);
-  return e.k;   // error: k borrows from the local key
+  // error: k borrows from the local key
+  return e.k;
 }
 ```
 
 ```text
-example.cpp:23:18: error: stack memory associated with local variable 'key' is returned [SCX0215]
+example.cpp:24:18: error: stack memory associated with local variable 'key' is returned [SCX0215]
    23 |   Entry e = make(key, name);
       |                  ^~~
 ```
 
-[Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.xZFBasMwFET3OsXQQLGoafZyk11PEUxQ5O_ESJaKJNuE4LsXOSF1a--7HT3mz4w2jVWmqwgfKsSqcXu2eSoh-sael8qxb2jYMxai71TE4aCMtGchTFNTbFo6fkkv25BpuubopeFliU8b_RU3hiWeuISEWAkxuwBdrOIPxwXeJ3y6k3HsUFEtOxN_xKV_vmLCIaAzzXP0Wc9xG9lYMLZIMbXDDnJqiB1OvCzZvWUrNWXK2RDn_niVOVbUEy_SlH9zSNPR0dVrPla2xKct5_I9z0zJXrR44XhD4p8zgLC7J5y-xyav9Ogpdt6C3vsCwHYLpwV6nJz3bgiovWsnOMdwadQF8UJQ0hjycIMNbFwpoen6LxX0owJ577yA_t0iJTdOSZPusZF9Aw)
+[Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.vZHBasMwEETv-oohgWJR09zlOrd-RTBBkdeJkSwVSbYJIf9e5JTUrX3udXaYfbO7ba0yfU14VyHWrduz7VMJ0bf2vFSOQ0vjnrEQfa8iDgdlpD0LYdqGYtvR8VN62YVM0zXHIA2vKnzY6K-4MSztyZcsIdZCzDZAF6v278SFfUj2aU_GUaKmRvYm_ojL_HwlhENAZ5rnGLKB43Zn94KxBcXUDiXk1BAlTryq2KNlJzVlytkQ5_l4kTlW1BMv0in_ckjT09E1azlWdsSnW87lB89MyTZabDhekfzPM4BQPgin99iUlYa7HZwWGHBy3rsxoPGum8Y5xkurLogXgpLGkIcbbWCAp9h7C3obCnZfKaHp-s8VyHvnBfTvFoncOCVN2jDn1on7Cw)
 
 **A parameter stored in another.** The annotation marks `s` as stored in `out`, so every call is checked to store only what outlives the vector.
 
@@ -155,21 +161,23 @@ void keep(std::vector<std::string_view> &out,
 
 std::string kept = std::string("kept name");
 std::vector<std::string_view> names;
-keep(names, kept);    // ok: kept outlives names
+// ok: kept outlives names
+keep(names, kept);
 {
   std::string tmp = std::string("temporary name");
-  keep(names, tmp);   // error: names outlives tmp
+  // error: names outlives tmp
+  keep(names, tmp);
 }
 std::printf("%zu\n", names.size());
 ```
 
 ```text
-example.cpp:18:17: error: local variable 'tmp' does not live long enough [SCX0215]
+example.cpp:20:17: error: local variable 'tmp' does not live long enough [SCX0215]
    18 |     keep(names, tmp);                 // error: names outlives tmp
       |                 ^~~
 ```
 
-[Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.dVDbbsIwDH3PV1hFm1Kpou-F8SMMVaE1LGpzUex0gol_n5oOKGzzS-Kjo3PxQtumjy3CuiFutduIxQ0hDtoefyP1oPFzDg_YsAsbIcoSCDQBsQvYgrbgIhdADghMJB7XXg84vksxON1Ch-glcVtVk8o6_edG8DqKCLjNMwMIttumV_ZYVb0-IGuDdaM8x4D1_iRd5Hy3y-FLQDL2kT7qvWo6SflKXITQlsEobeXEmelDh57hbQ7JLGFWGczy1ZX-b3irDNJIS0XTViTVfHVvdJ2yBNdVk-nPqWhSEJCiPYZj45-zMRrvggqnWcBHbzb-D-uyBAzBhWqyu7uz8QLgcu3pg7Z8kNnLOb7brJjYS9JnlHk65jc)
+[Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.dVDLbsIwELz7K1ZBrRIJkXug_AigKCQLXSV-yLtOBRX_XsUuNKWqL_aOxzPjWZBph9AhbFqWjuxWLR4Iiydz_ovUI-HHHB6xFeu3SpUlMBADi_XYARmwQZbAFhh0YJnGgUac9pUaLXXQI7qcpauqpLKJ57kRvE4iCh7rmQEMu107NOZcVQOdUEhj3TZOgsf6eMltkOJwKOBTQTR2gd_rY9P2ORdrdVOKjIBuyOSJM9OHHp3A2xzKs4iZRmNWrO_0f8NPPJ5oZQm2r5Lgdw2cbhWkFuKwjIwoPGX5nUa0ew4jqJ31jb_MEkUz9N76Kjn8GIp2kTA3FO3is9v9M86TkVOevVzD3mTLpLFiumJexMa-AA)
 
 ## Irregular library APIs
 
