@@ -190,7 +190,7 @@ ends. This comes from Apple's `-fbounds-safety`.
   same as in C, and Safe C code links with ordinary C libraries.
 - **`sizeof(p)` of a local pointer is 24**, and the compiler warns about it. Write `sizeof(int *)` for the size of a stored
   pointer. `sizeof(*p)` is the size of an `int`, as always. A local declared `_Unchecked` is 24 bytes too.
-  Using 24 where 8 was meant can't reach past a buffer: the access is refused or stops the program.
+  In checked code, using 24 where 8 was meant can't reach past a buffer: the access is refused or stops the program.
 - **It is not an extra allocation.** The bounds sit in registers or on the stack, and the optimizer removes the ones
   that aren't used.
 - **Other compilers use a plain 8-byte pointer.** If you only check with Safe C and ship with GCC or your usual Clang,
