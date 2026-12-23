@@ -1,7 +1,11 @@
 # Independent projects
 
-Projects outside this one that use Safe C or Safe C++, found by searching public code on GitHub. A listing isn't an
-endorsement by the project. Are you using it, or want to be removed? [Tell us](https://github.com/safe-c-project/safe-c/issues/new).
+**Using Safe C or Safe C++?**
+[Add your project](https://github.com/safe-c-project/safe-c/issues/new?template=adopter.md) with a link and one sentence.
+To be removed, open the same form and say so.
+
+These are projects outside this one, found by searching public code on GitHub. A listing isn't an endorsement by the
+project.
 
 ## By the project's own maintainers
 
