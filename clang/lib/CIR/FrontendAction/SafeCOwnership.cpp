@@ -70,9 +70,15 @@ using Value = mlir::Value;
 
 // What made an owner, and the only functions that may free it.
 struct Maker {
-  std::string Name;
+  std::string Name; // empty: it came from a place declared '_Owned'
   SmallVector<std::string, 2> Closers;
+  // What frees the memory in the end: the closer, or if that is a function of
+  // this program, what the closer's own parameter says ('free' or 'f' of
+  // '_Owned_by(f)'). Empty: different on different paths.
+  std::string Family;
 };
+// An owner that two paths made with allocators no one function frees.
+static const Maker MixedMaker;
 
 // The pool a borrow points into, which decides what an '_In_pool' field may
 // hold: an owner variable it was allocated from (Root only), an owning field
@@ -1190,16 +1196,73 @@ private:
     const Node *N = AV && AV->K == Val::OwnerOf ? node(AV->Of) : node(A);
     if (!N) // (a cast to 'void *' carries the owner's node)
       N = node(Arg);
-    if (!N || N->K != Node::Own || !N->Made || llvm::is_contained(N->Made->Closers, Family))
+    if (!N || N->K != Node::Own || !N->Made || N->Null ||
+        llvm::is_contained(N->Made->Closers, Family))
       return false;
-    fail(SafeCRule::WrongDeallocator, "this was made by '" + N->Made->Name + "', so '" +
-                                          N->Made->Closers[0] + "' must free it, not '" + Name +
-                                          "'");
+    if (N->Made->Closers.empty())
+      fail(SafeCRule::WrongDeallocator, "this comes from different allocators on different paths, "
+                                        "which different functions free; free it on each path");
+    else if (N->Made->Name.empty())
+      fail(SafeCRule::WrongDeallocator, "this is declared as freed by '" + N->Made->Closers[0] +
+                                            "', not '" + Name + "'" +
+                                            (Family == "free"
+                                                 ? ""
+                                                 : "; if '" + Name + "' frees it, declare it "
+                                                   "'_Owned_by(" + Name + ")'"));
+    else
+      fail(SafeCRule::WrongDeallocator, "this was made by '" + N->Made->Name + "', so '" +
+                                            N->Made->Closers[0] + "' must free it, not '" + Name +
+                                            "'");
     return true;
   }
-  /// Reports giving Arg to a place that does not say who frees it, when that is
-  /// not 'free' and the type does not show it (a library's struct does).
-  bool forgetsMaker(Value Arg, const Twine &Where) {
+  static std::string freedBy(QualType T) {
+    StringRef By = safec::ownedBy(T);
+    return By.empty() ? "free" : By.str();
+  }
+  /// What frees memory whose closers are these (see Maker::Family).
+  std::string familyOf(ArrayRef<std::string> Closers) {
+    if (llvm::is_contained(Closers, "free"))
+      return "free";
+    for (auto &KV : R.deallocs())
+      if (KV.first->getName() == Closers[0]) {
+        const FunctionDecl *D = KV.first;
+        if (ours(D) && !R.addedContract(D) && KV.second < D->getNumParams())
+          return freedBy(D->getParamDecl(KV.second)->getType());
+      }
+    return Closers[0];
+  }
+  const Maker *familyMaker(const std::string &Family) {
+    return &Makers.try_emplace("=" + Family, Maker{"", {Family}, Family}).first->second;
+  }
+  /// The maker of an owner that came out of a place of type T: the type says
+  /// what frees it. (Null for a library's struct, which its library frees.)
+  const Maker *declaredMaker(QualType T) {
+    if (T.isNull() || !isOwned(T))
+      return nullptr;
+    if (safec::ownedBy(T).empty() && R.isLibraryRecord(T))
+      return nullptr;
+    return familyMaker(freedBy(T));
+  }
+  /// The declared type of the owner at Addr: a field, a global, a variable, or
+  /// what an owner out parameter points to. (Null if not known, which is read
+  /// as a plain '_Owned'.)
+  QualType declaredType(Value Addr) const {
+    if (const FieldDecl *F = fieldOf(Addr))
+      return F->getType();
+    if (auto L = Addr.getDefiningOp<cir::LoadOp>(); L && ownerOutValue(Addr))
+      if (auto It = Vars.find(L.getAddr()); It != Vars.end() && It->second.VD)
+        return It->second.VD->getType()->getPointeeType();
+    if (auto G = addrRoot(Addr).getDefiningOp<cir::GetGlobalOp>())
+      if (const VarDecl *D = globalDecl(G))
+        return D->getType();
+    if (auto It = Vars.find(Addr); It != Vars.end() && It->second.VD &&
+                                   !safec::ownedBy(It->second.VD->getType()).empty())
+      return It->second.VD->getType();
+    return QualType();
+  }
+  /// Reports moving Arg to a place whose type (or Need, if given) says another
+  /// function frees it: from there on only the type is known.
+  bool forgetsMaker(Value Arg, QualType Dest, const Twine &Where, std::string Need = "") {
     Value A = Arg;
     for (unsigned I = 0; I < 8; ++I)
       if (auto C = A.getDefiningOp<cir::CastOp>(); C && C.getKind() == cir::CastKind::bitcast)
@@ -1208,13 +1271,33 @@ private:
     const Node *N = AV && AV->K == Val::OwnerOf ? node(AV->Of) : node(A);
     if (!N)
       N = node(Arg);
-    if (!N || N->K != Node::Own || !N->Made || N->Null ||
-        llvm::is_contained(N->Made->Closers, "free") || !isPtr(A.getType()) ||
-        libraryRecord(pointee(A.getType())))
+    if (!N || N->K != Node::Own || !N->Made || N->Null)
       return false;
-    fail(SafeCRule::WrongDeallocator, "this was made by '" + N->Made->Name + "', so only '" +
-                                          N->Made->Closers[0] + "' may free it, but " + Where +
-                                          " does not say so");
+    const Maker &M = *N->Made;
+    const bool Library = isPtr(A.getType()) && libraryRecord(pointee(A.getType()));
+    if (Need.empty() && safec::ownedBy(Dest).empty() &&
+        (Library || (!Dest.isNull() && R.isLibraryRecord(Dest)))) {
+      // The library's own function frees it wherever it goes, so 'malloc' may
+      // not have made it.
+      if (M.Family != "free")
+        return false;
+      fail(SafeCRule::WrongDeallocator,
+           "'malloc' made this library's struct, but " + Where +
+               " is read as one the library made; free it in this function");
+      return true;
+    }
+    if (Need.empty())
+      Need = freedBy(Dest);
+    if (M.Family == Need)
+      return false;
+    if (M.Closers.empty())
+      return madeForAnother(Arg, Need, Need);
+    std::string From = M.Name.empty() ? "this is declared as freed by '" + M.Family + "'"
+                                      : "this was made by '" + M.Name + "', so '" + M.Closers[0] +
+                                            "' must free it";
+    fail(SafeCRule::WrongDeallocator,
+         From + ", but " + Where + " is freed by '" + Need + "'" +
+             (M.Family == "free" ? "" : "; mark it '_Owned_by(" + M.Family + ")'"));
     return true;
   }
   void takeOwner(Value V, const Twine &Why) {
@@ -2165,8 +2248,14 @@ void FunctionCheck::flow(mlir::Block *To, mlir::ValueRange Args, State O) {
     } else if (X.K == Node::Own && Y->K == Node::Own) {
       J = X;
       J.Null = X.Null && Y->Null;
-      if (X.Made != Y->Made)
-        J.Made = nullptr;
+      if (X.Null && !Y->Null)
+        J.Made = Y->Made;
+      else if (!(Y->Null && !X.Null) && X.Made != Y->Made)
+        J.Made = !X.Made || !Y->Made                 ? nullptr
+                 : X.Made->Family != Y->Made->Family ? &MixedMaker
+                 : X.Made->Closers == Y->Made->Closers
+                     ? X.Made
+                     : familyMaker(X.Made->Family);
     } else if (X.sameAs(*Y)) {
       J = X;
       J.OnlyNull = X.OnlyNull && Y->OnlyNull;
@@ -2900,6 +2989,7 @@ void FunctionCheck::load(cir::LoadOp Op) {
     if (Failed())
       return;
     setNode(Res, plain(Node::Own));
+    S->N[Res].Made = declaredMaker(declaredType(Addr));
     Val N = mk(Val::Owner);
     N.Typed = true;
     N.Took = true;
@@ -3026,6 +3116,7 @@ void FunctionCheck::store(cir::StoreOp Op) {
       if (X.Owned) {
         S->N.erase(V);
         S->N[A] = plain(Node::Own);
+        S->N[A].Made = declaredMaker(X.VD ? X.VD->getType() : QualType());
       } else if (markedUnchecked(A)) {
         S->N[A] = plain(Node::Static);
       } else if (N->K == Node::Static) {
@@ -3289,7 +3380,7 @@ void FunctionCheck::store(cir::StoreOp Op) {
                       "first (free(_Take(...))), or move it out with '_Take'");
     S->F[Pl->first].set(Pl->second, XV && XV->K == Val::Null);
   }
-  if (forgetsMaker(V, "the place it is stored in"))
+  if (forgetsMaker(V, declaredType(D), "the place it is stored in"))
     return;
   takeOwner(V, "stored");
   if (Failed())
@@ -3547,7 +3638,10 @@ void FunctionCheck::call(cir::CallOp Op) {
   auto NewOwner = [&](bool Zeroed, bool Typed) {
     Node O = plain(Node::Own);
     if (!Closers.empty())
-      O.Made = &Makers.try_emplace(Name.str(), Maker{Name.str(), Closers}).first->second;
+      O.Made = &Makers.try_emplace(Name.str(), Maker{Name.str(), Closers, familyOf(Closers)})
+                    .first->second;
+    else if (Through || Callee)
+      O.Made = declaredMaker(Through ? Through->getReturnType() : Callee->getReturnType());
     setNode(Res, O);
     Val N = mk(Val::Owner);
     N.Zeroed = Zeroed;
@@ -3971,7 +4065,7 @@ void FunctionCheck::call(cir::CallOp Op) {
     if (Contracted && R.deallocs().contains(Callee->getCanonicalDecl()) &&
         madeForAnother(Args[I], Name, Name))
       return;
-    if (Ours && !Contracted && forgetsMaker(Args[I], "'" + Name + "'"))
+    if (Ours && !Contracted && forgetsMaker(Args[I], PT, "the parameter of '" + Name + "'"))
       return;
     takeOwner(Args[I], "passed to '" + Name + "'");
     if (Failed())
@@ -4006,8 +4100,23 @@ void FunctionCheck::call(cir::CallOp Op) {
     Node *N = node(Slot);
     if (!N)
       continue;
+    // What the call finds there it frees as the parameter says, and what it
+    // leaves there the caller frees as the variable says.
+    QualType Pointee = ParamType(U.Index)->getPointeeType();
+    if (Ours && !Contracted) {
+      QualType Decl = declaredType(ownerOutValue(Args[U.Index]) ? Args[U.Index] : Slot);
+      if (!Decl.isNull() && safec::ownedBy(Decl) != safec::ownedBy(Pointee))
+        return fail(SafeCRule::WrongDeallocator,
+                    "'" + Name + "' takes an owner freed by '" + freedBy(Pointee) +
+                        "', and this one is declared as freed by '" + freedBy(Decl) + "'");
+      if (N->K == Node::Own && N->Made && !N->Null && N->Made->Family != freedBy(Pointee) &&
+          !R.isLibraryRecord(Pointee))
+        return fail(SafeCRule::WrongDeallocator,
+                    "'" + Name + "' takes an owner freed by '" + freedBy(Pointee) +
+                        "', and this one is not");
+    }
     if (N->K == Node::Own && Empties) {
-      if (N->Made && !N->Null && !llvm::is_contained(N->Made->Closers, Name))
+      if (!(Ours && !Contracted) && N->Made && !N->Made->Closers.empty() && !N->Null && !llvm::is_contained(N->Made->Closers, Name))
         return fail(SafeCRule::WrongDeallocator, "this was made by '" + N->Made->Name + "', so '" +
                                                      N->Made->Closers[0] + "' must free it, not '" +
                                                      Name + "'");
@@ -4019,7 +4128,7 @@ void FunctionCheck::call(cir::CallOp Op) {
     }
     if (N->K == Node::Own) {
       N->Null = false;
-      N->Made = nullptr;
+      N->Made = declaredMaker(Pointee);
     }
     if (MayBeNull) {
       N->Untested = true;
@@ -4185,14 +4294,14 @@ void FunctionCheck::ret(cir::ReturnOp Op) {
     if (!X)
       return fail(SafeCRule::NoOwnershipRule, "the returned value has no ownership rule");
     if (isOwned(FD->getReturnType())) {
-      {
-        unsigned Unused = 0;
-        std::string Family;
-        SmallVector<std::string, 2> Says;
-        R.attrContract(FD, Unused, Says, Family);
-        if (Says.empty() ? forgetsMaker(V, "this function's result") : madeForAnother(V, Says[0], Says[0]))
-          return;
-      }
+      // 'malloc(f, 1)' on the function names what frees the result.
+      unsigned Unused = 0;
+      std::string Family;
+      SmallVector<std::string, 2> Says;
+      R.attrContract(FD, Unused, Says, Family);
+      if (forgetsMaker(V, FD->getReturnType(), "this function's result",
+                       Says.empty() ? std::string() : familyOf(Says)))
+        return;
       takeOwner(V, "returned");
     } else if (pointerKind(FD->getReturnType()) == "unchecked") {
       toUnchecked(V);
@@ -4987,6 +5096,7 @@ std::optional<Rejected> FunctionCheck::run() {
     }
     if (isOwned(T)) {
       St.N[A] = plain(Node::Own);
+      St.N[A].Made = declaredMaker(T);
     } else {
       if (FirstBorrow < 0)
         FirstBorrow = I;
