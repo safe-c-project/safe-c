@@ -29,6 +29,7 @@ void overwrite(std::string &s) {
 struct HoldsWidget {
   std::widget w;
 };
+// CHECK: error: field 'w' has no default value
 // CHECK: error: 'std::widget' is not on the Safe C++ library list
 // CHECK: error: field 'w' borrows memory the struct doesn't own
 

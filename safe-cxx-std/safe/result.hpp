@@ -98,11 +98,23 @@ public:
   }
   result &operator=(result o) {
     destroy();
-    ok_ = o.ok_;
-    if (ok_)
+    ok_ = false;
+    // T's move may throw with the old value gone: this is then an error, not
+    // a value that was destroyed. (A guard, not a try: the header also builds
+    // with -fno-exceptions.)
+    struct Guard {
+      result *r;
+      std::error_code e;
+      ~Guard() {
+        if (!r->ok_)
+          ::new (&r->err_) std::error_code(e);
+      }
+    } g{this, o.ok_ ? std::make_error_code(std::errc::operation_canceled)
+                    : o.err_};
+    if (o.ok_) {
       ::new (&val_) T(std::move(o.val_));
-    else
-      ::new (&err_) std::error_code(o.err_);
+      ok_ = true;
+    }
     return *this;
   }
   ~result() { destroy(); }
@@ -146,8 +158,13 @@ public:
     check();
     return std::move(val_);
   }
-  // The error; meaningful only when there is no value (as std::expected).
-  const std::error_code &error() const SAFE_CXX_LIFETIMEBOUND { return err_; }
+  // The error. With a value there is none, and the program stops, as in
+  // hardened libc++'s std::expected.
+  const std::error_code &error() const SAFE_CXX_LIFETIMEBOUND {
+    if (ok_)
+      std::abort();
+    return err_;
+  }
   template <class U> T value_or(U &&v) const & {
     return ok_ ? val_ : static_cast<T>(std::forward<U>(v));
   }

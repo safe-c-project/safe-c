@@ -339,6 +339,17 @@ public:
   bool isThisTargetsLoan(LoanID ID) const {
     return ThisTargetsLoans.contains(ID.Value);
   }
+  /// The $this.** loan itself, not one derived from it: only it stands for
+  /// all the view refers to, which a change cannot end.
+  bool isWholeThisTargetsLoan(LoanID ID) const {
+    ArrayRef<PathElement> Path = getLoan(ID)->getAccessPath().getElements();
+    return isThisTargetsLoan(ID) && !Path.empty() && Path.back().isAnyDepth();
+  }
+  /// Whether \p ID is a P.** loan or was derived from one. A borrow of P's
+  /// own inside can have the same path and is not.
+  bool isFromParamTargets(LoanID ID) const {
+    return isParamTargetsLoan(ID) || FromParamTargets.contains(ID.Value);
+  }
   bool isParamTargetsLoan(LoanID ID) const {
     return ParamTargetsLoans.contains(ID.Value);
   }
@@ -376,9 +387,16 @@ public:
       return LID;
     LoanID Result = createLoan(AccessPath(P, E), L->getIssueExpr())->getID();
     ExtendedLoans[{LID.Value, Key}] = Result.Value;
-    if (isThisTargetsLoan(LID))
-      markThisTargetsLoan(Result);
+    propagateTargetOrigin(LID, Result);
     return Result;
+  }
+  /// \p Derived was made from \p Source, so it also came from the targets of
+  /// 'this' or of a parameter if \p Source did.
+  void propagateTargetOrigin(LoanID Source, LoanID Derived) {
+    if (isThisTargetsLoan(Source))
+      markThisTargetsLoan(Derived);
+    if (isFromParamTargets(Source))
+      FromParamTargets.insert(Derived.Value);
   }
   LoanID getInteriorLoan(LoanID LID) {
     return getExtendedLoan(LID, PathElement::getInterior());
@@ -430,6 +448,7 @@ private:
   /// optimisation.
   llvm::SmallVector<const Loan *> AllLoans;
   llvm::DenseSet<unsigned> ParamTargetsLoans;
+  llvm::DenseSet<unsigned> FromParamTargets;
   llvm::DenseSet<unsigned> ThisTargetsLoans;
   llvm::BumpPtrAllocator &LoanAllocator;
 };
