@@ -4707,6 +4707,8 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
   } else if (Args.hasFlag(OPT_fwrapv, OPT_fno_wrapv, Opts.MSVCCompat)) {
     Opts.setSignedOverflowBehavior(LangOptions::SOB_Defined);
   }
+  // A code generation option, but Safe C refuses less code under it.
+  Opts.SafeCNoStrictAliasing = Opts.SafeC && Args.hasArg(OPT_relaxed_aliasing);
   if (Args.hasArg(OPT_fwrapv_pointer))
     Opts.PointerOverflowDefined = true;
 

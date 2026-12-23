@@ -14,6 +14,12 @@
 // RUN: comm -23 %t/wrong %t/provided | FileCheck --check-prefix=WRONG %s
 // RUN: FileCheck --check-prefix=ASKED --implicit-check-not=failed %s < %t/asked
 
+// Files built with and without -fno-strict-aliasing don't link: a file built with it may pass two pointers of
+// different types to the same memory, which one built without it miscompiles.
+// RUN: %clang -target x86_64-linux-gnu -fsafe-c -fno-strict-aliasing -ffreestanding -nostdinc -S -emit-llvm %t/uses.c -o - | FileCheck --check-prefix=ALIAS --implicit-check-not='without_safe_c.ordinary.{{[0-9A-F]+}} =' %s
+// ALIAS-DAG: @__safec_type_differs_or_defined_without_safe_c.ordinary.no_strict_aliasing.{{[0-9A-F]+}} = external constant i8
+// ALIAS-DAG: @__safec_type_differs_or_defined_without_safe_c.f.no_strict_aliasing.{{[0-9A-F]+}} = weak
+
 //--- uses.c
 extern int ordinary(int x);
 __unsafe extern int vouched(int x);

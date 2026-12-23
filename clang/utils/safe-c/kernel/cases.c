@@ -320,3 +320,26 @@ void with(struct box *_Static b);
 //- 37-bad-load-from-static | refused | on
 struct n { int v; struct n *_In_pool _Nullable next; };
 int f(const struct n *_Static p) { const struct n *_Nullable q = p->next; return q ? q->v : 0; }
+//- 38-plain-casts | runs | off on | -fno-strict-aliasing -O2
+union u { long a; int b[2]; };
+__attribute__((noinline)) int both(long *l, int *i) { *l = 1; *i = 2; return *l == 1; }
+__attribute__((noinline)) int low(const long *p) { return *(const int *)p; }
+int main(void) { union u x = {0}; long v = 7; return both(&x.a, &x.b[0]) || low(&v) != 7; }
+//- 38-bad-plain-cast-strict | refused | off on
+int low(long *p) { return *(int *)p; }
+//- 38-bad-union-member-strict | refused | off on
+union u { long a; int b; };
+long *member(union u *x) { return &x->a; }
+//- 38-bad-larger-type | refused | off on | -fno-strict-aliasing
+struct one { int a; };
+struct two { int a, b; };
+int second(struct one *p) { return ((struct two *)p)->b; }
+//- 38-bad-forged-pointer | refused | off on | -fno-strict-aliasing
+void forge(long *v) { *(int *_Nullable *)v = 0; }
+//- 38-bad-misaligned | refused | off on | -fno-strict-aliasing
+long wide(int *p) { return *(long *)p; }
+//- 38-bad-atomic-as-other-atomic | refused | off on | -fno-strict-aliasing
+int low(_Atomic long *p) { return *(_Atomic int *)p; }
+//- 38-bad-atomic-union-member | refused | off on | -fno-strict-aliasing
+union u { _Atomic long a; _Atomic int b; };
+_Atomic long *member(union u *x) { return &x->a; }
