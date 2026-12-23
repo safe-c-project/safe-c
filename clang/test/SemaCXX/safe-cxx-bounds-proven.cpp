@@ -259,9 +259,18 @@ __bounds_proven int negative_index(const std::vector<int> &v, int i) {
 }
 __bounds_proven int range_for_vector(const std::vector<int> &v) {
   int t = 0;
-  for (int x : v) // expected-error {{cannot prove the range-for loop over 'v' stays within it}} expected-note {{index the container instead}}
+  for (int x : v)
     t += x;
   return t;
+}
+__bounds_proven int range_for_local() {
+  std::vector<int> v(4);
+  for (int &x : v)
+    x = 1;
+  return v.empty() ? 0 : v.front();
+}
+__bounds_proven int through_pointer(const std::vector<int> *p) {
+  return p->front(); // expected-error {{cannot prove 'p->front()' in bounds}} expected-note {{Safe C++ follows the size of a local container}}
 }
 __bounds_proven int table_unchecked(unsigned i) {
   return table[i]; // expected-error {{cannot prove 'i < 4' for 'table[i]'}} expected-note {{add 'if (i >= 4) return ...;'}}

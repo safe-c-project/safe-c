@@ -145,8 +145,9 @@ unsigned control_empty_then_index(const std::vector<unsigned> &v) {
     return 0;
   return v[v.size() - 1];
 }
-// Refused under __bounds_proven: a vector's iterator checks against its
-// capacity, and the loop compares with its end.
+// Allowed under __bounds_proven, and always in bounds, but not free: a vector's
+// iterator checks against its capacity, and the loop compares with its end. A
+// check that cannot fail stays. When this reaches 0 traps, say so in bounds.md.
 unsigned control_range_for_vector(const std::vector<unsigned> &v) {
   unsigned t = 0;
   for (unsigned x : v)

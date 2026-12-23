@@ -115,7 +115,7 @@ C has no way to express which call frees a pointer, how long a borrow lasts or w
 
 Built on:
 
-- Apple's `-fbounds-safety` ([RFC](https://discourse.llvm.org/t/rfc-enforcing-bounds-safety-in-c-fbounds-safety/70854), [docs](https://clang.llvm.org/docs/BoundsSafety.html))
+- Apple's `-fbounds-safety` ([RFC](https://discourse.llvm.org/t/rfc-enforcing-bounds-safety-in-c-fbounds-safety/70854), [docs](https://clang.llvm.org/docs/BoundsSafety/BoundsSafety.html))
 - Clang's [nullability attributes](https://clang.llvm.org/docs/AttributeReference.html#nullability-attributes)
 - Clang's [thread safety analysis](https://clang.llvm.org/docs/ThreadSafetyAnalysis.html) ([`guarded_by`](https://clang.llvm.org/docs/AttributeReference.html#guarded-by))
 - [`alloc_size`](https://clang.llvm.org/docs/AttributeReference.html#alloc-size), so the length of a buffer an allocator returns is known
@@ -370,11 +370,13 @@ checks indexing through raw pointers.
 
 | Level | How to get it | What happens to an index Safe C can't prove |
 |---|---|---|
-| No check | `__unsafe`, or code not built with Safe C | nothing |
+| No check | `__unsafe _No_bounds_checks` on a function, or code not built with Safe C | nothing |
 | Run-time check | ordinary Safe C code (the default) | a check that stops the program |
 | Compile-time check | mark the function `__bounds_proven`, or build with `-fsafe-c-bounds=proven` for every function (a function marked `__bounds_unproven` keeps run-time checks) | a compile error that shows the check to write |
 
-`__bounds_proven` is for hot loops: instead of putting them in `__unsafe`, prove every index and pay nothing at run
+How annotations and these levels combine is in [Bounds checks](bounds.md).
+
+`__bounds_proven` is for hot loops: instead of turning their checks off, prove every index and pay nothing at run
 time.
 
 ```c
@@ -695,6 +697,7 @@ Safe C:
 
 - [Rules](rules.md): what Safe C accepts and refuses
 - [Annotations](annotations.md): `_Owned`, `_View`, `__counted_by`, `_Nullable` and the rest, and what each one means
+- [Bounds checks](bounds.md): `__counted_by`, `__sized_by` and the rest, and checking at run time or compile time
 - [Library functions](library.md): which libc calls are refused and what to use instead
 - [Library types](types.md): telling the compiler who frees what in a library you don't control
 - [Adopting Safe C](adoption.md)

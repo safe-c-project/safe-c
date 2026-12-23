@@ -102,7 +102,9 @@ for (const m of [true, false]) {
         decl: (n, s, t) => decl(n, s, t, `std::span<${X(t, m)}>`),
         arg: (n) => n,
         view,
-        ban,
+        // A pair of read-only views is an ordinary value (each half borrows on its own); one of writable views,
+        // or a pair passed by value, is still refused.
+        ban: h === "pair" && !m && pass ? undefined : ban,
       });
   // A [[gsl::Pointer]] view class whose one field is a writable (VW) or const (VR) view.
   const vc = m ? "VW" : "VR";
@@ -262,6 +264,7 @@ for (const bl of builders)
         const w2 = `class [[gsl::Pointer]] W2 { ${x1} a_; ${x2} b_; public: W2(${x1} a, ${x2} b) : a_(a), b_(b) {} ${x1} a() const { return a_; } ${x2} b() const { return b_; } };\n`;
         const ty = bl.ty(x1, x2);
         const [e0, e1] = bl.e;
+        const ban = bl.id === "pair" && !m1 && !m2 ? undefined : bl.ban; // a pair of read-only views is allowed
         let body = "{ Keep k{}; ";
         if (m1) body += `K(k, ${e1}); Ws(${e0}); `;
         else if (m2) body += `K(k, ${e0}); Ws(${e1}); `;
@@ -276,9 +279,9 @@ for (const bl of builders)
           id: `value/${bl.id}/${m1 ? "mut" : "const"},${m2 ? "mut" : "const"}/${t}/${d.id}`,
           family: "value",
           src,
-          expect: ok && !bl.ban ? "accept" : "refuse",
-          why: ok ? (bl.ban ? `banned:${bl.ban}` : "multiOk") : "multiOk: element that moves memory overlaps another",
-          ban: bl.ban,
+          expect: ok && !ban ? "accept" : "refuse",
+          why: ok ? (ban ? `banned:${ban}` : "multiOk") : "multiOk: element that moves memory overlaps another",
+          ban,
         });
       }
   }
@@ -371,7 +374,11 @@ for (const e of ELEMS)
     for (const g of ["auto", "auto&", "const auto&"])
       cs.push({ id: `pack(${g}...)`, params: [g, g], kinds: [GEN[g], GEN[g]], form: "pack" });
     for (const c of cs) {
-      const refuse = c.kinds.some((k) => writesOwning(e, k));
+      // sort and nth_element pass elements one by one, so a by-value Node is a copy that a write through the other
+      // parameter cannot reach. (The ranges algorithms' own rule still refuses it.)
+      const copies = !isView(e) && c.form !== "generic" && c.form !== "pack" && c.kinds.includes("val") &&
+        (alg.id === "sort" || alg.id === "nth_element");
+      const refuse = !copies && c.kinds.some((k) => writesOwning(e, k));
       // Body: keep a reference through one parameter, write through the other, read what was kept.
       const [w, kp] = canWrite(e, c.kinds[0]) ? ["a", "b"] : canWrite(e, c.kinds[1]) ? ["b", "a"] : [null, "b"];
       const body = `${KEEP[e](kp)} ${w ? WRITE[e](w) : ""} return ${alg.ret === "bool" ? `${READ[e]} < 0` : READ[e]};`;
@@ -1922,5 +1929,9 @@ if (nestedAccepts.length) {
 }
 // A false accept in a nested dimension other than base fails only when ASan confirms it; the rest are
 // listed (looser than the model, or a verdict that differs from the program without the wrapper).
-const failingAccepts = falseAccepts.filter((r) => r.family !== "nested" || (nestedMeta.get(r.id)?.dim ?? "base") === "base" || r.asan?.startsWith("ASan"));
+// The model is stricter for a container parameter than for a local one: it refuses a change to the outer container
+// while a borrow taken through one of its views is live, though that borrow points into separate data ("indep") the
+// change cannot free. The compiler accepts these; each still has to run clean under ASan.
+const outerIndep = (r: Res) => /^nested\/L\d\/ref-(vector|array|optional)\/.*\/outer\/indep$/.test(r.id) && r.asan === "clean";
+const failingAccepts = falseAccepts.filter((r) => !outerIndep(r)).filter((r) => r.family !== "nested" || (nestedMeta.get(r.id)?.dim ?? "base") === "base" || r.asan?.startsWith("ASan"));
 if (CHECK && (failingAccepts.length || libAccepts.length || ainvalid.length || lmRefuse.length || nmHoles.length || modelMisses.length || famHoles.length || finvalid.length || deadAudit.length)) process.exit(1);
