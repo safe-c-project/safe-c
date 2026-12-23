@@ -404,6 +404,11 @@ public:
              return !inPool(F) && canFree(F->getType());
            });
   }
+  /// What a '_Static' pointer may not point to: a T that holds an owner or a
+  /// borrow of the program's. (hasOwners alone counts function pointers, which
+  /// nothing frees; canFree alone counts every library struct, and FFmpeg's
+  /// 'const AVCodec *' is the library's own static table.)
+  bool staticOwns(QualType T) const { return hasOwners(T) && canFree(T); }
   /// A call that may change a T may free what was borrowed out of it. Not
   /// hasOwners alone: that counts a library's struct as holding none of the
   /// program's owners (it is not the program's to free), but the library may
@@ -879,7 +884,7 @@ public:
       error(F->getLocation(), SafeCRule::UnionDeclaration,
             "a union holding pointers has no checked access; "
             "use one field per member");
-    else if (pointerKind(T) == "static" && !canFree(E->getPointeeType()))
+    else if (pointerKind(T) == "static" && !staticOwns(E->getPointeeType()))
       return;
     else if (pointerKind(T) == "unchecked" &&
              !E->getPointeeType()->isPointerType())
@@ -979,7 +984,7 @@ public:
         Bad(N.Loc, N.Rule, N.Text);
     // (A table of function pointers owns nothing.)
     if (R->isPointerType() && pointerKind(R) == "static" &&
-        canFree(R->getPointeeType()))
+        staticOwns(R->getPointeeType()))
       Bad(FD->getLocation(), SafeCRule::StaticOnly,
           "a '_Static' result points to nothing that owns memory");
     auto IsBorrow = [&](QualType T) {
@@ -1011,6 +1016,11 @@ public:
       Bad(FD->getLocation(), SafeCRule::CopiesOwner,
           "a struct that owns memory is returned by value, "
           "which copies its owners; fill one through a pointer");
+    if (untilNextCall(FD) && FD->isThisDeclarationADefinition() && !trusted(FD))
+      Bad(FD->getLocation(), SafeCRule::ReturnedBorrow,
+          "'_Until_next_call' is for a library function whose body the "
+          "compiler does not see; take it off a function with a body, whose "
+          "result is '_Static', '_Owned' or a borrow of a parameter");
     if (inPoolResult(FD)) {
       if (!poolAllocator(FD))
         Bad(FD->getLocation(), SafeCRule::PoolLifetime,
@@ -1114,7 +1124,7 @@ public:
           (T->isPointerType() && T->getPointeeType()->isPointerType()))
         continue; // noRuleIn
       if (T->isPointerType() && pointerKind(T) == "static" &&
-               canFree(T->getPointeeType()))
+               staticOwns(T->getPointeeType()))
         Bad(P->getLocation(), SafeCRule::StaticOnly,
             "a '_Static' parameter points to nothing that owns "
             "memory");

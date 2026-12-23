@@ -902,6 +902,57 @@ static const UnsafeFunction UnsafeFunctions[] = {
     {"hsearch", "uses the one hash table the whole program shares", "a map of your own (map.h)"},
     {"hdestroy", "frees the one hash table the whole program shares", "a map of your own (map.h)"},
     {"gmtime", "returns one struct the whole program shares", "'gmtime_r'"},
+    // (hunt 2026-12-23: two threads calling setusershell and endusershell free
+    // one list twice.)
+    {"setusershell", "frees and reads the one list of shells the whole program shares",
+     "a small function marked '__unsafe' that only one thread calls"},
+    {"endusershell", "frees the one list of shells the whole program shares",
+     "a small function marked '__unsafe' that only one thread calls"},
+    {"setttyent", "changes the one open tty file the whole program shares",
+     "a small function marked '__unsafe' that only one thread calls"},
+    {"endttyent", "closes the one open tty file the whole program shares",
+     "a small function marked '__unsafe' that only one thread calls"},
+    {"ttyslot", "reads the one open tty file the whole program shares",
+     "a small function marked '__unsafe' that only one thread calls"},
+    {"setfsent", "changes the one open fstab file the whole program shares",
+     "a small function marked '__unsafe' that only one thread calls"},
+    {"endfsent", "closes the one open fstab file the whole program shares",
+     "a small function marked '__unsafe' that only one thread calls"},
+    {"srandomdev", "seeds one generator the whole program shares", "'arc4random'"},
+    {"setpwent", "rewinds the one user list the whole program shares",
+     "a small function marked '__unsafe' that only one thread calls"},
+    {"endpwent", "closes the one user list the whole program shares",
+     "a small function marked '__unsafe' that only one thread calls"},
+    {"setgrent", "rewinds the one group list the whole program shares",
+     "a small function marked '__unsafe' that only one thread calls"},
+    {"endgrent", "closes the one group list the whole program shares",
+     "a small function marked '__unsafe' that only one thread calls"},
+    {"sethostent", "rewinds the one host list the whole program shares",
+     "a small function marked '__unsafe' that only one thread calls"},
+    {"endhostent", "closes the one host list the whole program shares",
+     "a small function marked '__unsafe' that only one thread calls"},
+    {"setnetent", "rewinds the one network list the whole program shares",
+     "a small function marked '__unsafe' that only one thread calls"},
+    {"endnetent", "closes the one network list the whole program shares",
+     "a small function marked '__unsafe' that only one thread calls"},
+    {"setprotoent", "rewinds the one protocol list the whole program shares",
+     "a small function marked '__unsafe' that only one thread calls"},
+    {"endprotoent", "closes the one protocol list the whole program shares",
+     "a small function marked '__unsafe' that only one thread calls"},
+    {"setservent", "rewinds the one service list the whole program shares",
+     "a small function marked '__unsafe' that only one thread calls"},
+    {"endservent", "closes the one service list the whole program shares",
+     "a small function marked '__unsafe' that only one thread calls"},
+    {"setutxent", "rewinds the one login record file the whole program shares",
+     "a small function marked '__unsafe' that only one thread calls"},
+    {"endutxent", "closes the one login record file the whole program shares",
+     "a small function marked '__unsafe' that only one thread calls"},
+    {"setnetgrent", "rewinds the one network group list the whole program shares",
+     "a small function marked '__unsafe' that only one thread calls"},
+    {"endnetgrent", "closes the one network group list the whole program shares",
+     "a small function marked '__unsafe' that only one thread calls"},
+    {"res_init", "changes the one resolver state the whole program shares",
+     "a small function marked '__unsafe' that calls it before threads start"},
     {"asctime_r", "writes a string of any length", "'strftime'"},
     {"ctime_r", "writes a string of any length", "'localtime_r' and 'strftime'"},
     {"putenv", "keeps the string it is given",
@@ -1965,7 +2016,10 @@ public:
     // 2026-11-29, g79-g81, g91: the spawner read and freed the running
     // thread's data through its handle). SafeCDiag is what lets them there.
     if (const auto *F = dyn_cast<FieldDecl>(E->getMemberDecl());
-        F && isPrivateRecord(F->getParent()))
+        F && isPrivateRecord(F->getParent()) &&
+        // (The count of a '__counted_by(cap)' field, which the compiler reads
+        // when 'mem' is used, has no location; that use of 'mem' is checked.)
+        E->getExprLoc().isValid())
       S.SafeCDiag(E->getExprLoc(), "private-field") << F << F->getParent();
     if (!E->isArrow() &&
         E->getBase()->IgnoreParenImpCasts()->getType()->isAtomicType())
