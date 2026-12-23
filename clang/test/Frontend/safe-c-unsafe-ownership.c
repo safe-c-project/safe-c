@@ -26,10 +26,10 @@ __unsafe void twice(int *_Owned p) {
 
 // The body passes the ownership checks, so the '__unsafe' would only hide
 // later mistakes.
-__unsafe int clean(int a) { return a + 1; } // expected-warning {{'clean' is '__unsafe', which turns off its ownership checks, but its body passes them; keep them on: remove '__unsafe' from the function and put only the lines that need it in an '__unsafe { }' block}}
+__unsafe int clean(int a) { return a + 1; } // expected-warning {{'clean' is '__unsafe', which turns off its ownership checks, but nothing in its body needs that; keep them on: remove '__unsafe' from the function and put only the lines that need it, such as a dereference of an '_Unchecked' pointer, in an '__unsafe { }' block}}
 
 // Following an '_Unchecked' pointer is all this one does: a block does that.
-__unsafe int up_value(const struct tree *t) { // expected-warning {{'up_value' is '__unsafe', which turns off its ownership checks, but its body passes them}}
+__unsafe int up_value(const struct tree *t) { // expected-warning {{'up_value' is '__unsafe', which turns off its ownership checks, but nothing in its body needs that}}
   const struct tree *_Unchecked _Nullable u = t->up;
   return u ? u->v : 0;
 }

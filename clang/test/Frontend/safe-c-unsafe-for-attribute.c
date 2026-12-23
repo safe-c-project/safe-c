@@ -15,4 +15,4 @@ __unsafe __attribute__((no_stack_protector)) void bad_early(int *_Owned p) { fre
 __unsafe __attribute__((target("crc"))) int targeted(int x) { return x; }
 __unsafe __attribute__((target("crc"))) void targeted_free(int *_Owned p) { free(p); free(p); }
 
-__unsafe int unneeded(int x) { return x; } // expected-warning {{'unneeded' is '__unsafe', which turns off its ownership checks, but its body passes them}}
+__unsafe int unneeded(int x) { return x; } // expected-warning {{'unneeded' is '__unsafe', which turns off its ownership checks, but nothing in its body needs that}}
