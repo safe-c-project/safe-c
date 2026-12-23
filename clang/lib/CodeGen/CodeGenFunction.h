@@ -3159,6 +3159,12 @@ public:
   /* TO_UPSTREAM(BoundsSafety) ON */
   llvm::Value *GetWidePointerElement(Address Addr, WPIndex Index);
   /// Emit a raw pointer extraction from wide pointer.
+  /// The indexable pointer a call or a return is passing on as a __single one.
+  /// Only there may Safe C let an error pointer (ERR_PTR) through; stored or
+  /// followed, it stops the program.
+  const Expr *SafeCPassedOn = nullptr;
+  void setSafeCPassedOn(const Expr *E);
+
   llvm::Value *EmitWideToRawPtr(
       const Expr *E, bool BoundsCheck = false,
       BoundsSafetyTrapCtx::Kind TrapCtx = BoundsSafetyTrapCtx::UNKNOWN,

@@ -34,3 +34,10 @@ int moved_as_void(struct big *__attribute__((__counted_by__(n))) q, int n, int i
 // O0: ubsantrap
 // O0: ret i32
 int read(long e) { struct big *p = make(e); return (int)p->a[3]; }
+
+// Only a call or a return passes one on. Stored, it stops the program: letting
+// it through there costs later checks that the optimizer now removes.
+// CHECK-LABEL: define {{.*}} @stored(
+// CHECK: ubsantrap
+struct holder { struct big *b; };
+void stored(struct holder *h, long e) { struct big *p = make(e); h->b = p; }

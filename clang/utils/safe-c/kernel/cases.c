@@ -240,6 +240,12 @@ int main(void) { struct big *p = make(-17); char *s = text(-1); return !(is_err(
 struct big { unsigned long a[24]; };
 __unsafe __attribute__((noinline)) struct big *_Static make(long e) { return __unsafe_forge_single(struct big *, e); }
 int main(void) { struct big *p = make(-17); return (int)p->a[3]; }
+//- 30-err-ptr-stored | traps | off on
+struct big { unsigned long a[24]; };
+struct holder { struct big *_Static _Nullable b; };
+__unsafe __attribute__((noinline)) struct big *_Static make(long e) { return __unsafe_forge_single(struct big *, e); }
+__attribute__((noinline)) void keep(struct holder *h, long e) { struct big *p = make(e); h->b = p; }
+int main(void) { struct holder h = {0}; keep(&h, -17); return h.b == 0; }
 //- 30-bad-past-end | traps | off on
 struct big { unsigned long a[24]; };
 __attribute__((noinline)) int use(const struct big *_Nullable p) { return p != 0; }

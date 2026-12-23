@@ -161,14 +161,27 @@ void CodeGenFunction::EmitBoundsSafetyBoundsCheck(
   // pointer in the last page (ERR_PTR), whose end wraps to a low address, and
   // code must be able to pass it on to ask IS_ERR. A dereference has no
   // WholeTy, so it still stops there.
-  auto OrIsWhole = [&](llvm::Value *Check) -> llvm::Value * {
+  // Letting such a pointer through also means the optimizer no longer knows
+  // that a pointer past this check is in bounds, and keeps later checks. That
+  // made lz4's level 9 5% slower until only calls and returns allowed it.
+  auto CheckOrWhole = [&](llvm::Value *Check, BoundsSafetyTrapKind Kind,
+                          TrapReason *TR) {
     if (!WholeTy || !Upper || !Lower)
-      return Check;
+      return EmitBoundsSafetyTrapCheck(Check, Kind, TrapCtx, TR);
+    llvm::BasicBlock *Fails = createBasicBlock("bounds.whole");
+    llvm::BasicBlock *Cont = createBasicBlock("bounds.whole.cont");
+    Builder.CreateCondBr(
+        Check, Cont, Fails,
+        llvm::MDBuilder(getLLVMContext()).createLikelyBranchWeights());
+    EmitBlock(Fails);
     llvm::Value *End =
         Builder.CreateGEP(WholeTy, Ptr, llvm::ConstantInt::get(SizeTy, 1));
-    llvm::Value *IsWhole = Builder.CreateAnd(Builder.CreateICmpEQ(Ptr, Lower),
-                                             Builder.CreateICmpEQ(End, Upper));
-    return Builder.CreateOr(Check, IsWhole);
+    EmitBoundsSafetyTrapCheck(
+        Builder.CreateAnd(Builder.CreateICmpEQ(Ptr, Lower),
+                          Builder.CreateICmpEQ(End, Upper)),
+        Kind, TrapCtx, TR);
+    Builder.CreateBr(Cont);
+    EmitBlock(Cont);
   };
 
   // rdar://109574814: opt-remarks could be added here.
@@ -223,10 +236,8 @@ void CodeGenFunction::EmitBoundsSafetyBoundsCheck(
       EmitBoundsSafetyTrapCheck(Builder.CreateICmpULE(OnePastTheEndPtr, Upper),
                                 BNS_TRAP_PTR_GT_UPPER_BOUND, TrapCtx,
                                 PD ? &UpperBoundTR : nullptr);
-      EmitBoundsSafetyTrapCheck(
-          OrIsWhole(Builder.CreateICmpULE(Ptr, OnePastTheEndPtr)),
-                                BNS_TRAP_PTR_GT_UPPER_BOUND, TrapCtx,
-                                PD ? &OverflowTR : nullptr);
+      CheckOrWhole(Builder.CreateICmpULE(Ptr, OnePastTheEndPtr),
+                   BNS_TRAP_PTR_GT_UPPER_BOUND, PD ? &OverflowTR : nullptr);
     } else {
       // Path where the size of the access is assumed to be 1 byte. This is used
       // for
@@ -254,7 +265,7 @@ void CodeGenFunction::EmitBoundsSafetyBoundsCheck(
       const bool NoBytes =
           STy && !STy->isOpaque() && STy->getNumElements() == 0;
       llvm::Value *Check = NoBytes ? Builder.CreateICmpULE(Ptr, Upper)
-                                   : OrIsWhole(Builder.CreateICmpULT(Ptr, Upper));
+                                   : Builder.CreateICmpULT(Ptr, Upper);
 
       TrapReason UpperTR;
       if (PD) {
@@ -262,8 +273,7 @@ void CodeGenFunction::EmitBoundsSafetyBoundsCheck(
             << *PD << diag::BoundsSafetyPtrCheckKind::Upper;
       }
 
-      EmitBoundsSafetyTrapCheck(Check, BNS_TRAP_PTR_GE_UPPER_BOUND, TrapCtx,
-                                PD ? &UpperTR : nullptr);
+      CheckOrWhole(Check, BNS_TRAP_PTR_GE_UPPER_BOUND, PD ? &UpperTR : nullptr);
     }
   }
 
@@ -316,8 +326,7 @@ void CodeGenFunction::EmitBoundsSafetyRangeCheck(llvm::Value *LowerBound,
 /// Whether E reads a local variable that may hold a __single pointer as it was
 /// given: one that starts as a __single pointer, or a pointer to a struct or
 /// union that starts null or with no value. Other pointers usually walk
-/// through a buffer, and an extra test there costs time in hot loops (6% of
-/// lz4's level 9).
+/// through a buffer, where a check that says less costs time in hot loops.
 static bool mayHoldSinglePointer(const Expr *E) {
   const auto *Load = dyn_cast<ImplicitCastExpr>(E->IgnoreParens());
   if (!Load || Load->getCastKind() != CK_LValueToRValue)
@@ -341,6 +350,19 @@ static bool mayHoldSinglePointer(const Expr *E) {
   return Init->getType()->isSinglePointerType();
 }
 
+void CodeGenFunction::setSafeCPassedOn(const Expr *E) {
+  SafeCPassedOn = nullptr;
+  if (!getLangOpts().SafeC || !E || !E->getType()->isPointerType())
+    return;
+  for (E = E->IgnoreParens(); !E->getType()->isPointerTypeWithBounds();) {
+    const auto *CE = dyn_cast<CastExpr>(E);
+    if (!CE)
+      return;
+    E = CE->getSubExpr()->IgnoreParens();
+  }
+  SafeCPassedOn = E;
+}
+
 llvm::Value *CodeGenFunction::EmitWideToRawPtr(const Expr *E, bool BoundsCheck,
                                                BoundsSafetyTrapCtx::Kind TrapCtx,
                                                bool LowerOnlyCheck,
@@ -359,8 +381,8 @@ llvm::Value *CodeGenFunction::EmitWideToRawPtr(const Expr *E, bool BoundsCheck,
   // What the pointer pointed to before casts to another type, such as the
   // 'const void *' of IS_ERR: its bounds are of that type.
   llvm::Type *WholeTy = nullptr;
-  if (getLangOpts().SafeC && BoundsCheck && Lower &&
-      TrapCtx == BoundsSafetyTrapCtx::CAST) {
+  if (SafeCPassedOn && SafeCPassedOn == E->IgnoreParens() && BoundsCheck &&
+      Lower && TrapCtx == BoundsSafetyTrapCtx::CAST) {
     const Expr *Src = E->IgnoreParens();
     while (const auto *CE = dyn_cast<CastExpr>(Src)) {
       if (CE->getCastKind() != CK_BitCast && CE->getCastKind() != CK_NoOp)
@@ -377,8 +399,9 @@ llvm::Value *CodeGenFunction::EmitWideToRawPtr(const Expr *E, bool BoundsCheck,
   // XXX: Lower bound check only for wide to counted_by
   if (BoundsCheck || LowerOnlyCheck)
     EmitBoundsSafetyBoundsCheck(ConvertTypeForMem(PT->getPointeeType()), Ptr,
-                             LowerOnlyCheck ? nullptr : Upper, Lower,
-                             IsNullAllowed, TrapCtx, /*PD=*/nullptr, WholeTy);
+                                LowerOnlyCheck ? nullptr : Upper, Lower,
+                                IsNullAllowed, TrapCtx, /*PD=*/nullptr,
+                                WholeTy);
   if (UpperPtr)
     *UpperPtr = Upper;
   if (LowerPtr)
