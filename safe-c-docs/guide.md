@@ -427,7 +427,7 @@ or not a test covers it. The bounds checks stay in the build you ship. ASan is s
 
 ## Evidence
 
-Projects outside this one are listed in [Who uses Safe C and Safe C++](adopters.md).
+Projects outside this one are listed in [Independent projects](adopters.md).
 
 | Test | Result |
 |---|---|

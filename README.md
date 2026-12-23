@@ -60,7 +60,7 @@ Or the [installer script](https://safe-c-project.github.io/docs/install/), or a 
 - [Adopting Safe C++](https://safe-c-project.github.io/docs/adoption-cxx/) and [Adopting Safe C](https://safe-c-project.github.io/docs/adoption/)
 - Rules for [Safe C++](https://safe-c-project.github.io/docs/safe-cxx-rules/) and [Safe C](https://safe-c-project.github.io/docs/rules/): what is refused and what to write instead
 - [Evidence](https://safe-c-project.github.io/docs/evidence/): CVEs blocked, attack rounds, Lean proofs, real libraries ported
-- [Who uses it](https://safe-c-project.github.io/docs/adopters/): projects outside this one
+- [Independent projects](https://safe-c-project.github.io/docs/adopters/): projects outside this one
 - [Compared to Fil-C, P3390 and others](https://safe-c-project.github.io/docs/comparison/)
 - [FAQ](https://safe-c-project.github.io/docs/faq/)
 - [Discord](https://discord.gg/4ncnTQExnV): questions, ports in progress, ideas
