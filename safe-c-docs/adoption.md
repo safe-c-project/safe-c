@@ -7,7 +7,7 @@
 | | |
 |---|---|
 | Opt a file in | build it with `safecc` (`clang -fsafe-c`) |
-| Check only, keep your compiler | `safecc -fsyntax-only file.c` in CI |
+| Check only, keep your compiler | `safecc -fsyntax-only -fsafe-c-bounds=proven file.c` in CI |
 | Opt out a block or function | `__unsafe { }`, or `__unsafe` on the function |
 | Opt out a header not ported yet | `#pragma clang safe_c legacy` at its top |
 | Link with other files | same C ABI as plain C |
@@ -39,10 +39,10 @@ includes it automatically.
 Nobody annotates a whole codebase at once. Safe C is adopted per file, and the code
 builds and ships at every step.
 
-- **Start as a checker.** `safecc -fsyntax-only file.c` checks a file without producing any output files, so it can run in CI
-  while the build keeps using your current compiler. Every compile-time rule is enforced this way; the run-time
-  bounds checks come only from building with `safecc` ([status](status.md#you-do-not-have-to-build-with-it)). Add
-  `-fsafe-c-bounds=proven` and there are none to lose: every index is proven at compile time too.
+- **Start as a checker.** `safecc -fsyntax-only -fsafe-c-bounds=proven file.c` checks a file without producing any
+  output files, so it can run in CI while the build keeps using your current compiler. Every index is proven at compile
+  time, along with every other rule. To start with fewer errors, use `-fsafe-c-bounds=runtime`: indexes are then checked
+  only in a program built with `safecc` ([status](status.md#you-do-not-have-to-build-with-it)).
 - **The unit is a file.** `-fsafe-c` is a per-file flag. Safe files and plain C files link
   together unchanged: same ABI.
 - **Four levels per file:**

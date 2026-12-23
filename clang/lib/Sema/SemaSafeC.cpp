@@ -704,6 +704,10 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "Safe C++ cannot prove '%0' in bounds: it does not follow the size of a "
      "'std::%1'; use a 'std::vector', or move this to a function without "
      "'__bounds_proven'"},
+    {"cxx-bounds-default", SafeCRule::NotProven,
+     "Safe C++ cannot prove '%0' in bounds: it is in a default value, where "
+     "nothing can check it first; move it to the body of the function or "
+     "constructor"},
     {"cxx-bounds-range-for", SafeCRule::NotProven,
      "Safe C++ cannot prove the range-for loop over '%0' stays within it"},
     {"cxx-bounds-note-check", std::nullopt, "add '%0' before it"},

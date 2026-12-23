@@ -135,7 +135,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 
 **Type attributes** (24): `PtrBidiIndexable`, `PtrIndexable`, `PtrSingle`, `PtrUnsafeIndexable`, `PtrTerminatedBy`, `PtrEndedBy`, `CountedBy`, `CountedByOrNull`, `SizedBy`, `SizedByOrNull`, `TypeNonNull`, `TypeNullable`, `TypeNullableResult`, `TypeNullUnspecified`, `AnnotateType`, `LifetimeBound`, `NoEscape`, `VectorSize`, `ExtVectorType`, `NoReturn`, `MayAlias`, `Mode`, `CDecl`, `NoThrow`
 
-**Errors** (152; the bounds, null and lifetime errors of Clang itself are not listed):
+**Errors** (153; the bounds, null and lifetime errors of Clang itself are not listed):
 
 | Rule | Message |
 |---|---|
@@ -184,6 +184,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `count-behind` | a count behind a pointer can be changed through another name; pass the count by value and return the new one |
 | `count-group-base` | a pointer and its count are set together, through a plain variable ('p->n', 's.n'); make a pointer to the element first |
 | `count-group-between` | a pointer and its count are set together, with nothing between them; move this before or after them, or use '_Set' |
+| `cxx-bounds-default` | Safe C++ cannot prove '%0' in bounds: it is in a default value, where nothing can check it first; move it to the body of the function or constructor |
 | `cxx-bounds-index` | Safe C++ cannot prove '%0' for '%1' |
 | `cxx-bounds-iter` | Safe C++ cannot prove '%0' stays within its container |
 | `cxx-bounds-no-size` | Safe C++ cannot prove '%0' in bounds: it does not follow the size of a 'std::%1'; use a 'std::vector', or move this to a function without '__bounds_proven' |

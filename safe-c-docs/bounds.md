@@ -8,7 +8,7 @@ From safest to least safe:
 
 | | How | A wrong index |
 |---|---|---|
-| **1. Proven at compile time** | C: `-fsafe-c-bounds=proven`. C++: `__bounds_proven` on each function | **doesn't compile** |
+| **1. Proven at compile time** | `-fsafe-c-bounds=proven` for every function, or `__bounds_proven` on one | **doesn't compile** |
 | **2. Checked at run time** | the default when you build with `safecc` or `safec++` | **stops the program** before the access |
 | **3. Neither** | you only check with Safe C, build with another compiler, and the access isn't proven | **undefined behavior**: it may crash, or silently read or overwrite other memory |
 
@@ -42,8 +42,9 @@ zero.
 | **Proven at compile time** | `__bounds_proven` on the function | `__bounds_proven` on the function |
 | **Not checked** | `__unsafe _No_bounds_checks` on the function | not available for a whole function; a raw pointer in `__unsafe` code isn't checked |
 
-In C, `-fsafe-c-bounds=proven` changes the default to proven for every function, and `__bounds_unproven` puts one function
-back to run-time checks. The flag does nothing in C++.
+`-fsafe-c-bounds=proven` changes the default to proven for every function, and `__bounds_unproven` puts one function back
+to run-time checks. With `-fsyntax-only` you must pass this flag or `-fsafe-c-bounds=runtime`, because nothing is built
+that could check an index later.
 
 The steps don't affect each other: `__counted_by(n)` means the same in a proven function as in a checked one.
 
@@ -233,8 +234,9 @@ An annotation on a function wins over the flag. Two of these annotations on one 
 - **`__unsafe` alone does not turn bounds checks off.** Only `_No_bounds_checks` does, or an `__unsafe_indexable`
   pointer. In the compile-time mode, an index in `__unsafe` that can't be proven gets a run-time check.
 - **`-O2` and `NDEBUG` keep the checks.** The optimizer removes only those it can prove.
-- **`-fsyntax-only` checks what is decided at compile time,** so only the compile-time mode covers every index. Use
-  `-fsafe-c-bounds=proven` if you check with `safecc` and ship with another compiler.
+- **`-fsyntax-only` checks what is decided at compile time,** so only the compile-time mode covers every index. `safecc`
+  and `safec++` ask you to choose: `-fsafe-c-bounds=proven` if you ship with another compiler, or
+  `-fsafe-c-bounds=runtime` if you build with Safe C.
 
 ### Both together
 

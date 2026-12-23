@@ -28,7 +28,8 @@ take too long to add, builds that get slower. Only use finds those.
 
 If you have C or C++ that parses untrusted input, try one file:
 
-1. Run `safecc -fsyntax-only` (or `safec++ -fsyntax-only`) on it. Nothing else in your build changes.
+1. Run `safecc -fsyntax-only -fsafe-c-bounds=runtime` (or `safec++` with the same flags) on it. Nothing else in your
+   build changes. If you will keep building with another compiler, use `-fsafe-c-bounds=proven`: it covers indexes too.
 2. Fix or annotate what it reports, or mark the parts you cannot change `__unsafe`.
 3. Tell us how it went: what was hard, what was wrong, how many lines changed.
    [Open an issue](https://github.com/safe-c-project/safe-c/issues/new). A program it accepts that still breaks
@@ -41,8 +42,8 @@ A rejected correct program is a bug to report too: it is how the rules get easie
 Safe C works as a checker. Run it in CI and keep building and shipping with the compiler you use today:
 
 ```sh
-safecc -fsyntax-only src/*.c        # Safe C: check only, no object files
-safec++ -fsyntax-only src/*.cpp     # Safe C++: the same, on any platform
+safecc -fsyntax-only -fsafe-c-bounds=proven src/*.c        # Safe C: check only, no object files
+safec++ -fsyntax-only -fsafe-c-bounds=proven src/*.cpp     # Safe C++: the same, on any platform
 ```
 
 Everything decided at compile time is enforced this way: ownership, borrows, use after free, use after move,

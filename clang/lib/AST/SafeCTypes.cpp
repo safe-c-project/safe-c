@@ -45,7 +45,7 @@ bool boundsProven(const Decl *D) {
   // -fsafe-c-bounds=proven covers every function the program defines, not
   // inline functions from system headers, which are not the program's to fix.
   const ASTContext &Ctx = FD->getASTContext();
-  return Ctx.getLangOpts().SafeC &&
+  return (Ctx.getLangOpts().SafeC || Ctx.getLangOpts().SafeCXX) &&
          Ctx.getLangOpts().getSafeCBounds() == LangOptions::SafeCBoundsMode::Proven &&
          !Ctx.getSourceManager().isInSystemHeader(FD->getLocation());
 }

@@ -17,7 +17,7 @@ More:
 `brew install safe-c-project/tap/safe-c` installs `safec++` beside `safecc` ([building](building.md)).
 
 ```sh
-safec++ -fsyntax-only foo.cpp      # check only
+safec++ -fsyntax-only -fsafe-c-bounds=proven foo.cpp      # check only
 safec++ foo.cpp -o foo             # build
 ```
 
@@ -26,11 +26,11 @@ includes another standard library is refused. `safec++` uses libc++ (the macOS d
 with plain `clang++ -fsafe-cxx`, add `-stdlib=libc++`.
 
 For x64 Windows, download `safe-cxx-windows-x64.zip` from the [release page](https://github.com/safe-c-project/safe-c/releases).
-Extract it, then run `bin\safec++.cmd foo.cpp` from an x64 Visual Studio developer shell
+Extract it, then run `bin\safec++.cmd -fsafe-c-bounds=proven foo.cpp` from an x64 Visual Studio developer shell
 with the Windows SDK installed. This package checks code only (`-fsyntax-only`) against the included
 libc++ headers; it does not build programs. A program built afterwards with MSVC and its standard library gets the
-compile-time checks but not libc++'s run-time bounds checks, so an out-of-bounds index there is not stopped. For the
-full guarantee, build with `safec++` on Linux or macOS.
+compile-time checks but not libc++'s run-time bounds checks, so `-fsafe-c-bounds=proven` is what covers indexes there.
+For the full guarantee, build with `safec++` on Linux or macOS.
 To build the checker package locally from the same shell, install CMake, Ninja and Python, then run:
 
 ```powershell

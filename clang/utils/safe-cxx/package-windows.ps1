@@ -47,9 +47,13 @@ Copy-Item (Join-Path $source 'LICENSE.TXT') $package
 $checker = Join-Path $bin.FullName 'safec++.cmd'
 & $checker --version
 if ($LASTEXITCODE -ne 0) { throw 'Could not start the packaged checker.' }
-& $checker (Join-Path $source 'clang/utils/safe-c/smoke/hello.cpp')
+& $checker -fsafe-c-bounds=runtime (Join-Path $source 'clang/utils/safe-c/smoke/hello.cpp')
 if ($LASTEXITCODE -ne 0) { throw 'The positive Safe C++ smoke check failed.' }
-$diagnostic = & $checker (Join-Path $PSScriptRoot 'spike/bad/b01-push-back.cpp') 2>&1
+$out = & $checker (Join-Path $source 'clang/utils/safe-c/smoke/hello.cpp') 2>&1
+if ($LASTEXITCODE -eq 0 -or ($out -join "`n") -notmatch 'say how indexes are checked') {
+    throw "The checker did not ask for a bounds mode: $out"
+}
+$diagnostic = & $checker -fsafe-c-bounds=runtime (Join-Path $PSScriptRoot 'spike/bad/b01-push-back.cpp') 2>&1
 if ($LASTEXITCODE -eq 0 -or ($diagnostic -join "`n") -notmatch "points into 'v', which a later call may move or free") {
     throw "The negative Safe C++ smoke check returned an unexpected result: $diagnostic"
 }

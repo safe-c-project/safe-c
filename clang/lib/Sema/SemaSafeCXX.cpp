@@ -21,6 +21,7 @@
 
 #include "SafeCState.h"
 #include "SemaSafeCXX.h"
+#include "SemaSafeCBounds.h"
 #include "SemaSafeCAsm.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Attr.h"
@@ -10228,6 +10229,7 @@ void clang::SafeCXXCheckFieldInit(Sema &S, const FieldDecl *Field,
   V.FieldInitOf = dyn_cast<CXXRecordDecl>(Field->getParent());
   V.TraverseStmt(const_cast<Expr *>(Init));
   checkInitUsesOnlyBuiltMembers(S, Field, Init);
+  checkSafeCXXDefaultBounds(S, Init);
 }
 
 // A default argument runs in the caller, at every call that leaves it out, and
@@ -10242,6 +10244,7 @@ void clang::SafeCXXCheckDefaultArg(Sema &S, const Expr *Arg) {
     return;
   BanVisitor V(S);
   V.TraverseStmt(const_cast<Expr *>(Arg));
+  checkSafeCXXDefaultBounds(S, Arg);
 }
 
 // A scalar, an array of scalars, or a std::array of them: left as garbage by

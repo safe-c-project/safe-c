@@ -588,6 +588,7 @@ enum class OblKind {
   CxxSlice,    // first(n), last(n), subspan(o, n), remove_prefix(n)
   CxxIter,     // an operator on a library iterator, outside a range-for
   CxxNoSize,   // 'd[i]', front(), pop() on a container with no ghost count
+  CxxDefault,  // any of these in a default argument or member initializer
 };
 
 //===--- Safe C++ containers
@@ -708,6 +709,24 @@ static bool cxxWritableRef(QualType T) {
          !cxxConstObj(T->getPointeeType());
 }
 
+/// 'v.operator[](i)', '(*it).operator*()': an operator called by its name is a
+/// member call, not a CXXOperatorCallExpr. The operator, or OO_None.
+static OverloadedOperatorKind cxxNamedOp(const Expr *E) {
+  const auto *MCE = dyn_cast<CXXMemberCallExpr>(E);
+  const CXXMethodDecl *MD = MCE ? MCE->getMethodDecl() : nullptr;
+  return MD ? MD->getOverloadedOperator() : OO_None;
+}
+
+/// The container of a checked 'c[i]', in either spelling, or null for a
+/// built-in subscript.
+static const Expr *cxxSubscriptObj(const Expr *E) {
+  if (const auto *OCE = dyn_cast<CXXOperatorCallExpr>(E))
+    return OCE->getArg(0);
+  if (const auto *MCE = dyn_cast<CXXMemberCallExpr>(E))
+    return MCE->getImplicitObjectArgument();
+  return nullptr;
+}
+
 struct Obligation {
   const Expr *E;
   OblKind Kind;
@@ -788,6 +807,19 @@ public:
   llvm::DenseMap<const Expr *, std::pair<const CXXForRangeStmt *, bool>>
       RangeForOps;
 
+  /// -fsafe-c-bounds=proven checks a default expression where it is written
+  /// (checkSafeCXXDefaultBounds), so not again at each use.
+  bool DefaultsDone = false;
+
+  /// E is a default argument or default member initializer: no test in the
+  /// program can come before it, so no access in it is proven.
+  void walkDefault(const Expr *E) {
+    size_t First = Obls.size();
+    walk(E, nullptr);
+    for (size_t I = First; I < Obls.size(); ++I)
+      Obls[I].Kind = OblKind::CxxDefault;
+  }
+
   void walk(const Stmt *S, const Stmt *Parent) {
     if (!S || !Seen.insert(S).second)
       return;
@@ -841,6 +873,14 @@ public:
         if (const VarDecl *LV = RF->getLoopVariable())
           Mark(LV->getInit());
       }
+    // A default argument or default member initializer runs here, but is not a
+    // child of the expression that uses it.
+    if (CXX && !DefaultsDone) {
+      if (const auto *DA = dyn_cast<CXXDefaultArgExpr>(S))
+        return walkDefault(DA->getExpr());
+      if (const auto *DI = dyn_cast<CXXDefaultInitExpr>(S))
+        return walkDefault(DI->getExpr());
+    }
     if (const auto *GSE = dyn_cast<GenericSelectionExpr>(S)) {
       if (!GSE->isResultDependent())
         walk(GSE->getResultExpr(), S);
@@ -1072,6 +1112,23 @@ private:
     if (const auto *MCE = dyn_cast<CXXMemberCallExpr>(E)) {
       const CXXMethodDecl *MD = MCE->getMethodDecl();
       const Expr *Obj = MCE->getImplicitObjectArgument();
+      if (OverloadedOperatorKind Op = cxxNamedOp(MCE); Op != OO_None && Obj) {
+        QualType T = Obj->getType();
+        if (T->isPointerType())
+          T = T->getPointeeType();
+        if (Op == OO_Subscript && cxxContKind(T) != CxxCont::None &&
+            MCE->getNumArgs() == 1)
+          Obls.push_back({E, OblKind::CxxIndex});
+        else if (Op == OO_Subscript && cxxChecksUnknownSize(T))
+          Obls.push_back({E, OblKind::CxxNoSize});
+        else if (cxxIsIter(T) &&
+                 llvm::is_contained({OO_Star, OO_Arrow, OO_Subscript,
+                                     OO_PlusPlus, OO_MinusMinus, OO_Plus,
+                                     OO_Minus, OO_PlusEqual, OO_MinusEqual},
+                                    Op))
+          Obls.push_back({E, OblKind::CxxIter});
+        return;
+      }
       if (!MD || !Obj || !MD->getIdentifier())
         return;
       // 'p->front()': the object is what p points to.
@@ -1524,6 +1581,14 @@ public:
       : S(S), Ctx(S.getASTContext()), D(D), G(G) {}
 
   void run(bool OnlyPre);
+  void runDefault(const Expr *E) {
+    CXX = Col.CXX = true;
+    ParentMap PM(const_cast<Expr *>(E));
+    Col.D = D;
+    Col.PM = &PM;
+    Col.walkDefault(E);
+    record();
+  }
 
 private:
   //===--- Variables
@@ -4555,8 +4620,8 @@ private:
   /// The bound a checked C++ subscript is compared with: the container's
   /// size, a static array's length, or main's argc.
   Term cxxBound(const Expr *E) {
-    if (const auto *OCE = dyn_cast<CXXOperatorCallExpr>(E))
-      return countOf(OCE->getArg(0));
+    if (const Expr *Obj = cxxSubscriptObj(E))
+      return countOf(Obj);
     const Expr *B = cast<ArraySubscriptExpr>(E)->getBase()->IgnoreParens();
     if (const auto *Decay = dyn_cast<ImplicitCastExpr>(B);
         Decay && Decay->getCastKind() == CK_ArrayToPointerDecay)
@@ -4572,6 +4637,8 @@ private:
   static const Expr *cxxIndexOf(const Expr *E) {
     if (const auto *OCE = dyn_cast<CXXOperatorCallExpr>(E))
       return OCE->getArg(1);
+    if (const auto *MCE = dyn_cast<CXXMemberCallExpr>(E))
+      return MCE->getArg(0);
     return cast<ArraySubscriptExpr>(E)->getIdx();
   }
   /// The non-default arguments of a member call, or its template's constant
@@ -4634,6 +4701,7 @@ private:
     }
     case OblKind::CxxIter:
     case OblKind::CxxNoSize:
+    case OblKind::CxxDefault:
       return false;
     default:
       return false;
@@ -4658,13 +4726,13 @@ private:
     };
     switch (O.Kind) {
     case OblKind::CxxIndex: {
-      const auto *OCE = dyn_cast<CXXOperatorCallExpr>(E);
-      if (OCE && !F.BoundsKnown)
-        return Unknown(OCE->getArg(0));
+      const Expr *Obj = cxxSubscriptObj(E);
+      if (Obj && !F.BoundsKnown)
+        return Unknown(Obj);
       std::string I = text(cxxIndexOf(E)->IgnoreImpCasts());
       std::string N;
-      if (OCE)
-        N = Size(OCE->getArg(0));
+      if (Obj)
+        N = Size(Obj);
       else if (Term B = cxxBound(E); B.isConst())
         N = std::to_string(B.C);
       else
@@ -4733,6 +4801,9 @@ private:
                                              << stdRecord(T)->getName();
       return;
     }
+    case OblKind::CxxDefault:
+      S.SafeCDiag(Loc, "cxx-bounds-default") << text(E);
+      return;
     case OblKind::CxxIter:
       if (auto It = Col.RangeForOps.find(E); It != Col.RangeForOps.end()) {
         const CXXForRangeStmt *RF = It->second.first;
@@ -4840,6 +4911,7 @@ private:
     case OblKind::CxxSlice:
     case OblKind::CxxIter:
     case OblKind::CxxNoSize:
+    case OblKind::CxxDefault:
       return proveCXX(O, F);
     case OblKind::FlexCount:
     case OblKind::TermAssign:
@@ -4994,6 +5066,11 @@ void Analyzer::run(bool OnlyPre) {
   Col.CXX = CXX;
   Col.D = D;
   Col.PM = &PM;
+  Col.DefaultsDone = S.getLangOpts().getSafeCBounds() ==
+                     LangOptions::SafeCBoundsMode::Proven;
+  if (const auto *CD = dyn_cast<CXXConstructorDecl>(D); CD && CXX)
+    for (const CXXCtorInitializer *I : CD->inits())
+      Col.walk(I->getInit(), nullptr);
   Col.walk(D->getBody(), nullptr);
   findFreshVars(D->getBody());
   findArms(D->getBody());
@@ -5123,6 +5200,7 @@ void Analyzer::report(const Obligation &O, const Failure &F) {
   case OblKind::CxxSlice:
   case OblKind::CxxIter:
   case OblKind::CxxNoSize:
+  case OblKind::CxxDefault:
     return reportCXX(O, F);
   case OblKind::Subscript: {
     const auto *ASE = cast<ArraySubscriptExpr>(E);
@@ -5324,6 +5402,13 @@ void clang::checkSafeCStaticBounds(Sema &S, const Decl *D,
   std::unique_ptr<CFG> G = CFG::buildCFG(D, D->getBody(), &S.Context, BO);
   Analyzer(S, D, G.get()).run(/*OnlyPre=*/S.getLangOpts().SafeC &&
                               !safec::boundsProven(D));
+}
+
+void clang::checkSafeCXXDefaultBounds(Sema &S, const Expr *E) {
+  if (S.getLangOpts().getSafeCBounds() != LangOptions::SafeCBoundsMode::Proven ||
+      E->isInstantiationDependent())
+    return;
+  Analyzer(S, S.Context.getTranslationUnitDecl(), nullptr).runDefault(E);
 }
 
 bool clang::safeCCallsPre(const Decl *D) {

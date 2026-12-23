@@ -7,7 +7,7 @@
 | | |
 |---|---|
 | Opt a file in | build it with `safec++` (`clang++ -fsafe-cxx`) |
-| Check only, keep your compiler | `safec++ -fsyntax-only file.cpp` in CI |
+| Check only, keep your compiler | `safec++ -fsyntax-only -fsafe-c-bounds=proven file.cpp` in CI |
 | Opt out a block or function | `__unsafe { }`, or `__unsafe` on the function |
 | Opt out a header not ported yet | mark its functions `__unsafe`, or call it only from files built without `-fsafe-cxx` |
 | Build with GCC, MSVC or stock Clang | `#include <safe/config.hpp>` ([safe-cxx-std](../safe-cxx-std)) in files that use `__unsafe` or `__bounds_proven`: other compilers then see nothing there |

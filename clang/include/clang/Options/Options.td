@@ -1803,7 +1803,7 @@ def fnullability_default_EQ : Joined<["-"], "fnullability-default=">,
 
 def fsafe_c_bounds_EQ : Joined<["-"], "fsafe-c-bounds=">, Group<f_Group>,
   Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Safe C: check bounds at run time (default), or prove every access at compile time in every function (a function marked __bounds_unproven keeps run-time checks)">,
+  HelpText<"Safe C and Safe C++: check bounds at run time (default), or prove every access at compile time in every function (a function marked __bounds_unproven keeps run-time checks)">,
   Values<"runtime,proven">, NormalizedValuesScope<"LangOptions::SafeCBoundsMode">,
   NormalizedValues<["Runtime", "Proven"]>,
   MarshallingInfoEnum<LangOpts<"SafeCBounds">, "Runtime">;
