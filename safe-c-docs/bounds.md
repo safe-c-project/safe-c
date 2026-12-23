@@ -3,16 +3,20 @@
 [Back to the README](../README.md)
 
 **Rule:** Every access is either proven in bounds at compile time or checked at run time, as long as you build with Safe C.
-If you build with another compiler, only the proven ones are safe.
 
-| An access is | When | How | A wrong index |
-|---|---|---|---|
-| **Proven at compile time** | in a `__bounds_proven` function | the compiler proves it from the function's own tests, or from a contract (`_Pre`) its callers must prove | doesn't compile |
-| **Checked at run time** | by default, when you build with `safecc` or `safec++` | C: against the pointer's count, or the bounds a local [wide pointer](#say-what-a-pointer-points-to) holds. C++: by [hardened libc++](https://libcxx.llvm.org/Hardening.html) | stops the program before the access |
-| **Neither** | when you only check with Safe C and build with another compiler | nothing checks it | reads or writes out of bounds, as in ordinary C and C++ |
+There are three scenarios:
 
-To check with Safe C and build with another compiler, prove everything: `-fsafe-c-bounds=proven` in C, `__bounds_proven`
-on each function in C++. In C++ you can also turn on your own library's hardening.
+1. **Proven at compile time.** In a `__bounds_proven` function, the compiler proves each access from the function's own
+   tests, or from a contract (`_Pre`) that its callers must prove. A wrong index **doesn't compile**. This holds with any
+   compiler you build with later.
+2. **Checked at run time.** This is the default when you build with `safecc` or `safec++`. C checks against the pointer's
+   count, or the bounds that a local [wide pointer](#say-what-a-pointer-points-to) holds. C++ uses
+   [hardened libc++](https://libcxx.llvm.org/Hardening.html). A wrong index **stops the program** before the access.
+3. **Neither.** You check with Safe C but build with another compiler, and the access isn't proven. A wrong index is
+   **undefined behavior**, as in ordinary C and C++: it may crash, or silently read or overwrite other memory.
+
+To avoid the third one when you build with another compiler, prove everything: use `-fsafe-c-bounds=proven` in C, and
+`__bounds_proven` on each function in C++. In C++ you can also turn on your own library's hardening.
 
 There are two separate questions:
 
