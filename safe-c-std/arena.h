@@ -26,22 +26,24 @@
 #include <stdlib.h>
 #include <string.h>
 
-struct arena_chunk_ {
+/* '_Private': arena_alloc's __unsafe code trusts these fields, and 'mem' reaches
+   every block. */
+struct _Private arena_chunk_ {
   struct arena_chunk_ *_Owned _Nullable prev;
   size_t cap, used;
   unsigned char *_Owned _Nullable __counted_by(cap) mem;
   size_t dirty; /* bytes from the start that may not be zero (written before a reset) */
 };
-/* Read nothing here: the fields belong to the functions below. */
-struct arena {
+struct _Private arena {
   struct arena_chunk_ *_Owned _Nullable head_;
   size_t next_cap_;
 };
 
 static inline struct arena *_Owned _Nullable arena_new(size_t bytes_hint) {
   struct arena *_Owned _Nullable a = calloc(1, sizeof(struct arena));
+  /* __unsafe: the fields are '_Private'; this sets a number. */
   if (a)
-    a->next_cap_ = bytes_hint ? bytes_hint : 4096;
+    __unsafe { a->next_cap_ = bytes_hint ? bytes_hint : 4096; }
   return a;
 }
 

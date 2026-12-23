@@ -14,7 +14,9 @@ ar3.c REJECT
 ar4.c REJECT
 ar5.c REJECT
 ar6.c REJECT
-ar7.c ACCEPT-OK
+ar7.c REJECT
+ar8.c REJECT
+ar9.c REJECT
 as1.c REJECT
 as2.c STOPPED
 as3.c REJECT

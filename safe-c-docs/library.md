@@ -18,7 +18,7 @@ What `conn_open` returns is an owner, and only `conn_close` may free it. Freeing
 `pclose` on what `fopen` returned.
 
 <!-- generated:libc -->
-Each is a compile error that says what to use (76 functions):
+Each is a compile error that says what to use (101 functions):
 
 | Function | Why | Use instead |
 |---|---|---|
@@ -49,7 +49,7 @@ Each is a compile error that says what to use (76 functions):
 | `rand` | uses one generator the whole program shares | `rand_r`, or `arc4random` |
 | `srand` | seeds one generator the whole program shares | `rand_r`, or `arc4random` |
 | `random` | uses one generator the whole program shares | `arc4random` |
-| `srandom`, `sranddev` | seeds one generator the whole program shares | `arc4random` |
+| `srandom`, `sranddev`, `srandomdev` | seeds one generator the whole program shares | `arc4random` |
 | `drand48` | uses one generator the whole program shares | `erand48` with a state of your own |
 | `lrand48` | uses one generator the whole program shares | `nrand48` with a state of your own |
 | `mrand48` | uses one generator the whole program shares | `jrand48` with a state of your own |
@@ -61,6 +61,30 @@ Each is a compile error that says what to use (76 functions):
 | `hsearch` | uses the one hash table the whole program shares | a map of your own (map.h) |
 | `hdestroy` | frees the one hash table the whole program shares | a map of your own (map.h) |
 | `gmtime` | returns one struct the whole program shares | `gmtime_r` |
+| `setusershell` | frees and reads the one list of shells the whole program shares | a small function marked `__unsafe` that only one thread calls |
+| `endusershell` | frees the one list of shells the whole program shares | a small function marked `__unsafe` that only one thread calls |
+| `setttyent` | changes the one open tty file the whole program shares | a small function marked `__unsafe` that only one thread calls |
+| `endttyent` | closes the one open tty file the whole program shares | a small function marked `__unsafe` that only one thread calls |
+| `ttyslot` | reads the one open tty file the whole program shares | a small function marked `__unsafe` that only one thread calls |
+| `setfsent` | changes the one open fstab file the whole program shares | a small function marked `__unsafe` that only one thread calls |
+| `endfsent` | closes the one open fstab file the whole program shares | a small function marked `__unsafe` that only one thread calls |
+| `setpwent` | rewinds the one user list the whole program shares | a small function marked `__unsafe` that only one thread calls |
+| `endpwent` | closes the one user list the whole program shares | a small function marked `__unsafe` that only one thread calls |
+| `setgrent` | rewinds the one group list the whole program shares | a small function marked `__unsafe` that only one thread calls |
+| `endgrent` | closes the one group list the whole program shares | a small function marked `__unsafe` that only one thread calls |
+| `sethostent` | rewinds the one host list the whole program shares | a small function marked `__unsafe` that only one thread calls |
+| `endhostent` | closes the one host list the whole program shares | a small function marked `__unsafe` that only one thread calls |
+| `setnetent` | rewinds the one network list the whole program shares | a small function marked `__unsafe` that only one thread calls |
+| `endnetent` | closes the one network list the whole program shares | a small function marked `__unsafe` that only one thread calls |
+| `setprotoent` | rewinds the one protocol list the whole program shares | a small function marked `__unsafe` that only one thread calls |
+| `endprotoent` | closes the one protocol list the whole program shares | a small function marked `__unsafe` that only one thread calls |
+| `setservent` | rewinds the one service list the whole program shares | a small function marked `__unsafe` that only one thread calls |
+| `endservent` | closes the one service list the whole program shares | a small function marked `__unsafe` that only one thread calls |
+| `setutxent` | rewinds the one login record file the whole program shares | a small function marked `__unsafe` that only one thread calls |
+| `endutxent` | closes the one login record file the whole program shares | a small function marked `__unsafe` that only one thread calls |
+| `setnetgrent` | rewinds the one network group list the whole program shares | a small function marked `__unsafe` that only one thread calls |
+| `endnetgrent` | closes the one network group list the whole program shares | a small function marked `__unsafe` that only one thread calls |
+| `res_init` | changes the one resolver state the whole program shares | a small function marked `__unsafe` that calls it before threads start |
 | `asctime_r` | writes a string of any length | `strftime` |
 | `ctime_r` | writes a string of any length | `localtime_r` and `strftime` |
 | `putenv` | keeps the string it is given | a small function marked `__unsafe` that calls `setenv`, before any `getenv` |

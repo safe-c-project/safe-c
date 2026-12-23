@@ -1654,9 +1654,9 @@ private:
     auto L = V.getDefiningOp<cir::LoadOp>();
     return L && ownerOutVar(L.getAddr());
   }
-  /// A pointer that may be null and is not tested is only tested, compared or
-  /// freed.
-  static bool untestedUseOk(Value V, unsigned Depth = 0) {
+  /// A pointer that may be null and is not tested is only tested, compared,
+  /// freed, or passed to a function of this program that takes null.
+  bool untestedUseOk(Value V, unsigned Depth = 0) {
     for (mlir::Operation *U : V.getUsers()) {
       if (auto C = mlir::dyn_cast<cir::CastOp>(U)) {
         if (C.getKind() == cir::CastKind::ptr_to_bool)
@@ -1669,8 +1669,19 @@ private:
       if (mlir::isa<cir::CmpOp>(U))
         continue;
       if (auto Call = mlir::dyn_cast<cir::CallOp>(U);
-          Call && !Call.isIndirect() && cName(*Call.getCallee()) == "free")
-        continue;
+          Call && !Call.isIndirect()) {
+        if (cName(*Call.getCallee()) == "free")
+          continue;
+        const auto *Callee = dyn_cast_or_null<FunctionDecl>(
+            Gen.getDeclForMangledName(*Call.getCallee()));
+        if (ours(Callee) &&
+            llvm::all_of(llvm::enumerate(Call.getArgOperands()), [&](auto A) {
+              return A.value() != V ||
+                     (A.index() < Callee->getNumParams() &&
+                      mayBeNull(Callee->getParamDecl(A.index())->getType()));
+            }))
+          continue;
+      }
       return false;
     }
     return true;
@@ -1838,6 +1849,15 @@ private:
     Val *X = val(L.getAddr());
     return X && X->K == Val::Local && Vars[X->Of].View ? X->Of : Value();
   }
+  /// V is a parameter 'const struct V *', V a '_View', or a copy of one.
+  bool ofConstView(Value V) {
+    Value Root = rootOf(*S, V);
+    for (const ParmVarDecl *P : FD->parameters())
+      if (R.constViewPointer(P->getType()) &&
+          Fn.getArgument(P->getFunctionScopeIndex()) == Root)
+        return true;
+    return false;
+  }
   const RecordDecl *viewIn(Value V) {
     if (const RecordDecl *RD = Vars.lookup(V).View)
       return RD;
@@ -1929,6 +1949,20 @@ private:
   }
   /// The variable a 'cir.get_global' names: a file-scope one, or a static
   /// local ('function.variable').
+  /// The global that V is the address of, or of a part of.
+  const VarDecl *globalUnder(Value V) const {
+    for (unsigned I = 0; V && I < 64; ++I) {
+      mlir::Operation *Op = V.getDefiningOp();
+      if (auto G = mlir::dyn_cast_or_null<cir::GetGlobalOp>(Op))
+        return globalDecl(G);
+      if (!Op || !isPtr(V.getType()) ||
+          !mlir::isa<cir::GetMemberOp, cir::PtrStrideOp, cir::GetElementOp,
+                     cir::CastOp>(Op))
+        return nullptr;
+      V = Op->getOperand(0);
+    }
+    return nullptr;
+  }
   const VarDecl *globalDecl(cir::GetGlobalOp G) const {
     const auto *D = dyn_cast_or_null<VarDecl>(Gen.getDeclForMangledName(G.getName()));
     if (!D)
@@ -3550,9 +3584,10 @@ void FunctionCheck::call(cir::CallOp Op) {
       return;
   }
   // A builtin (wcslen) given a contract by a types file is read the same way.
-  // '_Until_next_call' is read as the C library's getenv is, wherever it is.
-  const bool Ours =
-      (Through || ours(Callee) || Contracted) && !FileRules::untilNextCall(Callee);
+  // '_Until_next_call' changes only what its result is: its arguments are
+  // checked as any call's are.
+  const bool Ours = Through || ours(Callee) || Contracted;
+  const bool UntilNext = FileRules::untilNextCall(Callee);
   Lib K0 = Ours ? Lib::None : libraryContract(Name);
   unsigned FreeArg = 0;
   std::string FreeFamily = libName(Name).str();
@@ -4159,6 +4194,9 @@ void FunctionCheck::call(cir::CallOp Op) {
     Value Slot = U.Base;
     if (ownerOutValue(Args[U.Index]))
       Slot = Args[U.Index].getDefiningOp<cir::LoadOp>().getAddr();
+    // 'take(p, drop(&p))': p was read before the call freed or replaced it.
+    // (mutate ends what p's object owns; here p itself has a new value.)
+    killDescendants(Slot, "'" + Name + "' may have freed or replaced it" + here());
     Node *N = node(Slot);
     if (!N)
       continue;
@@ -4260,6 +4298,14 @@ void FunctionCheck::call(cir::CallOp Op) {
   }
   if (pointerKind(RT) == "static") {
     setNode(Res, plain(Node::Static));
+    Vals[Res] = mk(Val::Pointer, Res);
+    return;
+  }
+  if (UntilNext) {
+    if (From && !live(From->Base, "the result"))
+      return;
+    setNode(Res, borrow(From ? From->Base : Value(), false));
+    Temporaries.insert(Res);
     Vals[Res] = mk(Val::Pointer, Res);
     return;
   }
@@ -4522,6 +4568,19 @@ void FunctionCheck::operation(mlir::Operation *Op) {
                   "'_Atomic' or a lock, which touches them without the atomic "
                   "operations or the lock; use its fields one by one");
   }
+  // A guarded global is used where its address is used: by a call, once every
+  // argument is evaluated ('fill(hits, (mutex_unlock(&lock), 4))'). A struct
+  // passed by value is copied then too.
+  for (Value O : Op->getOperands()) {
+    if (auto L = O.getDefiningOp<cir::LoadOp>();
+        L && mlir::isa<cir::CallOp>(Op) && recordOf(O.getType()))
+      O = L.getAddr();
+    if (const VarDecl *D = globalUnder(O)) {
+      guardedUse(D);
+      if (Failed())
+        return;
+    }
+  }
   // A guarded static local is used where its address is used.
   for (auto [I, O] : llvm::enumerate(Op->getOperands()))
     if (auto G = O.getDefiningOp<cir::GetGlobalOp>()) {
@@ -4641,7 +4700,9 @@ void FunctionCheck::operation(mlir::Operation *Op) {
           Vals[Res] = mk(Val::Local, K);
           return;
         }
-      setNode(Res, borrow(Of, true));
+      // The view's own storage, which is not what its pointer borrows: a
+      // caller ends it with the view. (hunt 2026-12-23)
+      setNode(Res, borrow(Value(), true));
       Vals[Res] = mk(Val::Address, Res);
       return;
     }
@@ -4680,7 +4741,15 @@ void FunctionCheck::operation(mlir::Operation *Op) {
     }
     bool Cap = capable(node(*B));
     Home H = homeOf(Src); // (a part of a block is in its pool)
-    setNode(Res, borrow(*B, Cap));
+    // '&v->n' of a 'const' view parameter is the view's own storage too.
+    // Its pointer field still leads to what the view borrows.
+    auto M = mlir::dyn_cast<cir::GetMemberOp>(Op);
+    const RecordDecl *In = M ? viewOf(pointee(Src.getType())) : nullptr;
+    const bool InView = M && ofConstView(*B) &&
+                        !(In && llvm::any_of(viewPointers(In), [&](const FieldDecl *F) {
+                          return F->getName() == M.getName();
+                        }));
+    setNode(Res, borrow(InView ? Value() : *B, Cap));
     markField(Res, Op);
     if (Node *N = node(Res); N && N->K == Node::Borrow)
       N->H = H;
@@ -4708,8 +4777,9 @@ void FunctionCheck::operation(mlir::Operation *Op) {
       if (!T)
         return flow(To, Ops, *S);
       State E = *S;
-      // Tested: either way the analysis now knows, so the flag can go.
-      {
+      // Tested, and not null here. On the other branch it is null, so where
+      // the two meet nothing is known: 'if (p) k++; memset(p, 0, 4);'.
+      if (Taken != T->second) {
         // ('if (p)' tests p, not '*p'.)
         Value Of = Vars.count(T->first) ? (ownerOutVar(T->first) ? Value() : T->first)
                    : ownerOutValue(T->first)

@@ -5453,7 +5453,10 @@ void CodeGenFunction::EmitCallArg(CallArgList &args, const Expr *E,
         ICE->getSubExpr()->getType().getAddressSpace() !=
             LangAS::hlsl_constant &&
         !type->isArrayParameterType() && !type.isNonTrivialToPrimitiveCopy()) {
-      LValue L = EmitLValue(cast<CastExpr>(E)->getSubExpr());
+      // Safe C: 'f(*p)' reads all of *p, so p is checked for null here.
+      const Expr *Sub = cast<CastExpr>(E)->getSubExpr();
+      LValue L = getLangOpts().SafeC ? EmitCheckedLValue(Sub, TCK_Load)
+                                     : EmitLValue(Sub);
       assert(L.isSimple());
       args.addUncopiedAggregate(L, type);
       return;
