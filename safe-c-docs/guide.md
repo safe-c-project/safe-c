@@ -579,6 +579,9 @@ To fix it, put the declaration in one header that both files include. If the oth
 too, or put `#pragma clang safe_c legacy` at the top of its header to say you trust it. System headers are already
 trusted.
 
+Every file must also use the same aliasing setting. If one is built with `-fno-strict-aliasing` and another isn't, the
+symbol's name contains `no_strict_aliasing`; build them all the same way.
+
 To trust a single symbol, such as an assembly function, mark its declaration `__unsafe`. To trust everything one file
 uses, build that file with `-fno-safe-c-link-check`.
 

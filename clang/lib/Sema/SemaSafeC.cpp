@@ -2041,6 +2041,15 @@ public:
       A.erase(RD->getCanonicalDecl());
     return A == B;
   }
+  /// -fno-strict-aliasing: the optimizer assumes nothing from the types. (A
+  /// pointer to an atomic still means that every access is atomic.)
+  bool plainAlias(QualType A, QualType B) {
+    auto Atomic = [&](QualType T) {
+      return S.Context.getBaseElementType(T)->isAtomicType() ||
+             safec::holdsSync(S.Context, T);
+    };
+    return S.getLangOpts().SafeCNoStrictAliasing && !Atomic(A) && !Atomic(B);
+  }
   /// The member of a union that E is, or is inside of ('u.a.x', 'u.a[1]'),
   /// when another member of the union has a type that can't alias it.
   const FieldDecl *aliasedUnionMember(const Expr *E) {
@@ -2059,6 +2068,7 @@ public:
       if (F->getParent()->isUnion())
         for (const FieldDecl *O : F->getParent()->fields())
           if (!S.Context.hasSameUnqualifiedType(O->getType(), F->getType()) &&
+              !plainAlias(O->getType(), F->getType()) &&
               !mayAlias(O->getType(), F->getType()) &&
               !mayAlias(F->getType(), O->getType()))
             return F;
@@ -2317,7 +2327,8 @@ public:
           !TP->isIncompleteType() &&
           S.isSafeCPlainData(S.Context, FP, true) &&
           S.isSafeCPlainData(S.Context, TP, true) &&
-          !S.Context.hasSameUnqualifiedType(FP, TP) && !mayAlias(FP, TP))
+          !S.Context.hasSameUnqualifiedType(FP, TP) && !plainAlias(FP, TP) &&
+          !mayAlias(FP, TP))
         S.SafeCDiag(C->getExprLoc(), "cast-alias")
             << FP.getUnqualifiedType() << TP.getUnqualifiedType();
     }

@@ -1411,9 +1411,13 @@ void CodeGenModule::emitSafeCTypeSignatures() {
   if (!getLangOpts().SafeC)
     return;
   SourceManager &SM = getContext().getSourceManager();
-  auto SigName = [](StringRef Name, StringRef TypeStr) {
+  // A file built with -fno-strict-aliasing may pass two pointers of different
+  // types to the same memory, which a file built without it miscompiles.
+  StringRef Aliasing =
+      getLangOpts().SafeCNoStrictAliasing ? ".no_strict_aliasing" : "";
+  auto SigName = [&](StringRef Name, StringRef TypeStr) {
     // The linker prints only this name, so it says what went wrong.
-    return ("__safec_type_differs_or_defined_without_safe_c." + Name + "." +
+    return ("__safec_type_differs_or_defined_without_safe_c." + Name + Aliasing + "." +
             llvm::utohexstr(llvm::xxh3_64bits(TypeStr)))
         .str();
   };
