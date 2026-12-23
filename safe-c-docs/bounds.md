@@ -25,22 +25,27 @@ From safest to least safe:
 time. Build with Safe C even if everything is proven: it also stops other mistakes at run time, such as dividing by
 zero.
 
-There are two separate questions:
+## The two steps
 
-1. **How does the compiler know the bounds?** In C you say so once, on the pointer. In C++ the container knows its size.
-2. **Is it proven or checked?** Checked at run time, unless you ask for a proof at compile time.
+**Step 1: give the compiler the bounds.** You always need this, whichever way they are checked.
 
-The answers combine freely. An annotation never changes when the check happens, and choosing when never changes what an
-annotation means.
+| | Where the bounds come from |
+|---|---|
+| Safe C | an annotation on the pointer, such as `__counted_by(n)` ([all of them](#say-what-a-pointer-points-to)). Without one, a parameter or field points to one object. Locals don't need one |
+| Safe C++ | the container: `std::vector`, `std::span`, `std::array`, `std::string` and others know their size |
+
+**Step 2: choose how each function is checked.** Every function uses exactly one of these.
 
 | | Safe C | Safe C++ |
 |---|---|---|
-| Bounds come from | `__counted_by(n)` and the others below | `std::vector`, `std::span`, `std::array`, `std::string` and other containers |
-| Checked when it runs | the default | the default |
-| Proven at compile time, one function | `__bounds_proven` | `__bounds_proven` |
-| Proven at compile time, every function | `-fsafe-c-bounds=proven` | not available: the flag does nothing in C++ |
-| Never checked | `__unsafe _No_bounds_checks` | a raw pointer in `__unsafe` code |
-| Checks come from | Apple's [`-fbounds-safety`](https://clang.llvm.org/docs/BoundsSafety/BoundsSafety.html) | [hardened libc++](https://libcxx.llvm.org/Hardening.html) |
+| **Checked at run time** | the default | the default |
+| **Proven at compile time** | `__bounds_proven` on the function | `__bounds_proven` on the function |
+| **Not checked** | `__unsafe _No_bounds_checks` on the function | not available for a whole function; a raw pointer in `__unsafe` code isn't checked |
+
+In C, `-fsafe-c-bounds=proven` changes the default to proven for every function, and `__bounds_unproven` puts one function
+back to run-time checks. The flag does nothing in C++.
+
+The steps don't affect each other: `__counted_by(n)` means the same in a proven function as in a checked one.
 
 [How to tell which one you get](#how-to-tell-which-one-you-get) · [Safe C](#safe-c) · [Safe C++](#safe-c-1) · [Which one to use](#which-one-to-use) · [If you know Fil-C](#if-you-know-fil-c) · [Cost](#cost)
 
@@ -350,14 +355,20 @@ is the only one that covers every index.
 
 ## If you know Fil-C
 
-[Fil-C](https://fil-c.org/invisicaps) and Safe C look alike in a local variable and differ in memory. Fil-C finds a
-pointer's bounds at run time, next to the object. Safe C finds them at compile time, in the pointer's declared type.
+Both check an index against a pointer's bounds. They differ in how they find those bounds, and in when they can check:
+
+- **[Fil-C](https://fil-c.org/invisicaps) keeps the bounds with the object.** It looks them up when the program runs, and
+  always checks then.
+- **Safe C keeps them in the pointer's declared type.** `__counted_by(n)` tells the compiler that the count is in `n`. The
+  value of `n` is usually only known when the program runs, so the index is checked then by default. In a
+  `__bounds_proven` function it is proven at compile time instead.
 
 | | Fil-C (InvisiCaps) | Safe C |
 |---|---|---|
 | Pointer in a local variable | address and `lower`; the upper bound is in the object's header | address, upper and lower bound: a [wide pointer](#say-what-a-pointer-points-to) |
 | Pointer stored in memory | 8 bytes, with its `lower` in a separate aux allocation | 8 bytes, and **no bounds are stored for it** |
 | Bounds of a pointer loaded from memory | read from the aux allocation | the field's type: `__counted_by(n)` reads `n` from the same struct, and no annotation means one object |
+| When an index is checked | at run time | at run time by default, or proven at compile time |
 | Object header | on every object | none: `malloc` returns ordinary memory |
 | Integer turned into a pointer | allowed, and traps when used without a valid `lower` | compile error outside `__unsafe` |
 | Use after free | stops the program | compile error |
