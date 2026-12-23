@@ -4,19 +4,26 @@
 
 **Rule:** Every access is either proven in bounds at compile time or checked at run time, as long as you build with Safe C.
 
-There are three scenarios:
+From safest to least safe:
 
-1. **Proven at compile time.** In a `__bounds_proven` function, the compiler proves each access from the function's own
-   tests, or from a contract (`_Pre`) that its callers must prove. A wrong index **doesn't compile**. This holds with any
-   compiler you build with later.
-2. **Checked at run time.** This is the default when you build with `safecc` or `safec++`. C checks against the pointer's
-   count, or the bounds that a local [wide pointer](#say-what-a-pointer-points-to) holds. C++ uses
-   [hardened libc++](https://libcxx.llvm.org/Hardening.html). A wrong index **stops the program** before the access.
-3. **Neither.** You check with Safe C but build with another compiler, and the access isn't proven. A wrong index is
-   **undefined behavior**, as in ordinary C and C++: it may crash, or silently read or overwrite other memory.
+| | How | A wrong index |
+|---|---|---|
+| **1. Proven at compile time** | C: `-fsafe-c-bounds=proven`. C++: `__bounds_proven` on each function | **doesn't compile** |
+| **2. Checked at run time** | the default when you build with `safecc` or `safec++` | **stops the program** before the access |
+| **3. Neither** | you only check with Safe C, build with another compiler, and the access isn't proven | **undefined behavior**: it may crash, or silently read or overwrite other memory |
 
-To avoid the third one when you build with another compiler, prove everything: use `-fsafe-c-bounds=proven` in C, and
-`__bounds_proven` on each function in C++. In C++ you can also turn on your own library's hardening.
+1. **Proven** is the safest, because a wrong index never ships. The compiler proves each access from the function's own
+   tests, or from a contract that its callers must prove. In C, use a contract, `_Pre(0 <= i && i < n)`, where the
+   callers already know that the index is good. It holds with any compiler you build with later.
+2. **Checked** is the easiest, and still memory safe: a bug stops the program instead of corrupting memory. C checks
+   against the pointer's count, or the bounds that a local [wide pointer](#say-what-a-pointer-points-to) holds. C++ uses
+   [hardened libc++](https://libcxx.llvm.org/Hardening.html).
+3. **Neither** is as unsafe as ordinary C and C++. If you can't build with `safecc` or `safec++`, use the first one. In
+   C++ you can also turn on your own library's hardening.
+
+**You can mix the first two.** Start with run-time checks everywhere, then prove the functions that matter most, one at a
+time. Build with Safe C even if everything is proven: it also stops other mistakes at run time, such as dividing by
+zero.
 
 There are two separate questions:
 
