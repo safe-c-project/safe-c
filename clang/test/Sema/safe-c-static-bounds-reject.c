@@ -444,3 +444,38 @@ __bounds_proven int wide_both_ends(const int *__counted_by(8) p, __int128 x, uns
     return 0;
   return p[(long)x] + p[(long)u];
 }
+
+// Signed overflow wraps in Safe C: a sum that may overflow is any int.
+__bounds_proven int wrap_sum(const int *__counted_by(n) a, int n, int i) {
+  if (i < 0 || n <= 0)
+    return 0;
+  int j = i + 1;
+  return j < n ? a[j] : 0; // expected-error {{cannot prove 'j >= 0'}} expected-note 0+ {{}}
+}
+__bounds_proven int wrap_twice(const int *__counted_by(n) a, int n, int i) {
+  int j = i * 2;
+  return i >= 0 && j < n ? a[j] : 0; // expected-error {{cannot prove 'j >= 0'}} expected-note 0+ {{}}
+}
+__bounds_proven int wrap_step(const int *__counted_by(n) a, int n, int i) {
+  if (i < 0)
+    return 0;
+  i++;
+  return i < n ? a[i] : 0; // expected-error {{cannot prove 'i >= 0'}} expected-note 0+ {{}}
+}
+// A null pointer's count may be negative, so 'n - i' may wrap.
+__bounds_proven int wrap_null_count(const int *__counted_by(n) _Nullable a, int n, int i) {
+  if (i < 0 || n - i != 2 || !a)
+    return 0;
+  return a[i]; // expected-error {{cannot prove 'i < n'}} expected-note 0+ {{}}
+}
+// The value of 'i -= 1' is the new i, not one less.
+__bounds_proven int compound_value(const int *__counted_by(n) a, int n, int i) {
+  if (i < 1 || i > n)
+    return 0;
+  return a[(i -= 1) + 1]; // expected-error {{cannot prove '(i -= 1) + 1 < n'}} expected-note 0+ {{}}
+}
+__bounds_proven int compound_value_ok(const int *__counted_by(n) a, int n, int i) {
+  if (i < 1 || i > n)
+    return 0;
+  return a[i -= 1];
+}

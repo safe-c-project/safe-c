@@ -2390,8 +2390,19 @@ private:
       Lo = 0;
     if (Lo && !proveLE(Term::cst(*Lo), T, 0))
       return false;
+    if (Hi && proveLE(T, Term::cst(*Hi), 0))
+      return true;
+    // At most another variable whose type is no wider, through a sum or
+    // difference of the two ('n - i == 2' puts 'i + 1' below n).
     if (Hi)
-      return proveLE(T, Term::cst(*Hi), 0);
+      return T.V != Zero &&
+             llvm::any_of(Deps.lookup(T.V), [&](const auto &Dep) {
+               const DerivedInfo &I = DerivedOf.find(Dep.first)->second;
+               return llvm::any_of(std::array{I.X, I.Y}, [&](VarId Y) {
+                 return Y != T.V && Y != Zero && !Vars[Y].Ty.isNull() &&
+                        maxFits(Vars[Y].Ty, Ty) && proveLE(T, Term::var(Y), 0);
+               });
+             });
     // A type too wide for facts: T fits if it is at most a variable whose own
     // type is no wider.
     // A scaled value fits if its bounds, scaled, stay within what facts hold
@@ -2472,12 +2483,6 @@ private:
       return WT > WF;
     return WT >= WF && proveLE(Term::cst(0), T, 0);
   }
-  bool exactArith(QualType Ty) const {
-    // Signed overflow traps in Safe C; narrower types are computed in int and
-    // converted back, which wraps without a trap.
-    return !Strict && Ty->isSignedIntegerOrEnumerationType() &&
-           Ctx.getIntWidth(Ty) >= Ctx.getIntWidth(Ctx.IntTy);
-  }
   /// x + y, which a term cannot hold: a temp t with t - x in y's bounds and
   /// t - y in x's, when the sum cannot wrap.
   /// L + R <= v for some variable v whose type is unsigned and no wider than
@@ -2533,23 +2538,21 @@ private:
       return B && !addOv(*B, X.C, V) ? std::optional(V) : std::nullopt;
     };
     auto LL = Lo(L), LH = Hi(L), RL = Lo(R), RH = Hi(R);
-    if (!exactArith(Ty)) {
-      auto [TLo, THi] = typeRange(Ty);
-      if (!TLo && !Ty->isSignedIntegerOrEnumerationType())
-        TLo = 0;
-      int64_t Sum;
-      // A type too wide for facts holds every sum of two tracked values.
-      bool HiOk = LH && RH && !addOv(*LH, *RH, Sum) && Sum <= typeMax(Ty);
-      bool LoOk =
-          LL && RL && !addOv(*LL, *RL, Sum) && Sum >= (TLo ? *TLo : -Big - 1);
-      // Both operands are values of the unsigned type, so not negative.
-      if (!Ty->isSignedIntegerOrEnumerationType())
-        LoOk = true;
-      if (!HiOk && LoOk && !Ty->isSignedIntegerOrEnumerationType())
-        HiOk = sumBelowVar(L, R, Ty);
-      if (!HiOk || !LoOk)
-        return rangeTemp(Key, Ty);
-    }
+    auto [TLo, THi] = typeRange(Ty);
+    if (!TLo && !Ty->isSignedIntegerOrEnumerationType())
+      TLo = 0;
+    int64_t Sum;
+    // A type too wide for facts holds every sum of two tracked values.
+    bool HiOk = LH && RH && !addOv(*LH, *RH, Sum) && Sum <= typeMax(Ty);
+    bool LoOk =
+        LL && RL && !addOv(*LL, *RL, Sum) && Sum >= (TLo ? *TLo : -Big - 1);
+    // Both operands are values of the unsigned type, so not negative.
+    if (!Ty->isSignedIntegerOrEnumerationType())
+      LoOk = true;
+    if (!HiOk && LoOk && !Ty->isSignedIntegerOrEnumerationType())
+      HiOk = sumBelowVar(L, R, Ty);
+    if (!HiOk || !LoOk)
+      return rangeTemp(Key, Ty);
     Term TT = add(L, R);
     if (!TT.Known)
       TT = Term::var(tempFor(Key, Ty));
@@ -2575,24 +2578,22 @@ private:
     };
     auto LL = Bound(L, false), LH = Bound(L, true), RL = Bound(R, false),
          RH = Bound(R, true);
-    if (!exactArith(Ty)) {
-      auto [TLo, THi] = typeRange(Ty);
-      if (!TLo && !Ty->isSignedIntegerOrEnumerationType())
-        TLo = 0;
-      int64_t D;
-      // An unsigned difference of two values of its type is at most the
-      // first: it only has to be at least 0, which 'y <= x' says too.
-      bool HiOk = (!LH || !RL || addOv(*LH, -*RL, D) || D > typeMax(Ty))
-                      ? (!Ty->isSignedIntegerOrEnumerationType() ||
-                         (THi && proveLE(L, R, *THi)))
-                      : true;
-      bool LoOk =
-          (!LL || !RH || addOv(*LL, -*RH, D) || D < (TLo ? *TLo : -Big - 1))
-              ? TLo && proveLE(R, L, -*TLo)
-              : true;
-      if (!HiOk || !LoOk)
-        return rangeTemp(Key, Ty);
-    }
+    auto [TLo, THi] = typeRange(Ty);
+    if (!TLo && !Ty->isSignedIntegerOrEnumerationType())
+      TLo = 0;
+    int64_t D;
+    // An unsigned difference of two values of its type is at most the
+    // first: it only has to be at least 0, which 'y <= x' says too.
+    bool HiOk = (!LH || !RL || addOv(*LH, -*RL, D) || D > typeMax(Ty))
+                    ? (!Ty->isSignedIntegerOrEnumerationType() ||
+                       (THi && proveLE(L, R, *THi)))
+                    : true;
+    bool LoOk =
+        (!LL || !RH || addOv(*LL, -*RH, D) || D < (TLo ? *TLo : -Big - 1))
+            ? TLo && proveLE(R, L, -*TLo)
+            : true;
+    if (!HiOk || !LoOk)
+      return rangeTemp(Key, Ty);
     Term TT = sub(L, R);
     if (!TT.Known || TT.V == Zero)
       TT = Term::var(tempFor(Key, Ty));
@@ -2604,7 +2605,7 @@ private:
     return TT;
   }
   Term checked(Term T, QualType Ty, const Expr *Key) {
-    if (T.Known && (exactArith(Ty) || fits(T, Ty)))
+    if (T.Known && fits(T, Ty))
       return T;
     return rangeTemp(Key, Ty);
   }
@@ -2866,6 +2867,10 @@ private:
           return ptrDiff(BO);
         [[fallthrough]];
       default:
+        // The assignment was applied when the walk reached it, so its value
+        // is what the left side holds now.
+        if (BO->isCompoundAssignmentOp())
+          return evalLValue(BO->getLHS());
         return binop(BO->getOpcode(), evalInt(BO->getLHS()),
                      evalInt(BO->getRHS()), Ty, E);
       }
@@ -4222,7 +4227,7 @@ private:
       int64_t K = UO->isIncrementOp() ? 1 : -1;
       if (auto X = VD ? intVar(VD) : std::nullopt) {
         Term New = addTerms(Term::var(*X), Term::cst(K));
-        if (exactArith(VD->getType()) || fits(New, VD->getType())) {
+        if (fits(New, VD->getType())) {
           St->shift(*X, K);
           if (UO->isPostfix())
             ExactIncs.insert(UO);
@@ -4246,7 +4251,7 @@ private:
             cast<FieldDecl>(cast<MemberExpr>(Sub)->getMemberDecl());
         Term New =
             addTerms(Term::var(pathVar(*Key, FT, Root, FD)), Term::cst(K));
-        bool Exact = exactArith(FT) || fits(New, FT);
+        bool Exact = fits(New, FT);
         if (Exact && UO->isPostfix())
           ExactIncs.insert(UO);
         return storePath(*Key, Root, FD, FT, Exact ? New : Term());
@@ -4666,6 +4671,21 @@ private:
     for (const ParmVarDecl *P : getParams())
       if (auto X = intVar(P))
         addRange(*X, P->getType());
+    // Every call checks that a count is not negative, unless the pointer is
+    // null.
+    for (const ParmVarDecl *P : getParams()) {
+      const auto *CAT = P->getType()->getAs<CountAttributedType>();
+      if (!CAT || CAT->isOrNull() || !CAT->getCountExpr())
+        continue;
+      if (auto N = P->getType()->getNullability();
+          N && *N != NullabilityKind::NonNull)
+        continue;
+      const auto *DRE = dyn_cast<DeclRefExpr>(
+          CAT->getCountExpr()->IgnoreParenImpCasts());
+      const auto *N = DRE ? dyn_cast<ParmVarDecl>(DRE->getDecl()) : nullptr;
+      if (auto X = N ? intVar(N) : std::nullopt)
+        assertLE(Term::cst(0), Term::var(*X), 0);
+    }
     // Every caller proved the _Pre.
     if (const auto *FD = dyn_cast<FunctionDecl>(D); FD && !CXX)
       assumeCond(preOf(Ctx, FD), [&](const CLeaf &L) -> Term {
