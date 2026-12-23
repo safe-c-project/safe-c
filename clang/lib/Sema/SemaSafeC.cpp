@@ -456,6 +456,9 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "include its header"},
     {"annotation-two", SafeCRule::TrustedPromise,
      "this pointer is already '%0', so '%1' does nothing; keep one of them"},
+    {"bounds-modes", SafeCRule::TrustedPromise,
+     "%0 has two bounds annotations, '%1' and '%2', and only '%2' would be "
+     "used; keep one of them"},
     {"library-call-unknown", SafeCRule::UncheckedCall,
      "'%0' may use memory the whole program shares, and nothing says that any "
      "thread may call it; declare it in a types file (types.md), or call it "
@@ -697,6 +700,10 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "here"},
     {"cxx-bounds-iter", SafeCRule::NotProven,
      "Safe C++ cannot prove '%0' stays within its container"},
+    {"cxx-bounds-no-size", SafeCRule::NotProven,
+     "Safe C++ cannot prove '%0' in bounds: it does not follow the size of a "
+     "'std::%1'; use a 'std::vector', or move this to a function without "
+     "'__bounds_proven'"},
     {"cxx-bounds-range-for", SafeCRule::NotProven,
      "Safe C++ cannot prove the range-for loop over '%0' stays within it"},
     {"cxx-bounds-note-check", std::nullopt, "add '%0' before it"},
@@ -708,10 +715,7 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "capture can reach"},
     {"cxx-bounds-note-iter", std::nullopt,
      "index the container instead ('v[i]' after 'i < v.size()'), or loop over "
-     "a "
-     "std::span, std::array or string ('for (int x : std::span(v))'): a "
-     "std::vector's iterator checks against its capacity, which the loop "
-     "does not compare with"},
+     "a standard container with 'for (int x : v)'"},
 };
 } // namespace
 
@@ -1471,6 +1475,37 @@ void clang::checkSafeCTypeAnnotation(Sema &S, StringRef Name, QualType T,
 /// The same for the annotations of declarations. Each is read in one place, so
 /// anywhere else the author believes in a rule that is not checked.
 static void checkAnnotationPlaces(Sema &S, const Decl *D) {
+  // How a function's bounds are checked has one answer. Each of these would
+  // drop the ones after it.
+  if (const auto *FD = dyn_cast<FunctionDecl>(D);
+      FD && !S.getSourceManager().isInSystemHeader(FD->getLocation())) {
+    static constexpr std::pair<StringRef, StringRef> Modes[] = {
+        {"safec_no_bounds_checks", "_No_bounds_checks"},
+        {"safec_bounds_unproven", "__bounds_unproven"},
+        {"safec_bounds_proven", "__bounds_proven"}};
+    StringRef Used;
+    for (const auto &[Annotation, Name] : Modes) {
+      if (llvm::none_of(FD->specific_attrs<AnnotateAttr>(),
+                        [&](const AnnotateAttr *A) {
+                          return A->getAnnotation() == Annotation;
+                        }))
+        continue;
+      if (Used.empty()) {
+        Used = Name;
+        continue;
+      }
+      // Not SafeCDiag: '_No_bounds_checks' comes with '__unsafe', which would
+      // silence it, and '__unsafe' does not say which of the two is meant.
+      S.Diag(FD->getLocation(),
+             S.getDiagnostics().getDiagnosticIDs()->getCustomDiagID(
+                 DiagnosticIDs::CustomDiagDesc(
+                     diag::Severity::Error,
+                     safeCDiagText(S, safeCDiagInfo("bounds-modes")),
+                     DiagnosticIDs::CLASS_ERROR)))
+          << FD << Name << Used;
+      break;
+    }
+  }
   for (const auto *A : D->specific_attrs<AnnotateAttr>()) {
     StringRef N = A->getAnnotation();
     if (A->isImplicit() || !N.starts_with("safec_") ||

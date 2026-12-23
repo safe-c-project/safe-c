@@ -135,7 +135,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 
 **Type attributes** (24): `PtrBidiIndexable`, `PtrIndexable`, `PtrSingle`, `PtrUnsafeIndexable`, `PtrTerminatedBy`, `PtrEndedBy`, `CountedBy`, `CountedByOrNull`, `SizedBy`, `SizedByOrNull`, `TypeNonNull`, `TypeNullable`, `TypeNullableResult`, `TypeNullUnspecified`, `AnnotateType`, `LifetimeBound`, `NoEscape`, `VectorSize`, `ExtVectorType`, `NoReturn`, `MayAlias`, `Mode`, `CDecl`, `NoThrow`
 
-**Errors** (150; the bounds, null and lifetime errors of Clang itself are not listed):
+**Errors** (152; the bounds, null and lifetime errors of Clang itself are not listed):
 
 | Rule | Message |
 |---|---|
@@ -162,6 +162,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `bounds-flex` | Safe C cannot prove the count of the flexible array member fits the memory the pointer has |
 | `bounds-indexable` | Safe C cannot prove '%0' does not move an '__indexable' pointer below its start |
 | `bounds-member` | Safe C cannot prove '%0' is in bounds: %select{it does not know the bounds of '%1' here\|'%1' may point outside its bounds here}2 |
+| `bounds-modes` | %0 has two bounds annotations, '%1' and '%2', and only '%2' would be used; keep one of them |
 | `bounds-single` | Safe C cannot prove '%0' points to a whole element, as a pointer without bounds must: %select{it does not know the bounds of '%1' here\|'%1' may point outside its bounds here}2 |
 | `bounds-subscript` | Safe C cannot prove '%0' for '%1'%2 |
 | `bounds-subscript-unknown` | Safe C cannot prove '%0' is in bounds: %select{it does not know the bounds of '%1' here\|it does not know where '%1' points in its bounds here}2 |
@@ -185,6 +186,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `count-group-between` | a pointer and its count are set together, with nothing between them; move this before or after them, or use '_Set' |
 | `cxx-bounds-index` | Safe C++ cannot prove '%0' for '%1' |
 | `cxx-bounds-iter` | Safe C++ cannot prove '%0' stays within its container |
+| `cxx-bounds-no-size` | Safe C++ cannot prove '%0' in bounds: it does not follow the size of a 'std::%1'; use a 'std::vector', or move this to a function without '__bounds_proven' |
 | `cxx-bounds-range-for` | Safe C++ cannot prove the range-for loop over '%0' stays within it |
 | `cxx-bounds-unknown` | Safe C++ cannot prove '%0' in bounds: the size of '%1' is not known here |
 | `escape-always` | %0 can switch off Safe C's checks wherever the declaration is used, so '__unsafe' does not allow it; %1 |

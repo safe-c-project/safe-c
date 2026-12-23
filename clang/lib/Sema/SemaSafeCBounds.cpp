@@ -587,6 +587,7 @@ enum class OblKind {
   CxxNonEmpty, // front(), back(), pop_back(): size >= 1
   CxxSlice,    // first(n), last(n), subspan(o, n), remove_prefix(n)
   CxxIter,     // an operator on a library iterator, outside a range-for
+  CxxNoSize,   // 'd[i]', front(), pop() on a container with no ghost count
 };
 
 //===--- Safe C++ containers
@@ -646,6 +647,19 @@ static CxxCont cxxContKind(QualType T, std::optional<int64_t> *Fixed = nullptr) 
 static bool cxxIsIter(QualType T) {
   const CXXRecordDecl *RD = stdRecord(T);
   return RD && RD->getName().contains("iter");
+}
+
+/// A library class whose element access is checked when the program runs, and
+/// whose size has no ghost count, so nothing here can be proven: std::deque,
+/// std::list, std::queue, ... Not a map, whose 'm[k]' adds a missing key, and
+/// not a smart pointer.
+static bool cxxChecksUnknownSize(QualType T) {
+  const CXXRecordDecl *RD = stdRecord(T);
+  if (!RD || cxxContKind(T) != CxxCont::None || cxxIsIter(T) ||
+      RD->getName().ends_with("_ptr"))
+    return false;
+  ASTContext &Ctx = RD->getASTContext();
+  return RD->lookup(&Ctx.Idents.get("mapped_type")).empty();
 }
 
 /// What the library's API notes say a std member does: it reads the object
@@ -769,8 +783,8 @@ public:
   const Decl *D = nullptr;
   const ParentMap *PM = nullptr;
   llvm::DenseSet<const Expr *> RangeInits;
-  /// The iterator operators of each range-for, and whether the loop's
-  /// condition is known to remove their checks.
+  /// The iterator operators of each range-for, and whether the loop is known
+  /// to stay in its container.
   llvm::DenseMap<const Expr *, std::pair<const CXXForRangeStmt *, bool>>
       RangeForOps;
 
@@ -801,16 +815,15 @@ public:
                                    ? dyn_cast<VarDecl>(
                                          RF->getBeginStmt()->getSingleDecl())
                                    : nullptr;
-        // Measured at -O2: the loop's own '!= end' removes the iterator's
-        // checks for these. A std::vector's bounded iterator checks against
-        // the capacity, which the loop does not compare with, and the check
-        // stays; any other container is not measured. Those stay obligations
-        // (refused): loop over std::span(v), or index.
-        CxxCont K = RF->getRangeInit()
-                        ? cxxContKind(RF->getRangeInit()->getType())
-                        : CxxCont::None;
-        bool Folds = K == CxxCont::Span || K == CxxCont::Array ||
-                     K == CxxCont::String || K == CxxCont::StringView;
+        // The loop goes from begin() to end(), and the lifetime analysis
+        // refuses a change to the container inside it, so every step is in
+        // bounds. At -O2 the loop's own '!= end' also removes the iterator's
+        // checks, except a std::vector's: its iterator checks against the
+        // capacity, so a check that cannot fail stays (loop over std::span(v),
+        // or index, to be rid of it). A container of the program's own is
+        // still an obligation: its begin() and end() may not match.
+        bool InBounds = RF->getRangeInit() &&
+                        stdRecord(RF->getRangeInit()->getType());
         auto OnBegin = [&](const Expr *E) {
           const auto *DRE = dyn_cast<DeclRefExpr>(E->IgnoreParenImpCasts());
           return Begin && DRE && DRE->getDecl() == Begin;
@@ -820,7 +833,7 @@ public:
             return;
           if (const auto *OCE = dyn_cast<CXXOperatorCallExpr>(X);
               OCE && OCE->getNumArgs() >= 1 && OnBegin(OCE->getArg(0)))
-            RangeForOps[OCE] = {RF, Folds};
+            RangeForOps[OCE] = {RF, InBounds};
           for (const Stmt *C : X->children())
             Mark(C);
         };
@@ -1041,6 +1054,11 @@ private:
         Obls.push_back({E, OblKind::CxxIndex});
         return;
       }
+      if (Op == OO_Subscript &&
+          cxxChecksUnknownSize(OCE->getArg(0)->getType())) {
+        Obls.push_back({E, OblKind::CxxNoSize});
+        return;
+      }
       if (llvm::is_contained({OO_Star, OO_Arrow, OO_Subscript, OO_PlusPlus,
                               OO_MinusMinus, OO_Plus, OO_Minus, OO_PlusEqual,
                               OO_MinusEqual},
@@ -1056,10 +1074,20 @@ private:
       const Expr *Obj = MCE->getImplicitObjectArgument();
       if (!MD || !Obj || !MD->getIdentifier())
         return;
-      CxxCont K = cxxContKind(Obj->getType());
+      // 'p->front()': the object is what p points to.
+      QualType ObjT = Obj->getType();
+      if (ObjT->isPointerType())
+        ObjT = ObjT->getPointeeType();
+      CxxCont K = cxxContKind(ObjT);
       StringRef N = MD->getName();
-      if (K == CxxCont::None)
+      if (K == CxxCont::None) {
+        if (llvm::is_contained({"front", "back", "top", "pop", "pop_front",
+                                "pop_back"},
+                               N) &&
+            cxxChecksUnknownSize(ObjT))
+          Obls.push_back({E, OblKind::CxxNoSize});
         return;
+      }
       if (N == "front" || N == "back" ||
           (N == "pop_back" && (K == CxxCont::Vector || K == CxxCont::String)))
         Obls.push_back({E, OblKind::CxxNonEmpty});
@@ -4605,6 +4633,7 @@ private:
       return proveLE(A[1], diffTerm(N, A[0], MCE), 0);
     }
     case OblKind::CxxIter:
+    case OblKind::CxxNoSize:
       return false;
     default:
       return false;
@@ -4690,6 +4719,18 @@ private:
       }
       S.SafeCDiag(Loc, "cxx-bounds-index") << Cond << text(E);
       S.SafeCDiag(Loc, "cxx-bounds-note-check") << Check;
+      return;
+    }
+    case OblKind::CxxNoSize: {
+      const auto *OCE = dyn_cast<CXXOperatorCallExpr>(E);
+      const Expr *Obj = OCE ? OCE->getArg(0)
+                            : cast<CXXMemberCallExpr>(E)
+                                  ->getImplicitObjectArgument();
+      QualType T = Obj->getType();
+      if (T->isPointerType())
+        T = T->getPointeeType();
+      S.SafeCDiag(Loc, "cxx-bounds-no-size") << text(E)
+                                             << stdRecord(T)->getName();
       return;
     }
     case OblKind::CxxIter:
@@ -4798,6 +4839,7 @@ private:
     case OblKind::CxxNonEmpty:
     case OblKind::CxxSlice:
     case OblKind::CxxIter:
+    case OblKind::CxxNoSize:
       return proveCXX(O, F);
     case OblKind::FlexCount:
     case OblKind::TermAssign:
@@ -5080,6 +5122,7 @@ void Analyzer::report(const Obligation &O, const Failure &F) {
   case OblKind::CxxNonEmpty:
   case OblKind::CxxSlice:
   case OblKind::CxxIter:
+  case OblKind::CxxNoSize:
     return reportCXX(O, F);
   case OblKind::Subscript: {
     const auto *ASE = cast<ArraySubscriptExpr>(E);
