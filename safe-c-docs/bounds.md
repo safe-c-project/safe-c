@@ -20,7 +20,7 @@ annotation means.
 | Proven at compile time, one function | `__bounds_proven` | `__bounds_proven` |
 | Proven at compile time, every function | `-fsafe-c-bounds=proven` | not available: the flag does nothing in C++ |
 | Never checked | `__unsafe _No_bounds_checks` | a raw pointer in `__unsafe` code |
-| Checks come from | Apple's [`-fbounds-safety`](https://clang.llvm.org/docs/BoundsSafety.html) | hardened libc++ |
+| Checks come from | Apple's [`-fbounds-safety`](https://clang.llvm.org/docs/BoundsSafety/BoundsSafety.html) | [hardened libc++](https://libcxx.llvm.org/Hardening.html) |
 
 [Safe C](#safe-c) · [Safe C++](#safe-c-1) · [Which one to use](#which-one-to-use) · [Cost](#cost)
 
@@ -57,10 +57,20 @@ int last(const int *__counted_by(n) a, size_t n) {
 }
 ```
 
-So a local pointer is 24 bytes: the address, and where its block starts and ends. Parameters, fields and the type
-`int *` are 8, as in C.
+**So a local pointer is a fat pointer: 24 bytes instead of 8.** It is three addresses: the pointer, and where its block
+starts and ends. This comes from Apple's `-fbounds-safety`, and LLVM's docs call it a
+[wide pointer](https://clang.llvm.org/docs/BoundsSafety/BoundsSafety.html#internal-bounds-annotations).
 
-Error messages name these kinds. You rarely write them:
+- **Only locals are fat.** Parameters, results, struct fields and globals are 8 bytes, so struct layouts and calls are the
+  same as in C, and Safe C code links with ordinary C libraries.
+- **`sizeof(p)` of a local pointer is 24**, and the compiler warns about it. Write `sizeof(int *)` for the size of a stored
+  pointer. `sizeof(*p)` is the size of an `int`, as always.
+- **It is not an extra allocation.** The bounds sit in registers or on the stack, and the optimizer removes the ones
+  that aren't used.
+- **To keep a local at 8 bytes**, declare it `int *__single p`. It can then point to one object only.
+
+Error messages name these kinds. You rarely write them. LLVM's docs define
+[each one](https://clang.llvm.org/docs/BoundsSafety/BoundsSafety.html#bounds-annotations):
 
 | In a message | Means | Size |
 |---|---|---|

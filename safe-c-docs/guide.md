@@ -115,7 +115,7 @@ C has no way to express which call frees a pointer, how long a borrow lasts or w
 
 Built on:
 
-- Apple's `-fbounds-safety` ([RFC](https://discourse.llvm.org/t/rfc-enforcing-bounds-safety-in-c-fbounds-safety/70854), [docs](https://clang.llvm.org/docs/BoundsSafety.html))
+- Apple's `-fbounds-safety` ([RFC](https://discourse.llvm.org/t/rfc-enforcing-bounds-safety-in-c-fbounds-safety/70854), [docs](https://clang.llvm.org/docs/BoundsSafety/BoundsSafety.html))
 - Clang's [nullability attributes](https://clang.llvm.org/docs/AttributeReference.html#nullability-attributes)
 - Clang's [thread safety analysis](https://clang.llvm.org/docs/ThreadSafetyAnalysis.html) ([`guarded_by`](https://clang.llvm.org/docs/AttributeReference.html#guarded-by))
 - [`alloc_size`](https://clang.llvm.org/docs/AttributeReference.html#alloc-size), so the length of a buffer an allocator returns is known

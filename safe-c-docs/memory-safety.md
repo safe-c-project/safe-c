@@ -939,7 +939,7 @@ Everything about bounds, for C and C++, is in [Bounds checking](bounds.md). In s
 | Mode | How | An index it can't prove | Run-time cost |
 |---|---|---|---|
 | **Check only** | run `safecc` or `safec++` with `-fsyntax-only` in CI, and ship with your normal compiler | is left unchecked | none |
-| **Default build** | compile with `safecc` or `safec++` | gets a run-time check that stops the program | C: Apple's [`-fbounds-safety`](https://clang.llvm.org/docs/BoundsSafety.html), 1% to 49% [in our ports](guide.md#performance). C++: hardened libc++, [0.30% on average at Google](https://security.googleblog.com/2024/11/retrofitting-spatial-safety-to-hundreds.html) ([how that cost came down](https://chandlerc.blog/posts/2024/11/story-time-bounds-checking/)) |
+| **Default build** | compile with `safecc` or `safec++` | gets a run-time check that stops the program | C: Apple's [`-fbounds-safety`](https://clang.llvm.org/docs/BoundsSafety/BoundsSafety.html), 1% to 49% [in our ports](guide.md#performance). C++: hardened libc++, [0.30% on average at Google](https://security.googleblog.com/2024/11/retrofitting-spatial-safety-to-hundreds.html) ([how that cost came down](https://chandlerc.blog/posts/2024/11/story-time-bounds-checking/)) |
 | **Proven** | mark a function `__bounds_proven` | is a compile error that shows the check to write | no inserted checks |
 
 In C, `-fsafe-c-bounds=proven` makes every function proven. Use it with check only and every index is proven at compile
