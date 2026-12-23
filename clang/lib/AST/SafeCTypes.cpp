@@ -72,33 +72,60 @@ const Expr *peelBounds(const Expr *E) {
   return E;
 }
 
-/// What a pointer type promises a caller, beyond its C type: the ownership
-/// kind, and its bounds (with the parameters a count names, by position).
-std::string promise(QualType T) {
-  std::string Out = pointerMark(T);
-  if (const auto *CAT = T->getAs<CountAttributedType>()) {
-    Out += "|count" + std::to_string(int(CAT->getKind())) + ":";
-    struct Printer : RecursiveASTVisitor<Printer> {
-      std::string Out;
-      bool VisitDeclRefExpr(DeclRefExpr *E) {
+/// An expression as text two files can compare. Every node adds its kind, so
+/// one with no case here still tells '-n' from '!n'; parameters go by
+/// position, since each file may name them differently.
+static std::string exprKey(const ASTContext &Ctx, const Expr *E) {
+  Expr::EvalResult R;
+  if (!E->isValueDependent() && E->EvaluateAsInt(R, Ctx))
+    return llvm::toString(R.Val.getInt(), 10) + ",";
+  struct Printer : RecursiveASTVisitor<Printer> {
+    std::string Out;
+    bool VisitStmt(Stmt *S) {
+      if (isa<ParenExpr, ImplicitCastExpr>(S))
+        return true;
+      Out += S->getStmtClassName();
+      if (const auto *E = dyn_cast<DeclRefExpr>(S)) {
         if (const auto *P = dyn_cast<ParmVarDecl>(E->getDecl()))
           Out += "#" + std::to_string(P->getFunctionScopeIndex());
         else
           Out += E->getDecl()->getNameAsString();
-        Out += ",";
-        return true;
-      }
-      bool VisitIntegerLiteral(IntegerLiteral *E) {
-        Out += llvm::toString(E->getValue(), 10, false) + ",";
-        return true;
-      }
-      bool VisitBinaryOperator(BinaryOperator *E) {
+      } else if (const auto *E = dyn_cast<MemberExpr>(S)) {
+        Out += (E->isArrow() ? "->" : ".") +
+               E->getMemberDecl()->getNameAsString();
+      } else if (const auto *E = dyn_cast<IntegerLiteral>(S)) {
+        Out += llvm::toString(E->getValue(), 10, false);
+      } else if (const auto *E = dyn_cast<CharacterLiteral>(S)) {
+        Out += std::to_string(E->getValue());
+      } else if (const auto *E = dyn_cast<StringLiteral>(S)) {
+        Out += E->getBytes().str();
+      } else if (const auto *E = dyn_cast<UnaryOperator>(S)) {
+        Out += UnaryOperator::getOpcodeStr(E->getOpcode()).str();
+      } else if (const auto *E = dyn_cast<BinaryOperator>(S)) {
         Out += E->getOpcodeStr().str();
-        return true;
+      } else if (const auto *E = dyn_cast<UnaryExprOrTypeTraitExpr>(S)) {
+        Out += std::to_string(int(E->getKind())) +
+               E->getTypeOfArgument().getCanonicalType().getAsString();
+      } else if (const auto *E = dyn_cast<ExplicitCastExpr>(S)) {
+        Out += E->getType().getCanonicalType().getAsString();
+      } else if (const auto *E = dyn_cast<CallExpr>(S)) {
+        Out += std::to_string(E->getNumArgs());
       }
-    } P;
-    P.TraverseStmt(CAT->getCountExpr());
-    Out += P.Out;
+      Out += ",";
+      return true;
+    }
+  } P;
+  P.TraverseStmt(const_cast<Expr *>(E));
+  return P.Out;
+}
+
+/// What a pointer type promises a caller, beyond its C type: the ownership
+/// kind, and its bounds (with the parameters a count names, by position).
+std::string promise(const ASTContext &Ctx, QualType T) {
+  std::string Out = pointerMark(T);
+  if (const auto *CAT = T->getAs<CountAttributedType>()) {
+    Out += "|count" + std::to_string(int(CAT->getKind())) + ":" +
+           exprKey(Ctx, CAT->getCountExpr());
   } else if (T->isBoundsAttributedType()) {
     Out += "|bounds";
   } else if (const auto *VT = T->getAs<ValueTerminatedType>()) {
@@ -113,33 +140,52 @@ std::string promise(QualType T) {
       Out += "?";
   }
   if (T->isPointerType() && T->getPointeeType()->isPointerType())
-    Out += "*" + promise(T->getPointeeType());
+    Out += "*" + promise(Ctx, T->getPointeeType());
   return Out;
 }
 
-/// How deep a signature describes structs held by value.
-constexpr unsigned MaxDepth = 6;
-static void addRecord(std::string &Out, QualType T, unsigned Depth);
-static void addType(std::string &Out, QualType T, unsigned Depth) {
-  Out += T.getCanonicalType().getAsString() + promise(T);
+namespace {
+/// Builds the text two files compare. A struct is described once and named by
+/// its number after that: no depth limit is needed, and a struct whose
+/// callback takes the struct by value ends.
+struct Signature {
+  const ASTContext &Ctx;
+  /// Name structs, but leave out what they hold.
+  bool Opaque = false;
+  std::string Out;
+  llvm::DenseMap<const TagDecl *, unsigned> Seen;
+
+  void addType(QualType T);
+  void addRecord(QualType T);
+};
+} // namespace
+
+void Signature::addType(QualType T) {
+  Out += T.getCanonicalType().getAsString() + promise(Ctx, T);
   if (auto N = T->getNullability())
     Out += "|null" + std::to_string(int(*N));
-  addRecord(Out, T, Depth);
-  // What a function pointer's own parameters promise.
+  if (!Opaque)
+    addRecord(T);
   QualType P = T;
-  while (P->isPointerType())
-    P = P->getPointeeType();
-  if (const auto *FT = P->getAs<FunctionProtoType>(); FT && Depth <= MaxDepth) {
+  while (P->isPointerType() || P->isArrayType())
+    P = P->isPointerType() ? P->getPointeeType()
+                           : QualType(P->getPointeeOrArrayElementType(), 0);
+  // No marker can name an unnamed struct, so what points to it describes it.
+  if (const TagDecl *TD = P->getAsTagDecl();
+      TD && !Opaque && TD->getName().empty() && !TD->getTypedefNameForAnonDecl())
+    addRecord(P);
+  // What a function pointer's own parameters promise.
+  if (const auto *FT = P->getAs<FunctionProtoType>(); FT && !Opaque) {
     Out += "(*";
-    addType(Out, FT->getReturnType(), Depth + 1);
+    addType(FT->getReturnType());
     for (QualType A : FT->param_types()) {
       Out += ",";
-      addType(Out, A, Depth + 1);
+      addType(A);
     }
     Out += ")";
   }
 }
-static void addRecord(std::string &Out, QualType T, unsigned Depth) {
+void Signature::addRecord(QualType T) {
   while (const ArrayType *AT = T->getAsArrayTypeUnsafe())
     T = AT->getElementType();
   if (const auto *ED = T->getAsEnumDecl())
@@ -151,8 +197,12 @@ static void addRecord(std::string &Out, QualType T, unsigned Depth) {
     }
   const RecordDecl *RD = T->getAsRecordDecl();
   RD = RD ? RD->getDefinition() : nullptr;
-  if (!RD || Depth > MaxDepth)
+  if (!RD)
     return;
+  if (auto [It, New] = Seen.try_emplace(RD, Seen.size()); !New) {
+    Out += "{#" + std::to_string(It->second) + "}";
+    return;
+  }
   Out += "{";
   // Packing and alignment, however they were asked for.
   const ASTRecordLayout *L = nullptr;
@@ -161,22 +211,22 @@ static void addRecord(std::string &Out, QualType T, unsigned Depth) {
     Out += std::to_string(L->getSize().getQuantity()) + "a" +
            std::to_string(L->getAlignment().getQuantity());
   }
-  for (const auto *A : RD->specific_attrs<AnnotateAttr>())
+  for (const auto *A : RD->specific_attrs<AnnotateAttr>()) {
     Out += A->getAnnotation().str();
+    for (const Expr *Arg : A->args())
+      Out += exprKey(Ctx, Arg);
+  }
   for (const FieldDecl *F : RD->fields()) {
     Out += F->getNameAsString() + ":";
     if (L)
       Out += std::to_string(L->getFieldOffset(F->getFieldIndex())) + ":";
     if (F->isBitField())
       Out += "b" + std::to_string(F->getBitWidthValue()) + ":";
-    addType(Out, F->getType(), Depth + 1);
+    addType(F->getType());
     for (const auto *A : F->specific_attrs<AnnotateAttr>()) {
       Out += A->getAnnotation().str();
-      for (const Expr *Arg : A->args()) {
-        Expr::EvalResult R;
-        if (Arg->EvaluateAsInt(R, F->getASTContext()))
-          Out += llvm::toString(R.Val.getInt(), 10) + ",";
-      }
+      for (const Expr *Arg : A->args())
+        Out += exprKey(Ctx, Arg);
     }
     Out += ";";
   }
@@ -202,22 +252,38 @@ pointedStructs(const ValueDecl *VD) {
     }
     const TagDecl *TD = T->getAsTagDecl();
     TD = TD ? TD->getDefinition() : nullptr;
-    if (!TD || !Seen.insert(TD).second ||
-        VD->getASTContext().getSourceManager().isInSystemHeader(
-            TD->getLocation()))
+    if (!TD || !Seen.insert(TD).second)
       return;
-    if (const auto *RD = dyn_cast<RecordDecl>(TD))
+    const ASTContext &Ctx = VD->getASTContext();
+    bool System = Ctx.getSourceManager().isInSystemHeader(TD->getLocation());
+    if (const auto *RD = dyn_cast<RecordDecl>(TD); RD && !System)
       for (const FieldDecl *F : RD->fields())
         Add(F->getType(), true);
     // The type's own description already has what it holds by value.
     if (ByValue)
       return;
-    std::string Name = TD->getNameAsString(), Contents;
+    std::string Name = TD->getNameAsString();
     if (Name.empty() && TD->getTypedefNameForAnonDecl())
       Name = TD->getTypedefNameForAnonDecl()->getNameAsString();
-    addRecord(Contents, T, 0);
-    if (!Name.empty())
-      Out.push_back({Name, Contents});
+    // A system struct has the same meaning in every file, but a macro can set
+    // its size (FD_SETSIZE and fd_set). Its field names may differ with the
+    // feature macros, so only the size is described.
+    if (System) {
+      if (const auto *RD = dyn_cast<RecordDecl>(TD);
+          RD && !Name.empty() && !RD->isInvalidDecl() &&
+          !RD->hasFlexibleArrayMember())
+        Out.push_back(
+            {Name,
+             "size" +
+                 std::to_string(
+                     Ctx.getASTRecordLayout(RD).getSize().getQuantity())});
+      return;
+    }
+    if (!Name.empty()) {
+      Signature Sig{VD->getASTContext()};
+      Sig.addRecord(T);
+      Out.push_back({Name, std::move(Sig.Out)});
+    }
   };
   if (const auto *FD = dyn_cast<FunctionDecl>(VD)) {
     Add(FD->getReturnType(), true);
@@ -253,8 +319,11 @@ std::vector<ReachedTag> reachedTags(const ValueDecl *VD) {
     const RecordDecl *Def = RD->getDefinition();
     ReachedTag R{RD->getNameAsString(), "", !Def,
                  SM.isInSystemHeader((Def ? Def : RD)->getLocation())};
-    if (Def)
-      addRecord(R.Contents, T, 0);
+    if (Def) {
+      Signature Sig{VD->getASTContext()};
+      Sig.addRecord(T);
+      R.Contents = std::move(Sig.Out);
+    }
     if (Def && !R.System)
       for (const FieldDecl *F : Def->fields())
         Add(F->getType());
@@ -271,29 +340,62 @@ std::vector<ReachedTag> reachedTags(const ValueDecl *VD) {
 }
 
 std::string signature(const ValueDecl *VD, bool Opaque) {
-  std::string Out;
+  const ASTContext &Ctx = VD->getASTContext();
+  Signature Sig{Ctx, Opaque};
+  std::string &Out = Sig.Out;
   const auto *FD = dyn_cast<FunctionDecl>(VD);
   if (!FD) {
-    addType(Out, VD->getType(), Opaque ? MaxDepth + 1 : 0);
+    // An array's own size is the caller's to compare: a declaration may leave
+    // it out.
+    QualType T = VD->getType();
+    while (const ArrayType *AT = T->getAsArrayTypeUnsafe())
+      T = AT->getElementType();
+    Sig.addType(T);
   } else {
-    addType(Out, FD->getReturnType(), 0);
+    Sig.addType(FD->getReturnType());
     for (const ParmVarDecl *P : FD->parameters()) {
       Out += "(";
-      addType(Out, P->getType(), 0);
+      Sig.addType(P->getType());
       Out += ")";
     }
   }
-  // Locks: printed, so the capability expressions count.
+  // printPretty writes an expression argument as its address in this process.
+  auto Lock = [&](const Attr *A, ArrayRef<const Expr *> Args) {
+    Out += "|" + std::string(A->getSpelling()) + "(";
+    for (const Expr *E : Args)
+      Out += exprKey(Ctx, E);
+    Out += ")";
+  };
+  auto Exprs = [](auto *A) {
+    return SmallVector<const Expr *, 4>(A->args_begin(), A->args_end());
+  };
   for (const Attr *A : VD->attrs())
     switch (A->getKind()) {
     case attr::GuardedBy:
+      Lock(A, Exprs(cast<GuardedByAttr>(A)));
+      break;
     case attr::PtGuardedBy:
+      Lock(A, Exprs(cast<PtGuardedByAttr>(A)));
+      break;
     case attr::RequiresCapability:
+      Lock(A, Exprs(cast<RequiresCapabilityAttr>(A)));
+      break;
     case attr::AcquireCapability:
+      Lock(A, Exprs(cast<AcquireCapabilityAttr>(A)));
+      break;
     case attr::ReleaseCapability:
+      Lock(A, Exprs(cast<ReleaseCapabilityAttr>(A)));
+      break;
     case attr::TryAcquireCapability:
+      Lock(A, {cast<TryAcquireCapabilityAttr>(A)->getSuccessValue()});
+      Lock(A, Exprs(cast<TryAcquireCapabilityAttr>(A)));
+      break;
     case attr::AssertCapability:
+      Lock(A, Exprs(cast<AssertCapabilityAttr>(A)));
+      break;
     case attr::LocksExcluded:
+      Lock(A, Exprs(cast<LocksExcludedAttr>(A)));
+      break;
     case attr::ReturnsNonNull:
     // Promises the optimizer believes in the file that uses them (model
     // audit 2026-11-30: a noreturn, pure or malloc the definition never
@@ -341,10 +443,11 @@ static bool allAtomic(const ASTContext &Ctx, QualType T) {
   });
 }
 
-static bool holdsSyncAt(const ASTContext &Ctx, QualType T, unsigned Depth) {
+// Walks only what a struct holds by value, which cannot contain itself.
+static bool holdsSyncAt(const ASTContext &Ctx, QualType T) {
   T = Ctx.getBaseElementType(T);
   const RecordDecl *RD = T->getAsRecordDecl();
-  if (!RD || Depth > 8)
+  if (!RD)
     return false;
   if (RD->hasAttr<CapabilityAttr>())
     return true;
@@ -353,15 +456,15 @@ static bool holdsSyncAt(const ASTContext &Ctx, QualType T, unsigned Depth) {
     return false;
   return llvm::any_of(RD->fields(), [&](const FieldDecl *F) {
     QualType FT = Ctx.getBaseElementType(F->getType());
-    return FT->isAtomicType() || holdsSyncAt(Ctx, FT, Depth + 1);
+    return FT->isAtomicType() || holdsSyncAt(Ctx, FT);
   });
 }
-bool holdsSync(const ASTContext &Ctx, QualType T) { return holdsSyncAt(Ctx, T, 0); }
+bool holdsSync(const ASTContext &Ctx, QualType T) { return holdsSyncAt(Ctx, T); }
 
-static bool holdsUncheckedAt(const ASTContext &Ctx, QualType T, unsigned Depth) {
+static bool holdsUncheckedAt(const ASTContext &Ctx, QualType T) {
   T = Ctx.getBaseElementType(T);
   const RecordDecl *RD = T->getAsRecordDecl();
-  if (!RD || Depth > 8 || !(RD = RD->getDefinition()))
+  if (!RD || !(RD = RD->getDefinition()))
     return false;
   for (const TagDecl *R : RD->redecls())
     for (const auto *A : R->specific_attrs<AnnotateAttr>())
@@ -379,11 +482,11 @@ static bool holdsUncheckedAt(const ASTContext &Ctx, QualType T, unsigned Depth) 
   return llvm::any_of(RD->fields(), [&](const FieldDecl *F) {
     QualType FT = Ctx.getBaseElementType(F->getType());
     return (FT->isAnyPointerType() && pointerKind(FT) == "unchecked") ||
-           holdsUncheckedAt(Ctx, FT, Depth + 1);
+           holdsUncheckedAt(Ctx, FT);
   });
 }
 bool holdsUnchecked(const ASTContext &Ctx, QualType T) {
-  return holdsUncheckedAt(Ctx, T, 0);
+  return holdsUncheckedAt(Ctx, T);
 }
 
 bool readIsNullChecked(const ASTContext &Ctx, const Expr *E) {

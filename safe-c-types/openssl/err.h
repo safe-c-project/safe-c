@@ -23,3 +23,15 @@ const char *__null_terminated _Nullable ERR_lib_error_string(unsigned long e)
     _Until_next_call;
 const char *__null_terminated _Nullable
 ERR_reason_error_string(unsigned long e) _Until_next_call;
+
+/* No pointers, and any thread may call them. The error queue is each thread's own (ERR_set_mark(3)); the versions are constants. */
+void ERR_new(void);
+int ERR_set_mark(void);
+int ERR_pop_to_mark(void);
+int ERR_clear_last_mark(void);
+int ERR_count_to_mark(void);
+int ERR_pop(void);
+unsigned int OPENSSL_version_major(void);
+unsigned int OPENSSL_version_minor(void);
+unsigned int OPENSSL_version_patch(void);
+unsigned long OpenSSL_version_num(void);

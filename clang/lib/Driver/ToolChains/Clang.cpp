@@ -5435,6 +5435,44 @@ static void addCachingOptions(ArgStringList &CmdArgs) {
     CmdArgs.push_back("-Werror=reproducible-caching");
 }
 
+/// Safe C and Safe C++ prove a program against the code these flags' defaults
+/// generate: every local starts zeroed, an endless loop stays, a trap traps.
+/// One list for both languages, so that neither misses a flag the other bans.
+static void checkSafeCodeGenFlags(const Driver &D, const ArgList &Args,
+                                  StringRef Mode) {
+  auto Refuse = [&](StringRef Spelling) {
+    D.Diag(diag::err_drv_argument_not_allowed_with) << Spelling << Mode;
+  };
+  for (const Arg *A : Args.filtered(
+           // An endless loop is deleted, and the check after it with it.
+           options::OPT_ffinite_loops,
+           // Two files' definitions of one global merge without a link check.
+           options::OPT_fcommon,
+           // Each leaves some locals holding what was on the stack.
+           options::OPT_ftrivial_auto_var_init_max_size,
+           options::OPT_ftrivial_auto_var_init_stop_after,
+           options::OPT_ftrap_function_EQ))
+    Refuse(A->getAsString(Args));
+  for (const Arg *A : Args.filtered(options::OPT_ftrivial_auto_var_init))
+    if (StringRef(A->getValue()) != "zero")
+      Refuse(A->getAsString(Args));
+  // Probes further apart than a guard page let a large frame step over it.
+  for (const Arg *A : Args.filtered(options::OPT_mstack_probe_size)) {
+    unsigned Size = 0;
+    if (StringRef(A->getValue()).getAsInteger(0, Size) || Size > 4096)
+      Refuse(A->getAsString(Args));
+  }
+  for (const Arg *A : Args.filtered(options::OPT_Xclang)) {
+    StringRef V = A->getValue();
+    if (V == "-ffinite-loops" || V == "-fcommon" || V == "-fno-wrapv" ||
+        V.starts_with("-ftrivial-auto-var-init") ||
+        V.starts_with("-mstack-probe-size") ||
+        V.starts_with("-fno-sanitize") ||
+        V.starts_with("-fsanitize-recover") || V.starts_with("-ftrap-function"))
+      Refuse(("-Xclang " + V).str());
+  }
+}
+
 void Clang::ConstructJob(Compilation &C, const JobAction &Job,
                          const InputInfo &Output, const InputInfoList &Inputs,
                          const ArgList &Args, const char *LinkingOutput) const {
@@ -8436,6 +8474,14 @@ void Clang::ConstructJob(Compilation &C, const JobAction &Job,
     if (const Arg *A = Args.getLastArg(options::OPT_fno_safe_c))
       D.Diag(diag::err_drv_argument_not_allowed_with)
           << A->getAsString(Args) << "-fsafe-c";
+  const bool SafeCXX =
+      Args.hasFlag(options::OPT_fsafe_cxx, options::OPT_fno_safe_cxx, false);
+  if (Args.hasArg(options::OPT_fsafe_cxx))
+    if (const Arg *A = Args.getLastArg(options::OPT_fno_safe_cxx))
+      D.Diag(diag::err_drv_argument_not_allowed_with)
+          << A->getAsString(Args) << "-fsafe-cxx";
+  if (SafeC || SafeCXX)
+    checkSafeCodeGenFlags(D, Args, SafeC ? "-fsafe-c" : "-fsafe-cxx");
   // Safe C cannot be weakened from the command line; the only escape is an
   // __unsafe region in the source, which a reviewer can see.
   if (SafeC) {
@@ -8443,7 +8489,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &Job,
              options::OPT_fno_bounds_safety,
              options::OPT_fno_nullability_safety,
              // Each of these turns a trap into a call or removes a check.
-             options::OPT_ftrap_function_EQ,
              options::OPT_fbounds_safety_soft_traps_EQ,
              options::OPT_fno_bounds_safety_bringup_missing_checks,
              options::OPT_fno_bounds_safety_bringup_missing_checks_EQ,
@@ -8451,10 +8496,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &Job,
              options::OPT_fno_nullability_libc_nonnull_params))
       D.Diag(diag::err_drv_argument_not_allowed_with)
           << A->getAsString(Args) << "-fsafe-c";
-    if (const Arg *A = Args.getLastArg(options::OPT_ftrivial_auto_var_init))
-      if (StringRef(A->getValue()) != "zero")
-        D.Diag(diag::err_drv_argument_not_allowed_with)
-            << A->getAsString(Args) << "-fsafe-c";
     // -Xclang values reach cc1 after the flags -fsafe-c adds, so the last one
     // would win; reject the ones that undo Safe C.
     for (const Arg *A : Args.filtered(options::OPT_Xclang)) {
@@ -8465,12 +8506,8 @@ void Clang::ConstructJob(Compilation &C, const JobAction &Job,
            (V.contains("bounds") || V.contains("nullab") ||
             V.contains("safe-c") || V.contains("ptrcheck"))) ||
           V.starts_with("-fnullability-default=") ||
-          V.starts_with("-ftrivial-auto-var-init=") ||
-          V.starts_with("-fno-sanitize") ||
-          V.starts_with("-fsanitize-recover") ||
-          V.starts_with("-ftrap-function") ||
           V.starts_with("-fbounds-safety-soft-traps") || V == "-fno-safe-c" ||
-          V == "-fno-wrapv" || V == "-fno-const-strings")
+          V == "-fno-const-strings")
         D.Diag(diag::err_drv_argument_not_allowed_with)
             << ("-Xclang " + V).str() << "-fsafe-c";
     }

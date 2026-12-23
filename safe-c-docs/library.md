@@ -18,7 +18,7 @@ What `conn_open` returns is an owner, and only `conn_close` may free it. Freeing
 `pclose` on what `fopen` returned.
 
 <!-- generated:libc -->
-Each is a compile error that says what to use (101 functions):
+Each is a compile error that says what to use (104 functions):
 
 | Function | Why | Use instead |
 |---|---|---|
@@ -39,6 +39,9 @@ Each is a compile error that says what to use (101 functions):
 | `getwd` | writes a path of any length | `getcwd(buffer, sizeof buffer)` |
 | `tmpnam`, `tempnam`, `mktemp` | names a file that another program may create first | `mkstemp` |
 | `asctime` | writes into one buffer the whole program shares | `strftime` |
+| `accept` | writes an address as long as '*len' says, past the end of a 'struct sockaddr' | `accept(s, NULL, NULL)`, or a small function marked `__unsafe` that passes a `struct sockaddr_storage` and its size |
+| `accept4` | writes an address as long as '*len' says, past the end of a 'struct sockaddr' | NULL for the address and its length, or a small function marked `__unsafe` that passes a `struct sockaddr_storage` and its size |
+| `recvfrom` | writes an address as long as '*len' says, past the end of a 'struct sockaddr' | `recv`, or a small function marked `__unsafe` that passes a `struct sockaddr_storage` and its size |
 | `ctime` | writes into one buffer the whole program shares | `localtime_r` and `strftime` |
 | `localtime` | returns one struct the whole program shares | `localtime_r` |
 | `setlocale` | changes the locale every thread is using | a small function marked `__unsafe` that sets it before threads start; `setlocale(category, NULL)` reads it |
@@ -117,7 +120,7 @@ and `thread.h`.
 
 | Header | For | Instead of |
 |---|---|---|
-| [`text.h`](../safe-c-std/text.h) | split, trim, compare, numbers, lines | `strtok`, `strchr`, `atoi`, `getline` |
+| [`text.h`](../safe-c-std/text.h) | split, trim, compare, whole and decimal numbers, lines | `strtok`, `strchr`, `atoi`, `strtod`, `getline` |
 | [`vec.h`](../safe-c-std/vec.h) | a growing array, of plain data or of owners (`VEC_OWNED`) | `realloc` by hand |
 | [`map.h`](../safe-c-std/map.h) | text to plain data | hash tables by hand |
 | [`file.h`](../safe-c-std/file.h) | read a whole file; replace one all at once | `fread` loops, half-written files |

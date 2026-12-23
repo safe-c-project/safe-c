@@ -2016,7 +2016,9 @@ private:
       Out.ReadsMemory = true;
       if (!FD || (libcWrites(FD) != LibcWrites::Nothing &&
                   !FD->hasAttr<ConstAttr>() && !FD->hasAttr<PureAttr>() &&
-                  !FD->getBuiltinID()))
+                  !(FD->getBuiltinID() &&
+                    (Ctx.BuiltinInfo.isConst(FD->getBuiltinID()) ||
+                     Ctx.BuiltinInfo.isPure(FD->getBuiltinID())))))
         Out.WritesMemory = true;
     } else if (isa<AtomicExpr, StmtExpr>(E)) {
       Out.ReadsMemory = Out.WritesMemory = true;

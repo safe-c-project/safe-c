@@ -304,19 +304,12 @@ public:
   void EmitWidePointerBitCast(CastExpr *E);
 
   void EmitCheckedBoundPointerArithmetic(LValue DestLV, const Expr *E,
-                                         const Expr *Base, llvm::Value *Idx,
-                                         QualType IdxType, bool IsSub = false);
-  void EmitCheckedBoundPointerArithmetic(LValue DestLV, const Expr *E,
                                          const Expr *Base, const Expr *Idx,
                                          QualType IdxType, bool IsSub = false);
   void EmitCheckedBoundPointerArithmetic(LValue DestLV, const Expr *E,
-                                         const Expr *Base, unsigned int Idx,
-                                         ASTContext &Ctx, bool IsSub) {
-    llvm::Value *Index = llvm::ConstantInt::get(CGF.Int32Ty, Idx);
-    QualType Int32Ty = Ctx.getIntTypeForBitwidth(32, true);
-
-    EmitCheckedBoundPointerArithmetic(DestLV, E, Base, Index, Int32Ty, IsSub);
-  }
+                                         LValue BaseLV, const Expr *Base,
+                                         llvm::Value *Idx, QualType IdxType,
+                                         bool IsSub);
 
   void EmitBoundPointerArithmetic(LValue DestLV, const Expr *Base, llvm::Value *Idx,
                                   bool IsIdxSigned, bool IsSub);
@@ -867,8 +860,14 @@ void AggExprEmitter::EmitWidePtrPrePostIncDec(UnaryOperator *E, bool IsSub, bool
   if (!IsPre)
     EmitFinalDestCopy(E->getType(), LV);
 
-  EmitCheckedBoundPointerArithmetic(LV, E, E->getSubExpr(), 1, CGF.getContext(),
-                                    IsSub);
+  // Emitting the operand again would repeat its side effects
+  // ('c[i++].p++').
+  LValue BaseLV = E->getSubExpr()->HasSideEffects(CGF.getContext())
+                      ? LV
+                      : CGF.EmitAggExprToLValue(E->getSubExpr());
+  EmitCheckedBoundPointerArithmetic(
+      LV, E, BaseLV, E->getSubExpr(), llvm::ConstantInt::get(CGF.Int32Ty, 1),
+      CGF.getContext().getIntTypeForBitwidth(32, true), IsSub);
   if (IsPre)
     EmitFinalDestCopy(E->getType(), LV);
 }
@@ -2041,9 +2040,20 @@ void AggExprEmitter::VisitCompoundAssignOperator(CompoundAssignOperator *E) {
     IsSub = true;
   }
   assert(E->getType()->isPointerTypeWithBounds());
-  LValue LV = CGF.EmitLValue(E->getLHS());
-  EmitCheckedBoundPointerArithmetic(LV, E, E->getLHS(), E->getRHS(),
-                                    E->getRHS()->getType(), IsSub);
+  const ASTContext &Ctx = CGF.getContext();
+  LValue LV;
+  if (E->getLHS()->HasSideEffects(Ctx) || E->getRHS()->HasSideEffects(Ctx)) {
+    // The right side first, then the place, once: the order ClangIR has,
+    // where ownership was checked.
+    llvm::Value *Idx = CGF.EmitScalarExpr(E->getRHS());
+    LV = CGF.EmitLValue(E->getLHS());
+    EmitCheckedBoundPointerArithmetic(LV, E, LV, E->getLHS(), Idx,
+                                      E->getRHS()->getType(), IsSub);
+  } else {
+    LV = CGF.EmitLValue(E->getLHS());
+    EmitCheckedBoundPointerArithmetic(LV, E, E->getLHS(), E->getRHS(),
+                                      E->getRHS()->getType(), IsSub);
+  }
   EmitFinalDestCopy(E->getType(), LV);
 }
 /* TO_UPSTREAM(BoundsSafety) OFF */
@@ -2056,10 +2066,9 @@ void AggExprEmitter::VisitPointerToDataMemberBinaryOperator(
 
 /* TO_UPSTREAM(BoundsSafety) ON */
 void AggExprEmitter::EmitCheckedBoundPointerArithmetic(
-    LValue DestLV, const Expr *E, const Expr *Base, llvm::Value *Idx,
-    QualType IdxType, bool IsSub) {
+    LValue DestLV, const Expr *E, LValue BaseLV, const Expr *Base,
+    llvm::Value *Idx, QualType IdxType, bool IsSub) {
   const bool IsSigned = IdxType->isSignedIntegerOrEnumerationType();
-  LValue BaseLV = CGF.EmitAggExprToLValue(Base);
   EmitBoundPointerArithmetic(DestLV, BaseLV, Idx, IsSigned, IsSub);
 
   if (CGF.SanOpts.has(SanitizerKind::ArrayBounds))
@@ -2079,8 +2088,23 @@ void AggExprEmitter::EmitCheckedBoundPointerArithmetic(
 void AggExprEmitter::EmitCheckedBoundPointerArithmetic(
     LValue DestLV, const Expr *E, const Expr *Base, const Expr *Idx,
     QualType IdxType, bool IsSub) {
-  llvm::Value *IdxVal = CGF.EmitScalarExpr(Idx);
-  EmitCheckedBoundPointerArithmetic(DestLV, E, Base, IdxVal, IdxType, IsSub);
+  // In the order written, as ClangIR does: one side may free what the other
+  // reads. Without side effects the order does not matter, and this one keeps
+  // the generated code upstream's tests expect.
+  bool IdxFirst = !Base->HasSideEffects(CGF.getContext()) &&
+                  !Idx->HasSideEffects(CGF.getContext());
+  if (IdxFirst)
+    ;
+  else if (const auto *ASE = dyn_cast<ArraySubscriptExpr>(E))
+    IdxFirst = ASE->getLHS() == Idx;
+  else if (const auto *BO = dyn_cast<BinaryOperator>(E))
+    IdxFirst = BO->getLHS() == Idx;
+  llvm::Value *IdxVal = IdxFirst ? CGF.EmitScalarExpr(Idx) : nullptr;
+  LValue BaseLV = CGF.EmitAggExprToLValue(Base);
+  if (!IdxFirst)
+    IdxVal = CGF.EmitScalarExpr(Idx);
+  EmitCheckedBoundPointerArithmetic(DestLV, E, BaseLV, Base, IdxVal, IdxType,
+                                    IsSub);
 }
 
 void AggExprEmitter::EmitBoundPointerArithmetic(LValue DestLV, const Expr *Base,
@@ -2180,11 +2204,21 @@ void AggExprEmitter::VisitBinAssign(const BinaryOperator *E) {
   // potentially cause a block copy, we need to evaluate the RHS first
   // so that the assignment goes the right place.
   // This is pretty semantically fragile.
-  if (CodeGenUtils::isBlockVarRef(E->getLHS()) &&
-      E->getRHS()->HasSideEffects(CGF.getContext())) {
+  // A wide pointer is a pointer to the program, and ClangIR, where ownership
+  // was checked, evaluates a pointer's new value before the place it goes to.
+  const bool WidePointer = E->getLHS()->getType()->isPointerTypeWithBounds();
+  if ((CodeGenUtils::isBlockVarRef(E->getLHS()) &&
+       E->getRHS()->HasSideEffects(CGF.getContext())) ||
+      (WidePointer && (E->getLHS()->HasSideEffects(CGF.getContext()) ||
+                       E->getRHS()->HasSideEffects(CGF.getContext())))) {
     // Ensure that we have a destination, and evaluate the RHS into that.
     EnsureDest(E->getRHS()->getType());
     Visit(E->getRHS());
+    if (WidePointer && CGF.SanOpts.has(SanitizerKind::NullabilityAssign))
+      CGF.EmitNullabilityCheck(
+          E->getLHS()->getType(),
+          CGF.GetWidePointerElement(Dest.getAddress(), WPIndex::Pointer),
+          E->getExprLoc());
 
     // Now emit the LHS and copy into it.
     LValue LHS = CGF.EmitCheckedLValue(E->getLHS(), CodeGenFunction::TCK_Store);

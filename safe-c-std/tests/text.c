@@ -19,7 +19,38 @@ static int is(struct str s, enum str_number_error e) {
   return str_int(s, &v) == e && v == 7;
 }
 
+static int not_float(struct str s, enum str_number_error e) {
+  double d = 7;
+  return str_float(s, &d) == e && d == 7;
+}
+static int is_float(struct str s, double want) {
+  double d = 7;
+  return str_float(s, &d) == STR_OK && d == want;
+}
+static int prefix(struct str s, double want, struct str rest) {
+  double d = 7;
+  size_t used = 0;
+  return str_float_prefix(s, &used, &d) == STR_OK && d == want &&
+         str_eq(str_part(s, used, s.len), rest);
+}
+static void floats(void) {
+  CHECK(is_float(STR("0"), 0) && is_float(STR("-1.5e3"), -1500) && is_float(STR("2E-1"), 0.2));
+  CHECK(is_float(STR(".5"), 0.5) && is_float(STR("5."), 5) && is_float(STR("007"), 7));
+  CHECK(is_float(STR("0.1000000000000000055511151231257827021181583404541015625"), 0.1));
+  CHECK(is_float(STR("1.7976931348623157e308"), DBL_MAX) && is_float(STR("1e-999"), 0));
+  CHECK(not_float(STR("1e309"), STR_TOO_BIG) && not_float(STR("-1e309"), STR_TOO_BIG));
+  CHECK(not_float(STR(""), STR_EMPTY) && not_float(STR("-"), STR_NOT_A_NUMBER));
+  CHECK(not_float(STR("."), STR_NOT_A_NUMBER) && not_float(STR("e5"), STR_NOT_A_NUMBER));
+  CHECK(not_float(STR("1e"), STR_NOT_A_NUMBER) && not_float(STR("1 "), STR_NOT_A_NUMBER));
+  CHECK(not_float(STR(" 1"), STR_NOT_A_NUMBER) && not_float(STR("+1"), STR_NOT_A_NUMBER));
+  CHECK(not_float(STR("nan"), STR_NOT_A_NUMBER) && not_float(STR("-inf"), STR_NOT_A_NUMBER));
+  CHECK(not_float(STR("0x10"), STR_NOT_A_NUMBER) && not_float(STR("1\0002"), STR_NOT_A_NUMBER));
+  CHECK(prefix(STR("1.5,2"), 1.5, STR(",2")) && prefix(STR("1e+"), 1, STR("e+")));
+  CHECK(prefix(STR("1.2.3"), 1.2, STR(".3")) && prefix(STR("0x10"), 0, STR("x10")));
+}
+
 int main(void) {
+  floats();
   CHECK(sum(STR("1, 20 ,x,-3,")) == 18);
   CHECK(sum(STR("")) == 0 && sum(STR(",,")) == 0);
   long v = 7;

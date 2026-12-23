@@ -71,6 +71,19 @@ void link(struct file *f, struct trak *_In_pool_of(f) t, struct buf *_In_pool_of
 - **`const char *` is a string, `char *` is one `char`.** With no annotation, a `const char *` is
   `__null_terminated` and a `char *` is `__single`. So `strlen(p)` on a plain `char *` is an error: declare
   it `const char *` or `char *__null_terminated`.
+- **A local pointer holds its bounds, and only a local.** `int *p` in a function is three addresses: the pointer,
+  and where its block starts and ends. That is why `p[i]` and `p++` are checked with no annotation. Everywhere else a
+  pointer is one address, so structs and calls are the same as in C:
+
+  | On a 64-bit machine | Size |
+  |---|---|
+  | local `int *p` | 24 bytes |
+  | local `int *__single p` | 8 bytes |
+  | parameter or struct field, any pointer | 8 bytes |
+  | `sizeof(int *)`, the type | 8 |
+
+  So write `sizeof(int *)` for the size of a stored pointer: `sizeof(p)` is 24, and the compiler warns about it.
+  `sizeof(*p)` is the size of an `int`, as always.
 - **`__null_terminated_to_indexable(s)`** turns a string into a pointer you can index and step with `p + i`,
   bounded by its terminator (it scans for the terminator once). A `__null_terminated` pointer on its own only allows
   `p++`. From Apple's `-fbounds-safety`.

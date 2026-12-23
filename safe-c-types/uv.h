@@ -72,3 +72,19 @@ uint64_t uv_get_free_memory(void);
 uint64_t uv_get_total_memory(void);
 uint64_t uv_hrtime(void);
 void uv_sleep(unsigned int msec);
+
+/* No pointers, and any thread may call them. Sizes, constants and system calls that keep nothing in the library.
+   Left out: uv_library_shutdown, uv_disable_stdio_inheritance and the
+   uv_tty modes, which change state every thread uses. */
+size_t uv_loop_size(void);
+size_t uv_handle_size(uv_handle_type);
+size_t uv_req_size(uv_req_type);
+int uv_cpumask_size(void);
+int uv_translate_sys_error(int);
+uv_handle_type uv_guess_handle(uv_file);
+int uv_kill(int, int);
+int uv_os_setpriority(uv_pid_t, int);
+unsigned int uv_available_parallelism(void);
+uint64_t uv_get_constrained_memory(void);
+uint64_t uv_get_available_memory(void);
+int uv_thread_getcpu(void);

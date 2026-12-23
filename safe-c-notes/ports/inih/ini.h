@@ -216,7 +216,9 @@ INI_API int ini_parse_string_length(const char* __counted_by(length) string,
 /* Nonzero to use custom ini_malloc, ini_free, and ini_realloc memory
    allocation functions (INI_USE_STACK must also be 0). These functions must
    have the same signatures as malloc/free/realloc and behave in a similar
-   way. ini_realloc is only needed if INI_ALLOW_REALLOC is set. */
+   way. ini_realloc is only needed if INI_ALLOW_REALLOC is set.
+   Safe C: unlike realloc, ini_realloc must free ptr when it fails, because its
+   '_Owned' parameter always takes the block. */
 #ifndef INI_CUSTOM_ALLOCATOR
 #define INI_CUSTOM_ALLOCATOR 0
 #endif

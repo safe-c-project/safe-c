@@ -111,6 +111,7 @@ it points to, '_Static' if it points to a literal or a global, or keep an index
 int grow(int *_Owned p, size_t n) {
   int *first = p;
   int *_Owned _Nullable q = realloc(p, n * sizeof *p);
+  if (!q) { free(p); return 0; }
   int r = *first;
   free(q);
   return r;

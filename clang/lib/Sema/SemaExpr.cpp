@@ -5089,6 +5089,27 @@ bool Sema::CheckUnaryExprOrTypeTraitOperand(Expr *E,
           Diag(PVD->getLocation(), diag::note_declared_at);
         }
       }
+      // A local pointer carries its bounds, so its size is not an address's:
+      // 'lookup(key, &r, sizeof(r))' asks for 24 bytes where plain C asks for 8.
+      if (const auto *PT = E->getType()->getAs<PointerType>();
+          PT && getLangOpts().SafeC && isa<VarDecl>(DeclRef->getDecl()) &&
+          PT->getPointerAttributes().hasUpperBound()) {
+        unsigned ID = getDiagnostics().getDiagnosticIDs()->getCustomDiagID(
+            DiagnosticIDs::CustomDiagDesc(
+                diag::Severity::Warning,
+                "'sizeof(%0)' is %1 bytes, not the %2 of an address: a local "
+                "pointer also holds its bounds; write the type, "
+                "'sizeof(%3)', or declare '%0' '__single'",
+                DiagnosticIDs::CLASS_WARNING, false, false,
+                diag::Group::SizeofPointerMemaccess));
+        QualType Thin = Context.getPointerType(PT->getPointeeType());
+        Diag(E->getExprLoc(), ID)
+            << DeclRef->getDecl()->getName()
+            << std::to_string(
+                   Context.getTypeSizeInChars(E->getType()).getQuantity())
+            << std::to_string(Context.getTypeSizeInChars(Thin).getQuantity())
+            << Thin.getAsString(getPrintingPolicy());
+      }
     }
 
     // Warn on "sizeof(array op x)" and "sizeof(x op array)", where the array

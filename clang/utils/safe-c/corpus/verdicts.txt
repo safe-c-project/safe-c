@@ -10151,7 +10151,7 @@ REJECT spatial/p/w8/h081.c
 REJECT spatial/p/w8/h082.c
 ACCEPT spatial/p/w8/h083.c
 ACCEPT spatial/p/w8/h084.c
-ACCEPT spatial/p/w8/h085.c
+REJECT spatial/p/w8/h085.c
 ACCEPT spatial/p/w8/h086.c
 ACCEPT spatial/p/w8/h087.c
 REJECT spatial/p/w8/h088.c
@@ -10344,8 +10344,8 @@ REJECT spatial/p/w9/i130.c
 REJECT spatial/p/w9/i131.c
 REJECT spatial/p/w9/i132.c
 ACCEPT spatial/p/w9/i133.c
-ACCEPT spatial/p/w9/i134.c
-ACCEPT spatial/p/w9/i135.c
+REJECT spatial/p/w9/i134.c
+REJECT spatial/p/w9/i135.c
 REJECT spatial/p/w9/i136.c
 ACCEPT spatial/p/w9/i137.c
 REJECT spatial/p/w9/i138.c

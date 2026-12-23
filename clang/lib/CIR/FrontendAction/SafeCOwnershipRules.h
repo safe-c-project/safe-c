@@ -437,15 +437,15 @@ public:
   }
   /// A struct with an '_In_pool' field, or one embedding such a struct: it
   /// lives only in a pool's memory, where its '_In_pool' fields point.
-  bool poolStruct(QualType T, unsigned Depth = 0) const {
+  bool poolStruct(QualType T) const {
     T = Ctx.getBaseElementType(T);
     const RecordDecl *RD = T->getAsRecordDecl();
     RD = RD ? RD->getDefinition() : nullptr;
-    return RD && Depth < 8 && llvm::any_of(RD->fields(), [&](const FieldDecl *F) {
+    return RD && llvm::any_of(RD->fields(), [&](const FieldDecl *F) {
              QualType FT = F->getType();
              return inPool(F) ||
                     (!Ctx.getBaseElementType(FT)->isPointerType() &&
-                     poolStruct(FT, Depth + 1));
+                     poolStruct(FT));
            });
   }
   void error(SourceLocation L, SafeCRule Rule, const Twine &Msg) {

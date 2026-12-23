@@ -1,0 +1,2 @@
+case $(uname) in Darwin) strip=-Wl,-dead_strip ;; *) strip=-Wl,--gc-sections ;; esac
+$CC *.o "$strip" -o p

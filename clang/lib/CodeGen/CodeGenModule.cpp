@@ -1460,10 +1460,7 @@ void CodeGenModule::emitSafeCTypeSignatures() {
                          : Canon->getType());
     // Both files describe the first declaration they saw (a shared header's).
     // An array's own size is left to the types above.
-    std::string Promise = isa<FunctionDecl>(Canon) ||
-                                  !Canon->getType()->isArrayType()
-                              ? safec::signature(Canon)
-                              : std::string();
+    std::string Promise = safec::signature(Canon);
     if (const auto *Var = dyn_cast<VarDecl>(Canon); Var && Var->getTLSKind())
       Promise += "|tls";
     // A caller in another file proved the condition its declaration states.
@@ -1584,12 +1581,13 @@ void CodeGenModule::emitSafeCTypeSignatures() {
   }
   emitSafeCOpaqueStructCheck(*this, NodeTy, Connected);
   // A declaration cannot be kept alive directly; an internal pointer to it
-  // can, and makes the linker resolve it.
+  // can, and makes the linker resolve it. Kept from the linker as well:
+  // -dead_strip or --gc-sections would drop the pointer and check nothing.
   for (llvm::GlobalValue *R : Refs) {
     auto *Keep = new llvm::GlobalVariable(
         getModule(), R->getType(), /*isConstant=*/true,
         llvm::GlobalValue::PrivateLinkage, R, "__safec_sig_ref");
-    addCompilerUsedGlobal(Keep);
+    addUsedGlobal(Keep);
   }
 }
 
@@ -1726,12 +1724,13 @@ void CodeGenModule::emitSafeCXXLinkMarkers() {
     Refs.push_back(Ref);
   }
   // A declaration cannot be kept alive directly; an internal pointer to it
-  // can, and makes the linker resolve it.
+  // can, and makes the linker resolve it. Kept from the linker as well:
+  // -dead_strip or --gc-sections would drop the pointer and check nothing.
   for (llvm::GlobalValue *R : Refs) {
     auto *Keep = new llvm::GlobalVariable(
         getModule(), R->getType(), /*isConstant=*/true,
         llvm::GlobalValue::PrivateLinkage, R, "__safecxx_def_ref");
-    addCompilerUsedGlobal(Keep);
+    addUsedGlobal(Keep);
   }
   if (BodyHashes.empty())
     return;

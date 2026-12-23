@@ -4312,6 +4312,7 @@ stbi_inline static int stbi__zhuffman_decode(stbi__zbuf *a, const stbi__zhuffman
 static int stbi__zexpand(stbi__zout *z, int n)  // need to make room for n bytes
 {
    char *_Owned _Nullable __indexable q;
+   char *_Owned _Nullable __indexable old;
    unsigned int cur, limit, old_limit;
    if (!z->z_expandable) return stbi__err("output buffer limit","Corrupt PNG");
    cur   = (unsigned int) z->zout;
@@ -4324,9 +4325,10 @@ static int stbi__zexpand(stbi__zout *z, int n)  // need to make room for n bytes
    }
    // (Safe C port: a buffer past INT_MAX could not be counted; stb_image would fail on it later)
    if (limit > INT_MAX) return stbi__err("outofmem", "Out of memory");
-   q = STBI_REALLOC_SIZED(_Take(z->zout_start), old_limit, limit);
-   STBI_NOTUSED(old_limit);
-   if (q == NULL) { z->zout_len = 0; return stbi__err("outofmem", "Out of memory"); }
+   old = _Take(z->zout_start);
+   q = STBI_REALLOC_SIZED(old, old_limit, limit);
+   // (Safe C port: the block is still there; the caller frees it as z->zout_start)
+   if (q == NULL) { z->zout_start = _Take(old); z->zout_len = old_limit; return stbi__err("outofmem", "Out of memory"); }
    z->zout_start = q;
    z->zout_len   = limit;
    return 1;
@@ -5239,14 +5241,15 @@ static int stbi__parse_png_file(stbi__context *s, stbi__png *z, int scan, int re
             if (ioff + c.length > idata_limit) {
                stbi__uint32 idata_limit_old = idata_limit;
                stbi_uc *_Owned _Nullable __indexable p;
+               stbi_uc *_Owned _Nullable __indexable old;
                if (idata_limit == 0) idata_limit = c.length > 4096 ? c.length : 4096;
                while (ioff + c.length > idata_limit) {
                   if (idata_limit > INT_MAX/2) return stbi__err("IDAT size limit", "Too much image data");
                   idata_limit *= 2;
                }
-               STBI_NOTUSED(idata_limit_old);
-               p = STBI_REALLOC_SIZED(_Take(z->idata), idata_limit_old, idata_limit);
-               if (p == NULL) return stbi__err("outofmem", "Out of memory");
+               old = _Take(z->idata);
+               p = STBI_REALLOC_SIZED(old, idata_limit_old, idata_limit);
+               if (p == NULL) { z->idata = _Take(old); z->idata_len = idata_limit_old; return stbi__err("outofmem", "Out of memory"); }
                z->idata = p;
                z->idata_len = idata_limit;
             }
@@ -6791,7 +6794,7 @@ static stbi_uc *_Owned _Nullable __indexable stbi__load_gif_main(stbi__context *
          stbi_uc *_Owned _Nullable __indexable bigger;
          int newcap = capacity > INT_MAX / 2 ? INT_MAX : capacity * 2;
          if (newcap < totalbytes) newcap = totalbytes;
-         bigger = STBI_REALLOC_SIZED(_Take(frames), capacity, newcap);
+         bigger = STBI_REALLOC_SIZED(frames, capacity, newcap);
          if (!bigger) {
             ok = stbi__err("outofmem", "Out of memory");
             break;
@@ -6806,7 +6809,7 @@ static stbi_uc *_Owned _Nullable __indexable stbi__load_gif_main(stbi__context *
             ok = stbi__err("toobig", "Too many bytes in decoded GIF");
             break;
          }
-         more = STBI_REALLOC_SIZED(_Take(delay_buf), delay_cap * sizeof(int), newcap * sizeof(int));
+         more = STBI_REALLOC_SIZED(delay_buf, delay_cap * sizeof(int), newcap * sizeof(int));
          if (!more) {
             ok = stbi__err("outofmem", "Out of memory");
             break;
@@ -6841,8 +6844,9 @@ static stbi_uc *_Owned _Nullable __indexable stbi__load_gif_main(stbi__context *
    // trim to the frames, so their bounds are the image's: a write past the
    // last frame stops the program instead of landing in the spare room
    if (capacity > totalbytes) {
-      stbi_uc *_Owned _Nullable __indexable fit = STBI_REALLOC_SIZED(_Take(frames), capacity, totalbytes);
+      stbi_uc *_Owned _Nullable __indexable fit = STBI_REALLOC_SIZED(frames, capacity, totalbytes);
       if (!fit) {
+         STBI_FREE(frames);
          STBI_FREE(delay_buf);
          STBI_FREE(g);
          *z = layers;

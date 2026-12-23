@@ -31,6 +31,7 @@
 #include "clang/Basic/TargetInfo.h"
 #include "clang/Lex/HeaderSearch.h"
 #include "clang/Lex/HeaderSearchOptions.h"
+#include "clang/Lex/MacroInfo.h"
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Sema/SafeCRules.h"
 #include "clang/Sema/Sema.h"
@@ -401,10 +402,16 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "%0 here is believed as the library's contract, and nothing checks it; "
      "put it in a types file, a header that starts with '#pragma clang "
      "safe_c types' (types.md)"},
+    {"types-file-order", SafeCRule::TrustedPromise,
+     "'%0' is parameter %1 here and parameter %2 in the library's own "
+     "declaration of '%3', so this types file describes the wrong parameter"},
     {"compiler-function", SafeCRule::TrustedPromise,
      "the compiler calls %0 itself, and a bounds check may depend on what it "
      "does; use another name, or in a program with no C library define it "
      "'__unsafe'"},
+    {"library-function", SafeCRule::TrustedPromise,
+     "%0 is the C library's or the C++ runtime's, and code that calls it "
+     "relies on what theirs does; use another name, or define it '__unsafe'"},
     {"redeclared", SafeCRule::TrustedPromise,
      "%0 is a library function; include its header, whose declaration says "
      "what it accesses"},
@@ -442,6 +449,20 @@ const SafeCDiagInfo SafeCDiagTable[] = {
     {"atomic-member", SafeCRule::AtomicBypassed,
      "a field of an '_Atomic' struct is accessed without synchronization; load "
      "or store the whole struct"},
+    {"annotation-place", SafeCRule::TrustedPromise,
+     "'%0' does nothing here; it goes on %1"},
+    {"owned-by-unknown", SafeCRule::TrustedPromise,
+     "'_Owned_by(%0)' names a function that is not declared; declare '%0', or "
+     "include its header"},
+    {"annotation-two", SafeCRule::TrustedPromise,
+     "this pointer is already '%0', so '%1' does nothing; keep one of them"},
+    {"library-call-unknown", SafeCRule::UncheckedCall,
+     "'%0' may use memory the whole program shares, and nothing says that any "
+     "thread may call it; declare it in a types file (types.md), or call it "
+     "from a small function marked '__unsafe'"},
+    {"open-mode", SafeCRule::UncheckedCall,
+     "'%0' may create the file here and reads the mode from an argument that "
+     "is not passed; add it ('0600'), or '0' if the file is never created"},
     {"strerror-shared", SafeCRule::SharedMutable,
      "'strerror' may write its text into one buffer every thread shares, so "
      "two threads calling it race; use 'perror', or print 'errno' as a "
@@ -851,6 +872,96 @@ struct UnsafeFunction {
 /// Library functions with no safe use, or none that can be checked. Apple's
 /// headers also mark gets, strcpy, strcat and sprintf unavailable; glibc's do
 /// not, so they are listed here too.
+/// open and openat with no mode read a missing argument if they create the
+/// file. The flags' values differ by system, so they come from its header.
+static bool mayCreateWithoutMode(Sema &S, const FunctionDecl *F,
+                                 ArrayRef<Expr *> Args) {
+  unsigned Flags = F->getName() == "open"     ? 1
+                   : F->getName() == "openat" ? 2
+                                              : 0;
+  if (!Flags || !F->isVariadic() || Args.size() != Flags + 1)
+    return false;
+  Expr::EvalResult R;
+  if (Args[Flags]->isValueDependent() ||
+      !Args[Flags]->EvaluateAsInt(R, S.Context))
+    return true;
+  uint64_t Creates = 020000000; // Linux's __O_TMPFILE
+  const MacroInfo *MI = S.PP.getMacroInfo(S.PP.getIdentifierInfo("O_CREAT"));
+  if (!MI || MI->getNumTokens() != 1 ||
+      MI->getReplacementToken(0).isNot(tok::numeric_constant))
+    return true;
+  uint64_t Bit;
+  if (S.PP.getSpelling(MI->getReplacementToken(0)).empty() ||
+      StringRef(S.PP.getSpelling(MI->getReplacementToken(0))).getAsInteger(0, Bit))
+    return true;
+  // O_CLOEXEC and others share Linux's __O_TMPFILE bit on Darwin.
+  if (S.Context.getTargetInfo().getTriple().isOSDarwin())
+    Creates = 0;
+  return R.Val.getInt().getZExtValue() & (Creates | Bit);
+}
+
+/// Two parameters of one type that trade places in the library's header leave
+/// a types file that still compiles, with each one's size said of the other:
+/// only the names show it. A name that is merely different is no sign of that.
+static void checkTypesFileOrder(Sema &S, const FunctionDecl *FD) {
+  auto InTypesFile = [&](const FunctionDecl *F) {
+    return S.getPreprocessor().isSafeCTypesFile(F->getLocation());
+  };
+  // The library's header may come before the types file or after it.
+  const FunctionDecl *Other = nullptr;
+  for (const FunctionDecl *R = FD->getPreviousDecl(); R && !Other;
+       R = R->getPreviousDecl())
+    if (!R->isImplicit() && InTypesFile(R) != InTypesFile(FD))
+      Other = R;
+  if (!Other || Other->getNumParams() != FD->getNumParams())
+    return;
+  const FunctionDecl *Types = InTypesFile(FD) ? FD : Other;
+  const FunctionDecl *Library = Types == FD ? Other : FD;
+  // glibc writes '__n' for 'n'.
+  auto Name = [](const ParmVarDecl *P) { return P->getName().trim('_'); };
+  for (const ParmVarDecl *P : Types->parameters()) {
+    unsigned I = P->getFunctionScopeIndex();
+    StringRef N = Name(P);
+    if (N.empty() || Name(Library->getParamDecl(I)) == N)
+      continue;
+    for (const ParmVarDecl *L : Library->parameters())
+      if (Name(L) == N) {
+        S.SafeCDiag(P->getLocation(), "types-file-order")
+            << P->getName() << std::to_string(I + 1)
+            << std::to_string(L->getFunctionScopeIndex() + 1) << FD->getName();
+        return;
+      }
+  }
+}
+
+/// A library function that shows no pointer in its type and whose effect on
+/// shared memory nobody has read.
+static bool isUnknownLibraryCall(const FunctionDecl *F) {
+  static const llvm::StringSet<> Known = {
+#define SAFE_C_LIBRARY_CALL(Name) Name,
+#include "clang/Sema/SafeCLibraryCalls.def"
+#undef SAFE_C_LIBRARY_CALL
+  };
+  auto Pointer = [](QualType T) {
+    return T->isAnyPointerType() || T->isBlockPointerType();
+  };
+  // One with a pointer is judged by what it does with it (SafeCOwnership).
+  return !F->getBuiltinID() && !F->isVariadic() &&
+         // The header's own promise that it reads and writes no shared memory.
+         !F->hasAttr<ConstAttr>() &&
+         !Pointer(F->getReturnType()) &&
+         llvm::none_of(F->parameters(),
+                       [&](const ParmVarDecl *P) {
+                         return Pointer(P->getType());
+                       }) &&
+         !Known.contains(F->getName()) &&
+         // A types file declares it: the library's contract, as for a function
+         // with pointers.
+         llvm::none_of(F->redecls(), [](const FunctionDecl *R) {
+           return getSafeCAnnotation(R, "safec_types");
+         });
+}
+
 static const UnsafeFunction UnsafeFunctions[] = {
     {"gets", "writes a line of any length into the buffer it is given",
      "'fgets(buffer, sizeof buffer, stdin)'"},
@@ -880,6 +991,19 @@ static const UnsafeFunction UnsafeFunctions[] = {
     {"tempnam", "names a file that another program may create first", "'mkstemp'"},
     {"mktemp", "names a file that another program may create first", "'mkstemp'"},
     {"asctime", "writes into one buffer the whole program shares", "'strftime'"},
+    // Allowed with NULL for the address (checkSafeCUnsafeFunction).
+    {"accept", "writes an address as long as '*len' says, past the end of a "
+               "'struct sockaddr'",
+     "'accept(s, NULL, NULL)', or a small function marked '__unsafe' that "
+     "passes a 'struct sockaddr_storage' and its size"},
+    {"accept4", "writes an address as long as '*len' says, past the end of a "
+                "'struct sockaddr'",
+     "NULL for the address and its length, or a small function marked "
+     "'__unsafe' that passes a 'struct sockaddr_storage' and its size"},
+    {"recvfrom", "writes an address as long as '*len' says, past the end of a "
+                 "'struct sockaddr'",
+     "'recv', or a small function marked '__unsafe' that passes a 'struct "
+     "sockaddr_storage' and its size"},
     // (blind attack 2026-11-29, g62: ctime returns asctime's buffer. glibc's
     // localtime and gmtime share one struct tm too.)
     {"ctime", "writes into one buffer the whole program shares",
@@ -1140,10 +1264,20 @@ bool clang::checkSafeCUnsafeFunction(Sema &S, const FunctionDecl *F,
       if ((U.Name == "realpath" || U.Name == "setlocale") && Args.size() == 2 &&
           Args[1]->isNullPointerConstant(S.Context, Expr::NPC_ValueDependentIsNotNull))
         return false;
+      unsigned Address = U.Name == "recvfrom" ? 4 : 1;
+      if ((U.Name == "accept" || U.Name == "accept4" || U.Name == "recvfrom") &&
+          Address < Args.size() &&
+          Args[Address]->isNullPointerConstant(
+              S.Context, Expr::NPC_ValueDependentIsNotNull))
+        return false;
       S.SafeCDiag(Loc, "unsafe-function") << U.Name << U.Why << U.Instead;
       S.safeC().UnsafeCalls.push_back(Loc);
       return true;
     }
+  if (mayCreateWithoutMode(S, F, Args))
+    S.SafeCDiag(Loc, "open-mode") << F->getName();
+  else if (isUnknownLibraryCall(F))
+    S.SafeCDiag(Loc, "library-call-unknown") << F->getName();
   return false;
 }
 
@@ -1301,14 +1435,89 @@ void clang::checkSafeCFunctionConversion(Sema &S, QualType Dst,
     return;
   }
   for (unsigned I = 0, N = DP->getNumParams(); I != N; ++I)
-    if (safec::promise(DP->getParamType(I)) != safec::promise(SP->getParamType(I)) ||
+    if (safec::promise(S.Context, DP->getParamType(I)) !=
+            safec::promise(S.Context, SP->getParamType(I)) ||
         Ends(DP->getParamType(I)) != Ends(SP->getParamType(I))) {
       S.SafeCDiag(Src->getExprLoc(), "fn-promise")
           << ("parameter " + std::to_string(I + 1)) << Dst;
       return;
     }
-  if (safec::promise(DP->getReturnType()) != safec::promise(SP->getReturnType()))
+  if (safec::promise(S.Context, DP->getReturnType()) !=
+      safec::promise(S.Context, SP->getReturnType()))
     S.SafeCDiag(Src->getExprLoc(), "fn-promise") << "the result" << Dst;
+}
+
+/// How the source spells it: 'safec_in_pool_of' is '_In_pool_of'.
+static std::string annotationName(StringRef Name) {
+  Name.consume_front("safec_");
+  return "_" + Name.substr(0, 1).upper() + Name.drop_front().str();
+}
+
+void clang::checkSafeCTypeAnnotation(Sema &S, StringRef Name, QualType T,
+                                     SourceLocation Loc) {
+  if (T->isDependentType())
+    return;
+  if (!T->isAnyPointerType() && !T->isBlockPointerType()) {
+    S.SafeCDiag(Loc, "annotation-place")
+        << annotationName(Name) << "a pointer, right after its '*'";
+    return;
+  }
+  // Only one is read (safec::pointerKind), and which one depends on the order.
+  if (StringRef Has = safeCPointerKind(T); !Has.empty())
+    S.SafeCDiag(Loc, "annotation-two") << annotationName(Has)
+                                       << annotationName(Name);
+}
+
+/// The same for the annotations of declarations. Each is read in one place, so
+/// anywhere else the author believes in a rule that is not checked.
+static void checkAnnotationPlaces(Sema &S, const Decl *D) {
+  for (const auto *A : D->specific_attrs<AnnotateAttr>()) {
+    StringRef N = A->getAnnotation();
+    if (A->isImplicit() || !N.starts_with("safec_") ||
+        S.getSourceManager().isInSystemHeader(A->getLocation()))
+      continue;
+    const auto *RD = dyn_cast<RecordDecl>(D);
+    const auto *FD = dyn_cast<FunctionDecl>(D);
+    const auto *Field = dyn_cast<FieldDecl>(D);
+    StringRef Place;
+    if (N == "safec_view" || N == "safec_private") {
+      if (!RD || RD->isUnion())
+        Place = "a struct";
+    } else if (N == "safec_tagged_by") {
+      if (!RD || !RD->isUnion())
+        Place = "a union: 'union _Tagged_by(kind) { ... }'";
+    } else if (N == "safec_when") {
+      if (!Field || !getSafeCAnnotation(Field->getParent(), "safec_tagged_by"))
+        Place = "a member of a '_Tagged_by' union";
+    } else if (N == "safec_until_next_call" || N == "safec_zeroed") {
+      if (!FD || !FD->getReturnType()->isAnyPointerType())
+        Place = "a function that returns a pointer";
+    } else if (N == "safec_send") {
+      const auto *P = dyn_cast<ParmVarDecl>(D);
+      // A pointer that is not '_Owned' is SentBorrow's, which says more.
+      if (!P || !P->getType()->isAnyPointerType())
+        Place = "an '_Owned' parameter";
+    }
+    if (!Place.empty())
+      S.SafeCDiag(A->getLocation(), "annotation-place")
+          << annotationName(N) << Place;
+  }
+  const auto *VD = dyn_cast<ValueDecl>(D);
+  if (!VD || VD->isImplicit() || VD->getType().isNull() ||
+      !(isa<FunctionDecl, VarDecl, FieldDecl>(VD)) ||
+      S.getSourceManager().isInSystemHeader(VD->getLocation()))
+    return;
+  QualType T = isa<FunctionDecl>(VD) ? cast<FunctionDecl>(VD)->getReturnType()
+                                     : VD->getType();
+  if (StringRef K = safeCPointerKind(T);
+      !isa<ParmVarDecl>(VD) && (K == "empties" || K == "resets_pool"))
+    S.SafeCDiag(VD->getLocation(), "annotation-place")
+        << annotationName(K) << "a parameter";
+  if (StringRef By = safec::ownedBy(T);
+      !By.empty() && S.Context.getTranslationUnitDecl()
+                         ->lookup(&S.Context.Idents.get(By))
+                         .empty())
+    S.SafeCDiag(VD->getLocation(), "owned-by-unknown") << By;
 }
 
 void clang::checkSafeCPointerStorage(Sema &S, Decl *D) {
@@ -2801,9 +3010,9 @@ public:
         // (memory round 12: a '_View' beside a '_Noescape' terminated buffer).
         {
           QualType RT = OT->isAnyPointerType() ? OT->getPointeeType() : OT;
-          std::function<bool(const RecordDecl *, unsigned)> Writable =
-              [&](const RecordDecl *RD, unsigned Depth) {
-                if (!RD || Depth > 4 || !(RD = RD->getDefinition()) ||
+          std::function<bool(const RecordDecl *)> Writable =
+              [&](const RecordDecl *RD) {
+                if (!RD || !(RD = RD->getDefinition()) ||
                     S.getSourceManager().isInSystemHeader(RD->getLocation()))
                   return false; // FILE: setvbuf, the way in, is banned
                 return llvm::any_of(RD->fields(), [&](const FieldDecl *FD) {
@@ -2811,7 +3020,7 @@ public:
                   if (FT->isAnyPointerType())
                     return !FT->getPointeeType().isConstQualified() &&
                            !FT->getPointeeType()->isFunctionType();
-                  return Writable(FT->getAsRecordDecl(), Depth + 1);
+                  return Writable(FT->getAsRecordDecl());
                 });
               };
           // Only a _View may hold a borrow of another buffer; any other struct
@@ -2840,7 +3049,7 @@ public:
           };
           const VarDecl *Root = RootVar(O),
                         *StrRoot = RootVar(T->getPointer());
-          if (Writable(ORD, 0) &&
+          if (Writable(ORD) &&
               (View || (Root && Root == StrRoot))) {
             S.SafeCDiag(O->getExprLoc(), "string-alias") << "this argument";
             continue;
@@ -3445,6 +3654,8 @@ static void checkDeclAllowed(Sema &S, const Decl *D) {
       S.SafeCDiag(FD->getLocation(), "types-file")
           << ("this declaration of '" + FD->getName() + "'").str();
   }
+  if (const auto *FD = dyn_cast<FunctionDecl>(D))
+    checkTypesFileOrder(S, FD);
   // The same contract when the types file comes first: safec.h, which the
   // driver includes before anything, restates libc functions that glibc's
   // header declares only later (issue 5).
@@ -3473,6 +3684,24 @@ static void checkDeclAllowed(Sema &S, const Decl *D) {
         "strchr", "strcmp",  "strncmp", "fflush", "dprintf"};
     if (Called.contains(FD->getName()) || FD->getName().starts_with("__safec_"))
       S.SafeCDiag(FD->getLocation(), "compiler-function") << FD;
+    // This definition replaces the library's for the whole program, and files
+    // that see only the header rely on what the header says. The names are
+    // for a file that does not include it.
+    else if (FD->hasExternalFormalLinkage() &&
+             (llvm::any_of(FD->redecls(),
+                           [&](const FunctionDecl *R) {
+                             return R->getLocation().isValid() &&
+                                    S.getSourceManager().isInSystemHeader(
+                                        R->getLocation());
+                           }) ||
+              llvm::any_of(ArrayRef<StringRef>{"_Z", "__cxa_", "__gxx_",
+                                               "_Unwind_", "__assert",
+                                               "__stack_chk", "__chk_fail",
+                                               "pthread_"},
+                           [&](StringRef P) {
+                             return FD->getName().starts_with(P);
+                           })))
+      S.SafeCDiag(FD->getLocation(), "library-function") << FD;
   }
   if (const auto *FD = dyn_cast<FunctionDecl>(D);
       FD && SafeCRedeclared && FD->getIdentifier() && FD->isExternC() &&
@@ -3569,6 +3798,7 @@ void clang::checkSafeCDeclarations(Sema &S) {
     explicit Kinds(Sema &S) : S(S) {}
     bool VisitDecl(Decl *D) {
       checkDeclAllowed(S, D);
+      checkAnnotationPlaces(S, D);
       return true;
     }
   } K(S);

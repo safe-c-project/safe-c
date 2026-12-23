@@ -135,7 +135,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 
 **Type attributes** (24): `PtrBidiIndexable`, `PtrIndexable`, `PtrSingle`, `PtrUnsafeIndexable`, `PtrTerminatedBy`, `PtrEndedBy`, `CountedBy`, `CountedByOrNull`, `SizedBy`, `SizedByOrNull`, `TypeNonNull`, `TypeNullable`, `TypeNullableResult`, `TypeNullUnspecified`, `AnnotateType`, `LifetimeBound`, `NoEscape`, `VectorSize`, `ExtVectorType`, `NoReturn`, `MayAlias`, `Mode`, `CDecl`, `NoThrow`
 
-**Errors** (143; the bounds, null and lifetime errors of Clang itself are not listed):
+**Errors** (150; the bounds, null and lifetime errors of Clang itself are not listed):
 
 | Rule | Message |
 |---|---|
@@ -146,6 +146,8 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `alloc-size-differs` | an earlier declaration of %0 gives 'alloc_size' different sizes, and its callers took their bounds from it; give every declaration the same 'alloc_size' |
 | `alloc-size-redecl` | %0 is already defined, and its body was checked against the 'alloc_size' written there; put 'alloc_size' on the definition |
 | `alloca` | 'alloca' is checked only with a constant size and in a function with no variable-length array; use a fixed-size array, or 'malloc' and 'free' |
+| `annotation-place` | '%0' does nothing here; it goes on %1 |
+| `annotation-two` | this pointer is already '%0', so '%1' does nothing; keep one of them |
 | `atomic-bool-math` | %0 is a bool, and this can leave a value in it that is not 0 or 1; use 'atomic_exchange' or 'atomic_store', or make it an 'atomic_int' |
 | `atomic-cast` | a pointer to an '_Atomic' object used as a plain pointer makes unsynchronized accesses; keep the '_Atomic' type |
 | `atomic-init` | 'atomic_init' is not an atomic operation, so another thread's atomic access races with it; assign it ('x = 0;' is atomic) or use 'atomic_store' |
@@ -200,7 +202,9 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `guarded-released` | %0 is guarded by a lock that %1 gives back, so %1 could use this pointer after unlocking; pass a copy of the value, or keep the lock in the caller |
 | `guarded-result` | %0 is guarded by a lock, and this call returns a pointer that may be into it, which could be used after the lock is given back; read what you need under the lock, or pass it to a function that returns a number |
 | `init-override` | this replaces part of a value given whole earlier in the same braces, and the rest may depend on it; assign it after the declaration |
+| `library-call-unknown` | '%0' may use memory the whole program shares, and nothing says that any thread may call it; declare it in a types file (types.md), or call it from a small function marked '__unsafe' |
 | `library-field` | the fields of %0 belong to the library; use its functions |
+| `library-function` | %0 is the C library's or the C++ runtime's, and code that calls it relies on what theirs does; use another name, or define it '__unsafe' |
 | `library-global` | %0 is a variable of the C library that any thread may change, so two threads could race on it; use it only inside '__unsafe' while one thread runs (as 'getopt' and 'optind' are used before threads start) |
 | `library-unchecked` | nothing says how much memory %0 accesses or keeps, so this call cannot be checked; use a checked function ('snprintf', 'fread', 'strtol'), or write one wrapper for it that checks its sizes, with the call itself in '__unsafe' |
 | `library-unchecked-ncmp` | %0 is checked only with strings ('__null_terminated'), and this argument is a buffer; to compare a prefix of a buffer use 'memcmp', which checks the length against both buffers |
@@ -215,9 +219,11 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `no-bounds-checks-needs-unsafe` | %0 is '_No_bounds_checks', which compiles it without run-time bounds checks; that is a promise only an audited function can make, so mark it '__unsafe' too (and say in a comment why every access is in bounds) |
 | `not-in-safe-c` | Safe C has no rules for this ('%0'), so nothing would check it; write it with ordinary statements, expressions and casts |
 | `offsetof-index` | 'offsetof' with an index known only at run time is not supported; use a constant index, or add the element's offset times its size |
+| `open-mode` | '%0' may create the file here and reads the mode from an argument that is not passed; add it ('0600'), or '0' if the file is never created |
 | `order` | C does not say which side of this runs first, and one reads a pointer from memory that the other may change or free; do it in two statements |
 | `out-arg` | %0 writes through this pointer unchecked; pass '&variable' of a plain local variable and copy the value where it belongs after the call |
 | `over-aligned` | %0 needs more alignment than 'malloc' gives, so this pointer may be misaligned; use a type with at most 16-byte alignment |
+| `owned-by-unknown` | '_Owned_by(%0)' names a function that is not declared; declare '%0', or include its header |
 | `owned-in-union` | %0 is an '_Owned' member of a union, so another member could read and free the same pointer (a tag does not make a union of pointers checked); use a struct with one field per member and leave the others null |
 | `packed-member-addr` | the address of %0 in packed %1 may not be aligned for its type; copy the field into a local, or take it as a 'char *' or 'void *' |
 | `partial-pointer` | %0 holds pointers, so it is copied or cleared only whole: the size must be 'n * sizeof' of it |
@@ -263,6 +269,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `terminator-step` | this may overwrite the terminator of a string; assign a character instead |
 | `type-not-in-safe-c` | Safe C has no rules for this kind of type ('%0') |
 | `types-file` | %0 here is believed as the library's contract, and nothing checks it; put it in a types file, a header that starts with '#pragma clang safe_c types' (types.md) |
+| `types-file-order` | '%0' is parameter %1 here and parameter %2 in the library's own declaration of '%3', so this types file describes the wrong parameter |
 | `unchecked-copy` | %0 holds state its library or an '__unsafe' function manages (an '_Unchecked' or library-private pointer), so a copy would share it and both could free it; pass a pointer to the one you have |
 | `union-alias` | a pointer to %0, a member of a union whose members have different types: the optimizer takes pointers to two of them as never overlapping, so a read could miss a write; use the member through the union, or copy it into a variable |
 | `union-init-mismatch` | this initializer sets the tag to %0 but fills %1, which is not live for that tag; initialize the member the tag names |

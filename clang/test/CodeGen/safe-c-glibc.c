@@ -34,6 +34,8 @@ int dup(void) {
   char *_Owned _Nullable p = malloc(4);
   if (p) {
     char *_Owned _Nullable q = realloc(p, 8);
+    if (!q)
+      free(p);
     free(q);
   }
   free(s);

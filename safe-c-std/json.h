@@ -125,13 +125,7 @@ static inline int json_number_(struct str s, size_t *at, double *out) {
     if (!json_digits_(s, at))
       return 0;
   }
-  struct text t = {0};
-  struct str n = str_part(s, from, *at - from);
-  int ok = text_add(&t, n.p, n.len) && text_add(&t, "\0", 1) && t.p;
-  if (ok && t.p)
-    *out = strtod(t.p, NULL);
-  text_free(&t);
-  return ok;
+  return str_float(str_part(s, from, *at - from), out) == STR_OK;
 }
 static inline int json_hex_(struct str s, size_t *at, unsigned long *out) {
   unsigned long v = 0;

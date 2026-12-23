@@ -24,3 +24,17 @@ const BIO_METHOD *_Static BIO_s_mem(void);
 int BIO_read(BIO *b, void *__sized_by(dlen) data, int dlen);
 int BIO_write(BIO *b, const void *__sized_by(dlen) data, int dlen);
 size_t BIO_ctrl_pending(BIO *b);
+
+/* No pointers, and any thread may call them. These act only on the descriptor or error number they are given. */
+int BIO_sock_should_retry(int);
+int BIO_sock_non_fatal_error(int);
+int BIO_fd_should_retry(int);
+int BIO_fd_non_fatal_error(int);
+int BIO_dgram_non_fatal_error(int);
+int BIO_err_is_non_fatal(unsigned int);
+int BIO_sock_error(int);
+int BIO_socket_nbio(int, int);
+int BIO_set_tcp_ndelay(int, int);
+int BIO_closesocket(int);
+int BIO_socket_ready(int, int);
+int BIO_socket_wait(int, int, time_t);

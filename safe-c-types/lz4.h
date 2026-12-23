@@ -30,3 +30,7 @@ int LZ4_decompress_safe(const char *__sized_by(compressedSize) src,
 
 /* :226 a number: the worst-case output size, or 0 for a bad input size. */
 int LZ4_compressBound(int inputSize);
+
+/* No pointers, and any thread may call them. Sizes: these compute from their arguments alone. */
+int LZ4_sizeofState(void);
+int LZ4_decoderRingBufferSize(int);
