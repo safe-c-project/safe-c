@@ -19,7 +19,9 @@ __bounds_proven unsigned proven_index_loop(const std::vector<unsigned> &v) {
 }
 __bounds_proven unsigned proven_signed_loop(const std::vector<unsigned> &v) {
   unsigned s = 0;
-  for (int i = 0; i < v.size(); ++i)
+  // 'i < v.size()' alone is not enough: past INT_MAX elements, i wraps.
+  int n = static_cast<int>(v.size());
+  for (int i = 0; i < n && i < v.size(); ++i)
     s += v[i];
   return s;
 }

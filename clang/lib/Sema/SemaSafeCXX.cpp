@@ -1946,6 +1946,22 @@ static bool targetAliasUnsafe(const Target &Tg, QualType Elem) {
   return Reaching >= 2 && Writes;
 }
 
+// std calls &C::f on whatever its argument leads to (an element, or the object
+// a const unique_ptr element owns), with other elements as arguments, and no
+// checked call site sees which. Only one that cannot write may reach std.
+static bool isWritingMethodPointer(QualType T, QualType Elem) {
+  const auto *MP = T->getAs<MemberPointerType>();
+  const auto *FT =
+      MP ? MP->getPointeeType()->getAs<FunctionProtoType>() : nullptr;
+  if (!FT)
+    return false;
+  llvm::SmallPtrSet<const Type *, 8> Seen;
+  return !FT->getMethodQuals().hasConst() ||
+         llvm::any_of(FT->param_types(), [&](QualType P) {
+           return deepWritable(P, Elem, Seen);
+         });
+}
+
 // True when T, given to std as a template argument, could be called by std
 // with one object as two arguments one of which writes.
 static bool aliasUnsafe(QualType T, QualType Elem, unsigned Depth = 0) {
@@ -1956,6 +1972,8 @@ static bool aliasUnsafe(QualType T, QualType Elem, unsigned Depth = 0) {
   if (Depth > 64)
     return true;
   T = T.getNonReferenceType().getCanonicalType().getUnqualifiedType();
+  if (T->isMemberFunctionPointerType())
+    return isWritingMethodPointer(T, Elem);
   llvm::SmallVector<Target, 4> Targets;
   if (T->isFunctionPointerType() || T->isFunctionType()) {
     addFunctionType(T, Targets);
@@ -1971,7 +1989,7 @@ static bool aliasUnsafe(QualType T, QualType Elem, unsigned Depth = 0) {
           // Any class is looked into: a std wrapper's own arguments
           // (reference_wrapper<function<...>>) are judged in turn.
           bool Callable = AT->isFunctionType() || AT->isFunctionPointerType() ||
-                          ARD;
+                          AT->isMemberFunctionPointerType() || ARD;
           if (Callable && aliasUnsafe(AT, Elem, Depth + 1))
             return true;
         }
@@ -2247,6 +2265,17 @@ static bool isLibrarySyncType(QualType T) {
   return isLibrarySyncType(T, Seen);
 }
 
+// An owner of a T may hold any class derived from T, whose fields this type
+// does not show (Rust's dyn Trait without Send). Without virtual methods the
+// conversion from the derived class is where it is refused
+// (checkHidesFromThreads).
+static bool mayHoldDerived(QualType T) {
+  const auto *RD = T->getAsCXXRecordDecl();
+  RD = RD ? RD->getDefinition() : nullptr;
+  return RD && !isInStd(RD) && RD->isPolymorphic() &&
+         !RD->isEffectivelyFinal();
+}
+
 // Several threads may reach it at once.
 static bool isSyncType(QualType T, SendSeen &Seen) {
   if (isLibrarySyncType(T, Seen) || isMonitorClass(T->getAsCXXRecordDecl()))
@@ -2307,6 +2336,7 @@ static bool isSendType(QualType T, SendSeen &Seen, bool UnderConst) {
              return !containsJThread(CTSD->getTemplateArgs()[0].getAsType(),
                                      JSeen);
            }() &&
+           !mayHoldDerived(CTSD->getTemplateArgs()[0].getAsType()) &&
            isSyncType(CTSD->getTemplateArgs()[0].getAsType(), Seen);
   if (isMonitorClass(RD))
     return true;
@@ -2329,6 +2359,8 @@ static bool isSendType(QualType T, SendSeen &Seen, bool UnderConst) {
     return allTypeArgs(CTSD->getTemplateArgs().asArray(), [&](QualType A) {
       if (UnderConst && N == "unique_ptr" &&
           !A.getCanonicalType().isConstQualified())
+        return false;
+      if (N == "unique_ptr" && mayHoldDerived(A))
         return false;
       return isSendType(A, Seen, UnderConst);
     });
@@ -3311,9 +3343,22 @@ private:
         }
       }
     }
+    // A thread's function gets only what the thread owns (checkThreadPackArgs).
+    bool Thread = mentionsJThread(FD);
     for (const TemplateArgument &A : TA->asArray())
       if (A.getKind() == TemplateArgument::Type &&
+          !(Thread && A.getAsType()
+                          .getNonReferenceType()
+                          ->isMemberFunctionPointerType()) &&
           rule6::aliasUnsafe(A.getAsType(), Elem)) {
+        if (A.getAsType().getNonReferenceType()->isMemberFunctionPointerType()) {
+          if (AliasUnsafeCallsSeen.insert(CE).second)
+            ban(S, Rule::WritableCallback, CE->getBeginLoc(),
+                "a pointer to a member function that can write, handed to a "
+                "library function",
+                "pass a lambda that calls it, so the call is checked");
+          return;
+        }
         if (!AliasUnsafeCallsSeen.insert(CE).second)
           return;
         // Handed as an argument: name the algorithm and the callable.
@@ -4680,6 +4725,12 @@ public:
   bool VisitCXXThrowExpr(CXXThrowExpr *E) {
     if (E->getSubExpr() && containsBorrow(E->getSubExpr()->getType()))
       refuse(S, E->getBeginLoc(), Rule::ThrowingReferencePointerViewIterator);
+    // It may leave a monitor's method, past the check on what that returns,
+    // from any function the method calls (Rust: a panic payload is Send).
+    else if (E->getSubExpr() &&
+             !isSendType(E->getSubExpr()->getType().getUnqualifiedType()))
+      refuse(S, E->getBeginLoc(), Rule::ThreadGivenBorrow,
+             {quoted(S, E->getSubExpr(), "the thrown value")});
     return true;
   }
 
@@ -4783,6 +4834,93 @@ public:
           "a writable reference to a number shared through std::shared_ptr",
           "another copy of the pointer reaches the same number; read or assign "
           "it directly (*p = x), or share a std::atomic");
+  }
+
+  // shared_ptr<const Base> made from a shared_ptr<Derived>: the thread check
+  // goes by Base, but the last owner runs ~Derived.
+  void checkHidesFromThreads(const FunctionDecl *FD,
+                             ArrayRef<const Expr *> Args) {
+    auto Owned = [](QualType T) -> QualType {
+      const auto *C = dyn_cast_or_null<ClassTemplateSpecializationDecl>(
+          T.getNonReferenceType()->getAsCXXRecordDecl());
+      if (!C || libraryThreadKind(C) != SafeCXXThreadAttr::SharedOwner ||
+          !C->getTemplateArgs().size() ||
+          C->getTemplateArgs()[0].getKind() != TemplateArgument::Type)
+        return QualType();
+      return C->getTemplateArgs()[0].getAsType();
+    };
+    const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+    if (!isInStd(FD) ||
+        !(MD ? isa<CXXConstructorDecl>(MD) ||
+                   MD->getOverloadedOperator() == OO_Equal
+             : FD->getIdentifier() && FD->getName().ends_with("_pointer_cast")))
+      return;
+    QualType To = Owned(MD ? S.Context.getCanonicalTagType(MD->getParent())
+                           : FD->getReturnType());
+    if (To.isNull() || mayHoldDerived(To))
+      return;
+    for (const Expr *A : Args) {
+      QualType From = Owned(A->getType());
+      if (From.isNull() || S.Context.hasSameUnqualifiedType(From, To) ||
+          isSendType(From.getUnqualifiedType()) ||
+          !isSendType(To.getUnqualifiedType()))
+        continue;
+      ban(S, Rule::ThreadGivenBorrow, A->getBeginLoc(),
+          "a std::shared_ptr to a base class that hides what the object shares "
+          "with this thread",
+          "keep the derived type, or give the base class a virtual destructor");
+    }
+  }
+
+  void checkUnterminatedArrays(const FunctionDecl *FD,
+                               ArrayRef<const Expr *> Args, unsigned Shift) {
+    const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+    StringRef Class = MD ? MD->getParent()->getName() : StringRef();
+    if (Class == "span" || Class == "array")
+      return;
+    static const llvm::StringSet<> TakesRange = {
+        "begin", "end",   "cbegin", "cend",      "rbegin",   "rend",
+        "crbegin", "crend", "data", "size",      "ssize",    "empty",
+        "swap",  "to_array", "as_const", "addressof", "move", "forward"};
+    if (!MD && FD->getIdentifier() && TakesRange.contains(FD->getName()))
+      return;
+    // A std::ranges algorithm is an object; its first argument is the range.
+    bool Ranges = MD && MD->getOverloadedOperator() == OO_Call;
+    for (unsigned I = Shift; I < Args.size(); ++I) {
+      const auto *AT = Ctx.getAsArrayType(Args[I]->getType());
+      if (!AT || !AT->getElementType()->isAnyCharacterType() ||
+          (Ranges && I == Shift) || isTerminatedArray(Args[I]))
+        continue;
+      ban(S, Rule::UncheckedRawPointer, Args[I]->getBeginLoc(),
+          "a char array that may lack a terminator handed to a library "
+          "function that may read it as a string",
+          "pass a string literal, a std::string, or std::span(array) for its "
+          "elements");
+    }
+  }
+
+  // Values libc++ does not check and then computes a size from.
+  void checkLibrarySetter(const FunctionDecl *FD, ArrayRef<const Expr *> Args,
+                          unsigned Shift) {
+    if (!isInStd(FD) || !FD->getIdentifier() || Args.size() != Shift + 1)
+      return;
+    const Expr *Arg = Args[Shift];
+    StringRef N = FD->getName();
+    if (N == "max_load_factor")
+      ban(S, Rule::NotOnLibraryList, Arg->getBeginLoc(),
+          "setting 'max_load_factor'",
+          "an infinite or NaN factor leaves the table with no buckets; call "
+          "'reserve' to avoid rehashing");
+    if (N != "setprecision" && N != "precision")
+      return;
+    Expr::EvalResult R;
+    if (!Arg->isValueDependent() && Arg->EvaluateAsInt(R, Ctx) &&
+        R.Val.getInt().getExtValue() <= 1000)
+      return;
+    ban(S, Rule::NotOnLibraryList, Arg->getBeginLoc(),
+        "a stream precision that is not a constant of at most 1000",
+        "a huge one overruns the library's buffer; use std::format(\"{:.{}f}\", "
+        "x, n)");
   }
 
   // A const unique_ptr still hands out a non-const object; Safe C++ makes
@@ -6021,6 +6159,13 @@ public:
           ban(S, Rule::UncheckedRawPointer, Args[I]->getBeginLoc(),
               "a char array that may lack a terminator handed to std::filesystem::path",
               "pass a string literal or a std::string");
+    // So does any library function that turns it into a string or compares it
+    // with one (find(v.begin(), v.end(), buf) for a vector<string>). Those
+    // that take the array as a range use its bound.
+    if (const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+        isInStd(FD) && !(MD && stdRecordName(MD->getParent()) == "path"))
+      checkUnterminatedArrays(FD, Args, Shift);
+    checkLibrarySetter(FD, Args, Shift);
     // A stream built on a stream buffer checked code chose would point at
     // it. safecxx-std.apinotes counts the streams as owning only because
     // nothing can point them at anything (rdbuf, tie and the rest are banned
@@ -6890,6 +7035,7 @@ public:
             (!TT->getDestructor() || !TT->getDestructor()->isVirtual()))
           refuse(S, A->getBeginLoc(), Rule::UniquePtrBaseClassWithoutVirtualDestructor);
       }
+    checkHidesFromThreads(FD, Args);
     // A reference_wrapper is a reference the checker cannot follow through
     // std::invoke, std::bind or a container.
     if (isInStd(FD) && FD->getIdentifier() &&
@@ -6902,6 +7048,13 @@ public:
         llvm::any_of(
             Args, [](const Expr *A) { return containsBorrow(A->getType()); }))
       refuse(S, Loc, Rule::StoringReferencePointerViewIteratorException);
+    else if (isInStd(FD) && FD->getIdentifier() &&
+             (FD->getName() == "make_exception_ptr" ||
+              FD->getName() == "throw_with_nested"))
+      for (const Expr *A : Args)
+        if (!isSendType(A->getType().getNonReferenceType().getUnqualifiedType()))
+          refuse(S, A->getBeginLoc(), Rule::ThreadGivenBorrow,
+                 {quoted(S, A, "the thrown value")});
     // A map, set, list or deque iterator is checked by nothing, so it may be
     // compared, copied and assigned, but not handed to anything else (an
     // end() given to erase, a reversed range given to an algorithm).
@@ -10101,6 +10254,9 @@ static bool isIndeterminateByDefault(QualType T) {
     return false;
   if (const auto *AT = dyn_cast<ArrayType>(T.getTypePtr()))
     return isIndeterminateByDefault(AT->getElementType());
+  // std::atomic holds an _Atomic(T).
+  if (const auto *AT = T->getAs<AtomicType>())
+    return isIndeterminateByDefault(AT->getValueType());
   if (T->isScalarType())
     return true;
   if (stdRecordName(T) == "array")
@@ -10108,7 +10264,27 @@ static bool isIndeterminateByDefault(QualType T) {
             dyn_cast<ClassTemplateSpecializationDecl>(T->getAsCXXRecordDecl()))
       return CTSD->getTemplateArgs()[0].getKind() == TemplateArgument::Type &&
              isIndeterminateByDefault(CTSD->getTemplateArgs()[0].getAsType());
-  return false;
+  // A library class whose default constructor the compiler writes leaves its
+  // fields as they were (std::chrono::seconds; std::atomic before C++20). A
+  // class of our own has its fields checked where it is declared.
+  const auto *RD = T->getAsCXXRecordDecl();
+  RD = RD ? RD->getDefinition() : nullptr;
+  if (!RD || !RD->getASTContext().getSourceManager().isInSystemHeader(
+                 RD->getLocation()))
+    return false;
+  if (!RD->needsImplicitDefaultConstructor() &&
+      llvm::none_of(RD->ctors(), [](const CXXConstructorDecl *C) {
+        return C->isDefaultConstructor() && !C->isUserProvided();
+      }))
+    return false;
+  return llvm::any_of(RD->bases(),
+                      [](const CXXBaseSpecifier &B) {
+                        return isIndeterminateByDefault(B.getType());
+                      }) ||
+         llvm::any_of(RD->fields(), [](const FieldDecl *F) {
+           return !F->isUnnamedBitField() && !F->hasInClassInitializer() &&
+                  isIndeterminateByDefault(F->getType());
+         });
 }
 
 void clang::SafeCXXCheckLibraryPose(Sema &S, const CXXRecordDecl *RD) {

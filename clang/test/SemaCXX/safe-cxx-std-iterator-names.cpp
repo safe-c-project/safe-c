@@ -23,7 +23,8 @@ int sneaky() {
   std::sneaky_iterator_like_thing t; // expected-error {{'std::sneaky_iterator_like_thing' is not on the Safe C++ library list; the checker does}} \
                                      // expected-error {{'sneaky_iterator_like_thing' is not on the Safe C++ library list}} \
                                      // expected-error {{'t' holds a borrow inside a class}} \
-                                     // expected-error {{a temporary of a class that holds a borrow}}
+                                     // expected-error {{a temporary of a class that holds a borrow}} \
+                                     // expected-error {{a local 't' that starts unset}}
   return t.n;
 }
 

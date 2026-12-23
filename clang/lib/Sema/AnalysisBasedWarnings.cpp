@@ -853,7 +853,18 @@ static void CheckFallThroughForBody(Sema &S, const Decl *D, const Stmt *Body,
     return;
 
   // Either in a function body compound statement, or a function-try-block.
-  switch (int FallThroughType = CheckFallThrough(AC)) {
+  int FallThroughType = CheckFallThrough(AC);
+  // Running off the end past a switch that names every enumerator traps in
+  // Safe C++, and refusing it would refuse everyday code.
+  if (AC.getCFGBuildOptions().AssumeReachableDefaultInSwitchStatements &&
+      (FallThroughType == MaybeFallThrough ||
+       FallThroughType == AlwaysFallThrough)) {
+    AnalysisDeclContext Usual(/*AnalysisDeclContextManager=*/nullptr, D,
+                              AC.getCFGBuildOptions());
+    Usual.getCFGBuildOptions().AssumeReachableDefaultInSwitchStatements = false;
+    FallThroughType = CheckFallThrough(Usual);
+  }
+  switch (FallThroughType) {
   case UnknownFallThrough:
     break;
 
@@ -3807,8 +3818,17 @@ public:
   }
 };
 
+// An enum may hold a value none of its enumerators has, so a switch that names
+// them all can still take none of its cases.
+static void setSafeCFGBuildOptions(AnalysisDeclContext &AC) {
+  const LangOptions &LO = AC.getASTContext().getLangOpts();
+  if (LO.SafeC || LO.SafeCXX)
+    AC.getCFGBuildOptions().AssumeReachableDefaultInSwitchStatements = true;
+}
+
 // CFG build options for running the lifetime safety analysis on a function.
 static void setLifetimeSafetyCFGBuildOptions(AnalysisDeclContext &AC) {
+  setSafeCFGBuildOptions(AC);
   AC.getCFGBuildOptions().PruneTriviallyFalseEdges = true;
   AC.getCFGBuildOptions().AddLifetime = true;
   AC.getCFGBuildOptions().AddParameterLifetimes = true;
@@ -4279,6 +4299,7 @@ void clang::sema::AnalysisBasedWarnings::IssueWarnings(
   AC.getCFGBuildOptions().AddTemporaryDtors = true;
   AC.getCFGBuildOptions().AddCXXNewAllocator = false;
   AC.getCFGBuildOptions().AddCXXDefaultInitExprInCtors = true;
+  setSafeCFGBuildOptions(AC);
 
   bool EnableLifetimeSafetyAnalysis = lifetimes::IsLifetimeSafetyEnabled(S, D);
 

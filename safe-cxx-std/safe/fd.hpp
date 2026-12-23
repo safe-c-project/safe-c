@@ -19,6 +19,7 @@
 #include <chrono>
 #include <climits>
 #include <cstddef>
+#include <cstring>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -287,11 +288,21 @@ SAFE_CXX_VOUCHED inline result<std::size_t> send(const unique_fd &fd,
                                                  const std::vector<char> &b) {
   return detail::send_bytes(fd.get(), b.data(), b.size());
 }
+namespace detail {
+// The text of a string literal, or a whole array that has no NUL.
+template <std::size_t N>
+SAFE_CXX_VOUCHED std::string_view array_text(const char (&s)[N]) {
+  const void *end = std::memchr(s, 0, N);
+  return std::string_view(
+      s, end ? static_cast<std::size_t>(static_cast<const char *>(end) - s)
+             : N);
+}
+} // namespace detail
 // A string literal: its text, without the terminating NUL.
 template <std::size_t N>
 SAFE_CXX_VOUCHED result<std::size_t> send(const unique_fd &fd,
                                           const char (&s)[N]) {
-  return send(fd, std::string_view(s));
+  return send(fd, detail::array_text(s));
 }
 
 SAFE_CXX_VOUCHED inline result<std::size_t> write(const unique_fd &fd,
@@ -309,7 +320,7 @@ SAFE_CXX_VOUCHED inline result<std::size_t> write(const unique_fd &fd,
 template <std::size_t N>
 SAFE_CXX_VOUCHED result<std::size_t> write(const unique_fd &fd,
                                            const char (&s)[N]) {
-  return write(fd, std::string_view(s));
+  return write(fd, detail::array_text(s));
 }
 
 // Into the buffer's current size; it is not resized.

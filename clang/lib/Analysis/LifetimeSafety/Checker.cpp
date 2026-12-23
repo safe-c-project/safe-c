@@ -292,8 +292,14 @@ public:
       }
       // Skip annotation suggestion for moved loans, as ownership transfer
       // obscures the lifetime relationship (e.g., shared_ptr from unique_ptr).
-      if (IsMoved)
-        return;
+      // A reference, pointer or view of the parameter did not take it over.
+      if (IsMoved) {
+        const auto *Ret = dyn_cast<ReturnEscapeFact>(OEF);
+        const auto *Fn = dyn_cast<FunctionDecl>(FD);
+        if (!AST.getLangOpts().SafeCXX || !Ret || !Fn ||
+            isGslOwnerType(Fn->getReturnType()))
+          return;
+      }
       if (LSOpts.CheckCaptureByViolations)
         checkCaptureBy(*PVD, *OEF);
       if (paramIsLifetimeBound(*PVD)) {
@@ -779,13 +785,19 @@ public:
       LoanSet Held = Loans(I);
       bool OK = Obj >= 0 && !Held.isEmpty();
       for (LoanID L : Held) {
-        bool Inside = false;
+        // The object may be any of these, so the position must be into each
+        // one ((c ? w : v).erase(v.begin()) is not), and into its own
+        // elements, not into something an element holds.
+        bool Any = false, All = true;
         if (Obj >= 0)
-          for (LoanID O : Loans(Obj))
-            if (safeCXXIsPrefix(PathOf(O), PathOf(L), /*Strict=*/true) &&
-                (Depth(O) == 0 || Args[I].SameVar))
-              Inside = true;
-        OK &= Inside;
+          for (LoanID O : Loans(Obj)) {
+            bool Into = safeCXXIsPrefix(PathOf(O), PathOf(L), /*Strict=*/true) &&
+                        (Args[I].SameVar ||
+                         (Depth(O) == 0 && Depth(L) <= 1));
+            Any |= Into;
+            All &= Into;
+          }
+        OK &= Any && (All || Args[I].SameVar);
       }
       if (!OK)
         SemaHelper->reportSafeCXXCall(Args[I].E, 1);
@@ -921,8 +933,12 @@ public:
 
   /// Safe C++: whether Q lies in what a parameter borrows (a P.** region)
   /// that is not inside P: a change to P's object cannot end it.
-  bool crossesParamTargets(const AccessPath &P, const AccessPath &Q) const {
+  bool crossesParamTargets(const AccessPath &P, LoanID Borrow) const {
     const LoanManager &LM = FactMgr.getLoanMgr();
+    // By where it came from: a borrow of P's own inside can have this path.
+    if (!LM.isFromParamTargets(Borrow))
+      return false;
+    const AccessPath &Q = LM.getLoan(Borrow)->getAccessPath();
     for (unsigned ID : LM.getParamTargetsLoans()) {
       LoanID TID;
       TID.Value = ID;
@@ -952,6 +968,39 @@ public:
     return Own && Own->getOuterOriginID() == OID;
   }
 
+  /// Safe C++: the variables and expressions a call reaches the object it
+  /// changes through ('r' and 'r[0]' in r[0].kids.clear()). Each names
+  /// something that encloses the object, so the change leaves it valid.
+  void collectReachedThrough(const Expr *E,
+                             llvm::SmallPtrSetImpl<const void *> &Out) const {
+    while (E) {
+      Out.insert(E);
+      E = E->IgnoreParenImpCasts();
+      Out.insert(E);
+      if (const auto *DRE = dyn_cast<DeclRefExpr>(E)) {
+        Out.insert(DRE->getDecl());
+        return;
+      }
+      if (const auto *ME = dyn_cast<MemberExpr>(E))
+        E = ME->getBase();
+      else if (const auto *UO = dyn_cast<UnaryOperator>(E);
+               UO && (UO->getOpcode() == UO_Deref ||
+                      UO->getOpcode() == UO_AddrOf))
+        E = UO->getSubExpr();
+      else if (const auto *ASE = dyn_cast<ArraySubscriptExpr>(E))
+        E = ASE->getBase();
+      else if (const auto *OC = dyn_cast<CXXOperatorCallExpr>(E);
+               OC && (OC->getOperator() == OO_Subscript ||
+                      OC->getOperator() == OO_Star ||
+                      OC->getOperator() == OO_Arrow))
+        E = OC->getArg(0);
+      else if (const auto *MC = dyn_cast<CXXMemberCallExpr>(E))
+        E = MC->getImplicitObjectArgument();
+      else
+        return;
+    }
+  }
+
   void checkInvalidation(const InvalidateOriginFact *IOF) {
     OriginID InvalidatedOrigin = IOF->getInvalidatedOrigin();
     /// Get loans directly pointing to the invalidated container
@@ -960,7 +1009,16 @@ public:
     std::optional<LoanSet> ObjectTargetLoans;
     if (std::optional<OriginID> T = IOF->getObjectTargets())
       ObjectTargetLoans = LoanPropagation.getLoans(*T, IOF);
-    auto IsInvalidated = [&](const Loan *L) {
+    llvm::SmallPtrSet<const void *, 8> ReachedThrough;
+    if (IOF->isInteriorOnly()) {
+      const Origin &Changed =
+          FactMgr.getOriginMgr().getOrigin(InvalidatedOrigin);
+      if (const Expr *E = Changed.getExpr())
+        collectReachedThrough(E, ReachedThrough);
+      else if (const ValueDecl *D = Changed.getDecl())
+        ReachedThrough.insert(D);
+    }
+    auto IsInvalidated = [&](OriginID Holder, const Loan *L) {
       // A view class object changed by a non-const call keeps borrowing
       // objects outside it; a write through them is a fact of its own.
       if (ObjectTargetLoans && ObjectTargetLoans->contains(L->getID()))
@@ -968,14 +1026,21 @@ public:
       // $this.** in a view class's method stands for what the view refers
       // to, which outlives the call; it invalidates borrows into those
       // targets but is not itself a borrow that can dangle.
-      if (FactMgr.getLoanMgr().isThisTargetsLoan(L->getID()))
+      if (FactMgr.getLoanMgr().isWholeThisTargetsLoan(L->getID()))
         return false;
       // Safe C++: the call goes through these very borrows, which stay valid
-      // (writing through a borrow invalidates the others, as in Rust). A
-      // different borrow, even at an equal path, is still judged below.
+      // (writing through a borrow invalidates the others, as in Rust). By
+      // who holds them: with 'y = c ? x : z', a change through y may be one
+      // to x, which ends z.
       if (IOF->isInteriorOnly() &&
-          DirectlyInvalidatedLoans.contains(L->getID()))
-        return false;
+          DirectlyInvalidatedLoans.contains(L->getID())) {
+        const Origin &O = FactMgr.getOriginMgr().getOrigin(Holder);
+        if (Holder == InvalidatedOrigin ||
+            ReachedThrough.contains(O.getDecl()
+                                        ? static_cast<const void *>(O.getDecl())
+                                        : O.getExpr()))
+          return false;
+      }
       // Safe C++: what a parameter borrows (P.**, P.**.**) is written as a
       // path under P but lies outside the object: the caller owns it, and
       // the caller's own check refused handing over a writable object that
@@ -992,10 +1057,14 @@ public:
         const Loan *InvalidL = FactMgr.getLoanMgr().getLoan(InvalidID);
         const AccessPath &P = InvalidL->getAccessPath();
         const AccessPath &Q = L->getAccessPath();
+        // One loan is one object, unless its path was cut at the cap.
+        if (IOF->isInteriorOnly() && InvalidID == L->getID() &&
+            !LoanManager::isSaturated(Q))
+          continue;
         // Safe C++: a borrow in what a parameter borrows, past P (P.** for a
         // view parameter, in.substr(1) taken from it), lies outside the
         // object: neither a change to it nor its end (in = t) reaches there.
-        if (crossesParamTargets(P, Q))
+        if (crossesParamTargets(P, L->getID()))
           continue;
         if (!IOF->isInteriorOnly()) {
           if (P.isPrefixOf(Q))
@@ -1024,7 +1093,7 @@ public:
         LoanSet HeldLoans = LoanPropagation.getLoans(OID, IOF);
         for (LoanID LiveLoanID : HeldLoans)
           if (const Loan *L = FactMgr.getLoanMgr().getLoan(LiveLoanID);
-              !isCaptureTargetName(OID, L) && IsInvalidated(L)) {
+              !isCaptureTargetName(OID, L) && IsInvalidated(OID, L)) {
             bool CurDomination = causingFactDominatesExpiry(LiveInfo.Kind);
             bool LastDomination =
                 FinalWarningsMap.lookup(LiveLoanID).CausingFactDominatesExpiry;

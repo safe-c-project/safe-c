@@ -1294,6 +1294,10 @@ private:
     // Handle float comparison.
     if (L1Result.Val.getKind() == APValue::Float &&
         L2Result.Val.getKind() == APValue::Float) {
+      // The samples below leave out NaN and every number under both
+      // constants, and a branch that is wrongly called dead is not checked.
+      if (Context->getLangOpts().SafeC || Context->getLangOpts().SafeCXX)
+        return {};
       llvm::APFloat L1 = L1Result.Val.getFloat();
       llvm::APFloat L2 = L2Result.Val.getFloat();
       // Note that L1 and L2 do not necessarily have the same type.  For example
@@ -2922,6 +2926,10 @@ CFGBlock *CFGBuilder::VisitCallExpr(CallExpr *C, AddStmtChoice asc) {
       NoReturn = true;
     else if (FD->isAnalyzerNoReturn())
       AnalyzerNoReturn = true;
+    // An override need not be [[noreturn]], so the code after may run.
+    if (const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+        MD && MD->isVirtual() && Context->getLangOpts().SafeCXX)
+      NoReturn = AnalyzerNoReturn = false;
     if (FD->hasAttr<NoThrowAttr>())
       AddEHEdge = false;
     // Other unevaluated builtins, such as __builtin_constant_p, keep their

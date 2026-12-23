@@ -73,9 +73,8 @@ LoanID LoanManager::rewriteLoopSteps(LoanID LID, const Stmt &Loop, LoopOp Op) {
   if (Changed) {
     Result = createLoan(AccessPath(P, Steps), L->getIssueExpr())->getID();
     // As getExtendedLoan: a part of $this.** still stands for the targets; a
-    // parameter's P.** mark is not passed on to parts.
-    if (isThisTargetsLoan(LID))
-      markThisTargetsLoan(Result);
+    // parameter's P.** mark is not passed on to parts, only where they are from.
+    propagateTargetOrigin(LID, Result);
   }
   LoopLoans[Key] = Result.Value;
   return Result;
