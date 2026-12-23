@@ -44,41 +44,55 @@ every access in it is proven. Without them, assume that an access is checked at 
 | `__bounds_proven` and a contract, `_Pre(...)` (C only) | proven from what every caller had to prove |
 | neither | checked at run time |
 
-Below is the same function each way, built with `-O2`. <mark>**Highlighted**</mark> lines are the ones the compiler added to
-stop the program. Labels are renamed to be readable.
+Below is the same function each way, built with `-O2`: source on the left, the ARM64 assembly it became on the right.
+**A `*` is an instruction the compiler added to stop the program.** Labels are renamed to be readable.
 
 ### Checked at run time
 
 Nothing says that `i` is below `n`, so the compiler adds the check. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.PY1BCsIwEEX3OcUHN62IPYDiRUSGNDPaQZlIMimoeHfbjbv3Fo-3UUuPxoJjdWa57qdTUHPcxLuUrTpW2xKl3MyFaXx11iPuUPUt5LA_aY9PAIp4K4Z41ssBGAZYBtG45FzpWfIsa5IRkSZJd2hFXM6MSYqEb_gB)
 
-| Source | ARM64 assembly |
-|---|---|
-| `int get(const int *__counted_by(n) a, size_t n, size_t i) {` | `get:` |
-| `return a[i];`<br>`// not proven: check added` | <mark>**`cmp x2, x1`**</mark><br><mark>**`b.ge panic`**</mark><br><mark>**`tbnz x2, #63, panic`**</mark><br>`ldr w0, [x0, x2, lsl #2]` |
-| `}` | `ret` |
-|  | <mark>**`panic: bl safec_panic_at`**</mark> |
+```text
+int get(const int *__counted_by(n) a, │   get:
+        size_t n, size_t i) {         │
+  // not proven: check added          │
+  return a[i];                        │ * cmp  x2, x1
+                                      │ * b.ge panic
+                                      │ * tbnz x2, #63, panic
+                                      │   ldr  w0, [x0, x2, lsl #2]
+}                                     │   ret
+                                      │ * panic: bl safec_panic_at
+```
 
 ### Proven, from a test in the function
 
 The comparison is your own `if`. The access itself is one load. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.PY7RCsIwDEXf-xUXfNlEnO_qfkSkdGu2BiSVNhWm-O92IMtTAufcmx3L-CiecMnqPU3H0Btrh1jEZ_tM8UViWBQzaTNGyYr12ls7VkTJ22FppIU7IPObrEK2jVt8DMATGkZ_RcUSaUmC0xnoOiyxJCitmRkaCLUvTlX5Y-7G90puU5UcIVEDy7w6rn7sESiR-Zof)
 
-| Source | ARM64 assembly |
-|---|---|
-| `__bounds_proven int get(const int *__counted_by(n) a, size_t n, size_t i) {` | `get:` |
-| `if (i >= n) return 0;`<br>`// your test is the proof` | `cmp x2, x1`<br>`b.hs return_0` |
-| `return a[i];`<br>`// proven: no check` | `ldr w0, [x0, x2, lsl #2]` |
-| `}` | `ret` |
+```text
+__bounds_proven                       │
+int get(const int *__counted_by(n) a, │   get:
+        size_t n, size_t i) {         │
+  // your test is the proof           │
+  if (i >= n) return 0;               │   cmp  x2, x1
+                                      │   b.hs return_0
+  // proven: no check                 │
+  return a[i];                        │   ldr  w0, [x0, x2, lsl #2]
+}                                     │   ret
+```
 
 ### Proven, from a contract
 
 `_Pre` moves the proof to the callers. A caller that can't prove it doesn't compile, so this function doesn't need a
 test. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.JY3BCoMwEETv-Yo5iRbB3mv_ofdSQjSLLsimbFZBpP_e1F5mmMeD8X5Iq8Ts35o2EsdimMjqMUk2_NbF-7EoRtEPey0NQnty-Rc38A-l-or-DkZVlehRtMMBSraqIDz5dQO6DrSR7hjDspAiLEoh7jivI9ha5ARJNrNM4IwQY-EzKbmP-wI)
 
-| Source | ARM64 assembly |
-|---|---|
-| `__bounds_proven int get(const int *__counted_by(n) a, int n, int i) _Pre(0 <= i && i < n) {` | `get:` |
-| `return a[i];`<br>`// callers proved it: no check` | `ldr w0, [x0, w2, sxtw #2]` |
-| `}` | `ret` |
+```text
+__bounds_proven                       │
+int get(const int *__counted_by(n) a, │   get:
+        int n, int i)                 │
+    _Pre(0 <= i && i < n) {           │
+  // callers proved it: no check      │
+  return a[i];                        │   ldr  w0, [x0, w2, sxtw #2]
+}                                     │   ret
+```
 
 A caller that hasn't tested `i` gets this error:
 
@@ -91,23 +105,34 @@ note: check it first, for example: if (0 > i) return -1;
 
 Checked at run time, by hardened libc++. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.JctBCsIwEAXQfU7xwU2lQve19CIiUicfM1hGSaalKN7diNsHb6cm8xKJoTwnG4Oa40Zvise-_9EgDyuO6iPWA_6uL16q7fEOQKYv2bCe9HwEug6zXqVtIYlyL_DEuiM3JGaGT_gC)
 
-| Source | ARM64 assembly |
-|---|---|
-| `int get(std::span<const int> v, std::size_t i) {` | `get:` |
-| `return v[i];`<br>`// not proven: libc++ checks it` | <mark>**`cmp x2, x1`**</mark><br><mark>**`b.hs trap`**</mark><br><mark>**`cbz x0, trap`**</mark><br>`ldr w0, [x0, x2, lsl #2]` |
-| `}` | `ret` |
-|  | <mark>**`trap: brk #0x1`**</mark> |
+```text
+int get(std::span<const int> v,   │   get:
+        std::size_t i) {          │
+  // not proven: libc++ checks it │
+  return v[i];                    │ * cmp  x2, x1
+                                  │ * b.hs trap
+                                  │ * cbz  x0, trap
+                                  │   ldr  w0, [x0, x2, lsl #2]
+}                                 │   ret
+                                  │ * trap: brk #0x1
+```
 
 Proven. The bounds check is gone. The one that remains is a null check, which `__bounds_proven` doesn't remove in C++.
 [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.XY5BCsIwEEX3OcUHNy2IdV1rLyIlaDq1wTIpySSg4t1NqCtn-eb9P7OzbJY4ErqwXrlXWt9c5DHo1btErCwL7iRVkLFti9IZx0GQeY-0x8bti3RmNd4KsBMqi_6MdCiLqq7hSaJnHE9A0-DpoodQaQmQmZBvuSknf1q62CGb_5OTwYEdtg9hZjKPUrHQJJjJk_qoLw)
 
-| Source | ARM64 assembly |
-|---|---|
-| `__bounds_proven int get(std::span<const int> v, std::size_t i) {` | `get:` |
-| `if (i >= v.size()) return 0;`<br>`// your test is the proof` | `cmp x2, x1`<br>`b.hs return_0` |
-| `return v[i];`<br>`// proven: null check only` | <mark>**`cbz x0, trap`**</mark><br>`ldr w0, [x0, x2, lsl #2]` |
-| `}` | `ret` |
-|  | <mark>**`trap: brk #0x5516`**</mark> |
+```text
+__bounds_proven                 │
+int get(std::span<const int> v, │   get:
+        std::size_t i) {        │
+  // your test is the proof     │
+  if (i >= v.size()) return 0;  │   cmp  x2, x1
+                                │   b.hs return_0
+  // proven: null check only    │
+  return v[i];                  │ * cbz  x0, trap
+                                │   ldr  w0, [x0, x2, lsl #2]
+}                               │   ret
+                                │ * trap: brk #0x5516
+```
 
 ### Look at your own code
 
@@ -339,13 +364,22 @@ struct buf {
 };
 ```
 
-| Source | ARM64 assembly |
-|---|---|
-| `int get(const struct buf *b, size_t i) {` | `get:`<br><mark>**`cbz x0, panic`**</mark> |
-| `const int *v = b->data;`<br>`// address, from the field` | `ldr x8, [x0, #8]` |
-| `if (!v) return 0;` | `cbz x8, return_0` |
-| `// bounds, from the count field`<br>`return v[i];` | <mark>**`ldr x9, [x0]`**</mark><br><mark>**`cmp x1, x9`**</mark><br><mark>**`b.ge panic`**</mark><br><mark>**`tbnz x1, #63, panic`**</mark><br>`ldr w0, [x8, x1, lsl #2]` |
-| `}` | `ret` |
+```text
+int get(const struct buf *b,      │   get:
+        size_t i) {               │
+  // address, from the field      │
+  const int *v = b->data;         │ * cbz  x0, panic
+                                  │   ldr  x8, [x0, #8]
+  if (!v) return 0;               │   cbz  x8, return_0
+  // bounds, from the count field │
+  return v[i];                    │ * ldr  x9, [x0]
+                                  │ * cmp  x1, x9
+                                  │ * b.ge panic
+                                  │ * tbnz x1, #63, panic
+                                  │   ldr  w0, [x8, x1, lsl #2]
+}                                 │   ret
+                                  │ * panic: bl safec_panic_at
+```
 
 `v` is a wide pointer in the source, but the optimizer keeps only the parts it needs: one address and one count, each in a
 register.
