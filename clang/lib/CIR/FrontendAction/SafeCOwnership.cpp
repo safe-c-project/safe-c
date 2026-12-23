@@ -76,6 +76,9 @@ struct Maker {
   // this program, what the closer's own parameter says ('free' or 'f' of
   // '_Owned_by(f)'). Empty: different on different paths.
   std::string Family;
+  // The place is a library's struct that several functions free, and does not
+  // say which.
+  bool Unsaid = false;
 };
 // An owner that two paths made with allocators no one function frees.
 static const Maker MixedMaker;
@@ -1199,7 +1202,11 @@ private:
     if (!N || N->K != Node::Own || !N->Made || N->Null ||
         llvm::is_contained(N->Made->Closers, Family))
       return false;
-    if (N->Made->Closers.empty())
+    if (N->Made->Unsaid)
+      fail(SafeCRule::WrongDeallocator, "several functions free this library's struct; say on the "
+                                        "declaration which one frees it, as in '_Owned_by(" +
+                                            Name + ")'");
+    else if (N->Made->Closers.empty())
       fail(SafeCRule::WrongDeallocator, "this comes from different allocators on different paths, "
                                         "which different functions free; free it on each path");
     else if (N->Made->Name.empty())
@@ -1226,10 +1233,37 @@ private:
     for (auto &KV : R.deallocs())
       if (KV.first->getName() == Closers[0]) {
         const FunctionDecl *D = KV.first;
-        if (ours(D) && !R.addedContract(D) && KV.second < D->getNumParams())
-          return freedBy(D->getParamDecl(KV.second)->getType());
+        if (ours(D) && !R.addedContract(D) && KV.second < D->getNumParams()) {
+          QualType T = D->getParamDecl(KV.second)->getType();
+          if (!safec::ownedBy(T).empty() || !R.isLibraryRecord(T))
+            return freedBy(T);
+          std::string Usual = libraryCloser(T);
+          return Usual.empty() ? Closers[0] : Usual;
+        }
       }
     return Closers[0];
+  }
+  /// The function that frees a library's struct when its declaration names
+  /// none: the one the library's allocators name. '?' if they name several,
+  /// and empty if none is known.
+  std::string libraryCloser(QualType T) {
+    T = R.Ctx.getBaseElementType(T)->getPointeeType();
+    // ('popen' makes a 'FILE' too, which only 'pclose' closes.)
+    if (QualType File = R.Ctx.getFILEType(); !File.isNull() && R.Ctx.hasSameUnqualifiedType(T, File))
+      return "fclose";
+    std::string Out;
+    for (auto &KV : R.deallocs()) {
+      const FunctionDecl *D = KV.first;
+      if ((ours(D) && !R.addedContract(D)) || KV.second >= D->getNumParams())
+        continue;
+      QualType P = D->getParamDecl(KV.second)->getType();
+      if (!P->isPointerType() || !R.Ctx.hasSameUnqualifiedType(P->getPointeeType(), T))
+        continue;
+      if (!Out.empty() && Out != D->getName())
+        return "?";
+      Out = D->getName().str();
+    }
+    return Out;
   }
   const Maker *familyMaker(const std::string &Family) {
     return &Makers.try_emplace("=" + Family, Maker{"", {Family}, Family}).first->second;
@@ -1239,8 +1273,12 @@ private:
   const Maker *declaredMaker(QualType T) {
     if (T.isNull() || !isOwned(T))
       return nullptr;
-    if (safec::ownedBy(T).empty() && R.isLibraryRecord(T))
-      return nullptr;
+    if (safec::ownedBy(T).empty() && R.isLibraryRecord(T)) {
+      std::string Usual = libraryCloser(T);
+      if (Usual == "?")
+        return &Makers.try_emplace("?", Maker{"", {}, "", true}).first->second;
+      return Usual.empty() ? nullptr : familyMaker(Usual);
+    }
     return familyMaker(freedBy(T));
   }
   /// The declared type of the owner at Addr: a field, a global, a variable, or
@@ -1259,6 +1297,13 @@ private:
                                    !safec::ownedBy(It->second.VD->getType()).empty())
       return It->second.VD->getType();
     return QualType();
+  }
+  /// The pointer type of A if it points to a library's struct, else T.
+  QualType typeOfRecord(Value A, QualType T) const {
+    if (auto RT = mlir::dyn_cast<cir::RecordType>(pointee(A.getType())); RT && RT.getName())
+      if (auto It = Records.find(RT.getName().getValue()); It != Records.end())
+        return R.Ctx.getPointerType(R.Ctx.getCanonicalTagType(It->second));
+    return T;
   }
   /// Reports moving Arg to a place whose type (or Need, if given) says another
   /// function frees it: from there on only the type is known.
@@ -1279,8 +1324,16 @@ private:
         (Library || (!Dest.isNull() && R.isLibraryRecord(Dest)))) {
       // The library's own function frees it wherever it goes, so 'malloc' may
       // not have made it.
-      if (M.Family != "free")
+      std::string Usual = libraryCloser(Library || Dest.isNull() ? typeOfRecord(A, Dest) : Dest);
+      if (M.Unsaid || (M.Family != "free" && (Usual.empty() || M.Family == Usual)))
         return false;
+      if (M.Family != "free") {
+        fail(SafeCRule::WrongDeallocator,
+             "only '" + M.Family + "' may free this, but " + Where +
+                 (Usual == "?" ? " does not say so" : " is freed by '" + Usual + "'") +
+                 "; mark it '_Owned_by(" + M.Family + ")'");
+        return true;
+      }
       fail(SafeCRule::WrongDeallocator,
            "'malloc' made this library's struct, but " + Where +
                " is read as one the library made; free it in this function");
