@@ -1683,6 +1683,13 @@ void CodeGenFunction::EmitFlexibleArrayCountCheck(
 
   assert(BasePtr && FamPtr && Count);
 
+  // A legacy header may pass its unannotated pointer where checked code wants a
+  // '__single' one. Such a pointer has no bounds to compare the count with;
+  // like the rest of a legacy header, it is trusted.
+  if (const auto *PT = BasePtr->getType()->getAs<PointerType>();
+      PT && PT->hasRawPointerLayout() && !PT->isSingle())
+    return;
+
   llvm::Value *Upper;
   llvm::Value *Lower;
   BoundsSafetyTrapCtx::Kind TrapCtx = GetTrapCtxFromPredefinedBoundsCheckExpr(E);
