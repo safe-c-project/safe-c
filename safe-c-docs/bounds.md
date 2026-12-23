@@ -57,16 +57,18 @@ int last(const int *__counted_by(n) a, size_t n) {
 }
 ```
 
-**So a local pointer is a fat pointer: 24 bytes instead of 8.** It is three addresses: the pointer, and where its block
-starts and ends. This comes from Apple's `-fbounds-safety`, and LLVM's docs call it a
-[wide pointer](https://clang.llvm.org/docs/BoundsSafety/BoundsSafety.html#internal-bounds-annotations).
+**So a local pointer is a [wide pointer](https://clang.llvm.org/docs/BoundsSafety/BoundsSafety.html#internal-bounds-annotations)
+(also called a fat pointer): 24 bytes instead of 8.** It is three addresses: the pointer, and where its block starts and
+ends. This comes from Apple's `-fbounds-safety`.
 
-- **Only locals are fat.** Parameters, results, struct fields and globals are 8 bytes, so struct layouts and calls are the
+- **Only locals are wide.** Parameters, results, struct fields and globals are 8 bytes, so struct layouts and calls are the
   same as in C, and Safe C code links with ordinary C libraries.
 - **`sizeof(p)` of a local pointer is 24**, and the compiler warns about it. Write `sizeof(int *)` for the size of a stored
   pointer. `sizeof(*p)` is the size of an `int`, as always.
 - **It is not an extra allocation.** The bounds sit in registers or on the stack, and the optimizer removes the ones
   that aren't used.
+- **Other compilers use a plain 8-byte pointer.** If you only check with Safe C and ship with GCC or your usual Clang,
+  nothing is wide in your program, and nothing checks bounds when it runs. Use `-fsafe-c-bounds=proven`.
 - **To keep a local at 8 bytes**, declare it `int *__single p`. It can then point to one object only.
 
 Error messages name these kinds. You rarely write them. LLVM's docs define
