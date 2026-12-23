@@ -7,7 +7,7 @@ If you build with another compiler, only the proven ones are safe.
 
 | An access is | When | How | A wrong index |
 |---|---|---|---|
-| **Proven at compile time** | in a `__bounds_proven` function | the compiler proves it from your tests and annotations | doesn't compile |
+| **Proven at compile time** | in a `__bounds_proven` function | the compiler proves it from the function's own tests, or from a contract (`_Pre`) its callers must prove | doesn't compile |
 | **Checked at run time** | by default, when you build with `safecc` or `safec++` | C: against the pointer's count, or the bounds a local [wide pointer](#say-what-a-pointer-points-to) holds. C++: by [hardened libc++](https://libcxx.llvm.org/Hardening.html) | stops the program before the access |
 | **Neither** | when you only check with Safe C and build with another compiler | nothing checks it | reads or writes out of bounds, as in ordinary C and C++ |
 
@@ -31,7 +31,94 @@ annotation means.
 | Never checked | `__unsafe _No_bounds_checks` | a raw pointer in `__unsafe` code |
 | Checks come from | Apple's [`-fbounds-safety`](https://clang.llvm.org/docs/BoundsSafety/BoundsSafety.html) | [hardened libc++](https://libcxx.llvm.org/Hardening.html) |
 
-[Safe C](#safe-c) · [Safe C++](#safe-c-1) · [Which one to use](#which-one-to-use) · [Cost](#cost)
+[How to tell which one you get](#how-to-tell-which-one-you-get) · [Safe C](#safe-c) · [Safe C++](#safe-c-1) · [Which one to use](#which-one-to-use) · [If you know Fil-C](#if-you-know-fil-c) · [Cost](#cost)
+
+## How to tell which one you get
+
+**In the source:** look for `__bounds_proven` on the function, or `-fsafe-c-bounds=proven` in the build. With either one,
+every access in it is proven. Without them, assume that an access is checked at run time.
+
+| In the source | An access in it is |
+|---|---|
+| `__bounds_proven` | proven from the tests in the function |
+| `__bounds_proven` and a contract, `_Pre(...)` (C only) | proven from what every caller had to prove |
+| neither | checked at run time |
+
+Below is the same function each way, built with `-O2`. <mark>**Highlighted**</mark> lines are the ones the compiler added to
+stop the program. Labels are renamed to be readable.
+
+### Checked at run time
+
+Nothing says that `i` is below `n`, so the compiler adds the check. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.PY1BCsIwEEX3OcUHN62IPYDiRUSGNDPaQZlIMimoeHfbjbv3Fo-3UUuPxoJjdWa57qdTUHPcxLuUrTpW2xKl3MyFaXx11iPuUPUt5LA_aY9PAIp4K4Z41ssBGAZYBtG45FzpWfIsa5IRkSZJd2hFXM6MSYqEb_gB)
+
+| Source | ARM64 assembly |
+|---|---|
+| `int get(const int *__counted_by(n) a, size_t n, size_t i) {` | `get:` |
+| `return a[i];`<br>`// not proven: check added` | <mark>**`cmp x2, x1`**</mark><br><mark>**`b.ge panic`**</mark><br><mark>**`tbnz x2, #63, panic`**</mark><br>`ldr w0, [x0, x2, lsl #2]` |
+| `}` | `ret` |
+|  | <mark>**`panic: bl safec_panic_at`**</mark> |
+
+### Proven, from a test in the function
+
+The comparison is your own `if`. The access itself is one load. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.PY7RCsIwDEXf-xUXfNlEnO_qfkSkdGu2BiSVNhWm-O92IMtTAufcmx3L-CiecMnqPU3H0Btrh1jEZ_tM8UViWBQzaTNGyYr12ls7VkTJ22FppIU7IPObrEK2jVt8DMATGkZ_RcUSaUmC0xnoOiyxJCitmRkaCLUvTlX5Y-7G90puU5UcIVEDy7w6rn7sESiR-Zof)
+
+| Source | ARM64 assembly |
+|---|---|
+| `__bounds_proven int get(const int *__counted_by(n) a, size_t n, size_t i) {` | `get:` |
+| `if (i >= n) return 0;`<br>`// your test is the proof` | `cmp x2, x1`<br>`b.hs return_0` |
+| `return a[i];`<br>`// proven: no check` | `ldr w0, [x0, x2, lsl #2]` |
+| `}` | `ret` |
+
+### Proven, from a contract
+
+`_Pre` moves the proof to the callers. A caller that can't prove it doesn't compile, so this function doesn't need a
+test. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.JY3BCoMwEETv-Yo5iRbB3mv_ofdSQjSLLsimbFZBpP_e1F5mmMeD8X5Iq8Ts35o2EsdimMjqMUk2_NbF-7EoRtEPey0NQnty-Rc38A-l-or-DkZVlehRtMMBSraqIDz5dQO6DrSR7hjDspAiLEoh7jivI9ha5ARJNrNM4IwQY-EzKbmP-wI)
+
+| Source | ARM64 assembly |
+|---|---|
+| `__bounds_proven int get(const int *__counted_by(n) a, int n, int i) _Pre(0 <= i && i < n) {` | `get:` |
+| `return a[i];`<br>`// callers proved it: no check` | `ldr w0, [x0, w2, sxtw #2]` |
+| `}` | `ret` |
+
+A caller that hasn't tested `i` gets this error:
+
+```text
+error: Safe C cannot prove '0 <= i', which 'get' requires of every caller [SC0031]
+note: check it first, for example: if (0 > i) return -1;
+```
+
+### In C++
+
+Checked at run time, by hardened libc++. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.JctBCsIwEAXQfU7xwU2lQve19CIiUicfM1hGSaalKN7diNsHb6cm8xKJoTwnG4Oa40Zvise-_9EgDyuO6iPWA_6uL16q7fEOQKYv2bCe9HwEug6zXqVtIYlyL_DEuiM3JGaGT_gC)
+
+| Source | ARM64 assembly |
+|---|---|
+| `int get(std::span<const int> v, std::size_t i) {` | `get:` |
+| `return v[i];`<br>`// not proven: libc++ checks it` | <mark>**`cmp x2, x1`**</mark><br><mark>**`b.hs trap`**</mark><br><mark>**`cbz x0, trap`**</mark><br>`ldr w0, [x0, x2, lsl #2]` |
+| `}` | `ret` |
+|  | <mark>**`trap: brk #0x1`**</mark> |
+
+Proven. The bounds check is gone. The one that remains is a null check, which `__bounds_proven` doesn't remove in C++.
+[Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.XY5BCsIwEEX3OcUHNy2IdV1rLyIlaDq1wTIpySSg4t1NqCtn-eb9P7OzbJY4ErqwXrlXWt9c5DHo1btErCwL7iRVkLFti9IZx0GQeY-0x8bti3RmNd4KsBMqi_6MdCiLqq7hSaJnHE9A0-DpoodQaQmQmZBvuSknf1q62CGb_5OTwYEdtg9hZjKPUrHQJJjJk_qoLw)
+
+| Source | ARM64 assembly |
+|---|---|
+| `__bounds_proven int get(std::span<const int> v, std::size_t i) {` | `get:` |
+| `if (i >= v.size()) return 0;`<br>`// your test is the proof` | `cmp x2, x1`<br>`b.hs return_0` |
+| `return v[i];`<br>`// proven: null check only` | <mark>**`cbz x0, trap`**</mark><br>`ldr w0, [x0, x2, lsl #2]` |
+| `}` | `ret` |
+|  | <mark>**`trap: brk #0x5516`**</mark> |
+
+### Look at your own code
+
+```bash
+safecc -O2 -S -o - file.c | grep safec_panic_at      # C: each 'bl' line stops the program
+safec++ -O2 -S -o - file.cpp | grep -E 'brk|ud2'     # C++: each line stops the program
+```
+
+The optimizer also removes run-time checks that your own tests make unnecessary. The first C example compiles to the same
+code as the second if you add the `if`, even without `__bounds_proven`. The difference is that `__bounds_proven`
+guarantees it: if a later edit breaks the proof, you get a compile error instead of a new check.
 
 ## Safe C
 
@@ -223,6 +310,60 @@ In a `std::vector` loop, libc++ keeps one check per element that can never fail.
 
 If you only check with Safe C and ship with another compiler, there are no run-time checks. Then the compile-time mode
 is the only one that covers every index.
+
+## If you know Fil-C
+
+[Fil-C](https://fil-c.org/invisicaps) and Safe C look alike in a local variable and differ in memory. Fil-C finds a
+pointer's bounds at run time, next to the object. Safe C finds them at compile time, in the pointer's declared type.
+
+| | Fil-C (InvisiCaps) | Safe C |
+|---|---|---|
+| Pointer in a local variable | address and `lower`; the upper bound is in the object's header | address, upper and lower bound: a [wide pointer](#say-what-a-pointer-points-to) |
+| Pointer stored in memory | 8 bytes, with its `lower` in a separate aux allocation | 8 bytes, and **no bounds are stored for it** |
+| Bounds of a pointer loaded from memory | read from the aux allocation | the field's type: `__counted_by(n)` reads `n` from the same struct, and no annotation means one object |
+| Object header | on every object | none: `malloc` returns ordinary memory |
+| Integer turned into a pointer | allowed, and traps when used without a valid `lower` | compile error outside `__unsafe` |
+| Use after free | stops the program | compile error |
+| What you change | little or nothing: ordinary C is recompiled | the source: annotations, and code the checker can't follow |
+| Linking with ordinary C libraries | they must be built with Fil-C | works, and their pointers and counts are trusted |
+
+### Loading a pointer from memory
+
+`v = b->data` is where the two differ most. Safe C reads two ordinary fields, and the type says that one is the count of
+the other. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.TY1LCsJAEET3c4oSN0lQcR_1CHoAkSbziQ6EDsz0RFS8u5NEwV1R1f3e0rPpknXYRbHWtZvbQUUJyQh0avFSQPRPRwKuc_YsqOh0Z2dBx9R1je4ciEyfWJwl_aA-EOeh4BK2kaZW71qNb1cnhek5Cv74lV79-L6cbPPJ5Bmwh14fZkp2tygWQ4ngJAXGduy-eTj7SxapDw)
+
+```c
+struct buf {
+  size_t n;
+  int *_Owned _Nullable __counted_by_or_null(n) data;  // 8 bytes in memory
+};
+```
+
+| Source | ARM64 assembly |
+|---|---|
+| `int get(const struct buf *b, size_t i) {` | `get:`<br><mark>**`cbz x0, panic`**</mark> |
+| `const int *v = b->data;`<br>`// address, from the field` | `ldr x8, [x0, #8]` |
+| `if (!v) return 0;` | `cbz x8, return_0` |
+| `// bounds, from the count field`<br>`return v[i];` | <mark>**`ldr x9, [x0]`**</mark><br><mark>**`cmp x1, x9`**</mark><br><mark>**`b.ge panic`**</mark><br><mark>**`tbnz x1, #63, panic`**</mark><br>`ldr w0, [x8, x1, lsl #2]` |
+| `}` | `ret` |
+
+`v` is a wide pointer in the source, but the optimizer keeps only the parts it needs: one address and one count, each in a
+register.
+
+**Why the count can be trusted:** the compiler refuses code that changes `n` without `data`, or that stores a pointer to
+fewer than `n` elements without a check. So the pair is correct whenever it is loaded:
+
+```text
+error: assignment to 'b->n' requires corresponding assignment to ... 'b->data'
+```
+
+**Common misconceptions:**
+
+- **"Safe C pointers aren't tuples."** Local ones are, when the code needs their bounds. Stored ones aren't.
+- **"Every pointer costs 24 bytes."** Only a local can, and an optimized build usually keeps less. Structs, arrays of
+  pointers and calls use 8 bytes.
+- **"Bounds must be stored with each pointer in memory."** The type holds them, so a pointer whose bounds the type can't
+  describe is refused.
 
 ## Cost
 
