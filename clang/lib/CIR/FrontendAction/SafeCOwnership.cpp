@@ -1197,6 +1197,26 @@ private:
                                           "'");
     return true;
   }
+  /// Reports giving Arg to a place that does not say who frees it, when that is
+  /// not 'free' and the type does not show it (a library's struct does).
+  bool forgetsMaker(Value Arg, const Twine &Where) {
+    Value A = Arg;
+    for (unsigned I = 0; I < 8; ++I)
+      if (auto C = A.getDefiningOp<cir::CastOp>(); C && C.getKind() == cir::CastKind::bitcast)
+        A = C.getSrc();
+    Val *AV = val(A);
+    const Node *N = AV && AV->K == Val::OwnerOf ? node(AV->Of) : node(A);
+    if (!N)
+      N = node(Arg);
+    if (!N || N->K != Node::Own || !N->Made || N->Null ||
+        llvm::is_contained(N->Made->Closers, "free") || !isPtr(A.getType()) ||
+        libraryRecord(pointee(A.getType())))
+      return false;
+    fail(SafeCRule::WrongDeallocator, "this was made by '" + N->Made->Name + "', so only '" +
+                                          N->Made->Closers[0] + "' may free it, but " + Where +
+                                          " does not say so");
+    return true;
+  }
   void takeOwner(Value V, const Twine &Why) {
     Val *X = val(V);
     if (!X)
@@ -3269,6 +3289,8 @@ void FunctionCheck::store(cir::StoreOp Op) {
                       "first (free(_Take(...))), or move it out with '_Take'");
     S->F[Pl->first].set(Pl->second, XV && XV->K == Val::Null);
   }
+  if (forgetsMaker(V, "the place it is stored in"))
+    return;
   takeOwner(V, "stored");
   if (Failed())
     return;
@@ -3949,6 +3971,8 @@ void FunctionCheck::call(cir::CallOp Op) {
     if (Contracted && R.deallocs().contains(Callee->getCanonicalDecl()) &&
         madeForAnother(Args[I], Name, Name))
       return;
+    if (Ours && !Contracted && forgetsMaker(Args[I], "'" + Name + "'"))
+      return;
     takeOwner(Args[I], "passed to '" + Name + "'");
     if (Failed())
       return;
@@ -4161,6 +4185,14 @@ void FunctionCheck::ret(cir::ReturnOp Op) {
     if (!X)
       return fail(SafeCRule::NoOwnershipRule, "the returned value has no ownership rule");
     if (isOwned(FD->getReturnType())) {
+      {
+        unsigned Unused = 0;
+        std::string Family;
+        SmallVector<std::string, 2> Says;
+        R.attrContract(FD, Unused, Says, Family);
+        if (Says.empty() ? forgetsMaker(V, "this function's result") : madeForAnother(V, Says[0], Says[0]))
+          return;
+      }
       takeOwner(V, "returned");
     } else if (pointerKind(FD->getReturnType()) == "unchecked") {
       toUnchecked(V);
