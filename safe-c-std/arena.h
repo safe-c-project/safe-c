@@ -52,7 +52,7 @@ static inline struct arena *_Owned _Nullable arena_new(size_t bytes_hint) {
    allocates O(log n) times. Chunks come from calloc, and a block below the
    chunk's dirty mark (bytes used before a reset) is zeroed as it is handed
    out, so every block starts as zero bytes and a reset costs nothing per byte. */
-__attribute__((malloc, alloc_size(2))) __unsafe static inline void *_Nullable _In_pool _Zeroed
+__attribute__((malloc, alloc_size(2), alloc_align(3))) __unsafe static inline void *_Nullable _In_pool _Zeroed
 arena_alloc(struct arena *a, size_t size, size_t align) {
   if (align == 0 || (align & (align - 1)) || size > SIZE_MAX / 4 || align > SIZE_MAX / 4)
     return NULL;

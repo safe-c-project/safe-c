@@ -3599,8 +3599,11 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     llvm::Type *ResultType = ConvertType(E->getType());
     // The elementwise builtins always exhibit zero-is-undef behaviour
     Value *ZeroUndef = Builder.getInt1(
-        HasFallback || getTarget().isCLZForZeroUndef() ||
-        BuiltinIDIfNoAsmLabel == Builtin::BI__builtin_elementwise_ctzg);
+        HasFallback ||
+        // (Safe C: a zero lane gives the width. Nothing checks for one.)
+        (!getLangOpts().SafeC && !getLangOpts().SafeCXX &&
+         (getTarget().isCLZForZeroUndef() ||
+          BuiltinIDIfNoAsmLabel == Builtin::BI__builtin_elementwise_ctzg)));
     Value *Result = Builder.CreateCall(F, {ArgValue, ZeroUndef});
     if (Result->getType() != ResultType)
       Result =
@@ -3636,8 +3639,11 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     llvm::Type *ResultType = ConvertType(E->getType());
     // The elementwise builtins always exhibit zero-is-undef behaviour
     Value *ZeroUndef = Builder.getInt1(
-        HasFallback || getTarget().isCLZForZeroUndef() ||
-        BuiltinIDIfNoAsmLabel == Builtin::BI__builtin_elementwise_clzg);
+        HasFallback ||
+        // (Safe C: a zero lane gives the width. Nothing checks for one.)
+        (!getLangOpts().SafeC && !getLangOpts().SafeCXX &&
+         (getTarget().isCLZForZeroUndef() ||
+          BuiltinIDIfNoAsmLabel == Builtin::BI__builtin_elementwise_clzg)));
     Value *Result = Builder.CreateCall(F, {ArgValue, ZeroUndef});
     if (Result->getType() != ResultType)
       Result =

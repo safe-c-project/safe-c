@@ -1098,8 +1098,12 @@ private:
         return;
       // '&a[i]' reads nothing and is not checked; a row of a 2-D array is.
       if (const auto *P = dyn_cast_or_null<UnaryOperator>(Parent);
-          P && P->getOpcode() == UO_AddrOf && !E->getType()->isArrayType())
+          P && P->getOpcode() == UO_AddrOf && !E->getType()->isArrayType()) {
+        // ... but an '__indexable' pointer moves only forward.
+        if (ASE->getBase()->getType()->isIndexablePointerType())
+          Obls.push_back({E, OblKind::IndexableArith});
         return;
+      }
       Obls.push_back({E, OblKind::Subscript});
       return;
     }
@@ -1924,6 +1928,147 @@ private:
         return E;
     }
   }
+  /// The local variable that L, a field or element of it, is part of.
+  static const VarDecl *partOf(const Expr *L) {
+    while (true) {
+      L = L->IgnoreParens();
+      if (const auto *ME = dyn_cast<MemberExpr>(L); ME && !ME->isArrow())
+        L = ME->getBase();
+      else if (const auto *ASE = dyn_cast<ArraySubscriptExpr>(L)) {
+        const auto *CE = dyn_cast<ImplicitCastExpr>(ASE->getBase()->IgnoreParens());
+        if (!CE || CE->getCastKind() != CK_ArrayToPointerDecay)
+          return nullptr;
+        L = CE->getSubExpr();
+      } else {
+        const auto *DRE = dyn_cast<DeclRefExpr>(L);
+        const auto *VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
+        return VD && VD->hasLocalStorage() ? VD : nullptr;
+      }
+    }
+  }
+
+  /// What evaluating an expression reads and writes, by variable and field.
+  struct Effects {
+    llvm::SmallPtrSet<const Decl *, 8> Reads, Writes; // variables and fields
+    bool ReadsMemory = false;  // through a pointer, or a global
+    bool WritesMemory = false; // through a pointer, or by a call
+    bool writes() const { return WritesMemory || !Writes.empty(); }
+  };
+  void effectsOfWrite(const Expr *L, Effects &Out) {
+    L = L->IgnoreParens();
+    if (const VarDecl *VD = partOf(L); VD && isLocal(VD))
+      Out.Writes.insert(VD);
+    else if (const auto *ME = dyn_cast<MemberExpr>(L);
+             ME && isa<FieldDecl>(ME->getMemberDecl()) &&
+             !cast<FieldDecl>(ME->getMemberDecl())->getParent()->isUnion() &&
+             L->getType()->isScalarType())
+      Out.Writes.insert(ME->getMemberDecl()->getCanonicalDecl());
+    else
+      Out.WritesMemory = true;
+  }
+  void effects(const Stmt *E, Effects &Out) {
+    if (!E || isa<UnaryExprOrTypeTraitExpr, OffsetOfExpr>(E))
+      return;
+    if (const auto *OVE = dyn_cast<OpaqueValueExpr>(E))
+      return effects(OVE->getSourceExpr(), Out);
+    // An array's address is not a read of it.
+    if (const auto *CE = dyn_cast<ImplicitCastExpr>(E);
+        CE && CE->getCastKind() == CK_ArrayToPointerDecay &&
+        isa<DeclRefExpr>(CE->getSubExpr()->IgnoreParens()))
+      return;
+    // A pointer is read with its count.
+    auto Counts = [&](QualType T) {
+      if (const auto *BT = T->getAs<BoundsAttributedType>())
+        for (const TypeCoupledDeclRefInfo &I : BT->dependent_decls())
+          Out.Reads.insert(I.getDecl()->getCanonicalDecl());
+    };
+    if (const auto *DRE = dyn_cast<DeclRefExpr>(E)) {
+      if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl())) {
+        Out.Reads.insert(VD->getCanonicalDecl());
+        Counts(VD->getType());
+        if (!isLocal(VD))
+          Out.ReadsMemory = true;
+      }
+      return;
+    }
+    if (const auto *ME = dyn_cast<MemberExpr>(E)) {
+      const VarDecl *Whole = partOf(ME);
+      if (Whole && isLocal(Whole))
+        Out.Reads.insert(Whole);
+      if (isa<FieldDecl>(ME->getMemberDecl()) && !(Whole && isLocal(Whole))) {
+        Out.Reads.insert(ME->getMemberDecl()->getCanonicalDecl());
+        Out.ReadsMemory = true;
+      }
+      Counts(ME->getMemberDecl()->getType());
+    } else if (const auto *UO = dyn_cast<UnaryOperator>(E)) {
+      if (UO->isIncrementDecrementOp())
+        effectsOfWrite(UO->getSubExpr(), Out);
+      if (UO->getOpcode() == UO_Deref)
+        Out.ReadsMemory = true;
+    } else if (const auto *BO = dyn_cast<BinaryOperator>(E)) {
+      if (BO->isAssignmentOp())
+        effectsOfWrite(BO->getLHS(), Out);
+    } else if (isa<ArraySubscriptExpr>(E)) {
+      if (const VarDecl *Whole = partOf(cast<Expr>(E)); !Whole || !isLocal(Whole))
+        Out.ReadsMemory = true;
+    } else if (const auto *CE = dyn_cast<CallExpr>(E)) {
+      const FunctionDecl *FD = CE->getDirectCallee();
+      Out.ReadsMemory = true;
+      if (!FD || (libcWrites(FD) != LibcWrites::Nothing &&
+                  !FD->hasAttr<ConstAttr>() && !FD->hasAttr<PureAttr>() &&
+                  !FD->getBuiltinID()))
+        Out.WritesMemory = true;
+    } else if (isa<AtomicExpr, StmtExpr>(E)) {
+      Out.ReadsMemory = Out.WritesMemory = true;
+    }
+    for (const Stmt *C : E->children())
+      effects(C, Out);
+  }
+  /// Evaluating X may change what evaluating Y reads.
+  static bool disturbs(const Effects &X, const Effects &Y) {
+    return (X.WritesMemory && Y.ReadsMemory) ||
+           llvm::any_of(X.Writes, [&](const Decl *D) {
+             return Y.Reads.count(D) || (Y.ReadsMemory && isa<FieldDecl>(D) &&
+                                         Y.Reads.empty());
+           });
+  }
+  bool disturbs(const Expr *X, const Expr *Y) {
+    Effects EX, EY;
+    effects(X, EX);
+    if (!EX.writes())
+      return false;
+    effects(Y, EY);
+    return disturbs(EX, EY);
+  }
+  /// Somewhere in E one operand changes what another reads. Facts are those
+  /// after E, so the other's value is not what they say:
+  /// 's->i + (s->i = 0, 0)'.
+  bool unordered(const Stmt *E) {
+    if (!E || isa<UnaryExprOrTypeTraitExpr, OffsetOfExpr>(E))
+      return false;
+    if (auto It = Unordered.find(E); It != Unordered.end())
+      return It->second;
+    bool R = false;
+    if (const auto *OVE = dyn_cast<OpaqueValueExpr>(E))
+      R = unordered(OVE->getSourceExpr());
+    for (const Stmt *C : E->children())
+      R = R || unordered(C);
+    llvm::SmallVector<const Expr *, 4> Ops;
+    if (const auto *BO = dyn_cast<BinaryOperator>(E);
+        BO && !BO->isLogicalOp() && !BO->isAssignmentOp() &&
+        BO->getOpcode() != BO_Comma)
+      Ops = {BO->getLHS(), BO->getRHS()};
+    else if (const auto *ASE = dyn_cast<ArraySubscriptExpr>(E))
+      Ops = {ASE->getBase(), ASE->getIdx()};
+    else if (const auto *CE = dyn_cast<CallExpr>(E); CE && !CXX)
+      Ops.append(CE->arg_begin(), CE->arg_end());
+    for (unsigned I = 0; !R && I < Ops.size(); ++I)
+      for (unsigned J = 0; !R && J < Ops.size(); ++J)
+        R = I != J && disturbs(Ops[I], Ops[J]);
+    return Unordered[E] = R;
+  }
+  llvm::DenseMap<const Stmt *, bool> Unordered;
+
   /// E assigns to something itself, or (Calls) calls a function that may.
   static bool writes(const Stmt *E, bool Calls) {
     if (!E)
@@ -2381,6 +2526,18 @@ private:
     return Term::var(V);
   }
 
+  /// T provably survives a store into FD, which keeps only its width's bits.
+  bool fitsBitField(Term T, const FieldDecl *FD) {
+    if (!FD->isBitField())
+      return true;
+    unsigned W = FD->getBitWidthValue();
+    if (W == 0 || W > 62 || !T.Known)
+      return false;
+    const bool Signed = FD->getType()->isSignedIntegerOrEnumerationType();
+    const int64_t Hi = (int64_t(1) << (Signed ? W - 1 : W)) - 1;
+    return proveLE(Term::cst(Signed ? -Hi - 1 : 0), T, 0) &&
+           proveLE(T, Term::cst(Hi), 0);
+  }
   /// T provably lies within Ty's range.
   bool fits(Term T, QualType Ty) {
     if (!T.Known)
@@ -2785,6 +2942,8 @@ private:
   Term evalInt(const Expr *E) {
     E = E->IgnoreParens();
     QualType Ty = E->getType();
+    if (unordered(E))
+      return rangeTemp(E, Ty);
     if (const auto *OVE = dyn_cast<OpaqueValueExpr>(E)) {
       // An opaque value is the program's own expression, evaluated (and
       // checked for overflow) like any other.
@@ -3245,6 +3404,34 @@ private:
     return TB.C == 0 ? Term::cst(0) : scaleTerm(TA, TB.C);
   }
 
+  /// E reads a parameter or field declared to hold a pointer that is not null.
+  bool neverNull(const Expr *E) const {
+    E = peel(E);
+    const ValueDecl *VD = nullptr;
+    if (const auto *DRE = dyn_cast<DeclRefExpr>(E))
+      VD = dyn_cast<ParmVarDecl>(DRE->getDecl());
+    else if (const auto *ME = dyn_cast<MemberExpr>(E))
+      VD = dyn_cast<FieldDecl>(ME->getMemberDecl());
+    if (!VD)
+      return false;
+    const auto *CAT = VD->getType()->getAs<CountAttributedType>();
+    if (CAT && CAT->isOrNull())
+      return false;
+    auto N = VD->getType()->getNullability();
+    return !N || *N == NullabilityKind::NonNull;
+  }
+  static bool readsSignedBitField(const Stmt *E) {
+    if (const auto *OVE = dyn_cast<OpaqueValueExpr>(E))
+      return readsSignedBitField(OVE->getSourceExpr());
+    if (const auto *ME = dyn_cast<MemberExpr>(E))
+      if (const auto *FD = dyn_cast<FieldDecl>(ME->getMemberDecl());
+          FD && FD->isBitField() &&
+          FD->getType()->isSignedIntegerOrEnumerationType())
+        return true;
+    return llvm::any_of(E->children(), [](const Stmt *C) {
+      return C && readsSignedBitField(C);
+    });
+  }
   PtrVal promotion(const BoundsSafetyPointerPromotionExpr *PPE) {
     PtrVal P;
     const Expr *Ptr = PPE->getPointer();
@@ -3290,8 +3477,11 @@ private:
     if (!N.Known)
       return P;
     // A count is never negative: every assignment and call that sets one
-    // checks it.
-    assertLE(Term::cst(0), N, 0);
+    // checks it, unless the pointer is null.
+    // (The check is of the value stored, which a signed bit-field may turn
+    // into a negative one.)
+    if (neverNull(Ptr) && !readsSignedBitField(BO->getRHS()))
+      assertLE(Term::cst(0), N, 0);
     P.Off = Term::cst(0);
     P.Cnt = addTerms(scaleTerm(N, Es), Term::cst(*R));
     P.Known = P.Cnt.Known;
@@ -3309,6 +3499,8 @@ private:
   PtrVal evalPtr(const Expr *E) {
     E = E->IgnoreParens();
     PtrVal P;
+    if (unordered(E))
+      return P;
     if (const auto *CO = dyn_cast<ConditionalOperator>(E))
       if (auto It = CondVars.find(CO); It != CondVars.end() && It->second.Cnt) {
         P.Known = true;
@@ -3489,7 +3681,9 @@ private:
       BinaryOperatorKind Op = BO->getOpcode();
       if (Op == BO_LAnd || Op == BO_LOr) {
         if ((Op == BO_LAnd) == Truth) {
-          assume(BO->getLHS(), Truth);
+          // ('p->i > 0 && (p->i = -5, 1)': the left side was true before.)
+          if (!disturbs(BO->getRHS(), BO->getLHS()))
+            assume(BO->getLHS(), Truth);
           assume(BO->getRHS(), Truth);
         }
         return;
@@ -3498,7 +3692,8 @@ private:
         return assume(BO->getRHS(), Truth);
       if (BO->isComparisonOp()) {
         if (!BO->getLHS()->getType()->isIntegralOrEnumerationType() ||
-            !BO->getRHS()->getType()->isIntegralOrEnumerationType())
+            !BO->getRHS()->getType()->isIntegralOrEnumerationType() ||
+            unordered(BO))
           return;
         Term L = evalInt(BO->getLHS()), R = evalInt(BO->getRHS());
         if (!Truth)
@@ -4212,8 +4407,13 @@ private:
           if (T.Known && !fits(T, FT))
             T = Term();
         }
+        if (!fitsBitField(T, FD))
+          T = Term();
         return storePath(*Key, Root, FD, FT, T);
       }
+      // 's.t = x' writes every field of s.t.
+      if (const VarDecl *Whole = VD ? nullptr : partOf(LHS))
+        killRooted(Whole);
       // A variable whose address is taken (or a global) is memory a
       // pointer may read ('*p' paths).
       if (!VD || !isLocal(VD))
@@ -4241,6 +4441,7 @@ private:
         PtrVal P = readPtrVar(VD);
         P.Off = addTerms(P.Off, Term::cst(K * pointeeSize(VD->getType())));
         P.Known = P.Known && P.Off.Known && pointeeSize(VD->getType());
+        killRooted(VD); // '*p' and 'p->i' are now the next element's
         assignPtr(VD, P);
         return;
       }
@@ -4251,7 +4452,7 @@ private:
             cast<FieldDecl>(cast<MemberExpr>(Sub)->getMemberDecl());
         Term New =
             addTerms(Term::var(pathVar(*Key, FT, Root, FD)), Term::cst(K));
-        bool Exact = fits(New, FT);
+        bool Exact = fits(New, FT) && fitsBitField(New, FD);
         if (Exact && UO->isPostfix())
           ExactIncs.insert(UO);
         return storePath(*Key, Root, FD, FT, Exact ? New : Term());
@@ -4268,6 +4469,13 @@ private:
     if (const auto *SS = dyn_cast_or_null<SwitchStmt>(T)) {
       const auto *CS = dyn_cast_or_null<CaseStmt>(Succ->getLabel());
       if (!CS || CS->getRHS() || !SS->getCond())
+        return;
+      // (With no case that matches, an inner switch goes on to what follows
+      // it, which may be a case of an outer one.)
+      const SwitchCase *Own = SS->getSwitchCaseList();
+      while (Own && Own != CS)
+        Own = Own->getNextSwitchCase();
+      if (!Own)
         return;
       auto K = constant(CS->getLHS());
       if (!K)
@@ -4502,6 +4710,8 @@ private:
 
   bool prove(const Obligation &O, Failure &F) {
     const Expr *E = O.E;
+    if (O.Kind != OblKind::Pre && unordered(E))
+      return false; // (_Pre asks each argument: argTerm)
     switch (O.Kind) {
     case OblKind::Subscript: {
       const auto *ASE = cast<ArraySubscriptExpr>(E);
@@ -4533,19 +4743,40 @@ private:
       return inBounds(P, Term::cst(0), Sz ? Sz : 1, F);
     }
     case OblKind::ToIndexable: {
+      // (Past the end a huge offset wraps to before the start.)
       PtrVal P = evalPtr(cast<CastExpr>(E)->getSubExpr());
-      return P.Null || (P.Known && proveLE(Term::cst(0), P.Off, 0));
+      return P.Null || (P.Known && proveLE(Term::cst(0), P.Off, 0) &&
+                        proveLE(P.Off, P.Cnt, 0));
     }
     case OblKind::IndexableArith: {
       if (const auto *UO = dyn_cast<UnaryOperator>(E))
         return UO->isIncrementOp();
-      const auto *BO = cast<BinaryOperator>(E);
-      const Expr *IntE = BO->getLHS()->getType()->isPointerType()
-                             ? BO->getRHS()
-                             : BO->getLHS();
+      const Expr *PtrE, *IntE;
+      bool Sub = false;
+      if (const auto *ASE = dyn_cast<ArraySubscriptExpr>(E)) { // '&q[i]'
+        PtrE = ASE->getBase();
+        IntE = ASE->getIdx();
+      } else {
+        const auto *BO = cast<BinaryOperator>(E);
+        const bool Left = BO->getLHS()->getType()->isPointerType();
+        PtrE = Left ? BO->getLHS() : BO->getRHS();
+        IntE = Left ? BO->getRHS() : BO->getLHS();
+        Sub = BO->getOpcode() == BO_Sub || BO->getOpcode() == BO_SubAssign;
+      }
       Term I = evalInt(IntE);
-      bool Sub = BO->getOpcode() == BO_Sub || BO->getOpcode() == BO_SubAssign;
-      return Sub ? proveLE(I, Term::cst(0), 0) : proveLE(Term::cst(0), I, 0);
+      if (I.isConst() && I.C == 0)
+        return true;
+      if (Sub || !I.Known || !proveLE(Term::cst(0), I, 0))
+        return false;
+      // At most one past the end: a huge offset wraps to before the start.
+      // (The step of 'q += i' is taken when its value is checked.)
+      PtrVal P = evalPtr(PtrE);
+      Term Off = scaleTerm(I, pointeeSize(PtrE->getType()));
+      if (!isa<CompoundAssignOperator>(E))
+        Off = add(P.Off, Off);
+      else
+        Off = P.Off;
+      return P.Known && Off.Known && proveLE(Off, P.Cnt, 0);
     }
     case OblKind::BoundsCheck: {
       llvm::SaveAndRestore<bool> InCheck(Strict, true);
@@ -5037,8 +5268,17 @@ void clang::checkSafeCStaticBounds(Sema &S, const Decl *D,
   if (!D->getBody())
     return;
   // Without a CFG nothing is proven: every obligation is reported.
-  Analyzer(S, D, AC.getCFG()).run(/*OnlyPre=*/S.getLangOpts().SafeC &&
-                                  !safec::boundsProven(D));
+  // A graph of its own, which keeps two paths the one for warnings drops: past
+  // a switch that covers its enum (an enum may hold any value of its type), and
+  // past 'd < 10 || d > 5' (d may be a NaN, or change between the two reads).
+  CFG::BuildOptions BO = AC.getCFGBuildOptions();
+  BO.AssumeReachableDefaultInSwitchStatements = true;
+  BO.PruneIncorrectLogic = false;
+  BO.Observer = nullptr;
+  BO.forcedBlkExprs = nullptr;
+  std::unique_ptr<CFG> G = CFG::buildCFG(D, D->getBody(), &S.Context, BO);
+  Analyzer(S, D, G.get()).run(/*OnlyPre=*/S.getLangOpts().SafeC &&
+                              !safec::boundsProven(D));
 }
 
 bool clang::safeCCallsPre(const Decl *D) {

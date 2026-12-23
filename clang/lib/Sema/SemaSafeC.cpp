@@ -315,6 +315,9 @@ const SafeCDiagInfo SafeCDiagTable[] = {
     {"over-aligned", SafeCRule::Misaligned,
      "%0 needs more alignment than 'malloc' gives, so this pointer may be "
      "misaligned; use a type with at most 16-byte alignment"},
+    {"alloc-align", SafeCRule::Misaligned,
+     "this block may not be aligned for %0, which needs %1 bytes; pass that "
+     "type's '_Alignof' as the alignment"},
     {"aligned-typedef", SafeCRule::Misaligned,
      "an 'aligned' type alias changes what a pointer to it promises without "
      "a cast Safe C can check; put '_Alignas' on the variable or field"},
@@ -398,6 +401,10 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "%0 here is believed as the library's contract, and nothing checks it; "
      "put it in a types file, a header that starts with '#pragma clang "
      "safe_c types' (types.md)"},
+    {"compiler-function", SafeCRule::TrustedPromise,
+     "the compiler calls %0 itself, and a bounds check may depend on what it "
+     "does; use another name, or in a program with no C library define it "
+     "'__unsafe'"},
     {"redeclared", SafeCRule::TrustedPromise,
      "%0 is a library function; include its header, whose declaration says "
      "what it accesses"},
@@ -542,6 +549,9 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "%0 is a variable of the C library that any thread may change, so two "
      "threads could race on it; use it only inside '__unsafe' while one thread "
      "runs (as 'getopt' and 'optind' are used before threads start)"},
+    {"atomic-bool-math", SafeCRule::UncheckedCall,
+     "%0 is a bool, and this can leave a value in it that is not 0 or 1; use "
+     "'atomic_exchange' or 'atomic_store', or make it an 'atomic_int'"},
     {"atomic-init", SafeCRule::AtomicBypassed,
      "'atomic_init' is not an atomic operation, so another thread's atomic "
      "access races with it; assign it ('x = 0;' is atomic) or use "
@@ -1943,6 +1953,10 @@ public:
         E->getOp() == AtomicExpr::AO__opencl_atomic_init)
       S.SafeCDiag(E->getExprLoc(), "atomic-init");
     checkAtomicPointer(E->getPtr());
+    if (E->getOpAsString().contains("_fetch_") &&
+        E->getValueType()->isBooleanType())
+      S.SafeCDiag(E->getExprLoc(), "atomic-bool-math")
+          << E->getPtr()->IgnoreParenImpCasts();
     if (E->isCmpXChg())
       checkAtomicPointer(E->getVal1());
     if (E->getOpAsString().starts_with("__atomic_") ||
@@ -2303,6 +2317,26 @@ public:
             S.Context.toCharUnitsFromBits(
                 S.Context.getTargetInfo().getNewAlign()))
       S.SafeCDiag(C->getBeginLoc(), "over-aligned") << C->getType()->getPointeeType();
+    // 'arena_alloc(a, size, 1)' for a type that needs more than 1.
+    if (const auto *Call =
+            dyn_cast<CallExpr>(C->getSubExpr()->IgnoreParenImpCasts());
+        Call && C->getType()->isPointerType() &&
+        !C->getType()->getPointeeType()->isIncompleteType() &&
+        !C->getType()->getPointeeType()->isFunctionType())
+      if (const FunctionDecl *FD = Call->getDirectCallee())
+        if (const auto *AA = FD->getAttr<AllocAlignAttr>();
+            AA && AA->getParamIndex().getASTIndex() < Call->getNumArgs()) {
+          QualType To = C->getType()->getPointeeType();
+          const int64_t Need = S.Context.getTypeAlignInChars(To).getQuantity();
+          const Expr *Arg = Call->getArg(AA->getParamIndex().getASTIndex());
+          while (const auto *OVE =
+                     dyn_cast<OpaqueValueExpr>(Arg->IgnoreParenImpCasts()))
+            Arg = OVE->getSourceExpr();
+          auto A = Arg->getIntegerConstantExpr(S.Context);
+          if (Need > 1 && (!A || A->isNegative() || A->ult(Need)))
+            S.SafeCDiag(C->getBeginLoc(), "alloc-align")
+                << To.getUnqualifiedType() << unsigned(Need);
+        }
     QualType FromT = C->getSubExpr()->getType(), ToT = C->getType();
     if (FromT->isPointerType() && ToT->isPointerType()) {
       const bool Same = S.Context.hasSameUnqualifiedType(
@@ -2371,7 +2405,9 @@ public:
           << To->getPointeeType() << F->getPointeeType();
     // One error is enough: 'memcpy' is the fix for both.
     else if (QualType F = C->getSubExpr()->getType();
-        isa<ExplicitCastExpr>(C) && To->isPointerType() && F->isPointerType() &&
+        // (With no cast, only a warning, which a flag turns off.)
+        (isa<ExplicitCastExpr>(C) || C->getCastKind() == CK_BitCast) &&
+        To->isPointerType() && F->isPointerType() &&
         !C->getSubExpr()->isNullPointerConstant(
             S.Context, Expr::NPC_ValueDependentIsNotNull) &&
         !LibraryArg.contains(C)) {
@@ -2382,7 +2418,10 @@ public:
           S.isSafeCPlainData(S.Context, FP, true) &&
           S.isSafeCPlainData(S.Context, TP, true) &&
           !S.Context.hasSameUnqualifiedType(FP, TP) && !plainAlias(FP, TP) &&
-          !mayAlias(FP, TP))
+          !mayAlias(FP, TP) &&
+          // (Two structs of one name are 'can treat memory as the wrong type'.)
+          (isa<ExplicitCastExpr>(C) || !FP->isRecordType() ||
+           !TP->isRecordType()))
         S.SafeCDiag(C->getExprLoc(), "cast-alias")
             << FP.getUnqualifiedType() << TP.getUnqualifiedType();
     }
@@ -3422,6 +3461,19 @@ static void checkDeclAllowed(Sema &S, const Decl *D) {
       S.getPreprocessor().isSafeCTypesFile(FD->getLocation()))
     const_cast<FunctionDecl *>(FD)->addAttr(
         AnnotateAttr::CreateImplicit(S.Context, "safec_types", nullptr, 0));
+  // Checks and struct initializers call these, by symbol name: 'static' makes
+  // no difference.
+  if (const auto *FD = dyn_cast<FunctionDecl>(D);
+      FD && S.getLangOpts().SafeC && FD->getIdentifier() &&
+      FD->isThisDeclarationADefinition() &&
+      !S.getSourceManager().isInSystemHeader(FD->getLocation())) {
+    static const llvm::StringSet<> Called = {
+        "memcpy", "memmove", "memset", "memcmp",  "bcmp",   "bzero",
+        "memchr", "strlen",  "strcpy", "stpcpy",  "strncpy", "strcat",
+        "strchr", "strcmp",  "strncmp", "fflush", "dprintf"};
+    if (Called.contains(FD->getName()) || FD->getName().starts_with("__safec_"))
+      S.SafeCDiag(FD->getLocation(), "compiler-function") << FD;
+  }
   if (const auto *FD = dyn_cast<FunctionDecl>(D);
       FD && SafeCRedeclared && FD->getIdentifier() && FD->isExternC() &&
       !S.getSourceManager().isInSystemHeader(FD->getLocation())) {

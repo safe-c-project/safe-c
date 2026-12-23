@@ -9571,12 +9571,13 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
     // no_thread_safety_analysis: a lock's own acquire and release, which the
     // analysis cannot see into. section: '.init_array' runs a function early,
     // and a read-only section makes a write to a variable crash.
-    // assume_aligned: the optimizer believes it. target: calling it on a CPU
+    // assume_aligned, alloc_align: the optimizer believes them. target: calling it on a CPU
     // without that feature runs an instruction the CPU does not have.
     case ParsedAttr::AT_NoThreadSafetyAnalysis:
     case ParsedAttr::AT_Target:
     case ParsedAttr::AT_Section:
     case ParsedAttr::AT_AssumeAligned:
+    case ParsedAttr::AT_AllocAlign:
     case ParsedAttr::AT_NoStackProtector:
       if (!isSafeCUnsafeDeclForAttr(D))
         S.Diag(AL.getLoc(), diag::warn_safe_c_escape)

@@ -37,9 +37,20 @@ function gen(id: number): string {
   };
   const body: string[] = [];
   let target = "x";
+  // A third use a struct, by name or through a pointer: fields, bit-fields, a nested struct.
+  const S = rnd(3) ? "" : pick(["s.", "sp->"]);
+  const field = () => S + pick(["f", "f", "b4", "u3", "t.g"]);
+  if (S) body.push(`struct S s = {0}, u = {0};${S === "s." ? "" : " struct S *sp = &s;"}`);
   for (let i = 0, m = 2 + rnd(3); i < m; i++) {
     const step = rnd(12);
-    if (step === 0) {
+    if (S && rnd(3) === 0) {
+      const f = field();
+      if (rnd(4)) { body.push(`${f} = ${rnd(2) ? target : expr()};`); target = f; vars.push([f, "int"]); }
+      else body.push(`u.t.g = ${atom()}; ${S}t = u.t;`);
+    } else if (rnd(12) === 0) {
+      const inner = rnd(2) ? `switch (${target}) { case ${k()}: return -1; }` : "";
+      body.push(`switch (${target}) { case ${k()}: ${inner || "break;"} case ${k() + 9}: break; ${rnd(2) ? "default: return -1; " : ""}}`);
+    } else if (step === 0) {
       body.push(`${target}${pick(["++", "--"])};`);
     } else if (step === 1) {
       body.push(`${target} ${pick(["+=", "-=", "*="])} ${rnd(3) ? k() : atom()};`);
@@ -61,13 +72,17 @@ function gen(id: number): string {
   }
   if (rnd(2)) body.push(`if (${target} < 0) return -1;`);
   if (rnd(3)) body.push(`if (${target} >= ${rnd(2) ? "n" : LEN}) return -1;`);
+  // One operand writes what the other reads.
+  const w = S && rnd(6) === 0 ? S + "f" : "";
+  if (w) body.push(`AT(${pick([`${w} + (${w} = ${k()}, 0)`, `(${w} = ${k()}) + ${w}`, `${w} - (${w} = ${k()})`])});`);
   const idx = pick([target, target, `${target} + ${k()}`, `${target} - ${k()}`, `(${pick(TYPES)})${target}`, `(${pick(TYPES)})${target} + ${k()}`, `(${target} ${pick(["+=", "-="])} ${k()}) + ${k()}`, expr()]);
   return `FN int f${id}(const int *CB p, ${pick(["size_t", "int", "uint32_t", "int64_t"])} n, ${params}) {\n  ${body.join("\n  ")}\n  AT(${idx});\n}\n`;
 }
 
 const dir = mkdtempSync(join(tmpdir(), "intfuzz-"));
 const fns = Array.from({ length: count }, (_, i) => gen(i));
-const HEAD = `#include <safec.h>\n#include <stddef.h>\n#include <stdint.h>\n#define FN __bounds_proven\n#define CB __counted_by(n)\n#define AT(i) return p[i]\n`;
+const STRUCT = `struct S { int f; int b4 : 4; unsigned u3 : 3; struct T { int g; } t; };\n`;
+const HEAD = `#include <safec.h>\n#include <stddef.h>\n#include <stdint.h>\n${STRUCT}#define FN __bounds_proven\n#define CB __counted_by(n)\n#define AT(i) return p[i]\n`;
 // Every function in a file of its own chunk; the errors' line numbers say which functions were refused.
 const CH = 250;
 const jobs: number[] = [];
@@ -106,7 +121,7 @@ accepted.sort((a, b) => a - b);
 
 // The accepted ones, as plain C that reports the index instead of reading it.
 const V = ["0", "1", "2", "3", "4", "7", "8", "9", "127", "128", "255", "256", "32767", "65535", "0x7fffffff", "0x80000000ll", "0xffffffffll", "INT64_MAX", "INT64_MIN", "-1", "-2", "-8", "-9", "INT64_MAX - 1", "(int64_t)0xfffffffffffffff8ull", "INT32_MAX - 1", "INT32_MIN", "((__int128)1 << 64) + 3", "-((__int128)1 << 64) + 3", "-((__int128)1 << 98)", "((__int128)1 << 98) + 9"];
-let run1 = `#include <stddef.h>\n#include <stdint.h>\n#include <stdio.h>\n#include <signal.h>\n#include <setjmp.h>\nstatic int bad; static long hits;\n` +
+let run1 = `#include <stddef.h>\n#include <stdint.h>\n#include <stdio.h>\n#include <signal.h>\n#include <setjmp.h>\nstatic int bad; static long hits;\n${STRUCT}` +
   `#define FN static\n#define CB\n#define AT(i) do { __int128 q = (i); hits++; if (q < 0 || q >= ${LEN}) bad = 1; return 0; } while (0)\n` +
   `static sigjmp_buf jb; static void trap(int s) { (void)s; siglongjmp(jb, 1); }\nstatic const __int128 V[] = {${V.join(", ")}};\n#define N (int)(sizeof V / sizeof *V)\n`;
 for (const i of accepted) run1 += fns[i];
