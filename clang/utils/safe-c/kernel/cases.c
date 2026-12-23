@@ -283,3 +283,40 @@ void caller(void) { reg(die); }
 void back(void) { }
 void reg(__attribute__((noreturn)) void (*cb)(void));
 void caller(void) { reg(back); }
+//- 36-legacy-flexible-array | runs | off
+#include <safec.h>
+struct pid { unsigned level; int numbers[] __counted_by(level + 1); };
+struct inode { struct pid *_Nullable pid; };
+__attribute__((noinline)) int first(struct pid *_Nullable p) { return p ? p->numbers[0] : 0; }
+#include "1.h"
+static struct pid one = {0, {7}};
+int main(void) { struct inode i = {&one}, none = {0}; return get(&i) != 7 || get(&none) != 0; }
+//+ h
+#pragma clang safe_c legacy
+static inline struct pid *proc_pid(const struct inode *i) { return i->pid; }
+static inline int get(const struct inode *i) { return first(proc_pid(i)); }
+//- 36-bad-flexible-array-count | traps | off
+#include <safec.h>
+#include <stdlib.h>
+struct pid { unsigned level; int numbers[] __counted_by(level); };
+int main(int argc, char *_Nullable *_Nonnull argv) {
+  struct pid *_Nullable p = malloc(sizeof(struct pid) + 2 * sizeof(int));
+  if (!p) return 0;
+  p->level = argc + 1000;
+  return p->numbers[5];
+}
+//- 37-static-function-table | accepted | off on
+struct ops { void (*f)(void); const char *_Static name; };
+__unsafe extern const struct ops table[];
+__unsafe static inline const struct ops *_Static first(void) { return __unsafe_forge_single(const struct ops *, &table); }
+const struct ops *_Static use(void) { return first(); }
+void with(const struct ops *_Static o) { o->f(); }
+//- 37-bad-static-owner | refused | on
+struct box { int *_Owned p; void (*f)(void); };
+struct box *_Static first(void);
+//- 37-bad-static-owner-parameter | refused | on
+struct box { int *_Owned p; void (*f)(void); };
+void with(struct box *_Static b);
+//- 37-bad-load-from-static | refused | on
+struct n { int v; struct n *_In_pool _Nullable next; };
+int f(const struct n *_Static p) { const struct n *_Nullable q = p->next; return q ? q->v : 0; }

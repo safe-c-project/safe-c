@@ -879,7 +879,7 @@ public:
       error(F->getLocation(), SafeCRule::UnionDeclaration,
             "a union holding pointers has no checked access; "
             "use one field per member");
-    else if (pointerKind(T) == "static" && !hasOwners(E->getPointeeType()))
+    else if (pointerKind(T) == "static" && !canFree(E->getPointeeType()))
       return;
     else if (pointerKind(T) == "unchecked" &&
              !E->getPointeeType()->isPointerType())
@@ -977,8 +977,9 @@ public:
     if (!unsafeFunction(FD))
       for (const NoRule &N : noRuleIn(FD))
         Bad(N.Loc, N.Rule, N.Text);
+    // (A table of function pointers owns nothing.)
     if (R->isPointerType() && pointerKind(R) == "static" &&
-        hasOwners(R->getPointeeType()))
+        canFree(R->getPointeeType()))
       Bad(FD->getLocation(), SafeCRule::StaticOnly,
           "a '_Static' result points to nothing that owns memory");
     auto IsBorrow = [&](QualType T) {
@@ -1113,7 +1114,7 @@ public:
           (T->isPointerType() && T->getPointeeType()->isPointerType()))
         continue; // noRuleIn
       if (T->isPointerType() && pointerKind(T) == "static" &&
-               hasOwners(T->getPointeeType()))
+               canFree(T->getPointeeType()))
         Bad(P->getLocation(), SafeCRule::StaticOnly,
             "a '_Static' parameter points to nothing that owns "
             "memory");
