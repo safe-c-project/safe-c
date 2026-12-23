@@ -411,3 +411,36 @@ __bounds_proven int wide_cast_below(const int *__counted_by(4) p, size_t x, size
     return -1;
   return p[x]; // expected-error {{cannot prove 'x < 4'}} expected-note 0+ {{}}
 }
+
+// A value too low for the narrower type wraps to a large one: an upper bound
+// on the wide value is not enough.
+__bounds_proven int wide_int128(const int *__counted_by(8) p, __int128 x) {
+  if (x > 5)
+    return 0;
+  long y = (long)x;
+  if (y < 0)
+    return 0;
+  return p[y]; // expected-error {{cannot prove 'y < 8'}} expected-note 0+ {{}}
+}
+__bounds_proven int wide_bitint(const int *__counted_by(8) p, _BitInt(100) x) {
+  long y = 0;
+  if (x > 5)
+    return 0;
+  y += x;
+  if (y < 0)
+    return 0;
+  return p[y]; // expected-error {{cannot prove 'y < 8'}} expected-note 0+ {{}}
+}
+__bounds_proven int wide_through_another(const int *__counted_by(8) p, __int128 x, long z) {
+  if (x > z || z > 5)
+    return 0;
+  long y = x + 0;
+  if (y < 0)
+    return 0;
+  return p[y]; // expected-error {{cannot prove 'y < 8'}} expected-note 0+ {{}}
+}
+__bounds_proven int wide_both_ends(const int *__counted_by(8) p, __int128 x, unsigned __int128 u) {
+  if (x < 0 || x > 5 || u > 5)
+    return 0;
+  return p[(long)x] + p[(long)u];
+}

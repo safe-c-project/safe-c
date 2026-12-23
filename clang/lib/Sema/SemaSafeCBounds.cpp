@@ -2408,7 +2408,10 @@ private:
     }
     // A signed type's own minimum is too wide for facts too: only a value
     // that is not below its variable, or that has a lower bound, is above it.
-    if (Ty->isSignedIntegerOrEnumerationType() && T.C < 0 && !St->lb(T.V))
+    // (The variable's type may be wider than Ty, as a '__int128' is than a
+    // 'long': then being no lower than the variable says nothing.)
+    if (Ty->isSignedIntegerOrEnumerationType() && !St->lb(T.V) &&
+        (T.C < 0 || Vars[T.V].Ty.isNull() || !minFits(Vars[T.V].Ty, Ty)))
       return false;
     if (T.C <= 0 && !Vars[T.V].Ty.isNull() && maxFits(Vars[T.V].Ty, Ty))
       return true;
@@ -2436,6 +2439,13 @@ private:
     // 'off + 4' after 'n - off >= 8': at most n, through the difference.
     return llvm::any_of(
         Above, [&](VarId Y) { return proveLE(T, Term::var(Y), 0); });
+  }
+  /// Every value of From is at least the least value of the signed type To.
+  bool minFits(QualType From, QualType To) {
+    if (!From->isIntegralOrEnumerationType())
+      return false;
+    return !From->isSignedIntegerOrEnumerationType() ||
+           Ctx.getIntWidth(From) <= Ctx.getIntWidth(To);
   }
   /// To holds From's largest value. (size_t's does not fit ptrdiff_t, though
   /// the two are equally wide.)
