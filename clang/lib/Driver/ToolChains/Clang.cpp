@@ -7086,6 +7086,19 @@ void Clang::ConstructJob(Compilation &C, const JobAction &Job,
       types::isCXX(InputType))
     CmdArgs.push_back("-Woverloaded-virtual");
 
+  // With ownership checking off, nothing knows whether an '__unsafe' is there
+  // for an ownership rule, so "remove it" would be wrong advice for a file (or
+  // a header) that is also built with it on. -Wunused-unsafe brings it back.
+  const Arg *Ownership = nullptr;
+  for (const Arg *A : Args.filtered_reverse(options::OPT_mllvm))
+    if (StringRef(A->getValue()).starts_with("-safe-c-ownership=")) {
+      Ownership = A;
+      break;
+    }
+  if (Ownership && StringRef(Ownership->getValue()).ends_with("=false") &&
+      Args.hasFlagNoClaim(options::OPT_fsafe_c, options::OPT_fno_safe_c, false))
+    CmdArgs.push_back("-Wno-unused-unsafe");
+
   for (const Arg *A :
        Args.filtered(options::OPT_W_Group, options::OPT__SLASH_wd)) {
     A->claim();
