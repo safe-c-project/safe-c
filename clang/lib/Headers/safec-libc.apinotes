@@ -288,6 +288,25 @@ Functions:
           Kind: sized_by
           Level: 0
           BoundedBy: "$2"
+      - Position: 4
+        BoundsSafety:
+          Kind: sized_by_or_null
+          Level: 0
+          BoundedBy: "$5"
+  - Name: bind
+    Parameters:
+      - Position: 1
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"
+  - Name: connect
+    Parameters:
+      - Position: 1
+        BoundsSafety:
+          Kind: sized_by
+          Level: 0
+          BoundedBy: "$2"
   - Name: getcwd
     Parameters:
       - Position: 0

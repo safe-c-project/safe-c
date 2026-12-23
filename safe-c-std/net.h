@@ -27,7 +27,7 @@
 #endif
 
 /* An address and its length, for whichever family it is. */
-struct net_addr_ {
+struct _Private net_addr_ {
   struct sockaddr_storage a;
   socklen_t len;
 };
@@ -52,6 +52,9 @@ __unsafe static inline int net_parse_(const char *__null_terminated host, int po
     return 0;
   }
   return -1;
+}
+__unsafe static inline int net_family_(const struct net_addr_ *a) {
+  return a->a.ss_family;
 }
 __unsafe static inline int net_bind_(int s, const struct net_addr_ *a) {
   int one = 1;
@@ -81,7 +84,7 @@ static inline int net_listen(const char *__null_terminated host, int port) {
   struct net_addr_ a;
   if (net_parse_(host, port, &a) != 0)
     return -1;
-  int s = socket(a.a.ss_family, SOCK_STREAM, 0);
+  int s = socket(net_family_(&a), SOCK_STREAM, 0);
   if (s < 0)
     return -1;
   if (net_bind_(s, &a) != 0 || listen(s, 128) != 0) {
@@ -99,7 +102,7 @@ static inline int net_connect(const char *__null_terminated host, int port) {
   struct net_addr_ a;
   if (net_parse_(host, port, &a) != 0)
     return -1;
-  int s = socket(a.a.ss_family, SOCK_STREAM, 0);
+  int s = socket(net_family_(&a), SOCK_STREAM, 0);
   if (s < 0)
     return -1;
   if (net_connect_(s, &a) != 0) {

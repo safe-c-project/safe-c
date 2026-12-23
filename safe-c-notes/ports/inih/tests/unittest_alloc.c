@@ -27,7 +27,12 @@ void* _Owned _Nullable __sized_by_or_null(size) ini_realloc(void* _Nullable _Own
     printf("ini_realloc(%d)\n", (int)size);
     /* unsafe: alloc_size promises zeroed memory, which realloc's growth is
        not; ini.c only ever holds text in it */
-    __unsafe { return realloc(ptr, size); }
+    __unsafe {
+        void* _Owned _Nullable bigger = realloc(ptr, size);
+        if (!bigger)
+            free(ptr);
+        return bigger;
+    }
 }
 
 /* Safe C: _Thread_local, as a mutable global shared by threads is a race. */

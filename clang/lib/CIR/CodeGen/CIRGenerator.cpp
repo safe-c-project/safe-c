@@ -84,6 +84,11 @@ llvm::StringRef CIRGenerator::getRecordTypeName(const clang::RecordDecl *rd) {
   return rt && rt.getName() ? rt.getName().getValue() : llvm::StringRef();
 }
 
+llvm::StringRef CIRGenerator::getStaticLocalName(const VarDecl *d) {
+  cir::GlobalOp op = cgm->getStaticLocalDeclAddress(d);
+  return op ? op.getSymName() : llvm::StringRef();
+}
+
 const Decl *CIRGenerator::getDeclForMangledName(llvm::StringRef mangledName) {
   GlobalDecl result;
   if (!cgm->lookupRepresentativeDecl(mangledName, result))

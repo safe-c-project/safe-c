@@ -11,6 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "TreeTransform.h"
+#include "SafeCState.h"
 #include "TypeLocBuilder.h"
 #include "clang/AST/ASTConsumer.h"
 #include "clang/AST/ASTContext.h"
@@ -10207,6 +10208,9 @@ static void HandleAnnotateTypeAttr(TypeProcessingState &State,
   }
   if (!S.ConstantFoldAttrArgs(PA, Args))
     return;
+  if (S.getLangOpts().SafeC && Str.starts_with("safec_") &&
+      !S.getSourceManager().isInSystemHeader(PA.getLoc()))
+    checkSafeCTypeAnnotation(S, Str, CurType, PA.getLoc());
   auto *AnnotateTypeAttr =
       AnnotateTypeAttr::Create(S.Context, Str, Args.data(), Args.size(), PA);
   CurType = State.getAttributedType(AnnotateTypeAttr, CurType, CurType);

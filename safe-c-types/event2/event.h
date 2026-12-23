@@ -32,3 +32,15 @@ const char *__null_terminated event_base_get_method(const struct event_base *eb)
    lives is not said. */
 const char *__null_terminated event_get_version(void) _Until_next_call;
 ev_uint32_t event_get_version_number(void);
+
+/* No pointers, and any thread may call them. These act only on the descriptor they are given, or return a constant.
+   Left out: event_enable_debug_mode, event_enable_debug_logging and
+   libevent_global_shutdown, which change state every thread uses. */
+int evutil_make_socket_nonblocking(int);
+int evutil_make_listen_socket_reuseable(int);
+int evutil_make_listen_socket_reuseable_port(int);
+int evutil_make_listen_socket_ipv6only(int);
+int evutil_make_socket_closeonexec(int);
+int evutil_closesocket(int);
+int evutil_make_tcp_listen_socket_deferred(int);
+size_t event_get_struct_event_size(void);

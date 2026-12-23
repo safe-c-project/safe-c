@@ -192,11 +192,14 @@ static int ini_parse_source(ini_source* src, ini_handler handler,
             max_line *= 2;
             if (max_line > INI_MAX_LINE)
                 max_line = INI_MAX_LINE;
-            /* Safe C: realloc takes line even when it fails, so out of memory
-               leaks it (upstream frees it). */
             new_line = (char*)ini_realloc(line, max_line);
-            if (!new_line)
+            if (!new_line) {
+#if !INI_CUSTOM_ALLOCATOR
+                /* Safe C: a custom ini_realloc has already freed it (ini.h). */
+                ini_free(line);
+#endif
                 return -2;
+            }
             line = new_line;
             if (!ini_read_line(src, line + offset, (int)(max_line - offset)))
                 break;

@@ -120,6 +120,14 @@ struct Node {
   // Own: known to be null on this path, so it holds nothing. Dead: on another
   // path it was not freed, which a return reports.
   bool Null = false, Leaky = false;
+  // The call to 'realloc' (its result) this owner came from, until the program
+  // tests it: null means the call failed.
+  Value Grew;
+  // Dead: given to that call, which leaves the block alone when it fails. On
+  // the branch where the result is null this is an owner again, of what Before
+  // made. Leaky if it held a block, and not if it was null.
+  Value Awaits;
+  const Maker *Before = nullptr;
   // Static: only null was stored on every path here, no static data. A join
   // with a borrow into a pool then keeps the pool: the variable is null or a
   // block of it.
@@ -143,7 +151,8 @@ struct Node {
   bool sameAs(const Node &O) const {
     return K == O.K && Parent == O.Parent && Field == O.Field &&
            Record == O.Record && Same == O.Same && Null == O.Null &&
-           Leaky == O.Leaky && Made == O.Made;
+           Leaky == O.Leaky && Made == O.Made && Grew == O.Grew &&
+           Awaits == O.Awaits && (!Awaits || Before == O.Before);
   }
   void hang(Value From) {
     Parent = From;
@@ -387,7 +396,8 @@ private:
     return It == St.N.end() ? nullptr : &It->second;
   }
   static bool isAncestor(const State &St, Value A, Value Of) {
-    for (unsigned I = 0; Of && I < 1000; ++I) {
+    // A chain without a cycle has no more links than there are nodes.
+    for (size_t I = 0; Of && I <= St.N.size(); ++I) {
       if (Of == A)
         return true;
       const Node *N = node(St, Of);
@@ -398,7 +408,7 @@ private:
   static SmallVector<Value, 8> ancestors(const State &St, Value V) {
     SmallVector<Value, 8> Out;
     const Node *N = node(St, V);
-    for (Value P = N ? N->Parent : Value(); P && Out.size() < 1000;) {
+    for (Value P = N ? N->Parent : Value(); P && Out.size() <= St.N.size();) {
       Out.push_back(P);
       N = node(St, P);
       P = N ? N->Parent : Value();
@@ -570,7 +580,7 @@ private:
   /// embeds. (Not arrays of owners: their elements are not followed.)
   void leaves(const RecordDecl *RD, Fields::Path &At,
               SmallVectorImpl<Fields::Path> &Out) const {
-    if (!RD || RD->isUnion() || !R.mine(RD) || At.size() > 8)
+    if (!RD || RD->isUnion() || !R.mine(RD))
       return;
     unsigned I = 0;
     for (const FieldDecl *F : RD->fields()) {
@@ -696,11 +706,26 @@ private:
   bool holds(const Node &N) const {
     return (N.K == Node::Own && !N.Null) || (N.K == Node::Dead && N.Leaky);
   }
+  /// The maker of a block that one of two paths made.
+  const Maker *joinMakers(const Maker *X, const Maker *Y) {
+    if (X == Y || !X || !Y)
+      return X == Y ? X : nullptr;
+    if (X->Family != Y->Family)
+      return &MixedMaker;
+    return X->Closers == Y->Closers ? X : familyMaker(X->Family);
+  }
   /// What A, an owner, holds would be lost now.
   bool lost(Value A, const Twine &When) {
     const Node *N = node(A);
     if (!N || !holds(*N))
       return false;
+    if (N->Awaits) {
+      fail(SafeCRule::MayLeak,
+           nameOf(A) + " still owns its memory " + When +
+               " if 'realloc' failed; keep the result in another variable, and "
+               "where that is null free " + nameOf(A));
+      return true;
+    }
     fail(SafeCRule::MayLeak,
          nameOf(A) +
              (N->K == Node::Dead ? " may still own memory (it is not freed on every path) "
@@ -720,6 +745,12 @@ private:
       bool Result = !Var && X && X->K == Val::Owner && !(X->Took && KV.first.use_empty());
       if (Var && lost(KV.first, "when the function returns"))
         return;
+      if (Result && holds(KV.second) && KV.second.Awaits)
+        return fail(SafeCRule::MayLeak,
+                    "if 'realloc' fails, the block it was given is still "
+                    "allocated and nothing holds it; put the block in an "
+                    "'_Owned' variable first, and free that where the result is "
+                    "null");
       if (Result && holds(KV.second))
         return fail(SafeCRule::MayLeak,
                     "this call's result owns memory that is never freed; keep it in an "
@@ -727,11 +758,32 @@ private:
                     "is freed elsewhere");
     }
   }
+  /// 'if ((p = malloc(n)) == NULL)' tests the value that was stored, not a
+  /// load of 'p'. The address of 'p', when nothing between the store and At
+  /// could change what it holds or end what V points to.
+  static Value justStoredTo(Value V, mlir::Operation *At) {
+    for (unsigned I = 0; V && I < 4; ++I) {
+      for (mlir::Operation *U : V.getUsers()) {
+        auto St = mlir::dyn_cast<cir::StoreOp>(U);
+        if (!St || St.getValue() != V || St->getBlock() != At->getBlock())
+          continue;
+        for (mlir::Operation *Op = St->getNextNode(); Op; Op = Op->getNextNode()) {
+          if (Op == At)
+            return St.getAddr();
+          if (!mlir::isa<cir::ConstantOp, cir::CastOp, cir::CmpOp, cir::NotOp>(Op))
+            break;
+        }
+      }
+      auto Cast = V.getDefiningOp<cir::CastOp>();
+      V = Cast && Cast.getKind() == cir::CastKind::bitcast ? Cast.getSrc() : Value();
+    }
+    return Value();
+  }
   /// The pointer that a branch tests for null: (owner variable, true when the
   /// test is true means null).
   /// (The pointer's load, for a field: see fieldNullTest.)
   mutable cir::LoadOp TestedLoad;
-  std::optional<std::pair<Value, bool>> nullTest(Value C) const {
+  std::optional<std::pair<Value, bool>> nullTest(Value C, mlir::Operation *Branch) const {
     TestedLoad = cir::LoadOp();
     bool Flip = false;
     for (unsigned I = 0; I < 16; ++I) {
@@ -746,8 +798,11 @@ private:
         }
         if (K == cir::CastKind::ptr_to_bool) {
           auto L = Cast.getSrc().getDefiningOp<cir::LoadOp>();
-          if (!L)
+          if (!L) {
+            if (Value To = justStoredTo(Cast.getSrc(), Branch))
+              return std::make_pair(To, Flip);
             return std::nullopt;
+          }
           TestedLoad = L;
           return std::make_pair(L.getAddr(), Flip);
         }
@@ -774,10 +829,13 @@ private:
         };
         Value P = IsNull(Cmp.getRhs()) ? Cmp.getLhs() : IsNull(Cmp.getLhs()) ? Cmp.getRhs() : Value();
         auto L = P ? P.getDefiningOp<cir::LoadOp>() : cir::LoadOp();
-        if (!L)
-          return std::nullopt;
-        TestedLoad = L;
         bool EqMeansNull = Cmp.getKind() == cir::CmpOpKind::eq;
+        if (!L) {
+          if (Value To = P ? justStoredTo(P, Branch) : Value())
+            return std::make_pair(To, EqMeansNull != Flip);
+          return std::nullopt;
+        }
+        TestedLoad = L;
         return std::make_pair(L.getAddr(), EqMeansNull != Flip);
       }
       return std::nullopt;
@@ -1967,9 +2025,10 @@ private:
     const auto *D = dyn_cast_or_null<VarDecl>(Gen.getDeclForMangledName(G.getName()));
     if (!D)
       for (auto &KV : Locals)
-        if (KV.second.size() == 1 && KV.second.front().VD->isStaticLocal() &&
-            G.getName() == (cir::FuncOp(Fn).getSymName() + "." + KV.first()).str())
-          D = KV.second.front().VD;
+        for (const FileRules::Local &L : KV.second)
+          if (L.VD->isStaticLocal() &&
+              Gen.getStaticLocalName(L.VD) == G.getName())
+            D = L.VD;
     return D;
   }
   static bool isLockType(QualType T) {
@@ -2340,17 +2399,21 @@ void FunctionCheck::flow(mlir::Block *To, mlir::ValueRange Args, State O) {
       // Freed on one path and still held on the other.
       J.Leaky = (X.K == Node::Dead && X.Leaky) || (Y->K == Node::Dead && Y->Leaky) ||
                 (X.K == Node::Own && !X.Null) || (Y->K == Node::Own && !Y->Null);
+      if (X.K == Y->K && X.Awaits && X.Awaits == Y->Awaits) {
+        J.Awaits = X.Awaits;
+        J.Before = !X.Leaky    ? Y->Before
+                   : !Y->Leaky ? X.Before
+                               : joinMakers(X.Before, Y->Before);
+      }
     } else if (X.K == Node::Own && Y->K == Node::Own) {
       J = X;
       J.Null = X.Null && Y->Null;
+      if (X.Grew != Y->Grew)
+        J.Grew = Value();
       if (X.Null && !Y->Null)
         J.Made = Y->Made;
-      else if (!(Y->Null && !X.Null) && X.Made != Y->Made)
-        J.Made = !X.Made || !Y->Made                 ? nullptr
-                 : X.Made->Family != Y->Made->Family ? &MixedMaker
-                 : X.Made->Closers == Y->Made->Closers
-                     ? X.Made
-                     : familyMaker(X.Made->Family);
+      else if (!(Y->Null && !X.Null))
+        J.Made = joinMakers(X.Made, Y->Made);
     } else if (X.sameAs(*Y)) {
       J = X;
       J.OnlyNull = X.OnlyNull && Y->OnlyNull;
@@ -2537,7 +2600,8 @@ void FunctionCheck::alloca_(cir::AllocaOp Op) {
     }
     if (Matches != 1) {
       L = LIt->second.size() == 1 && !Parm ? &LIt->second.front() : nullptr;
-      if (!L && X.Pointer)
+      const RecordDecl *RD = recordOf(T);
+      if (!L && (X.Pointer || viewOf(T) || (RD && !leaves(RD).empty())))
         return fail(SafeCRule::NoOwnershipRule,
                     "cannot tell which '" + X.Name + "' this is; give it its own name");
     }
@@ -2650,7 +2714,7 @@ void FunctionCheck::cast(cir::CastOp Op) {
     return;
   }
   if (K == CK::ptr_to_bool) {
-    if (!val(Src) || val(Src)->K != Val::Raw)
+    if ((!val(Src) || val(Src)->K != Val::Raw) && !justStoredTo(Src, Op))
       base(Src, "test");
     return;
   }
@@ -3283,6 +3347,7 @@ void FunctionCheck::store(cir::StoreOp Op) {
       bool Null = XV->K == Val::Null;
       const Node *VN = node(V);
       const Maker *Made = VN && VN->K == Node::Own ? VN->Made : nullptr;
+      Value Grew = VN && VN->K == Node::Own ? VN->Grew : Value();
       takeOwner(V, "moved");
       if (Failed())
         return;
@@ -3294,6 +3359,7 @@ void FunctionCheck::store(cir::StoreOp Op) {
       S->N[A] = plain(Node::Own);
       S->N[A].Null = Null;
       S->N[A].Made = Made;
+      S->N[A].Grew = Grew;
       S->N[A].Untested = Untested;
       S->N[A].UntestedBy = UntestedBy;
       return;
@@ -3807,8 +3873,34 @@ void FunctionCheck::call(cir::CallOp Op) {
     if (K == Lib::Reallocs) {
       if (madeForAnother(Args[0], "free", Name))
         return;
+      const Val *X = val(Args[0]);
+      Value Old = X && X->K == Val::OwnerOf ? X->Of : Args[0];
+      const Node *ON = node(Old);
+      const bool Owner = ON && ON->K == Node::Own;
+      const bool Holds = Owner && !ON->Null;
+      const Maker *Before = ON ? ON->Made : nullptr;
       takeOwner(Args[0], "passed to 'realloc' (which may free it)");
-      return Failed() ? void() : NewOwner(false, false);
+      if (Failed())
+        return;
+      // The last time round a loop: that call's result is not this one's.
+      for (auto &KV : S->N) {
+        if (KV.second.Grew == Res)
+          KV.second.Grew = Value();
+        if (KV.second.Awaits == Res)
+          KV.second.Awaits = Value();
+      }
+      NewOwner(false, false);
+      // Only realloc's own null means that the block was left alone: it is
+      // emitted with a size of at least 1 (CGExpr.cpp), since glibc's frees
+      // the block and returns null for 0.
+      if (Owner && Name == "realloc") {
+        S->N[Res].Grew = Res;
+        Node &D = S->N[Old];
+        D.Leaky = Holds;
+        D.Awaits = Res;
+        D.Before = Before;
+      }
+      return;
     }
     for (auto [I, A] : llvm::enumerate(Args)) {
       if (!isPtr(A.getType()) || int(I) == OutArg ||
@@ -4200,6 +4292,8 @@ void FunctionCheck::call(cir::CallOp Op) {
     Node *N = node(Slot);
     if (!N)
       continue;
+    // Null after this says nothing of an earlier 'realloc'.
+    N->Grew = N->Awaits = Value();
     // What the call finds there it frees as the parameter says, and what it
     // leaves there the caller frees as the variable says.
     QualType Pointee = ParamType(U.Index)->getPointeeType();
@@ -4772,7 +4866,7 @@ void FunctionCheck::operation(mlir::Operation *Op) {
         K = !I.getValue().isZero();
     }
     // On the branch where an owner is null, it holds nothing.
-    auto T = nullTest(B.getCond());
+    auto T = nullTest(B.getCond(), Op);
     auto Edge = [&](bool Taken, mlir::Block *To, mlir::ValueRange Ops) {
       if (!T)
         return flow(To, Ops, *S);
@@ -4787,6 +4881,29 @@ void FunctionCheck::operation(mlir::Operation *Op) {
                        : Value();
         if (auto It = Of ? E.N.find(Of) : E.N.end(); It != E.N.end())
           It->second.Untested = false;
+      }
+      // A 'realloc' result that is tested: null, the old block is still there;
+      // not null, it is gone.
+      if (auto It = Vars.count(T->first) ? E.N.find(T->first) : E.N.end();
+          It != E.N.end() && It->second.K == Node::Own && It->second.Grew) {
+        Value Call = It->second.Grew;
+        for (auto &KV : E.N) {
+          Node &N = KV.second;
+          if (N.Grew == Call)
+            N.Grew = Value();
+          if (N.Awaits != Call || N.K != Node::Dead)
+            continue;
+          if (Taken != T->second) {
+            N.Awaits = Value();
+            N.Leaky = false;
+          } else if (Vars.count(KV.first)) {
+            const Maker *Before = N.Before;
+            const bool Null = !N.Leaky;
+            N = plain(Node::Own);
+            N.Null = Null;
+            N.Made = Before;
+          }
+        }
       }
       if (Taken == T->second) {
         if (Vars.count(T->first)) {
@@ -4816,7 +4933,7 @@ void FunctionCheck::operation(mlir::Operation *Op) {
     Value L = C.getLhs(), Rh = C.getRhs();
     if (isPtr(L.getType())) {
       for (Value X : {L, Rh})
-        if (!Failed() && !(val(X) && val(X)->K == Val::Raw))
+        if (!Failed() && !(val(X) && val(X)->K == Val::Raw) && !justStoredTo(X, Op))
           base(X, "compared");
     }
     return;

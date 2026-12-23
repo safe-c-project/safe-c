@@ -99,6 +99,8 @@ public:
   /// to recover a source location for backend diagnostics (e.g. frame-size
   /// or resource-limit warnings) that lack debug info.
   const clang::Decl *getDeclForMangledName(llvm::StringRef mangledName);
+  /// The symbol a static local became, or empty if it has none.
+  llvm::StringRef getStaticLocalName(const clang::VarDecl *d);
 
   void emitDeferredDecls();
 

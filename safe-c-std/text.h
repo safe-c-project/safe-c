@@ -5,6 +5,7 @@
 #ifndef SAFEC_TEXT_H
 #define SAFEC_TEXT_H
 #include "safec.h"
+#include <float.h>
 #include <limits.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -84,7 +85,7 @@ static inline struct str str_trim(struct str s) {
 #endif
 
 /* All of s as a number, into *out. STR_OK (0), or what is wrong; *out is set only on STR_OK. */
-enum str_number_error { STR_OK, STR_EMPTY, STR_NOT_A_NUMBER, STR_TOO_BIG };
+enum str_number_error { STR_OK, STR_EMPTY, STR_NOT_A_NUMBER, STR_TOO_BIG, STR_NO_MEMORY };
 SAFEC_MUST_USE static inline enum str_number_error str_int(struct str s, long *out) {
   size_t i = s.len > 0 && s.p[0] == '-';
   int minus = i == 1;
@@ -156,6 +157,64 @@ static inline int text_add(struct text *t, const char *__counted_by(n) from, siz
   memcpy(t->p + t->len, from, n);
   t->len = need;
   return 1;
+}
+
+static inline size_t str_digits_(struct str s, size_t i) {
+  while (i < s.len && s.p[i] >= '0' && s.p[i] <= '9')
+    i++;
+  return i;
+}
+/* The number s starts with, such as -1.5e3, into *out, and its length into
+   *used: the rest is str_part(s, used, s.len). Both are set only on STR_OK. No
+   spaces, '+', hex, inf or nan. Rounded as strtod does, and like it reads the
+   decimal point of the locale if the program calls setlocale. */
+SAFEC_MUST_USE static inline enum str_number_error str_float_prefix(struct str s, size_t *used,
+                                                                    double *out) {
+  if (s.len == 0)
+    return STR_EMPTY;
+  size_t from = s.p[0] == '-';
+  size_t end = str_digits_(s, from), digits = end - from;
+  if (end < s.len && s.p[end] == '.') {
+    size_t after = str_digits_(s, end + 1);
+    digits += after - (end + 1);
+    end = after;
+  }
+  if (digits == 0)
+    return STR_NOT_A_NUMBER;
+  /* An 'e' with no digits after it is not part of the number. */
+  if (end < s.len && (s.p[end] == 'e' || s.p[end] == 'E')) {
+    size_t e = end + 1;
+    if (e < s.len && (s.p[e] == '-' || s.p[e] == '+'))
+      e++;
+    size_t after = str_digits_(s, e);
+    if (after > e)
+      end = after;
+  }
+  struct text t = {0};
+  struct str n = str_part(s, 0, end);
+  if (!text_add(&t, n.p, n.len) || !text_add(&t, "\0", 1) || !t.p) {
+    text_free(&t);
+    return STR_NO_MEMORY;
+  }
+  double d = strtod(t.p, NULL);
+  text_free(&t);
+  if (d > DBL_MAX || d < -DBL_MAX)
+    return STR_TOO_BIG;
+  *used = end;
+  *out = d;
+  return STR_OK;
+}
+/* All of s as a number, as str_int does. */
+SAFEC_MUST_USE static inline enum str_number_error str_float(struct str s, double *out) {
+  size_t used = 0;
+  double d = 0;
+  enum str_number_error e = str_float_prefix(s, &used, &d);
+  if (e != STR_OK)
+    return e;
+  if (used != s.len)
+    return STR_NOT_A_NUMBER;
+  *out = d;
+  return STR_OK;
 }
 
 /* Replaces it with from: 1, or 0 and empty if there is no memory. */

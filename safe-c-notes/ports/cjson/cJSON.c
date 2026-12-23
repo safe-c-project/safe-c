@@ -191,7 +191,10 @@ static void CJSON_CDECL internal_free(void *_Nullable _Owned __unsafe_indexable 
 }
 static void *_Owned _Nullable __sized_by_or_null(size) CJSON_CDECL internal_realloc(void *_Nullable _Owned __unsafe_indexable pointer, size_t size)
 {
-    return realloc(pointer, size);
+    /* When realloc fails, 'pointer' is still allocated, and this function was given it. */
+    void *_Owned _Nullable bigger = realloc(pointer, size);
+    if (bigger == NULL) free(pointer);
+    return bigger;
 }
 
 /* The allocator hooks are plain function pointers, so Safe C cannot know that

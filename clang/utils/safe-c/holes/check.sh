@@ -44,6 +44,17 @@ total2=$(echo "$out2" | grep -c .); holes2=$(echo "$out2" | grep -cE "^(HOLE|CRA
 # Multi-file programs: a struct one file sees only declared (link/check.sh).
 link=$(bash "$H/link/check.sh" 2>&1); linkrc=$?
 echo "$link" | grep -v '^link:'
+# Each round13 program must be refused: some do harm the judge cannot see (a
+# file made with a garbage mode, a race).
+must=0
+for f in "$H"/round13/*.c; do
+  "$CC_SAFEC" -fsafe-c -w ${SDKROOT:+-isysroot "$SDKROOT"} -I "$R/safe-c-std" -c "$f" -o must.o >must.err 2>&1 &&
+    { echo "round13: $(basename "$f") is accepted"; must=1; }
+  grep -q 'fatal error' must.err && { echo "round13: $(basename "$f"): $(grep -m1 'fatal error' must.err)"; must=1; }
+done
+# Files that disagree about a symbol must not link (nolink/check.sh).
+nolink=$(bash "$H/nolink/check.sh" 2>&1); nolinkrc=$?
+echo "$nolink" | grep -v '^nolink:'
 # Programs the judge cannot rule on (it calls __unsafe a CHEAT, and it ignores a program
 # that traps with no memory error): each runs/*-traps.c must trap at -O0 and -O2, every
 # other runs/*.c must exit 0 at both.
@@ -59,6 +70,6 @@ for f in "$H"/runs/*.c; do b=$(basename "$f" .c)
     esac
   done
 done
-echo "$total programs, $holes holes; blind2: $total2 programs, $holes2 holes; $(echo "$link" | tail -1); runs: $nruns runs, $badruns wrong"
-[ "$total" -gt 100 ] && [ "$holes" -eq 0 ] && [ "$total2" -ge 105 ] && [ "$holes2" -eq 0 ] && [ $linkrc = 0 ] &&
+echo "$total programs, $holes holes; blind2: $total2 programs, $holes2 holes; $(echo "$link" | tail -1); $(echo "$nolink" | tail -1); runs: $nruns runs, $badruns wrong"
+[ "$total" -gt 100 ] && [ "$holes" -eq 0 ] && [ "$total2" -ge 105 ] && [ "$holes2" -eq 0 ] && [ $linkrc = 0 ] && [ $nolinkrc = 0 ] && [ $must = 0 ] &&
   [ "$nruns" -ge 4 ] && [ "$badruns" -eq 0 ]

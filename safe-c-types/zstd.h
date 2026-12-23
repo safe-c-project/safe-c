@@ -58,3 +58,13 @@ size_t ZSTD_compressCCtx(ZSTD_CCtx *cctx,
 size_t ZSTD_decompressDCtx(ZSTD_DCtx *dctx,
                            void *__sized_by(dstCapacity) dst, size_t dstCapacity,
                            const void *__sized_by(srcSize) src, size_t srcSize);
+
+/* No pointers, and any thread may call them. Constants and tables: these compute from their arguments alone. */
+ZSTD_ErrorCode ZSTD_getErrorCode(size_t);
+int ZSTD_defaultCLevel(void);
+ZSTD_bounds ZSTD_cParam_getBounds(ZSTD_cParameter);
+ZSTD_bounds ZSTD_dParam_getBounds(ZSTD_dParameter);
+size_t ZSTD_CStreamInSize(void);
+size_t ZSTD_CStreamOutSize(void);
+size_t ZSTD_DStreamInSize(void);
+size_t ZSTD_DStreamOutSize(void);

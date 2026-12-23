@@ -51,3 +51,23 @@
 // RUN: %clang -### -fsafe-c -c %s 2>&1 | FileCheck %s --check-prefix=TRAPS
 // TRAPS: "-fsanitize=integer-divide-by-zero,signed-integer-overflow,shift-exponent,null,vla-bound"
 // TRAPS: "-fconst-strings"
+
+// Flags that change the code the checks were made for. One list, both languages.
+// RUN: not %clang -### -fsafe-c -ffinite-loops -fcommon -ftrivial-auto-var-init-max-size=8 \
+// RUN:   -ftrivial-auto-var-init-stop-after=1 -mstack-probe-size=65536 -Xclang -fno-wrapv \
+// RUN:   -Xclang -fno-sanitize=null -c %s 2>&1 | FileCheck %s --check-prefix=CODEGEN -DMODE=-fsafe-c
+// RUN: not %clangxx -### -x c++ -fsafe-cxx -ffinite-loops -fcommon -ftrivial-auto-var-init-max-size=8 \
+// RUN:   -ftrivial-auto-var-init-stop-after=1 -mstack-probe-size=65536 -Xclang -fno-wrapv \
+// RUN:   -Xclang -fno-sanitize=null -c %s 2>&1 | FileCheck %s --check-prefix=CODEGEN -DMODE=-fsafe-cxx
+// CODEGEN-DAG: error: invalid argument '-ffinite-loops' not allowed with '[[MODE]]'
+// CODEGEN-DAG: error: invalid argument '-fcommon' not allowed with '[[MODE]]'
+// CODEGEN-DAG: error: invalid argument '-ftrivial-auto-var-init-max-size=8' not allowed with '[[MODE]]'
+// CODEGEN-DAG: error: invalid argument '-ftrivial-auto-var-init-stop-after=1' not allowed with '[[MODE]]'
+// CODEGEN-DAG: error: invalid argument '-mstack-probe-size=65536' not allowed with '[[MODE]]'
+// CODEGEN-DAG: error: invalid argument '-Xclang -fno-wrapv' not allowed with '[[MODE]]'
+// CODEGEN-DAG: error: invalid argument '-Xclang -fno-sanitize=null' not allowed with '[[MODE]]'
+// RUN: not %clangxx -### -x c++ -fsafe-cxx -fno-safe-cxx -c %s 2>&1 | FileCheck %s --check-prefix=NOSAFECXX
+// NOSAFECXX: error: invalid argument '-fno-safe-cxx' not allowed with '-fsafe-cxx'
+// What builds do pass stays allowed.
+// RUN: %clang -### -fsafe-c -fno-common -ftrivial-auto-var-init=zero -mstack-probe-size=4096 -c %s 2>&1 | FileCheck %s --check-prefix=CODEGEN-OK
+// CODEGEN-OK-NOT: error:

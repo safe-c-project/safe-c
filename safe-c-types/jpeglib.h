@@ -33,3 +33,6 @@ struct jpeg_error_mgr *jpeg_std_error(struct jpeg_error_mgr *err);
    passed to jpeg_mem_src). The '__unsafe' function that creates it drives it:
    jpeg_mem_src, jpeg_read_header, jpeg_start_decompress,
    jpeg_finish_decompress and jpeg_destroy_decompress. */
+
+/* No pointers, and any thread may call them. Computes from its argument alone. */
+int jpeg_quality_scaling(int);

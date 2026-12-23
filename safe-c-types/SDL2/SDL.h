@@ -40,3 +40,72 @@ const char *SDL_GetError(void) _Until_next_call;
    event"; "If event is NULL, it simply returns 1 if there is an event in the
    queue" (:876). Returns 1 or 0. */
 int SDL_PollEvent(SDL_Event *_Nullable event) _Requires(&sdl_events_lock);
+
+/* No pointers, and any thread may call them. Math and character tests compute from their arguments; SDL_Delay and
+   SDL_ThreadID keep nothing. The clock is started by SDL_Init, and only read
+   after it. Left out: every call that reads or changes SDL's shared state
+   (audio, video, input, hints, logging), and the SDL_Has* tests, which fill
+   a table on first use. */
+int SDL_abs(int);
+int SDL_isalpha(int);
+int SDL_isalnum(int);
+int SDL_isblank(int);
+int SDL_iscntrl(int);
+int SDL_isdigit(int);
+int SDL_isxdigit(int);
+int SDL_ispunct(int);
+int SDL_isspace(int);
+int SDL_isupper(int);
+int SDL_islower(int);
+int SDL_isprint(int);
+int SDL_isgraph(int);
+int SDL_toupper(int);
+int SDL_tolower(int);
+double SDL_acos(double);
+float SDL_acosf(float);
+double SDL_asin(double);
+float SDL_asinf(float);
+double SDL_atan(double);
+float SDL_atanf(float);
+double SDL_atan2(double, double);
+float SDL_atan2f(float, float);
+double SDL_ceil(double);
+float SDL_ceilf(float);
+double SDL_copysign(double, double);
+float SDL_copysignf(float, float);
+double SDL_cos(double);
+float SDL_cosf(float);
+double SDL_exp(double);
+float SDL_expf(float);
+double SDL_fabs(double);
+float SDL_fabsf(float);
+double SDL_floor(double);
+float SDL_floorf(float);
+double SDL_trunc(double);
+float SDL_truncf(float);
+double SDL_fmod(double, double);
+float SDL_fmodf(float, float);
+double SDL_log(double);
+float SDL_logf(float);
+double SDL_log10(double);
+float SDL_log10f(float);
+double SDL_pow(double, double);
+float SDL_powf(float, float);
+double SDL_round(double);
+float SDL_roundf(float);
+long SDL_lround(double);
+long SDL_lroundf(float);
+double SDL_scalbn(double, int);
+float SDL_scalbnf(float, int);
+double SDL_sin(double);
+float SDL_sinf(float);
+double SDL_sqrt(double);
+float SDL_sqrtf(float);
+double SDL_tan(double);
+float SDL_tanf(float);
+SDL_threadID SDL_ThreadID(void);
+void SDL_Delay(Uint32);
+Uint32 SDL_GetTicks(void);
+Uint64 SDL_GetTicks64(void);
+Uint64 SDL_GetPerformanceCounter(void);
+Uint64 SDL_GetPerformanceFrequency(void);

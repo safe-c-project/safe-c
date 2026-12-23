@@ -78,6 +78,10 @@ bool mergeSafeCTypesRecord(Sema &S, RecordDecl *Prev, RecordDecl *New);
 void checkSafeCFunctionConversion(Sema &S, QualType Dst, const Expr *Src);
 /// The fields of a struct or union.
 void checkSafeCPointerStorage(Sema &S, Decl *D);
+/// An annotation on a pointer ('_Owned', '_Static', ...) that nothing would
+/// read: it is not on a pointer, or the pointer already has one.
+void checkSafeCTypeAnnotation(Sema &S, StringRef Name, QualType T,
+                              SourceLocation Loc);
 
 /// Every expression of a function body or a global's initializer.
 void checkSafeCPointerKindsIn(Sema &S, Stmt *Body);

@@ -10,6 +10,15 @@
 | Safe C++ (`safec++`, `-fsafe-cxx`) | ready to try, not yet used in production: every hole found so far is closed and kept as a test, and the test rounds continue | release package or Homebrew, with Safe C ([building](building.md)) |
 | Annotations header (`safec.h`) | stable: one file, no dependencies, works with any C compiler | ships with Safe C, or copy [`safec.h`](../clang/lib/Headers/safec.h) |
 
+## Known holes
+
+Two in Safe C are open. Both need a check when the program starts, which is not written yet:
+
+- **A function and its marker from different libraries.** The link check compares markers, not the libraries they come
+  from. If one shared library defines a function and another defines a marker with the same name, the program links.
+- **A libc function defined again without its header.** A file that defines its own `getenv`, say, and does not include
+  `<stdlib.h>` is accepted, and other files then call that one.
+
 ## We need people to use it
 
 Nobody outside this project ships Safe C or Safe C++ code yet. The checks have been attacked hard, but only on

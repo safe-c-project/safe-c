@@ -40,6 +40,8 @@ void all(const struct list *l, int *out) { each(l->head, sum, out); }
 int grow(void) {
   int *_Owned _Nullable p = malloc(16);
   int *_Owned _Nullable q = realloc(p, 32);
+  if (!q)
+    free(p);
   free(q);
   return 0;
 }

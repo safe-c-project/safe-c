@@ -8117,6 +8117,10 @@ RValue CodeGenFunction::EmitCallExpr(const CallExpr *E,
       llvm::Value *Old = EmitScalarExpr(E->getArg(0));
       llvm::Value *Size = Builder.CreateZExtOrTrunc(
           EmitScalarExpr(E->getArg(1)), SizeTy);
+      // glibc's realloc(p, 0) frees p and returns null, which the ownership
+      // checker reads as a failure that left p allocated.
+      Size = Builder.CreateBinaryIntrinsic(
+          llvm::Intrinsic::umax, Size, llvm::ConstantInt::get(SizeTy, 1));
       Old = Builder.CreatePointerCast(Old, VoidPtrTy);
       llvm::FunctionCallee UsableSize = CGM.CreateRuntimeFunction(
           llvm::FunctionType::get(SizeTy, {VoidPtrTy}, false),

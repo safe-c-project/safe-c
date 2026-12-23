@@ -160,14 +160,24 @@ jobs:
             -DLLVM_OPTIMIZED_TABLEGEN=ON \
             -DLLVM_INCLUDE_TESTS=ON \
             $([ "$RUNNER_OS" = Linux ] && echo -DLLVM_USE_LINKER=lld) \
-            $([ "$RUNNER_OS" = Linux ] && echo "$LINUX_TOOLCHAIN")
+            $([ "$RUNNER_OS" = Linux ] && echo "$LINUX_TOOLCHAIN") \
+            $([ "$RUNNER_OS" = macOS ] && echo "$MACOS_BUILTINS")
         # Linux packages bring their own linker and runtimes, so safecc and safec++ build programs on a
         # machine with only the C library's dev files (no gcc, no binutils): lld, compiler-rt's builtins and
-        # crtbegin/crtend, and one static libc++.a holding libc++abi and libunwind. macOS has all of these.
+        # crtbegin/crtend, and one static libc++.a holding libc++abi and libunwind. macOS has all of these but
+        # compiler-rt's builtins, which only Xcode's own clang finds: '_Complex' division needs them (__divdc3).
         # LIBCXX_HARDENING_MODE: a built program's container bounds checks (macOS's libc++ default).
         # LLVM_ENABLE_LIBXML2=OFF: found on the runner, it made lld need libxml2.so.2, which a bare machine
         # does not have (lld uses it only for Windows manifests).
         env:
+          MACOS_BUILTINS: >-
+            -DLLVM_ENABLE_RUNTIMES=compiler-rt
+            -DCOMPILER_RT_BUILD_BUILTINS=ON -DCOMPILER_RT_BUILD_CRT=OFF
+            -DCOMPILER_RT_BUILD_SANITIZERS=OFF -DCOMPILER_RT_BUILD_XRAY=OFF -DCOMPILER_RT_BUILD_LIBFUZZER=OFF
+            -DCOMPILER_RT_BUILD_PROFILE=OFF -DCOMPILER_RT_BUILD_MEMPROF=OFF -DCOMPILER_RT_BUILD_ORC=OFF
+            -DCOMPILER_RT_BUILD_CTX_PROFILE=OFF
+            -DCOMPILER_RT_ENABLE_IOS=OFF -DCOMPILER_RT_ENABLE_WATCHOS=OFF -DCOMPILER_RT_ENABLE_TVOS=OFF
+            -DCOMPILER_RT_ENABLE_XROS=OFF -DCOMPILER_RT_INCLUDE_TESTS=OFF
           LINUX_TOOLCHAIN: >-
             -DLLVM_ENABLE_PROJECTS=clang;clang-tools-extra;lld
             -DLLVM_ENABLE_RUNTIMES=compiler-rt;libcxx;libcxxabi;libunwind
@@ -189,7 +199,7 @@ jobs:
         # -fsafe-cxx (issue 37); the system's copies reject those flags.
         # LTO: on macOS the driver always passes -lto_library <clang>/../lib/libLTO.dylib, and ld warns when it is missing.
         # opt: the gates (macOS only) run lit tests of the Safe C llvm passes.
-        run: ninja -C build clang clangd clang-scan-deps FileCheck count not split-file llvm-config $([ "$RUNNER_OS" = macOS ] && echo LTO opt) $([ "$RUNNER_OS" = Linux ] && echo lld runtimes)
+        run: ninja -C build clang clangd clang-scan-deps FileCheck count not split-file llvm-config $([ "$RUNNER_OS" = macOS ] && echo LTO opt runtimes) $([ "$RUNNER_OS" = Linux ] && echo lld runtimes)
 
       # Each run saves a new ccache entry (keyed by time) after the job; older entries of this platform only push the
       # other platforms' caches out of the repo's 10 GB, so drop them once this build has used them.
@@ -211,7 +221,7 @@ jobs:
       # The same gates as clang/utils/safe-c/check-all.sh locally; lean runs in its own job.
       - name: Gates
         if: runner.os == 'macOS'
-        run: SAFEC=$PWD/build/bin/clang clang/utils/safe-c/check-all.sh lit headers libc misuse docs corpus holes fuzz cve ports types std everyday kernel races cxx cxxlink cxxjudge migrate glibc musl picolibc
+        run: SAFEC=$PWD/build/bin/clang clang/utils/safe-c/check-all.sh lit headers libc misuse docs corpus holes fuzz cve ports types std everyday kernel races cxx cxxlink cxxbounds cxxjudge migrate glibc musl picolibc
 
       # glibc's headers say nothing about sizes, so rules that lean on Apple's are holes here (issues 5 to 7, shipped
       # in v0.3.5 when Linux was built and packaged but not tested). The corpus runs natively: what Linux accepts and
@@ -274,6 +284,8 @@ jobs:
           # that built on macOS was once an error there.
           $D/bin/safecc clang/utils/safe-c/smoke/hello.c -o hello && [ "$(./hello)" = "hello, safe c" ] ||
             { echo 'safecc did not build hello.c'; exit 1; }
+          $D/bin/safecc clang/utils/safe-c/smoke/complex.c -o complex && [ "$(./complex)" = "0.5" ] ||
+            { echo 'safecc did not build complex.c'; exit 1; }
           for f in use_after_free leak double_free; do
             ! $D/bin/safecc -fsyntax-only $D/try/$f.c 2>/dev/null || { echo "safecc accepted try/$f.c"; exit 1; }
           done

@@ -60,7 +60,7 @@ bool holdsSync(const ASTContext &Ctx, QualType T);
 bool holdsUnchecked(const ASTContext &Ctx, QualType T);
 
 /// What a pointer type promises beyond its C type: its mark and its bounds.
-std::string promise(QualType T);
+std::string promise(const ASTContext &Ctx, QualType T);
 
 /// Everything two files must agree on about a symbol they share.
 /// With \p Opaque, a variable as a file that only declares its struct sees it.
