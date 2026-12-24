@@ -20,6 +20,9 @@ GATES=(
   # Every Safe C error code (SafeCErrors.def) has a program in errors/ that the compiler refuses with it.
   "cerrors|bun clang/utils/safe-c/gen-errors.ts --check"
   "corpus|bun clang/utils/safe-c/corpus/check.ts"
+  # The tool that shows every program two compilers treat differently still sees a difference (a few programs, seconds;
+  # run it with --old=<clang> over all of them before landing a cleanup).
+  "fingerprint|bun clang/utils/safe-c/fingerprint.ts --selftest --only=clang/test/Frontend/safe-c-own"
   # The same programs against glibc's headers, which say nothing about sizes (issues 5 to 7).
   # The corpus against libcs whose headers say nothing about sizes, by Ubuntu's packages (libc-headers.sh).
   "glibc|bun clang/utils/safe-c/corpus/check.ts --libc=glibc"

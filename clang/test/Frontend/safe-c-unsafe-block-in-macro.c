@@ -22,3 +22,11 @@ int written_out(void) {
   if (q) v = *q;
   return v;
 }
+
+// A call in the block is in it as well, with its '_Unchecked' argument.
+struct ctx { int (*_Nullable cb)(void *arg); void *_Unchecked _Nullable arg; };
+int call_inside(struct ctx *c) {
+  int r = 0;
+  __unsafe { if (c->cb && c->arg) r = c->cb(c->arg); }
+  return r;
+}
