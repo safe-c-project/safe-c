@@ -1999,7 +1999,10 @@ static CharUnits getArrayElementAlign(CharUnits arrayAlign, llvm::Value *idx,
   // If we have a constant index, we can use the exact offset of the
   // element we're accessing.
   if (auto *constantIdx = dyn_cast<llvm::ConstantInt>(idx)) {
-    CharUnits offset = constantIdx->getZExtValue() * eltSize;
+    // Only the low bits of the offset decide the alignment, so an index wider
+    // than 64 bits (an '__int128') can be cut to them.
+    CharUnits offset =
+        constantIdx->getValue().zextOrTrunc(64).getZExtValue() * eltSize;
     return arrayAlign.alignmentAtOffset(offset);
   }
 
