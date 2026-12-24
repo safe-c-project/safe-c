@@ -557,6 +557,28 @@ VisitBoundsSafetyPointerPromotionExpr(BoundsSafetyPointerPromotionExpr *E) {
     }
   }
 
+  // A struct whose flexible array starts in its tail padding: with few
+  // elements the array ends before the struct does. A __single pointer has
+  // sizeof(struct) bytes behind it (checked where it was made), so its bounds
+  // reach at least that far; otherwise reading any field would trap.
+  QualType FromTy = E->getPointer()->getType();
+  if (const auto *RD = E->getType()->getPointeeType()->getAsRecordDecl();
+      RD && RD->hasFlexibleArrayMember() && E->getNullCheck() &&
+      !E->getLowerBound() && FromTy->isSinglePointerType() &&
+      !FromTy->isBoundsAttributedType() &&
+      CGF.getLangOpts().hasNewBoundsSafetyCheck(LangOptions::BS_CHK_AccessSize)) {
+    const ASTRecordLayout &Layout = CGF.getContext().getASTRecordLayout(RD);
+    if (Layout.getDataSize() != Layout.getSize() ||
+        Layout.getFieldOffset(Layout.getFieldCount() - 1) !=
+            (uint64_t)CGF.getContext().toBits(Layout.getSize())) {
+      llvm::Value *End = Builder.CreateGEP(
+          CGF.ConvertTypeForMem(E->getType()->getPointeeType()), Ptr,
+          llvm::ConstantInt::get(CGF.SizeTy, 1), "struct.end");
+      Upper = Builder.CreateSelect(Builder.CreateICmpUGT(End, Upper), End,
+                                   Upper, "upper");
+    }
+  }
+
   auto *PT = E->getType()->getAs<PointerType>();
   llvm::Type *RawPtrTy =
       CGF.ConvertType(CGF.getContext().getPointerType(PT->getPointeeType()));
