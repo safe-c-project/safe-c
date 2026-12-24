@@ -15613,6 +15613,18 @@ void Sema::AddInitializerToDecl(Decl *RealDecl, Expr *Init, bool DirectInit) {
 
   VarDecl *VDecl = dyn_cast<VarDecl>(RealDecl);
 
+  /* TO_UPSTREAM(BoundsSafety) ON*/
+  // An '_Atomic' pointer with bounds is refused when its declaration is
+  // finished (checkAtomicAutoPointerAttrs). No conversion into one exists, so
+  // do not try to convert the initializer.
+  if (getLangOpts().BoundsSafety && VDecl)
+    if (const auto *AT = VDecl->getType()->getAs<AtomicType>();
+        AT && AT->getValueType()->isPointerTypeWithBounds()) {
+      VDecl->setInvalidDecl();
+      return;
+    }
+  /* TO_UPSTREAM(BoundsSafety) OFF*/
+
   // Safe C: an unannotated local initialized from a terminated string becomes
   // a terminated string itself (char *s = strdup(x)), instead of a bounded
   // pointer that would need a scan for the terminator. Only a plain written
@@ -17412,7 +17424,9 @@ static void checkAtomicAutoPointerAttrs(Sema &S, const Decl *D) {
     bool HasAutoAttr = false;
     if (const auto *AtomTy = Ty->getAs<AtomicType>()) {
       Ty = AtomTy->getValueType();
-      if (const auto *AttrTy = Ty->getAs<AttributedType>()) {
+      // Another attribute, such as '_Nullable', may sit outside the automatic
+      // one.
+      while (const auto *AttrTy = Ty->getAs<AttributedType>()) {
         if (AttrTy->getAttrKind() == attr::PtrAutoAttr)
           HasAutoAttr = true;
         Ty = AttrTy->getModifiedType();

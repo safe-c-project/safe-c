@@ -9264,6 +9264,20 @@ static bool checkDynamicCountPointerAsParameter(Sema &S, FunctionDecl *FDecl,
         !ParmInfo.isCountInParamOrCountPointer() && !ParmInfo.isCountInRet())
       continue;
 
+    // The count of 'int p[n][n]' is in rows, whose length is another parameter
+    // of the callee, so the caller has no row size to check it with.
+    if (!S.getLangOpts().isBoundsSafetyAttributeOnlyMode() &&
+        ParmInfo.isCountAttributedType() && !ParmInfo.isOutCountPointer()) {
+      QualType ParmTy = ParmInfo.getType();
+      if (const auto *CATy = ParmTy->getAs<CountAttributedType>();
+          CATy && !CATy->isCountInBytes() && ParmTy->isPointerType() &&
+          ParmTy->getPointeeType()->isVariablyModifiedType()) {
+        S.Diag(ArgLoc, diag::err_bounds_safety_variable_row_argument)
+            << ParmInfo.getDecl();
+        return false;
+      }
+    }
+
     // Disable these checks for attribute-only mode because we don't want
     // non-type-incompatibility errors in that mode.
     if (!S.getLangOpts().isBoundsSafetyAttributeOnlyMode() &&

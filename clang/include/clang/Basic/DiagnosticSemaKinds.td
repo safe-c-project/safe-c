@@ -14273,6 +14273,12 @@ def err_bounds_safety_atomic_unsupported_attribute : Error<
   "_Atomic on "
   "'%select{__indexable|__bidi_indexable|__counted_by|__sized_by|__counted_by_or_null|__sized_by_or_null|__ended_by|__terminated_by|end}0' "
   "pointer is not yet supported">;
+def err_bounds_safety_variable_row_argument : Error<
+  "cannot check the bounds of the argument for %0: its row length is another "
+  "parameter; pass a flat array and its size">;
+def err_bounds_safety_nontemporal_wide_pointer : Error<
+  "a pointer with bounds is more than one word, so it cannot be "
+  "%select{read|written}0 in one nontemporal access">;
 def err_bounds_safety_atomic_op_unsupported_attribute : Error<
   "atomic operation on "
   "'%select{__indexable|__bidi_indexable|__counted_by|__sized_by|__counted_by_or_null|__sized_by_or_null|__ended_by}0' "
