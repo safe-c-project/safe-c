@@ -194,6 +194,7 @@ Namespaces:
           - {Name: 'find_first_not_of', SafeCXXMember: allowed}
           - {Name: 'find_last_not_of', SafeCXXMember: allowed}
           - {Name: 'max_size', SafeCXXMember: allowed}
+          - {Name: 'capacity', SafeCXXMember: allowed}
       - Name: deque
         SafeCXXOwns: true
         Methods:
@@ -364,6 +365,8 @@ Namespaces:
           - {Name: 'max_size', SafeCXXMember: allowed}
           - {Name: 'key_comp', SafeCXXMember: allowed}
           - {Name: 'value_comp', SafeCXXMember: allowed}
+          - {Name: 'size', SafeCXXMember: allowed}
+          - {Name: 'empty', SafeCXXMember: allowed}
       - Name: map
         SafeCXXOwns: true
         Methods:
@@ -427,6 +430,8 @@ Namespaces:
           - {Name: 'max_size', SafeCXXMember: allowed}
           - {Name: 'key_comp', SafeCXXMember: allowed}
           - {Name: 'value_comp', SafeCXXMember: allowed}
+          - {Name: 'size', SafeCXXMember: allowed}
+          - {Name: 'empty', SafeCXXMember: allowed}
       - Name: unordered_set
         SafeCXXOwns: true
         Methods:
@@ -450,6 +455,13 @@ Namespaces:
           - {Name: 'count', SafeCXXMember: allowed}
           - {Name: 'contains', SafeCXXMember: allowed}
           - {Name: 'max_size', SafeCXXMember: allowed}
+          - {Name: 'size', SafeCXXMember: allowed}
+          - {Name: 'empty', SafeCXXMember: allowed}
+          - {Name: 'bucket_count', SafeCXXMember: allowed}
+          - {Name: 'max_bucket_count', SafeCXXMember: allowed}
+          - {Name: 'bucket_size', SafeCXXMember: allowed}
+          - {Name: 'bucket', SafeCXXMember: allowed}
+          - {Name: 'load_factor', SafeCXXMember: allowed}
       - Name: unordered_multiset
         SafeCXXOwns: true
         Methods:
@@ -500,6 +512,11 @@ Namespaces:
           - {Name: 'count', SafeCXXMember: allowed}
           - {Name: 'contains', SafeCXXMember: allowed}
           - {Name: 'max_size', SafeCXXMember: allowed}
+          - {Name: 'bucket_count', SafeCXXMember: allowed}
+          - {Name: 'max_bucket_count', SafeCXXMember: allowed}
+          - {Name: 'bucket_size', SafeCXXMember: allowed}
+          - {Name: 'bucket', SafeCXXMember: allowed}
+          - {Name: 'load_factor', SafeCXXMember: allowed}
       - Name: unordered_multimap
         SafeCXXOwns: true
         Methods:
@@ -732,6 +749,7 @@ Namespaces:
           - {Name: 'first', SafeCXXMember: allowed}
           - {Name: 'last', SafeCXXMember: allowed}
           - {Name: 'subspan', SafeCXXMember: allowed}
+          - {Name: 'size_bytes', SafeCXXMember: allowed}
       - Name: basic_string_view
         Methods:
           - {Name: 'at', SafeCXXEffect: reads}
@@ -787,6 +805,12 @@ Namespaces:
       # Iterators: *it and it-> hand out the element and change nothing. The
       # libc++ names are internal; the effects gate lists any iterator member
       # the Safe C++ programs call that has no note here.
+          - {Name: 'size', SafeCXXMember: allowed}
+          - {Name: 'count', SafeCXXMember: allowed}
+          - {Name: 'any', SafeCXXMember: allowed}
+          - {Name: 'all', SafeCXXMember: allowed}
+          - {Name: 'none', SafeCXXMember: allowed}
+          - {Name: 'test', SafeCXXMember: allowed}
       - Name: __bounded_iter
         Methods:
           - {Name: 'operator*', SafeCXXEffect: reads}
@@ -868,6 +892,8 @@ Namespaces:
         SafeCXXOwns: true
         Methods:
           - {Name: 'emplace', SafeCXXMember: allowed}
+          - {Name: 'index', SafeCXXMember: allowed}
+          - {Name: 'valueless_by_exception', SafeCXXMember: allowed}
       - Name: unexpected
         SafeCXXOwns: true
       # optional's storage: its value, held in place.
