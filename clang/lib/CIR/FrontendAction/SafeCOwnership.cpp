@@ -1475,17 +1475,20 @@ private:
                  (Fn.getNumArguments() && llvm::is_contained(Fn.getArguments(), M.getAddr()) &&
                   viewPointers(viewIn(M.getAddr())).size() != 1));
   }
+  /// The field a member access is of: ClangIR leaves the field's index on the
+  /// operation. Null if it left none, or the struct has no definition here.
+  const FieldDecl *memberField(cir::GetMemberOp M) const {
+    auto I = M->getAttrOfType<mlir::IntegerAttr>("safec.field");
+    const RecordDecl *RD = recordOf(pointee(M.getAddr().getType()));
+    if (!I || !RD || I.getInt() >= std::distance(RD->field_begin(), RD->field_end()))
+      return nullptr;
+    return *std::next(RD->field_begin(), I.getInt());
+  }
   /// The field an address is in, or is an element of.
   const FieldDecl *fieldOf(Value Addr) const {
     while (mlir::Operation *Op = Addr.getDefiningOp()) {
       if (auto M = mlir::dyn_cast<cir::GetMemberOp>(Op)) {
-        const RecordDecl *RD = recordOf(pointee(M.getAddr().getType()));
-        if (!RD || M.getName().empty())
-          return nullptr;
-        for (const FieldDecl *F : RD->fields())
-          if (F->getName() == M.getName())
-            return F;
-        return nullptr;
+        return memberField(M);
       }
       auto C = mlir::dyn_cast<cir::CastOp>(Op);
       if (!(C && C.getKind() == cir::CastKind::array_to_ptrdecay) &&
@@ -1857,6 +1860,8 @@ private:
     const RecordDecl *RD = recordOf(T);
     return RD ? R.view(R.Ctx.getCanonicalTagType(RD)) : nullptr;
   }
+  bool nameViewPointers(mlir::OpBuilder &B, mlir::Location Loc, Value A,
+                        cir::RecordType RT, const RecordDecl *View);
   /// The variable that F of the view in slot V is; none if it was never named,
   /// so never set.
   Value viewField(Value V, const FieldDecl *F) const {
@@ -2119,16 +2124,14 @@ private:
       }
     }
   }
-  /// A member access of a field that may be guarded. By name: CIR's member
-  /// index is not the field's when bit-fields share storage, and then the
-  /// storage's name is no field's, so such a struct with a guarded field fails.
+  /// A member access of a field that may be guarded. An unnamed struct or union
+  /// in a struct with a guarded field fails.
   void guardedMember(cir::GetMemberOp M) {
     const RecordDecl *RD = recordOf(pointee(M.getAddr().getType()));
     if (!RD || LocksOff)
       return;
-    for (const FieldDecl *F : RD->fields())
-      if (!M.getName().empty() && F->getName() == M.getName())
-        return guardedUse(F);
+    if (const FieldDecl *F = memberField(M); F && F->getDeclName())
+      return guardedUse(F);
     for (const FieldDecl *F : RD->fields())
       if (F->hasAttr<GuardedByAttr>() || F->hasAttr<PtGuardedByAttr>())
         return fail(SafeCRule::Guarded,
@@ -2649,7 +2652,7 @@ void FunctionCheck::alloca_(cir::AllocaOp Op) {
     for (mlir::Operation *U : V.getUsers())
       if (auto M = mlir::dyn_cast<cir::GetMemberOp>(U))
         for (const FieldDecl *F : viewPointers(X.View))
-          if (F->getName() == M.getName()) {
+          if (F == memberField(M)) {
             Value K = ViewFields.try_emplace({V.getAsOpaquePointer(), F},
                                              M.getResult()).first->second;
             reparent(K);
@@ -4827,7 +4830,7 @@ void FunctionCheck::operation(mlir::Operation *Op) {
       if (!M)
         return fail(SafeCRule::ViewUse, "a '_View' parameter points to one '_View'");
       for (const FieldDecl *F : viewPointers(viewIn(Of)))
-        if (F->getName() == M.getName()) {
+        if (F == memberField(M)) {
           Value K = viewField(Of, F);
           if (!K) { // the first, made by run()
             K = ViewFields[{Of.getAsOpaquePointer(), F}] = Res;
@@ -4855,7 +4858,7 @@ void FunctionCheck::operation(mlir::Operation *Op) {
       if (const RecordDecl *RD = Vars[Of].View)
         if (auto M = mlir::dyn_cast<cir::GetMemberOp>(Op))
           for (const FieldDecl *F : viewPointers(RD))
-            if (F->getName() == M.getName()) {
+            if (F == memberField(M)) {
               Value K = viewField(Of, F);
               if (!K)
                 return fail(SafeCRule::ViewUse, "this '_View' has no rule here");
@@ -4889,7 +4892,7 @@ void FunctionCheck::operation(mlir::Operation *Op) {
     const RecordDecl *In = M ? viewOf(pointee(Src.getType())) : nullptr;
     const bool InView = M && ofConstView(*B) &&
                         !(In && llvm::any_of(viewPointers(In), [&](const FieldDecl *F) {
-                          return F->getName() == M.getName();
+                          return F == memberField(M);
                         }));
     setNode(Res, borrow(InView ? Value() : *B, Cap));
     markField(Res, Op);
@@ -5190,6 +5193,22 @@ void FunctionCheck::block(mlir::Block *B) {
   }
 }
 
+/// Makes a member access for each pointer of the view at A, a struct of type RT.
+bool FunctionCheck::nameViewPointers(mlir::OpBuilder &B, mlir::Location Loc, Value A,
+                                     cir::RecordType RT, const RecordDecl *View) {
+  for (const FieldDecl *F : viewPointers(View)) {
+    unsigned I = F->getFieldIndex();
+    if (!RT || I >= RT.getMembers().size() || !isPtr(RT.getMembers()[I])) {
+      fail(SafeCRule::ViewUse, "the layout of this '_View' has no rule");
+      return false;
+    }
+    auto M = cir::GetMemberOp::create(B, Loc, cir::PointerType::get(RT.getMembers()[I]),
+                                      A, F->getName(), I);
+    M->setAttr("safec.field", B.getI64IntegerAttr(I)); // read by memberField
+  }
+  return true;
+}
+
 std::optional<Rejected> FunctionCheck::run() {
   Locals = R.body(FD);
   StmtExprs = R.StmtExprs;
@@ -5208,30 +5227,16 @@ std::optional<Rejected> FunctionCheck::run() {
                       : cir::RecordType();
         mlir::OpBuilder B(Fn.getContext());
         B.setInsertionPointToStart(&Fn.getBody().front());
-        for (const FieldDecl *F : viewPointers(R.view(P->getType()->getPointeeType()))) {
-          unsigned I = F->getFieldIndex();
-          if (!RT || I >= RT.getMembers().size() || !isPtr(RT.getMembers()[I])) {
-            fail(SafeCRule::ViewUse, "the layout of this '_View' has no rule");
-            return Failure;
-          }
-          cir::GetMemberOp::create(B, Fn.getLoc(),
-                                   cir::PointerType::get(RT.getMembers()[I]), A,
-                                   F->getName(), I);
-        }
+        if (!nameViewPointers(B, Fn.getLoc(), A, RT,
+                              R.view(P->getType()->getPointeeType())))
+          return Failure;
       }
   for (cir::AllocaOp A : Views) {
     auto RT = mlir::cast<cir::RecordType>(A.getAllocaType());
     mlir::OpBuilder B(A->getContext());
     B.setInsertionPointAfter(A);
-    for (const FieldDecl *F : viewPointers(viewOf(RT))) {
-      unsigned I = F->getFieldIndex();
-      if (I >= RT.getMembers().size() || !isPtr(RT.getMembers()[I])) {
-        fail(SafeCRule::ViewUse, "the layout of this '_View' has no rule");
-        return Failure;
-      }
-      cir::GetMemberOp::create(B, A.getLoc(), cir::PointerType::get(RT.getMembers()[I]),
-                               A.getResult(), F->getName(), I);
-    }
+    if (!nameViewPointers(B, A.getLoc(), A.getResult(), RT, viewOf(RT)))
+      return Failure;
   }
   mlir::Block &Entry = Fn.getBody().front();
   State St;
