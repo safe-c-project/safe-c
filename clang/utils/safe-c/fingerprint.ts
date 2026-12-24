@@ -13,7 +13,7 @@
 //
 // To keep the old compiler: copy bin/clang-NN to X/bin/clang and lib/clang to X/lib/clang (it finds its headers there).
 // Results are cached by compiler, flags and program sources, so the old compiler is only measured once.
-import { readFileSync, writeFileSync, mkdirSync, existsSync, realpathSync, rmSync } from "fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, realpathSync, rmSync, readdirSync, statSync } from "fs";
 import { join, dirname, resolve, basename } from "path";
 import { tmpdir, cpus } from "os";
 import { createHash } from "crypto";
@@ -30,20 +30,23 @@ const sdk = darwin ? Bun.spawnSync(["xcrun", "--show-sdk-path"]).stdout.toString
 const floors: Record<string, number> = { corpus: 10400, c: 2100, "c++": 2850, lit: 390 };
 type Prog = { name: string; kind: string; file: string; cxx: boolean; flags: string[] };
 const work = join(tmpdir(), `safec-fingerprint-${process.getuid?.() ?? 0}`);
-const src = join(work, "src"), cache = join(work, "cache");
-rmSync(src, { recursive: true, force: true });
+const cache = join(work, "cache");
 mkdirSync(cache, { recursive: true });
 const sources = createHash("sha256");
 const progs: Prog[] = [];
-const put = (f: string, text: string) => { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text); };
 const add = (name: string, kind: string, file: string, text: string) => progs.push({ name, kind, file, cxx: /\.cpp$/.test(file),
   flags: text.match(/^\/\/ flags: (.*)$/m)?.[1].split(/\s+/).filter(Boolean) ?? [] });
 
 const files = Bun.spawnSync(["git", "ls-files", "clang/utils/safe-c", "clang/utils/safe-cxx", "safe-c-std", "safe-cxx-std", "safe-c-types", "clang/test"],
   { cwd: root }).stdout.toString().split("\n").filter((f) => f && (!f.startsWith("clang/test/") || /\/safe-(c|cxx)-[^/]*\.(c|cpp)$/.test(f)) && existsSync(join(root, f)));
-for (const f of files) {
-  const text = readFileSync(join(root, f), "utf8");
-  if (!/\.(ts|sh|md|json)$/.test(f)) sources.update(f).update("\0").update(text).update("\0");
+const texts = files.map((f) => [f, readFileSync(join(root, f), "utf8")] as const);
+for (const [f, text] of texts) if (!/\.(ts|sh|md|json)$/.test(f)) sources.update(f).update("\0").update(text).update("\0");
+const sourcesHash = sources.digest("hex");
+// A folder per set of sources, never emptied while it may be in use: two runs can go at once. Old ones go after a day.
+const src = join(work, `src-${sourcesHash.slice(0, 16)}`);
+for (const d of readdirSync(work)) if (d.startsWith("src-") && join(work, d) !== src && Date.now() - statSync(join(work, d)).mtimeMs > 86400e3) rmSync(join(work, d), { recursive: true, force: true });
+const put = (f: string, text: string) => { if (existsSync(f) && readFileSync(f, "utf8") === text) return; mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text); };
+for (const [f, text] of texts) {
   const corpus = f.match(/^clang\/utils\/safe-c\/corpus\/(.*)\.txt$/);
   if (corpus) {
     for (const part of text.split(/^\/\/\/\/ /m).slice(1)) {
@@ -68,7 +71,6 @@ for (const [k, n] of Object.entries(floors)) {
 }
 const todo = progs.filter((p) => p.name.includes(only));
 if (!todo.length) { console.log(`no program matches '${only}'`); process.exit(1); }
-const sourcesHash = sources.digest("hex");
 
 type Print = { verdict: string; diags: string[]; code: string };
 async function print(cc: string, p: Prog, extra: string[]): Promise<Print> {
