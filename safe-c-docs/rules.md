@@ -135,7 +135,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 
 **Type attributes** (24): `PtrBidiIndexable`, `PtrIndexable`, `PtrSingle`, `PtrUnsafeIndexable`, `PtrTerminatedBy`, `PtrEndedBy`, `CountedBy`, `CountedByOrNull`, `SizedBy`, `SizedByOrNull`, `TypeNonNull`, `TypeNullable`, `TypeNullableResult`, `TypeNullUnspecified`, `AnnotateType`, `LifetimeBound`, `NoEscape`, `VectorSize`, `ExtVectorType`, `NoReturn`, `MayAlias`, `Mode`, `CDecl`, `NoThrow`
 
-**Errors** (152; the bounds, null and lifetime errors of Clang itself are not listed):
+**Errors** (154; the bounds, null and lifetime errors of Clang itself are not listed):
 
 | Rule | Message |
 |---|---|
@@ -184,6 +184,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `count-behind` | a count behind a pointer can be changed through another name; pass the count by value and return the new one |
 | `count-group-base` | a pointer and its count are set together, through a plain variable ('p->n', 's.n'); make a pointer to the element first |
 | `count-group-between` | a pointer and its count are set together, with nothing between them; move this before or after them, or use '_Set' |
+| `cxx-bounds-default` | Safe C++ cannot prove '%0' in bounds: it is in a default value, where nothing can check it first; move it to the body of the function or constructor |
 | `cxx-bounds-index` | Safe C++ cannot prove '%0' for '%1' |
 | `cxx-bounds-iter` | Safe C++ cannot prove '%0' stays within its container |
 | `cxx-bounds-no-size` | Safe C++ cannot prove '%0' in bounds: it does not follow the size of a 'std::%1'; use a 'std::vector', or move this to a function without '__bounds_proven' |
@@ -194,6 +195,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `flex-cast` | nothing says the memory behind this pointer has the array that %0 ends with, or its length; allocate a %0 and fill it field by field |
 | `flex-nested` | %0 ends in an array whose length is a field, and inside another struct that length is not checked; keep a pointer to it |
 | `flex-no-count` | this array has no length, so every access to its elements fails at run time; give it one with '__counted_by(<field>)' on the member or declaration |
+| `flex-no-count-unsafe` | this array has no length, so this access fails at run time, in '__unsafe' too; declare it with its length, or index '__unsafe_forge_bidi_indexable(T *, array, bytes)' |
 | `fn-library-pointer` | %0 is checked only when called by name; call it inside a function of your own and use that one's address |
 | `fn-promise` | %0 of this function has different ownership or bounds annotations than in %1, so a call through the pointer would not be checked the same way; write the function's annotations in the pointer's type |
 | `format-pointer` | only a function can check its arguments against a format, and this is not one; call the function by name |

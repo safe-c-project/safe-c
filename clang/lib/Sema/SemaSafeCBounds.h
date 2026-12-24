@@ -29,6 +29,12 @@ class Sema;
 /// records the verdicts in ASTContext::SafeCBoundsVerdicts.
 void checkSafeCStaticBounds(Sema &S, const Decl *D, AnalysisDeclContext &AC);
 
+/// Under -fsafe-c-bounds=proven, reports every access in E that would be checked
+/// when the program runs. E is a default argument or default member
+/// initializer: library code can run it (std::make_unique<S>()), so it is
+/// checked where it is written.
+void checkSafeCXXDefaultBounds(Sema &S, const Expr *E);
+
 /// D's body calls a function with a _Pre, which every caller proves, whether
 /// or not its own bounds are proven.
 bool safeCCallsPre(const Decl *D);

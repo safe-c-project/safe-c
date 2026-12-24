@@ -311,10 +311,23 @@ llvm::Value *CodeGenFunction::EmitWideToRawPtr(const Expr *E, bool BoundsCheck,
   llvm::Value *Lower = PT->isBidiIndexable()
                            ? GetWidePointerElement(PtrAddress, WPIndex::Lower)
                            : nullptr;
+  // Safe C: a 'void *' to an empty block ('malloc(0)') may be passed on. Checked
+  // code can't turn a 'void *' into a pointer it can read, so nothing reaches
+  // past the block. A 'void *' at the end of a block that has bytes still traps.
+  llvm::Value *CheckUpper = Upper;
+  if (getLangOpts().SafeC && BoundsCheck && !LowerOnlyCheck && Lower &&
+      PT->getPointeeType()->isVoidType()) {
+    llvm::Value *Empty = Builder.CreateAnd(Builder.CreateICmpEQ(Ptr, Lower),
+                                           Builder.CreateICmpEQ(Ptr, Upper));
+    CheckUpper = Builder.CreateSelect(
+        Empty,
+        Builder.CreateGEP(Int8Ty, Ptr, llvm::ConstantInt::get(SizeTy, 1)),
+        Upper);
+  }
   // XXX: Lower bound check only for wide to counted_by
   if (BoundsCheck || LowerOnlyCheck)
     EmitBoundsSafetyBoundsCheck(ConvertTypeForMem(PT->getPointeeType()), Ptr,
-                             LowerOnlyCheck ? nullptr : Upper, Lower,
+                             LowerOnlyCheck ? nullptr : CheckUpper, Lower,
                              IsNullAllowed, TrapCtx);
   if (UpperPtr)
     *UpperPtr = Upper;

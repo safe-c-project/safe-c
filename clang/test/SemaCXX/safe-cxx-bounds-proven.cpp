@@ -6,6 +6,7 @@
 // the proven ones (clang/utils/safe-cxx/bounds-proven/measure.sh).
 // RUN: rm -rf %t && split-file %s %t
 // RUN: %clang_cc1 -std=c++20 -fsyntax-only -fsafe-cxx -fcxx-exceptions -fexceptions -isystem %t/sys -verify %t/use.cpp
+// RUN: %clang_cc1 -std=c++20 -fsyntax-only -fsafe-cxx -fsafe-c-bounds=proven -fcxx-exceptions -fexceptions -isystem %t/sys -verify %t/flag.cpp
 
 //--- sys/std
 #define _LIBCPP_VERSION 210000
@@ -442,3 +443,70 @@ __bounds_proven int two_params(std::vector<int> &a, const std::vector<int> &b,
 int same_vector_twice(std::vector<int> &v) {
   return two_params(v, v, 0); // expected-error {{'v' overlaps another argument the callee takes as a mutable borrow}} expected-note {{pass the object once}} expected-note {{or copy what the call needs}}
 }
+// 20. A constructor's member initializers are part of its body.
+struct InitList {
+  int a = 0;
+  __bounds_proven InitList(const std::vector<int> &v, size_t i)
+      : a(v[i]) {} // expected-error {{cannot prove 'i < v.size()' for 'v[i]'}} expected-note {{add}}
+};
+struct InitListOk {
+  int a = 0;
+  __bounds_proven InitListOk(const std::vector<int> &v, size_t i)
+      : a(i < v.size() ? v[i] : 0) {}
+};
+// 21. A default member initializer or default argument runs in the function
+// that leaves it out.
+size_t pick();
+struct Defaults {
+  std::vector<int> t;
+  size_t i = 9;
+  int a = t[i]; // expected-error {{cannot prove 't[i]' in bounds: it is in a default value}}
+  __bounds_proven Defaults() {}
+};
+int with_default(const std::vector<int> &v,
+                 int a = std::vector<int>(4)[pick()]); // expected-error {{it is in a default value}}
+__bounds_proven int uses_default(const std::vector<int> &v) {
+  return with_default(v);
+}
+// 22. An operator called by its name is the same access.
+__bounds_proven int named_operator(const std::vector<int> &v, size_t i) {
+  return v.operator[](i); // expected-error {{cannot prove 'i < v.size()' for 'v.operator[](i)'}} expected-note {{add}}
+}
+__bounds_proven int named_operator_ok(const std::vector<int> &v, size_t i) {
+  return i < v.size() ? v.operator[](i) : 0;
+}
+
+//--- flag.cpp
+// -fsafe-c-bounds=proven: every function of the program, with no annotation.
+#include <std>
+using std::size_t;
+int plain(const std::vector<int> &v, size_t i) {
+  return v[i]; // expected-error {{cannot prove 'i < v.size()' for 'v[i]'}} expected-note {{add}}
+}
+int tested(const std::vector<int> &v, size_t i) {
+  return i < v.size() ? v[i] : 0;
+}
+__bounds_unproven int opted_out(const std::vector<int> &v, size_t i) {
+  return v[i];
+}
+template <class T> T generic(const std::vector<T> &v, size_t i) {
+  return v[i]; // expected-error {{cannot prove 'i < v.size()' for 'v[i]'}} expected-note {{add}}
+}
+int instantiate(const std::vector<int> &v) { return generic(v, 9); } // expected-note {{requested here}}
+int in_lambda(size_t i) {
+  auto f = [](const std::vector<int> &v, size_t j) {
+    return v[j]; // expected-error {{cannot prove 'j < v.size()' for 'v[j]'}} expected-note {{add}}
+  };
+  return f(std::vector<int>(4), i);
+}
+// Library code can run a default value (std::make_unique<S>()), so it is an
+// error where it is written, once, and whether or not anything uses it.
+struct Defaults {
+  std::vector<int> t;
+  size_t i = 9;
+  int a = t[i]; // expected-error {{cannot prove 't[i]' in bounds: it is in a default value}}
+};
+int use_defaults() { return Defaults().a + Defaults{}.a; }
+size_t pick();
+int with_default(int a = std::vector<int>(4)[pick()]); // expected-error {{it is in a default value}}
+int use_default_arg() { return with_default(); }

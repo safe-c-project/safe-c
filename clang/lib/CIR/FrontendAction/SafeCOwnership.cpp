@@ -249,6 +249,7 @@ class FunctionCheck {
   cir::FuncOp Fn;
   const FunctionDecl *FD;
   llvm::StringMap<SmallVector<FileRules::Local, 1>> Locals;
+  SmallVector<std::pair<const StmtExpr *, std::string>, 4> StmtExprs;
   llvm::StringMap<const RecordDecl *> &Records;
   // The '__unsafe { }' statements of the body, where an '_Unchecked' pointer
   // may be followed (ownership is still checked there).
@@ -1644,6 +1645,12 @@ private:
       R.S.noteSafeCUnsafeRegionUsed(L);
     return In;
   }
+  /// In an '__unsafe { }' statement of a function that is checked. An
+  /// '__unsafe' function is run too, to tell whether it needs to be, so a rule
+  /// that only its body breaks must still fail there.
+  bool inUnsafeBlock() {
+    return !FileRules::unsafeFunction(FD) && inUnsafe();
+  }
   /// Any pointer may become '_Unchecked' but an owner, which would be lost.
   void toUnchecked(Value V) {
     Val *X = val(V);
@@ -2624,6 +2631,38 @@ void FunctionCheck::alloca_(cir::AllocaOp Op) {
       X.Owned = isOwned(X.VD->getType());
       if (!Parm || L)
         X.Capable = !X.VD->getType()->getPointeeType().isConstQualified();
+    } else if (X.Name == "tmp") {
+      // The value of a statement expression, '({ ...; p; })': a local with no
+      // name, which owns nothing. (An empty name would make it the return
+      // value.) Its block is the one around the '({'. One macro can expand to
+      // several at one place: then the innermost block around all of them,
+      // which lets it point to the fewest variables.
+      X.Name = "({...})";
+      X.Scope = "/";
+      bool Found = false;
+      for (const auto &[SE, Scope] : StmtExprs) {
+        PresumedLoc PL =
+            R.Ctx.getSourceManager().getPresumedLoc(SE->getBeginLoc());
+        bool At = false;
+        Op.getLoc()->walk([&](mlir::Location Loc) {
+          if (auto F = mlir::dyn_cast<mlir::FileLineColLoc>(Loc))
+            At |= PL.isValid() && F.getLine() == PL.getLine() &&
+                  F.getColumn() == PL.getColumn();
+          return mlir::WalkResult::advance();
+        });
+        if (!At)
+          continue;
+        if (!Found) {
+          X.Scope = Scope;
+        } else {
+          size_t N = 0;
+          while (N < X.Scope.size() && N < Scope.size() &&
+                 X.Scope[N] == Scope[N])
+            ++N;
+          X.Scope.resize(X.Scope.rfind('/', N ? N - 1 : 0) + 1);
+        }
+        Found = true;
+      }
     } else {
       return fail(SafeCRule::NoOwnershipRule,
                   "a temporary holds a pointer, which has no rule; name it");
@@ -2735,6 +2774,55 @@ void FunctionCheck::cast(cir::CastOp Op) {
     } else {
       Val Copy = *V;
       Vals[Res] = Copy;
+    }
+    return;
+  }
+  // What a cast in an '__unsafe' block gives: a borrow of what Of points to. The
+  // block vouches for the type, not for how long the object lives.
+  auto Vouched = [&](Value Of) {
+    Val *O = val(Of);
+    if (!O || O->K == Val::Owner || O->K == Val::View || O->K == Val::ViewAt)
+      return false;
+    if (O->K == Val::Local) {
+      if (Vars.lookup(O->Of).Pointer)
+        return false;
+      setNode(Res, borrow(O->Of, true));
+      Vals[Res] = mk(Val::Address, Res);
+    } else if (O->K == Val::OwnerOf) {
+      setNode(Res, borrow(Of, true));
+      Vals[Res] = mk(Val::Pointer, Res);
+    } else {
+      Val Copy = *O;
+      Vals[Res] = Copy;
+    }
+    return true;
+  };
+  if (K == CK::int_to_ptr && inUnsafeBlock()) {
+    // '(struct s *)((unsigned long)p - offsetof(struct s, m))': still p's
+    // object. A number that came from no pointer here is the block's word.
+    SmallVector<Value, 2> From;
+    std::function<void(Value, unsigned)> Trace = [&](Value I, unsigned Depth) {
+      mlir::Operation *D = I.getDefiningOp();
+      if (!D || Depth > 16)
+        return;
+      if (auto C = mlir::dyn_cast<cir::CastOp>(D);
+          C && C.getKind() == CK::ptr_to_int) {
+        if (!llvm::is_contained(From, C.getSrc()))
+          From.push_back(C.getSrc());
+        return;
+      }
+      if (!mlir::isa<cir::LoadOp>(D))
+        for (Value O : D->getOperands())
+          Trace(O, Depth + 1);
+    };
+    Trace(Src, 0);
+    if (From.size() > 1 || (From.size() == 1 && !Vouched(From[0])))
+      return fail(SafeCRule::NoOwnershipRule,
+                  "cannot tell which pointer this number came from; convert it "
+                  "in a small function marked '__unsafe'");
+    if (From.empty()) {
+      setNode(Res, plain(Node::Static));
+      Vals[Res] = mk(Val::Pointer, Res);
     }
     return;
   }
@@ -2970,9 +3058,11 @@ void FunctionCheck::cast(cir::CastOp Op) {
     }
     return;
   }
+  if (inUnsafeBlock() && Vouched(Src))
+    return;
   fail(SafeCRule::PointerCast,
        "a pointer conversion between different types has no ownership rule; "
-       "convert it in a small function marked '__unsafe'");
+       "convert it in an '__unsafe { }' block");
 }
 
 void FunctionCheck::load(cir::LoadOp Op) {
@@ -5147,6 +5237,7 @@ void FunctionCheck::block(mlir::Block *B) {
 
 std::optional<Rejected> FunctionCheck::run() {
   Locals = R.body(FD);
+  StmtExprs = R.StmtExprs;
   struct Blocks : RecursiveASTVisitor<Blocks> {
     SmallVectorImpl<SourceRange> &Out;
     explicit Blocks(SmallVectorImpl<SourceRange> &O) : Out(O) {}

@@ -247,12 +247,15 @@ code built with Safe C.
 
 For example
 ```
-safecc -fsyntax-only file.c
+safecc -fsyntax-only -fsafe-c-bounds=proven file.c
 ```
 or
 ```
-safec++ -fsyntax-only file.cpp
+safec++ -fsyntax-only -fsafe-c-bounds=proven file.cpp
 ```
+`-fsyntax-only` needs `-fsafe-c-bounds=proven` or `-fsafe-c-bounds=runtime`, so that the choice is yours: with
+`runtime`, nothing checks an index unless you build with Safe C.
+
 You can run them in CI and keep building with your existing compiler.
 
 
@@ -331,7 +334,7 @@ You can adopt it on your whole codebase, or one file at a time. You can also ado
 | | Safe C | Safe C++ |
 |---|---|---|
 | Opt a file in | build it with `safecc` (`clang -fsafe-c`) | build it with `safec++` (`clang++ -fsafe-cxx`) |
-| Check only, keep your compiler | `safecc -fsyntax-only file.c` in CI | `safec++ -fsyntax-only file.cpp` in CI |
+| Check only, keep your compiler | `safecc -fsyntax-only -fsafe-c-bounds=proven file.c` in CI | `safec++ -fsyntax-only -fsafe-c-bounds=proven file.cpp` in CI |
 | Opt out a block or function | `__unsafe { }`, or `__unsafe` on the function | same |
 | Opt out a header not ported yet | `#pragma clang safe_c legacy` at its top | mark its functions `__unsafe`, or call it only from files built without `-fsafe-cxx` |
 | Link with other files | same C ABI as plain C | same ABI, when both sides use the same libc++ settings ([details](safe-cxx.md#abi)) |
@@ -604,10 +607,9 @@ it runs in.
 ### Using it
 
 #### Do I have to switch compilers?
-No. Run it as a check and keep building with your current compiler: `safecc -fsyntax-only file.c` or
-`safec++ -fsyntax-only file.cpp` in CI only checks the file, with every compile-time rule enforced. What you don't
-get that way are the run-time bounds checks, which come from building with `safecc` (C) or with libc++'s hardening,
-as `safec++` does (C++). Safe C's annotations are macros from `safec.h` that compile away under GCC, stock Clang and
+No. Run it as a check and keep building with your current compiler: `safecc -fsyntax-only -fsafe-c-bounds=proven file.c`,
+or the same with `safec++`, only checks the file. Every index is proven at compile time, along with every other rule.
+With `-fsafe-c-bounds=runtime` you get fewer errors, but indexes are checked only in a program built with Safe C. Safe C's annotations are macros from `safec.h` that compile away under GCC, stock Clang and
 MSVC, and Safe C++ code is standard C++, so the same source builds everywhere. See [Adopting Safe C](adoption.md) and [Adopting Safe C++](adoption-cxx.md).
 
 #### What needs annotations and what doesn't?

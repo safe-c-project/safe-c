@@ -25,6 +25,21 @@ root=$(cd "$(dirname "$self")/.." && pwd)
 std=
 [ -d "$root/share/safe-cxx-std" ] && std="-isystem $root/share/safe-cxx-std"
 
+# -fsyntax-only builds nothing, so no run-time check exists either. Make the
+# choice explicit: it is easy to think that every index was checked.
+syntax= bounds=
+for a in "$@"; do
+  case $a in -fsyntax-only) syntax=1 ;; -fsafe-c-bounds=*) bounds=1 ;; esac
+done
+if [ -n "$syntax" ] && [ -z "$bounds" ]; then
+  cat >&2 <<'EOF'
+safec++: error: with -fsyntax-only, say how indexes are checked. Add one of:
+  -fsafe-c-bounds=proven    an index that can't be proven in bounds is an error; use this if you build with another compiler
+  -fsafe-c-bounds=runtime   indexes are left to the run-time checks, which only a program built with safec++ has
+EOF
+  exit 2
+fi
+
 # Say what this is before the compiler's own version lines.
 case " $* " in
   *" --version "*) echo "safec++: Safe C++" ;;

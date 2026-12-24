@@ -15,6 +15,21 @@ while [ -L "$self" ]; do
 done
 root=$(cd "$(dirname "$self")/.." && pwd)
 
+# -fsyntax-only builds nothing, so no run-time check exists either. Make the
+# choice explicit: it is easy to think that every index was checked.
+syntax= bounds=
+for a in "$@"; do
+  case $a in -fsyntax-only) syntax=1 ;; -fsafe-c-bounds=*) bounds=1 ;; esac
+done
+if [ -n "$syntax" ] && [ -z "$bounds" ]; then
+  cat >&2 <<'EOF'
+safecc: error: with -fsyntax-only, say how indexes are checked. Add one of:
+  -fsafe-c-bounds=proven    an index that can't be proven in bounds is an error; use this if you build with another compiler
+  -fsafe-c-bounds=runtime   indexes are left to the run-time checks, which only a program built with safecc has
+EOF
+  exit 2
+fi
+
 # -iquote: only #include "..." searches it, so a safe-c-std name never hides a
 # system header, and its headers are not treated as system headers (those get
 # unchecked pointers under -fbounds-safety). A plain clang finds no SDK on

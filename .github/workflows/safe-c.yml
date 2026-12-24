@@ -278,7 +278,7 @@ jobs:
           # The library types ship too (they once landed outside the package).
           [ -f $D/share/safe-c-types/zlib.h ] && [ -f $D/share/safe-c-types/libavformat/avformat.h ] ||
             { echo 'the package has no safe-c-types headers'; exit 1; }
-          $D/bin/safecc -fsyntax-only clang/utils/safe-c/smoke/move.c 2>&1 | grep -q "is used after it was passed" ||
+          $D/bin/safecc -fsyntax-only -fsafe-c-bounds=runtime clang/utils/safe-c/smoke/move.c 2>&1 | grep -q "is used after it was passed" ||
             { echo 'safecc did not reject a use after move'; exit 1; }
           # Linux too: glibc's headers differ from Apple's, and a printf("...", f())
           # that built on macOS was once an error there.
@@ -286,8 +286,13 @@ jobs:
             { echo 'safecc did not build hello.c'; exit 1; }
           $D/bin/safecc clang/utils/safe-c/smoke/complex.c -o complex && [ "$(./complex)" = "0.5" ] ||
             { echo 'safecc did not build complex.c'; exit 1; }
+          # -fsyntax-only alone is refused: the user says how indexes are checked.
+          for c in safecc safec++; do
+            ! $D/bin/$c -fsyntax-only clang/utils/safe-c/smoke/hello.c 2>err.txt && grep -q 'say how indexes are checked' err.txt ||
+              { cat err.txt; echo "$c -fsyntax-only did not ask for a bounds mode"; exit 1; }
+          done
           for f in use_after_free leak double_free; do
-            ! $D/bin/safecc -fsyntax-only $D/try/$f.c 2>/dev/null || { echo "safecc accepted try/$f.c"; exit 1; }
+            ! $D/bin/safecc -fsyntax-only -fsafe-c-bounds=runtime $D/try/$f.c 2>/dev/null || { echo "safecc accepted try/$f.c"; exit 1; }
           done
           $D/bin/safecc $D/try/overflow.c -o overflow || { echo 'safecc did not build try/overflow.c'; exit 1; }
           set +e; ./overflow 2>/dev/null; rc=$?; set -e
@@ -298,7 +303,7 @@ jobs:
       - name: Packaged safec++ works
         run: |
           D=safe-c-${{ matrix.name }}
-          ! $D/bin/safec++ -fsyntax-only clang/utils/safe-cxx/spike/bad/b01-push-back.cpp 2>err.txt ||
+          ! $D/bin/safec++ -fsyntax-only -fsafe-c-bounds=runtime clang/utils/safe-cxx/spike/bad/b01-push-back.cpp 2>err.txt ||
             { echo 'safec++ accepted a reference kept across push_back'; exit 1; }
           grep -q "points into 'v', which a later call may move or free" err.txt || { cat err.txt; echo 'safec++ gave the wrong error'; exit 1; }
           $D/bin/safec++ clang/utils/safe-c/smoke/hello.cpp -o hello_cpp && [ "$(./hello_cpp)" = "hello, safe c++" ] ||

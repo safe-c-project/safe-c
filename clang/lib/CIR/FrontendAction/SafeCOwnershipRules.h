@@ -1220,6 +1220,9 @@ public:
     std::string Scope;
   };
 
+  /// The blocks of the body last walked that hold a statement expression.
+  SmallVector<std::pair<const StmtExpr *, std::string>, 4> StmtExprs;
+
   /// Checks a body, and lists its variables with the blocks they live in.
   llvm::StringMap<SmallVector<Local, 1>> body(const FunctionDecl *FD) {
     struct Walk : RecursiveASTVisitor<Walk> {
@@ -1227,8 +1230,22 @@ public:
       llvm::StringMap<SmallVector<Local, 1>> Locals;
       std::string Scope = "/";
       unsigned Next = 0;
+      unsigned Unsafe = 0; // '__unsafe { }' statements around this one
       explicit Walk(FileRules &R) : R(R) {}
+      bool TraverseAttributedStmt(AttributedStmt *St) {
+        bool In = llvm::any_of(St->getAttrs(), [](const Attr *A) {
+          const auto *Sup = dyn_cast<SuppressAttr>(A);
+          return Sup &&
+                 llvm::is_contained(Sup->diagnosticIdentifiers(), "safe-c");
+        });
+        Unsafe += In;
+        bool Ok = RecursiveASTVisitor::TraverseAttributedStmt(St);
+        Unsafe -= In;
+        return Ok;
+      }
       bool TraverseStmt(Stmt *St) {
+        if (const auto *SE = dyn_cast_or_null<StmtExpr>(St))
+          R.StmtExprs.push_back({SE, Scope});
         if (!St || !isa<CompoundStmt, ForStmt, IfStmt, WhileStmt, SwitchStmt,
                         DoStmt, StmtExpr>(St))
           return RecursiveASTVisitor::TraverseStmt(St);
@@ -1331,14 +1348,22 @@ public:
                 C->getSubExpr()->getBeginLoc()) != L;
         if (C->getType()->isPointerType() && Written &&
             !C->getSubExpr()->isNullPointerConstant(
-                R.Ctx, Expr::NPC_ValueDependentIsNotNull))
+                R.Ctx, Expr::NPC_ValueDependentIsNotNull)) {
+          // The block vouches for the type. What the result points into is
+          // still followed (FunctionCheck::cast).
+          if (Unsafe) {
+            R.S.noteSafeCUnsafeRegionUsed(C->getExprLoc());
+            return true;
+          }
           R.error(C->getExprLoc(), SafeCRule::PointerCast,
                   "a pointer cast has no ownership rule; declare "
-                  "the pointer with the type it has, or cast in a "
-                  "small function marked '__unsafe'");
+                  "the pointer with the type it has, or cast in an "
+                  "'__unsafe { }' block");
+        }
         return true;
       }
     } W(*this);
+    StmtExprs.clear();
     W.TraverseStmt(FD->getBody());
     return std::move(W.Locals);
   }

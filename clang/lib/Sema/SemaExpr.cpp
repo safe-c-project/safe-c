@@ -823,6 +823,21 @@ ExprResult Sema::DefaultFunctionArrayConversion(
       if (getLangOpts().BoundsSafety && !DisableFlexibleArrayPromotion) {
         if (Ty->isIncompleteArrayType() && Ty->isCountAttributedType()) {
           if (auto *Member = dyn_cast<MemberExpr>(E->IgnoreParens())) {
+            // The promotion replaces the member's base with an opaque value.
+            // Do that on a copy: an argument can be converted twice (tried as
+            // one type, then another), and the second time would find a base
+            // that is already opaque and never bind it.
+            Member = MemberExpr::Create(
+                Context, Member->getBase(), Member->isArrow(),
+                Member->getOperatorLoc(), Member->getQualifierLoc(),
+                Member->getTemplateKeywordLoc(), Member->getMemberDecl(),
+                Member->getFoundDecl(), Member->getMemberNameInfo(),
+                /*TemplateArgs=*/nullptr, Member->getType(),
+                Member->getValueKind(), Member->getObjectKind(),
+                Member->isNonOdrUse());
+            Res = ImplicitCastExpr::Create(
+                Context, Res.get()->getType(), CK_ArrayToPointerDecay, Member,
+                nullptr, VK_PRValue, CurFPFeatureOverrides());
             Res.get()->setType(Context.getArrayDecayedType(Ty));
             Res =
                 PromoteBoundsSafetyFlexibleArrayMember(*this, Member, Res.get());
@@ -12751,6 +12766,20 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
             !RHS.get()->getType()->isBoundsAttributedType()) {
           if (RHSPointer->getPointeeType()->isIncompleteOrSizelessType())
             return AssignConvertType::IncompleteSingleToIndexablePointer;
+
+          // Safe C, T *__single -> void *__bidi_indexable: take the bounds while
+          // the type still says how big the object is. As a 'void *' first, the
+          // result would have no length and trap when it is used, which plain
+          // -fbounds-safety warns about.
+          if (getLangOpts().SafeC && ConvertRHS && LHSPointer->getPointeeType()->isVoidType()) {
+            RHS = ImpCastExprToType(
+                RHS.get(),
+                Context.getBoundsSafetyPointerType(
+                    RHSType, LHSPointer->getPointerAttributes()),
+                CK_BoundsSafetyPointerCast);
+            return CheckAssignmentConstraints(OrigLHSType, RHS, Kind,
+                                              ConvertRHS);
+          }
 
           DiagnoseSingleToWideLosingBounds(LHSType, RHSType, RHS.get());
         }
@@ -27790,7 +27819,10 @@ ExprResult Sema::BuildForgePtrExpr(SourceLocation KWLoc,
 
     if (Addr->getType()->isIntegralType(Context)) {
       Expr::EvalResult EvalAddr;
-      if (Addr->EvaluateAsInt(EvalAddr, Context, Expr::SE_AllowSideEffects) &&
+      // After an earlier error the address may hold a RecoveryExpr, which is
+      // value-dependent even in C and can't be evaluated.
+      if (!Addr->isValueDependent() &&
+          Addr->EvaluateAsInt(EvalAddr, Context, Expr::SE_AllowSideEffects) &&
           EvalAddr.Val.getInt() < 0) {
         Diag(Addr->getBeginLoc(), diag::err_bounds_safety_forge_negative)
             << 0 << ForgeType;
@@ -27822,7 +27854,8 @@ ExprResult Sema::BuildForgePtrExpr(SourceLocation KWLoc,
       return ExprError();
 
     Expr::EvalResult EvalSize;
-    if (RvalueSize.get()->EvaluateAsInt(EvalSize, Context,
+    if (!RvalueSize.get()->isValueDependent() &&
+        RvalueSize.get()->EvaluateAsInt(EvalSize, Context,
                                         Expr::SE_AllowSideEffects) &&
         EvalSize.Val.getInt().APInt::isNegative()) {
       // An unsigned value that is bigger than SIZE_MAX/2 ultimately
