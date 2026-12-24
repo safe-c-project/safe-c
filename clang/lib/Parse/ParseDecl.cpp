@@ -5035,14 +5035,24 @@ void Parser::ParseDeclarationSpecifiers(
   }
 }
 
+/*TO_UPSTREAM(BoundsSafety) ON*/
+/// Whether \p D is a field of \p RD or of a struct that \p RD contains.
+static bool containsField(const RecordDecl *RD, const ValueDecl *D) {
+  if (RD->containsDecl(const_cast<ValueDecl *>(D)))
+    return true;
+  return llvm::any_of(RD->fields(), [&](const FieldDecl *FD) {
+    const auto *Inner = FD->getType()->getAsRecordDecl();
+    return Inner && containsField(Inner, D);
+  });
+}
+/*TO_UPSTREAM(BoundsSafety) OFF*/
+
 static void DiagnoseCountAttributedTypeInUnnamedAnon(ParsingDeclSpec &DS,
                                                      Parser &P) {
-  /*TO_UPSTREAM(BoundsSafety) ON*/
-  if (P.getLangOpts().BoundsSafetyAttributes)
-    return;
-  /*TO_UPSTREAM(BoundsSafety) OFF*/
-
-  if (DS.getTypeSpecType() != DeclSpec::TST_struct)
+  if (DS.getTypeSpecType() != DeclSpec::TST_struct &&
+      // TO_UPSTREAM(BoundsSafety)
+      !(P.getLangOpts().BoundsSafetyAttributes &&
+        DS.getTypeSpecType() == DeclSpec::TST_union))
     return;
 
   auto *RD = dyn_cast<RecordDecl>(DS.getRepAsDecl());
@@ -5054,6 +5064,31 @@ static void DiagnoseCountAttributedTypeInUnnamedAnon(ParsingDeclSpec &DS,
     auto *VD = dyn_cast<ValueDecl>(I);
     if (!VD)
       continue;
+
+    /*TO_UPSTREAM(BoundsSafety) ON*/
+    if (P.getLangOpts().BoundsSafetyAttributes) {
+      const auto *CAT = VD->getType()->getAs<CountAttributedType>();
+      const auto *DRPT = VD->getType()->getAs<DynamicRangePointerType>();
+      if (!CAT && !DRPT)
+        continue;
+      for (const auto &DD :
+           CAT ? CAT->dependent_decls() : DRPT->endptr_decls()) {
+        const ValueDecl *Bound = DD.getDecl();
+        if (!isa<FieldDecl>(Bound) || containsField(RD, Bound))
+          continue;
+        P.Diag(VD->getBeginLoc(), diag::err_count_attr_param_not_in_same_struct)
+            << Bound << (CAT ? CAT->getKind() : /*ended_by*/ 4)
+            << (CAT && CAT->isArrayType());
+        P.Diag(Bound->getBeginLoc(),
+               diag::note_flexible_array_counted_by_attr_field)
+            << Bound;
+        // Nothing can use this bound, so drop it from the type.
+        VD->setType(CAT ? CAT->desugar() : DRPT->desugar());
+        break;
+      }
+      continue;
+    }
+    /*TO_UPSTREAM(BoundsSafety) OFF*/
 
     auto *CAT = VD->getType()->getAs<CountAttributedType>();
     if (!CAT)

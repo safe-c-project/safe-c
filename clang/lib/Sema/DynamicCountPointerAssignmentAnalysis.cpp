@@ -2688,6 +2688,17 @@ Expr *CheckCountAttributedDeclAssignments::HandleInitListExpr(
         CountPointerCheckPairs;
     unsigned InitIndex = 0;
     llvm::SmallVector<OpaqueValueExpr *, 4> MateredExprs;
+    // The elements of a range designator, '[0 ... 3] = {n, p}', share the
+    // expressions 'n' and 'p'. The first element's check has wrapped them, but
+    // each check binds the values it uses, so this one has to bind them too.
+    auto Materialize = [&](Expr *E) -> Expr * {
+      Expr *Value =
+          Builder.getMaterializedValueIfNot(E, &MateredExprs).get();
+      if (auto *OVE = dyn_cast_or_null<OpaqueValueExpr>(Value);
+          OVE && !llvm::is_contained(MateredExprs, OVE))
+        MateredExprs.push_back(OVE);
+      return Value;
+    };
     for (auto FD : RD->fields()) {
       if (FD->isUnnamedBitField()) // has no entry in IL
         continue;
@@ -2705,15 +2716,12 @@ Expr *CheckCountAttributedDeclAssignments::HandleInitListExpr(
       }
 
       if (FD->hasAttr<DependerDeclsAttr>()) {
-        auto InitRes = Builder.getMaterializedValueIfNot(Init, &MateredExprs);
-        if (!(Init = InitRes.get()))
+        if (!(Init = Materialize(Init)))
           return nullptr;
         Builder.insertDeclToNewValue(FD, Init);
       } else if (FD->getType()->isCountAttributedType()) {
         Expr *PtrExpr = findSourceExpr(Init);
-        auto PtrExprRes =
-            Builder.getMaterializedValueIfNot(PtrExpr, &MateredExprs);
-        if (!(PtrExpr = PtrExprRes.get()))
+        if (!(PtrExpr = Materialize(PtrExpr)))
           return nullptr;
 
         CountPointerCheckPairs.push_back(
@@ -2721,9 +2729,7 @@ Expr *CheckCountAttributedDeclAssignments::HandleInitListExpr(
       } else if (auto *OrigDRPTy =
                      FD->getType()->getAs<DynamicRangePointerType>()) {
         Expr *PtrExpr = findSourceExpr(Init);
-        auto PtrExprRes =
-            Builder.getMaterializedValueIfNot(PtrExpr, &MateredExprs);
-        if (!(PtrExpr = PtrExprRes.get()))
+        if (!(PtrExpr = Materialize(PtrExpr)))
           return nullptr;
         Builder.insertDeclToNewValue(FD, Init);
         // The pointer that has an associated end pointer is responsible to do the bounds checks:

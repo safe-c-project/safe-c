@@ -7768,6 +7768,46 @@ unsigned TransitiveFieldCopyCount(const RecordDecl *RD,
   return Count;
 }
 
+/// A pointer's count or end pointer has to be in the pointer's own struct or in
+/// one that struct contains. The struct around it does not work: code that has
+/// only the inner struct cannot reach it. An unnamed struct may still turn out
+/// to be anonymous, which makes its fields part of the struct around it;
+/// Parser::ParseStructDeclaration checks the ones that do not.
+///
+/// \returns \c true if the function emitted an error.
+static bool diagnoseBoundOutsideStruct(Sema &S, const ValueDecl *Pointer,
+                                       const BoundsAttributedType *Ty) {
+  const auto *PtrFD = dyn_cast_or_null<FieldDecl>(Pointer);
+  if (!PtrFD)
+    return false;
+  auto IsOutside = [&](const FieldDecl *BoundFD) {
+    for (const RecordDecl *RD = PtrFD->getParent(); RD;
+         RD = dyn_cast<RecordDecl>(RD->getDeclContext())) {
+      if (TransitiveFieldCopyCount(RD, BoundFD))
+        return false;
+      if (!RD->getName().empty())
+        break;
+    }
+    return true;
+  };
+  const auto *CATy = dyn_cast<CountAttributedType>(Ty);
+  const auto *DRPTy = dyn_cast<DynamicRangePointerType>(Ty);
+  for (const TypeCoupledDeclRefInfo &Bound :
+       CATy ? CATy->dependent_decls() : DRPTy->endptr_decls()) {
+    const auto *BoundFD = dyn_cast<FieldDecl>(Bound.getDecl());
+    if (!BoundFD || !IsOutside(BoundFD))
+      continue;
+    S.Diag(PtrFD->getBeginLoc(), diag::err_count_attr_param_not_in_same_struct)
+        << BoundFD << (CATy ? CATy->getKind() : /*ended_by*/ 4)
+        << (CATy && CATy->isArrayType());
+    S.Diag(BoundFD->getBeginLoc(),
+           diag::note_flexible_array_counted_by_attr_field)
+        << BoundFD;
+    return true;
+  }
+  return false;
+}
+
 /// Diagnose compatibility between a declaration whose type is annotated with
 /// \c counted_by or \c sized_by and the declarations referred to by the annotation.
 ///
@@ -8210,6 +8250,10 @@ void Sema::applyPtrCountedByEndedByAttr(Decl *D, unsigned Level,
   if (!InInstantiatedTemplate &&
       diagnoseBoundsAttrLifetimeAndScope(*this, ConstructedType,
                                          Info.ScopeCheck, Info.LifetimeCheck))
+    return;
+
+  // The field keeps its type without the bound, which nothing could use.
+  if (!Info.IsFPtr && diagnoseBoundOutsideStruct(*this, Info.VD, ConstructedType))
     return;
 
   if (Info.VD && !isa<FunctionDecl>(Info.VD) && !HadAtomicError) {

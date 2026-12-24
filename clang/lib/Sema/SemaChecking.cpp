@@ -7106,6 +7106,14 @@ ExprResult Sema::BuiltinNontemporalOverloaded(ExprResult TheCallResult) {
     return ExprError();
   }
 
+  /* TO_UPSTREAM(BoundsSafety) ON*/
+  if (ValType->isPointerTypeWithBounds()) {
+    Diag(DRE->getBeginLoc(), diag::err_bounds_safety_nontemporal_wide_pointer)
+        << isStore << PointerArg->getSourceRange();
+    return ExprError();
+  }
+  /* TO_UPSTREAM(BoundsSafety) OFF*/
+
   if (!isStore) {
     TheCall->setType(ValType);
     return TheCallResult;

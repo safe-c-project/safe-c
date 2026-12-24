@@ -7312,7 +7312,7 @@ def warn_superclass_variable_sized_type_not_at_end : Warning<
   " in superclass %3">, InGroup<ObjCFlexibleArray>;
 
 def err_count_attr_param_not_in_same_struct : Error<
-  "'%select{counted_by|sized_by|counted_by_or_null|sized_by_or_null}1' field %0 isn't within the same struct as the annotated %select{pointer|flexible array}2">;
+  "'%select{counted_by|sized_by|counted_by_or_null|sized_by_or_null|ended_by}1' field %0 isn't within the same struct as the annotated %select{pointer|flexible array}2">;
 /* TO_UPSTREAM(BoundsSafety) ON */
 // `ended_by` is downstream only.
 // FIXME: Stating `or C99 flexible array members` is only partially true.
@@ -14273,6 +14273,12 @@ def err_bounds_safety_atomic_unsupported_attribute : Error<
   "_Atomic on "
   "'%select{__indexable|__bidi_indexable|__counted_by|__sized_by|__counted_by_or_null|__sized_by_or_null|__ended_by|__terminated_by|end}0' "
   "pointer is not yet supported">;
+def err_bounds_safety_variable_row_argument : Error<
+  "cannot check the bounds of the argument for %0: its row length is another "
+  "parameter; pass a flat array and its size">;
+def err_bounds_safety_nontemporal_wide_pointer : Error<
+  "a pointer with bounds is more than one word, so it cannot be "
+  "%select{read|written}0 in one nontemporal access">;
 def err_bounds_safety_atomic_op_unsupported_attribute : Error<
   "atomic operation on "
   "'%select{__indexable|__bidi_indexable|__counted_by|__sized_by|__counted_by_or_null|__sized_by_or_null|__ended_by}0' "

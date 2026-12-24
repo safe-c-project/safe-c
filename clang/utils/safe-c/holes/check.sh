@@ -79,5 +79,5 @@ for f in "$H"/runs/*.c; do b=$(basename "$f" .c)
   done
 done
 echo "$total programs, $holes holes; blind2: $total2 programs, $holes2 holes; $(echo "$link" | tail -1); $(echo "$nolink" | tail -1); runs: $nruns runs, $badruns wrong"
-[ "$total" -ge 244 ] && [ "$holes" -eq 0 ] && [ "$total2" -ge 105 ] && [ "$holes2" -eq 0 ] && [ $linkrc = 0 ] && [ $nolinkrc = 0 ] && [ $must = 0 ] && [ $nmust -ge 16 ] &&
+[ "$total" -ge 245 ] && [ "$holes" -eq 0 ] && [ "$total2" -ge 105 ] && [ "$holes2" -eq 0 ] && [ $linkrc = 0 ] && [ $nolinkrc = 0 ] && [ $must = 0 ] && [ $nmust -ge 16 ] &&
   [ "$nruns" -ge 16 ] && [ "$badruns" -eq 0 ]
