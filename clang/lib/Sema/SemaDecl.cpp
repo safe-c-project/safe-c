@@ -3944,8 +3944,10 @@ struct TransposeDynamicBoundsExpr
       : BaseClass(SemaRef), NewFD(NewFD) {}
 
   ExprResult TransformDeclRefExpr(DeclRefExpr *E) {
-    assert(isa<ParmVarDecl>(E->getDecl()));
-    auto *OldParm = cast<ParmVarDecl>(E->getDecl());
+    auto *OldParm = dyn_cast<ParmVarDecl>(E->getDecl());
+    // A constant, '__counted_by(kCount)', means the same in both prototypes.
+    if (!OldParm)
+      return E;
     auto OldName = OldParm->getDeclName();
     auto *NewParm = NewFD->getParamDecl(OldParm->getFunctionScopeIndex());
     auto NewName = NewParm->getDeclName();
