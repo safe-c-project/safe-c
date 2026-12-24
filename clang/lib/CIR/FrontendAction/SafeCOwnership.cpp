@@ -243,6 +243,9 @@ SourceLocation sourceOf(ASTContext &Ctx, mlir::Location L,
 // One function
 //===----------------------------------------------------------------------===//
 
+/// The declaration of each struct and union type ClangIR made.
+using RecordMap = llvm::DenseMap<mlir::Type, const RecordDecl *>;
+
 class FunctionCheck {
   FileRules &R;
   cir::CIRGenerator &Gen;
@@ -250,7 +253,7 @@ class FunctionCheck {
   const FunctionDecl *FD;
   llvm::StringMap<SmallVector<FileRules::Local, 1>> Locals;
   SmallVector<std::pair<const StmtExpr *, std::string>, 4> StmtExprs;
-  llvm::StringMap<const RecordDecl *> &Records;
+  const RecordMap &Records;
 
   llvm::DenseMap<Value, Val> Vals;
   struct Var {
@@ -293,7 +296,7 @@ class FunctionCheck {
 public:
   FunctionCheck(FileRules &R, cir::CIRGenerator &Gen, cir::FuncOp Fn,
                 const FunctionDecl *FD,
-                llvm::StringMap<const RecordDecl *> &Records)
+                const RecordMap &Records)
       : R(R), Gen(Gen), Fn(Fn), FD(FD), Records(Records) {}
   std::optional<Rejected> run();
 
@@ -325,34 +328,25 @@ private:
     if (auto A = mlir::dyn_cast<cir::ArrayType>(T))
       return ownersIn(A.getElementType());
     if (auto RT = mlir::dyn_cast<cir::RecordType>(T)) {
-      auto It = RT.getName() ? Records.find(RT.getName().getValue()) : Records.end();
-      if (It == Records.end())
-        return true;
-      const RecordDecl *RD = It->second;
-      return R.hasOwners(R.Ctx.getCanonicalTagType(RD));
+      const RecordDecl *RD = recordOf(RT);
+      return !RD || R.hasOwners(R.Ctx.getCanonicalTagType(RD));
     }
     return false;
   }
   /// A library struct a types file restated with its fields annotated
   /// (mergeSafeCTypesRecord).
   bool typesRecord(mlir::Type T) const {
-    auto RT = mlir::dyn_cast<cir::RecordType>(T);
-    if (!RT || !RT.getName())
+    const RecordDecl *RD = recordOf(T);
+    if (!RD)
       return false;
-    auto It = Records.find(RT.getName().getValue());
-    if (It == Records.end())
-      return false;
-    for (const auto *A : It->second->specific_attrs<AnnotateAttr>())
+    for (const auto *A : RD->specific_attrs<AnnotateAttr>())
       if (A->getAnnotation() == "safec_types")
         return true;
     return false;
   }
   bool libraryRecord(mlir::Type T) const {
-    auto RT = mlir::dyn_cast<cir::RecordType>(T);
-    if (!RT || !RT.getName())
-      return false;
-    auto It = Records.find(RT.getName().getValue());
-    return It != Records.end() && !R.mine(It->second);
+    const RecordDecl *RD = recordOf(T);
+    return RD && !R.mine(RD);
   }
 
   std::string lineOf(mlir::Operation *Op) const {
@@ -567,10 +561,10 @@ private:
     N->Field = M.getIndex();
     N->Record = RT;
   }
+  /// The struct or union ClangIR made this type for; null if it isn't one, or
+  /// has no definition here.
   const RecordDecl *recordOf(mlir::Type T) const {
-    auto RT = mlir::dyn_cast<cir::RecordType>(T);
-    auto It = RT && RT.getName() ? Records.find(RT.getName().getValue()) : Records.end();
-    return It == Records.end() ? nullptr : It->second;
+    return T ? Records.lookup(T) : nullptr;
   }
   /// The owning pointer fields of a struct, by path, through the structs it
   /// embeds. (Not arrays of owners: their elements are not followed.)
@@ -1356,9 +1350,8 @@ private:
   }
   /// The pointer type of A if it points to a library's struct, else T.
   QualType typeOfRecord(Value A, QualType T) const {
-    if (auto RT = mlir::dyn_cast<cir::RecordType>(pointee(A.getType())); RT && RT.getName())
-      if (auto It = Records.find(RT.getName().getValue()); It != Records.end())
-        return R.Ctx.getPointerType(R.Ctx.getCanonicalTagType(It->second));
+    if (const RecordDecl *RD = recordOf(pointee(A.getType())))
+      return R.Ctx.getPointerType(R.Ctx.getCanonicalTagType(RD));
     return T;
   }
   /// Reports moving Arg to a place whose type (or Need, if given) says another
@@ -1486,12 +1479,10 @@ private:
   const FieldDecl *fieldOf(Value Addr) const {
     while (mlir::Operation *Op = Addr.getDefiningOp()) {
       if (auto M = mlir::dyn_cast<cir::GetMemberOp>(Op)) {
-        auto RT = mlir::dyn_cast<cir::RecordType>(pointee(M.getAddr().getType()));
-        auto It = RT && RT.getName() ? Records.find(RT.getName().getValue())
-                                     : Records.end();
-        if (It == Records.end() || M.getName().empty())
+        const RecordDecl *RD = recordOf(pointee(M.getAddr().getType()));
+        if (!RD || M.getName().empty())
           return nullptr;
-        for (const FieldDecl *F : It->second->fields())
+        for (const FieldDecl *F : RD->fields())
           if (F->getName() == M.getName())
             return F;
         return nullptr;
@@ -1857,21 +1848,14 @@ private:
       return Known;
     while (auto AT = mlir::dyn_cast<cir::ArrayType>(T))
       T = AT.getElementType();
-    auto RT = mlir::dyn_cast<cir::RecordType>(T);
-    auto It = RT && RT.getName() ? Records.find(RT.getName().getValue())
-                                 : Records.end();
-    return It != Records.end() &&
-           R.isShareable(R.Ctx.getCanonicalTagType(It->second));
+    const RecordDecl *RD = recordOf(T);
+    return RD && R.isShareable(R.Ctx.getCanonicalTagType(RD));
   }
   void assignBorrow(Value A, Value P, bool Cap);
 
   const RecordDecl *viewOf(mlir::Type T) const {
-    auto RT = mlir::dyn_cast<cir::RecordType>(T);
-    auto It = RT && RT.getName() ? Records.find(RT.getName().getValue())
-                                 : Records.end();
-    return It == Records.end()
-               ? nullptr
-               : R.view(R.Ctx.getCanonicalTagType(It->second));
+    const RecordDecl *RD = recordOf(T);
+    return RD ? R.view(R.Ctx.getCanonicalTagType(RD)) : nullptr;
   }
   /// The variable that F of the view in slot V is; none if it was never named,
   /// so never set.
@@ -2859,8 +2843,8 @@ void FunctionCheck::cast(cir::CastOp Op) {
       return fail(SafeCRule::NotZeroed, "memory that will hold pointers must start null; allocate "
                                         "it with a '_Zeroed' allocator");
     if (auto RT = mlir::dyn_cast<cir::RecordType>(T)) {
-      auto It = RT.getName() ? Records.find(RT.getName().getValue()) : Records.end();
-      if (It == Records.end() || R.canFree(R.Ctx.getCanonicalTagType(It->second)))
+      const RecordDecl *RD = recordOf(RT);
+      if (!RD || R.canFree(R.Ctx.getCanonicalTagType(RD)))
         return fail(SafeCRule::PoolContents,
                     "a block of a pool holds no owner, since destroying the "
                     "pool frees nothing its fields own; allocate this struct "
@@ -2876,7 +2860,7 @@ void FunctionCheck::cast(cir::CastOp Op) {
                         return Pointers(FL->getType(), D + 1);
                       }));
       };
-      QualType RT2 = R.Ctx.getCanonicalTagType(It->second);
+      QualType RT2 = R.Ctx.getCanonicalTagType(RD);
       if (!R.poolStruct(RT2) && Pointers(RT2, 0))
         return fail(SafeCRule::PoolContents,
                     "a pool block may hold only numbers and '_In_pool' pointers, "
@@ -2967,12 +2951,8 @@ void FunctionCheck::cast(cir::CastOp Op) {
   }
   // Two definitions of one struct (C23): one type, if written the same way.
   auto SameStruct = [&] {
-    auto RF = mlir::dyn_cast<cir::RecordType>(F), RT = mlir::dyn_cast<cir::RecordType>(T);
-    if (!RF || !RT || !RF.getName() || !RT.getName())
-      return false;
-    auto IF = Records.find(RF.getName().getValue()), IT = Records.find(RT.getName().getValue());
-    return IF != Records.end() && IT != Records.end() &&
-           safec::sameStructWritten(IF->second, IT->second);
+    const RecordDecl *RF = recordOf(F), *RT = recordOf(T);
+    return RF && RT && safec::sameStructWritten(RF, RT);
   };
   if (F == T || SameStruct()) {
     if (V.K == Val::Owner)
@@ -3021,9 +3001,8 @@ void FunctionCheck::cast(cir::CastOp Op) {
     return I && I.getWidth() == 8;
   };
   auto ViewType = [&](mlir::Type Ty) {
-    auto RT = mlir::dyn_cast<cir::RecordType>(Ty);
-    auto It = RT && RT.getName() ? Records.find(RT.getName().getValue()) : Records.end();
-    return It != Records.end() && R.bytesStruct(R.Ctx.getCanonicalTagType(It->second));
+    const RecordDecl *RD = recordOf(Ty);
+    return RD && R.bytesStruct(R.Ctx.getCanonicalTagType(RD));
   };
   bool View = (ByteType(F) && ViewType(T)) || (ViewType(F) && ByteType(T));
   bool Bytes = !mlir::isa<cir::RecordType>(F) || (ToVoid && !libraryRecord(F));
@@ -4189,9 +4168,8 @@ void FunctionCheck::call(cir::CallOp Op) {
     if (isStaticBase(B)) {
       // (A struct whose pointers are all '_Static' frees nothing when changed:
       // a ring buffer in a global, over a global array.)
-      auto RT = mlir::dyn_cast<cir::RecordType>(pointee(Args[I].getType()));
-      auto RIt = RT && RT.getName() ? Records.find(RT.getName().getValue()) : Records.end();
-      if (RIt != Records.end() && !R.canFree(R.Ctx.getCanonicalTagType(RIt->second)))
+      const RecordDecl *RD = recordOf(pointee(Args[I].getType()));
+      if (RD && !R.canFree(R.Ctx.getCanonicalTagType(RD)))
         Owners = false;
       if (!Const && Owners && val(Args[I])->K == Val::Static)
         return fail(SafeCRule::SharedMutable,
@@ -4688,12 +4666,8 @@ void FunctionCheck::ret(cir::ReturnOp Op) {
 bool FunctionCheck::syncType(mlir::Type T) const {
   while (auto AT = mlir::dyn_cast<cir::ArrayType>(T))
     T = AT.getElementType();
-  auto RT = mlir::dyn_cast<cir::RecordType>(T);
-  if (!RT || !RT.getName())
-    return false;
-  auto It = Records.find(RT.getName().getValue());
-  return It != Records.end() &&
-         safec::holdsSync(R.Ctx, R.Ctx.getCanonicalTagType(It->second));
+  const RecordDecl *RD = recordOf(T);
+  return RD && safec::holdsSync(R.Ctx, R.Ctx.getCanonicalTagType(RD));
 }
 /// V points into a variable of this function (not shared with any thread):
 /// the address of a local, a field or element of one, or a cast of those.
@@ -5108,11 +5082,8 @@ void FunctionCheck::operation(mlir::Operation *Op) {
       Val *V = val(A);
       // One struct to another of its type, with no owner and no borrow in it.
       auto Plain = [&](mlir::Type T) {
-        auto RT = mlir::dyn_cast<cir::RecordType>(T);
-        auto It = RT && RT.getName() ? Records.find(RT.getName().getValue())
-                                     : Records.end();
-        return It != Records.end() &&
-               R.isShareable(R.Ctx.getCanonicalTagType(It->second));
+        const RecordDecl *RD = recordOf(T);
+        return RD && R.isShareable(R.Ctx.getCanonicalTagType(RD));
       };
       if (N == "copy" && Op->getOperand(0).getType() == Op->getOperand(1).getType() &&
           Plain(pointee(A.getType()))) {
@@ -5450,7 +5421,7 @@ void Consumer::HandleTranslationUnit(ASTContext &Ctx) {
   // Every struct definition, and later each by the name of its CIR type. Not
   // by its own name: two functions can each define a different 'struct A',
   // and CIR calls the second "A.0".
-  llvm::StringMap<const RecordDecl *> Records;
+  RecordMap Records;
   SmallVector<const RecordDecl *, 32> Defs;
   SmallVector<const FunctionDecl *, 32> Functions;
   // '__unsafe' functions: not checked, but each is run through the checks once
@@ -5562,14 +5533,14 @@ void Consumer::HandleTranslationUnit(ASTContext &Ctx) {
   if ((Fresh ? *Fresh : Diags).hasErrorOccurred() || !Gen.getModule())
     return;
   for (const RecordDecl *RD : Defs)
-    if (StringRef N = Gen.getRecordTypeName(RD); !N.empty())
-      Records[N] = RD;
+    if (cir::RecordType T = Gen.getRecordType(RD))
+      Records[T] = RD;
   // A library's undefined struct is known as the library's (no owners of the
   // program's in it); the program's own stays unknown, which counts as owners.
   for (const RecordDecl *RD : Opaque)
     if (!R.mine(RD))
-      if (StringRef N = Gen.getRecordTypeName(RD); !N.empty())
-        Records.try_emplace(N, RD);
+      if (cir::RecordType T = Gen.getRecordType(RD))
+        Records.try_emplace(T, RD);
   mlir::PassManager PM(&Gen.getMLIRContext());
   // A jump past a declaration leaves uses its slot does not dominate, which the
   // verifier rejects. Here such a variable is one that may be unset.

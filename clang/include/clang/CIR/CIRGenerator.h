@@ -16,6 +16,7 @@
 
 #include "clang/AST/ASTConsumer.h"
 #include "clang/Basic/CodeGenOptions.h"
+#include "clang/CIR/Dialect/IR/CIRTypes.h"
 
 #include "llvm/ADT/IntrusiveRefCntPtr.h"
 #include "llvm/Support/VirtualFileSystem.h"
@@ -104,9 +105,8 @@ public:
 
   void emitDeferredDecls();
 
-  /// The name of the CIR record type made for this record ("A", or "A.0" for
-  /// a second 'struct A' in another scope), or "" if it has none.
-  llvm::StringRef getRecordTypeName(const clang::RecordDecl *rd);
+  /// The CIR record type made for this record, or null if it has none.
+  cir::RecordType getRecordType(const clang::RecordDecl *rd);
 
   /// If ClangIR has no lowering for something in one of these, leave the
   /// function without a body instead of reporting an error. Call this before
