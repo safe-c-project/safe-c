@@ -1,3 +1,4 @@
+// expect: SC0043
 #include <stdio.h>
 #include <unistd.h>
 #include "net.h"

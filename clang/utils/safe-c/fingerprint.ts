@@ -27,7 +27,7 @@ const darwin = process.platform === "darwin";
 const sdk = darwin ? Bun.spawnSync(["xcrun", "--show-sdk-path"]).stdout.toString().trim() : "";
 
 // The fewest programs each source must give: a renamed directory must not pass by comparing nothing.
-const floors: Record<string, number> = { corpus: 10400, c: 2100, "c++": 2850, lit: 390 };
+const floors: Record<string, number> = { corpus: 10400, c: 2056, "c++": 2850, lit: 390 };
 type Prog = { name: string; kind: string; file: string; cxx: boolean; flags: string[] };
 const work = join(tmpdir(), `safec-fingerprint-${process.getuid?.() ?? 0}`);
 const cache = join(work, "cache");

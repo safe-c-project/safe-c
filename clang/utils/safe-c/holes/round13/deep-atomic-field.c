@@ -1,3 +1,4 @@
+// expect: SC0028
 #include <stdio.h>
 #include <stdatomic.h>
 #include <stdlib.h>

@@ -1,3 +1,4 @@
+// expect: SC0045
 #include <ptrcheck.h>
 #include <stdlib.h>
 #include <string.h>

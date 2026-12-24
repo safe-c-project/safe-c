@@ -1,3 +1,4 @@
+// expect: SC0025
 /* a guarded static local whose name repeats is used after its lock is given back */
 #include <stdlib.h>
 struct job { int n; };

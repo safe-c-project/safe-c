@@ -1,3 +1,4 @@
+// expect: SC0014
 /* two static locals of one name: the checker finds neither's declaration, so
    the address of a '_Thread_local' one passes as '_Static' */
 #include <stdlib.h>

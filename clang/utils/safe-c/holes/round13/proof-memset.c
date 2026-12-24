@@ -1,3 +1,4 @@
+// expect: SC0031
 #include <string.h>
 #include <stdio.h>
 struct S { int i; };

@@ -1,3 +1,4 @@
+// expect: SC0001
 #include <stdlib.h>
 int main(void) {
   int *_Owned _Nullable o = malloc(sizeof(int));
