@@ -2119,6 +2119,10 @@ public:
     case Stmt::TerminatedByFromIndexableExprClass:
       break;
     default:
+      // An expression built on one that already had an error can be a C++
+      // dependent node even in C; the first error is the one to fix.
+      if (const auto *E = dyn_cast<Expr>(St); E && E->containsErrors())
+        break;
       S.SafeCDiag(St->getBeginLoc(), "not-in-safe-c") << St->getStmtClassName();
       break;
     }
@@ -3407,7 +3411,7 @@ public:
             break;
         }
     if (const FunctionDecl *F = Call->getDirectCallee();
-        F && F->getIdentifier() && F->getName().starts_with("__sync_"))
+        F && F->getBuiltinID() && F->getName().starts_with("__sync_"))
       S.SafeCDiag(Call->getExprLoc(), "builtin-unchecked-name") << F->getName();
     if (Call->getCallee()->getType()->isBlockPointerType())
       S.SafeCDiag(Call->getExprLoc(), "block");
