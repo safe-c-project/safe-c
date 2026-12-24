@@ -158,7 +158,12 @@ public:
   void VisitMemberExpr(MemberExpr *ME) { EmitAggLoadOfLValue(ME); }
   void VisitUnaryDeref(UnaryOperator *E) { EmitAggLoadOfLValue(E); }
   /* TO_UPSTREAM(BoundsSafety) ON */
-  void VisitUnaryAddrOf(UnaryOperator *E);
+  void VisitUnaryAddrOf(UnaryOperator *E) {
+    EmitBoundPointerToLValue(E->getType(), E->getSubExpr());
+  }
+  void EmitBoundPointerToLValue(QualType ResultTy, Expr *SubExpr);
+  void EmitIntegralToBoundPointer(CastExpr *E);
+  bool EmitWidePointerBuiltin(const CallExpr *E);
   void VisitUnaryPostDec(UnaryOperator *E) {
     EmitWidePtrPrePostIncDec(E, /*IsSub*/true, /*IsPre*/false);
   }
@@ -763,9 +768,10 @@ void AggExprEmitter::VisitTerminatedByToIndexableExpr(
   EmitWidePointerToDest(E->getType(), Ptr, Upper, /*Lower=*/Ptr);
 }
 
-void AggExprEmitter::VisitUnaryAddrOf(UnaryOperator *E) {
+void AggExprEmitter::EmitBoundPointerToLValue(QualType ResultTy,
+                                              Expr *SubExpr) {
   // Get bounds of underlying object
-  Expr *SubExpr = E->getSubExpr()->IgnoreParens();
+  SubExpr = SubExpr->IgnoreParens();
 
   // C99 6.5.3.2p3, Address and indirection operators
   // [...] If the operand is the result of a unary * operator, neither
@@ -797,8 +803,8 @@ void AggExprEmitter::VisitUnaryAddrOf(UnaryOperator *E) {
     return Visit(UnderlyingSubExpr);
   }
 
-  EnsureDest(E->getType());
-  LValue DestLV = CGF.MakeAddrLValue(Dest.getAddress(), E->getType());
+  EnsureDest(ResultTy);
+  LValue DestLV = CGF.MakeAddrLValue(Dest.getAddress(), ResultTy);
 
   // Array subscripts, member expressions are common enough that we have a
   // peephole. However, we bail out for rarer cases that we handle better by
@@ -842,7 +848,7 @@ void AggExprEmitter::VisitUnaryAddrOf(UnaryOperator *E) {
                     .getBasePointer();
       }
 
-      QualType PointeeType = E->getType()->getPointeeType();
+      QualType PointeeType = ResultTy->getPointeeType();
       QualType RawPointerType = CGF.getContext().getPointerType(PointeeType);
       llvm::Type *PointeeTypeForMem = CGF.ConvertTypeForMem(PointeeType);
       llvm::ConstantInt *One = llvm::ConstantInt::get(CGF.SizeTy, 1);
@@ -1699,6 +1705,9 @@ void AggExprEmitter::VisitCastExpr(CastExpr *E) {
   case CK_NullToPointer:
     return EmitNullToBoundPointer(E);
 
+  case CK_IntegralToPointer:
+    return EmitIntegralToBoundPointer(E);
+
   case CK_ArrayToPointerDecay:
     return EmitArrayToBoundPointerDecay(E);
   /*TO_UPSTREAM(BoundsSafety) OFF*/
@@ -1812,7 +1821,6 @@ void AggExprEmitter::VisitCastExpr(CastExpr *E) {
   case CK_DerivedToBaseMemberPointer:
   case CK_MemberPointerToBoolean:
   case CK_ReinterpretMemberPointer:
-  case CK_IntegralToPointer:
   case CK_PointerToIntegral:
   case CK_PointerToBoolean:
   case CK_ToVoid:
@@ -1860,14 +1868,64 @@ void AggExprEmitter::VisitCastExpr(CastExpr *E) {
   }
 }
 
+/* TO_UPSTREAM(BoundsSafety) ON */
+// 'c ?: p' with an integer 'c' converts it straight to p's wide type. An
+// integer has no object, so its bounds are empty and every access traps.
+void AggExprEmitter::EmitIntegralToBoundPointer(CastExpr *E) {
+  const Expr *Sub = E->getSubExpr();
+  llvm::Value *Int = Builder.CreateIntCast(
+      CGF.EmitScalarExpr(Sub), CGF.IntPtrTy,
+      Sub->getType()->isSignedIntegerOrEnumerationType(), "conv");
+  llvm::Value *Null = llvm::ConstantPointerNull::get(CGF.DefaultPtrTy);
+  EmitWidePointerToDest(E->getType(),
+                        Builder.CreateIntToPtr(Int, CGF.DefaultPtrTy), Null,
+                        Null);
+}
+
+// A builtin is emitted as a scalar, which leaves a wide destination unset, so
+// one that returns a wide pointer has to be handled here.
+bool AggExprEmitter::EmitWidePointerBuiltin(const CallExpr *E) {
+  if (!E->getType()->isPointerTypeWithBounds())
+    return false;
+  switch (E->getBuiltinCallee()) {
+  case Builtin::BI__addressof:
+  case Builtin::BI__builtin_addressof:
+  case Builtin::BIaddressof:
+    EmitBoundPointerToLValue(E->getType(), const_cast<Expr *>(E->getArg(0)));
+    return true;
+  case Builtin::BI__builtin_launder:
+    // Laundering only matters under C++'s -fstrict-vtable-pointers.
+    Visit(const_cast<Expr *>(E->getArg(0)));
+    return true;
+  case Builtin::BI__builtin_align_up:
+  case Builtin::BI__builtin_align_down:
+    CGF.ErrorUnsupported(E, "alignment builtin on a pointer with bounds");
+    return true;
+  default:
+    return false;
+  }
+}
+/* TO_UPSTREAM(BoundsSafety) OFF */
+
 void AggExprEmitter::VisitCallExpr(const CallExpr *E) {
+  /* TO_UPSTREAM(BoundsSafety) */
+  if (EmitWidePointerBuiltin(E))
+    return;
+
   if (E->getCallReturnType(CGF.getContext())->isReferenceType()) {
     EmitAggLoadOfLValue(E);
     return;
   }
 
-  withReturnValueSlot(
-      E, [&](ReturnValueSlot Slot) { return CGF.EmitCallExpr(E, Slot); });
+  withReturnValueSlot(E, [&](ReturnValueSlot Slot) {
+    RValue RV = CGF.EmitCallExpr(E, Slot);
+    /* TO_UPSTREAM(BoundsSafety) */
+    if (E->getType()->isPointerTypeWithBounds() && !RV.isAggregate()) {
+      CGF.ErrorUnsupported(E, "builtin that returns a pointer with bounds");
+      return RValue::getAggregate(CGF.CreateMemTemp(E->getType()));
+    }
+    return RV;
+  });
 }
 
 void AggExprEmitter::VisitObjCMessageExpr(ObjCMessageExpr *E) {

@@ -20,6 +20,8 @@ GATES=(
   # Every Safe C error code (SafeCErrors.def) has a program in errors/ that the compiler refuses with it.
   "cerrors|bun clang/utils/safe-c/gen-errors.ts --check"
   "corpus|bun clang/utils/safe-c/corpus/check.ts"
+  # Builds the corpus: a crash after the checks pass is invisible to -fsyntax-only.
+  "crash|bun clang/utils/safe-c/crash-check.ts --cc=$B/bin/clang"
   # The tool that shows every program two compilers treat differently still sees a difference (a few programs, seconds;
   # run it with --old=<clang> over all of them before landing a cleanup).
   "fingerprint|bun clang/utils/safe-c/fingerprint.ts --selftest --only=clang/test/Frontend/safe-c-own"
