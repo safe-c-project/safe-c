@@ -198,8 +198,8 @@ jobs:
         # clangd and clang-scan-deps ship so editors and C++20 module scanning understand -fsafe-c and
         # -fsafe-cxx (issue 37); the system's copies reject those flags.
         # LTO: on macOS the driver always passes -lto_library <clang>/../lib/libLTO.dylib, and ld warns when it is missing.
-        # opt: the gates (macOS only) run lit tests of the Safe C llvm passes.
-        run: ninja -C build clang clangd clang-scan-deps FileCheck count not split-file llvm-config $([ "$RUNNER_OS" = macOS ] && echo LTO opt runtimes) $([ "$RUNNER_OS" = Linux ] && echo lld runtimes)
+        # opt, llvm-tblgen: for the gates (macOS only), lit tests of the Safe C llvm passes and the asmtable gate.
+        run: ninja -C build clang clangd clang-scan-deps FileCheck count not split-file llvm-config $([ "$RUNNER_OS" = macOS ] && echo LTO opt llvm-tblgen runtimes) $([ "$RUNNER_OS" = Linux ] && echo lld runtimes)
 
       # Each run saves a new ccache entry (keyed by time) after the job; older entries of this platform only push the
       # other platforms' caches out of the repo's 10 GB, so drop them once this build has used them.
@@ -218,10 +218,10 @@ jobs:
           build/bin/clang -fsafe-c -isysroot $(xcrun --show-sdk-path) -fsyntax-only clang/test/Frontend/safe-c-ownership-disjoint.c 2>&1 |
             grep -q "is tested after" || { echo 'the ownership checker is not in this build'; exit 1; }
 
-      # The same gates as clang/utils/safe-c/check-all.sh locally; lean runs in its own job.
+      # Every gate of check-all.sh but the ones its NOT_IN_CI list names, with why.
       - name: Gates
         if: runner.os == 'macOS'
-        run: SAFEC=$PWD/build/bin/clang clang/utils/safe-c/check-all.sh lit headers libc misuse docs corpus holes fuzz cve ports types std everyday kernel races cxx cxxlink cxxbounds cxxjudge migrate glibc musl picolibc
+        run: SAFEC=$PWD/build/bin/clang clang/utils/safe-c/check-all.sh --ci
 
       # glibc's headers say nothing about sizes, so rules that lean on Apple's are holes here (issues 5 to 7, shipped
       # in v0.3.5 when Linux was built and packaged but not tested). The corpus runs natively: what Linux accepts and
