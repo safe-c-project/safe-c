@@ -3752,11 +3752,8 @@ static void checkDeclAllowed(Sema &S, const Decl *D) {
       FD && S.getLangOpts().SafeC && FD->getIdentifier() &&
       FD->isThisDeclarationADefinition() &&
       !S.getSourceManager().isInSystemHeader(FD->getLocation())) {
-    static const llvm::StringSet<> Called = {
-        "memcpy", "memmove", "memset", "memcmp",  "bcmp",   "bzero",
-        "memchr", "strlen",  "strcpy", "stpcpy",  "strncpy", "strcat",
-        "strchr", "strcmp",  "strncmp", "fflush", "dprintf"};
-    if (Called.contains(FD->getName()) || FD->getName().starts_with("__safec_"))
+    if (safec::compilerCalls(FD->getName()) ||
+        FD->getName().starts_with("__safec_"))
       S.SafeCDiag(FD->getLocation(), "compiler-function") << FD;
     // This definition replaces the library's for the whole program, and files
     // that see only the header rely on what the header says. The names are
@@ -3768,6 +3765,11 @@ static void checkDeclAllowed(Sema &S, const Decl *D) {
                                     S.getSourceManager().isInSystemHeader(
                                         R->getLocation());
                            }) ||
+              // Of 'abort' or 'exit', others rely only on it never returning,
+              // which is checked in the body of a noreturn function.
+              (FD->isExternC() && safec::isTrustedLibraryName(FD->getName()) &&
+               !(FD->isNoReturn() && safec::libraryContract(FD->getName()) ==
+                                         safec::Lib::Stops)) ||
               llvm::any_of(ArrayRef<StringRef>{"_Z", "__cxa_", "__gxx_",
                                                "_Unwind_", "__assert",
                                                "__stack_chk", "__chk_fail",

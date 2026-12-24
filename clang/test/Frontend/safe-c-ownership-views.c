@@ -67,7 +67,7 @@ struct _View source {
   const char *_Nullable text;
   int at;
 };
-int read(struct source *s) {
+int read_source(struct source *s) {
   if (s->ctx)
     return s->get(s->ctx);
   return s->text ? s->at++ : -1;
