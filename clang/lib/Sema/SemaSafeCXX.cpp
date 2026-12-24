@@ -592,9 +592,12 @@ static bool isOwnerLibraryFunction(const FunctionDecl *FD) {
   return TakesOwner;
 }
 
-// A class of safe-cxx-std (namespace safe at global scope) named Name.
+// A class of safe-cxx-std (namespace safe at global scope, in a system header:
+// a program can open the namespace too) named Name.
 static bool isSafeStdClass(const CXXRecordDecl *RD, StringRef Name) {
-  if (!RD || !RD->getIdentifier() || RD->getName() != Name)
+  if (!RD || !RD->getIdentifier() || RD->getName() != Name ||
+      !RD->getASTContext().getSourceManager().isInSystemHeader(
+          RD->getLocation()))
     return false;
   const auto *NS = dyn_cast<NamespaceDecl>(RD->getDeclContext());
   return NS && NS->getIdentifier() && NS->getName() == "safe" &&
