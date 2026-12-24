@@ -71,3 +71,29 @@
 // What builds do pass stays allowed.
 // RUN: %clang -### -fsafe-c -fno-common -ftrivial-auto-var-init=zero -mstack-probe-size=4096 -c %s 2>&1 | FileCheck %s --check-prefix=CODEGEN-OK
 // CODEGEN-OK-NOT: error:
+
+// Flags that leave the division, shift and null checks out of some code.
+// RUN: not %clang -### -fsafe-c -fsanitize=undefined -fsanitize-ignorelist=%s \
+// RUN:   -fsanitize-system-ignorelist=%s -fsanitize-skip-hot-cutoff=null=0.5 \
+// RUN:   -Xclang -fsanitize-ignorelist=%s -Xclang -fsanitize-blacklist=%s \
+// RUN:   -Xclang -fsanitize-system-ignorelist=%s -Xclang -fsanitize-skip-hot-cutoff=null=0.5 \
+// RUN:   -mllvm -ubsan-guard-checks -mllvm -lower-allow-check-random-rate=0 \
+// RUN:   -Xclang -mllvm -Xclang -lower-allow-check-percentile-cutoff-hot=0 \
+// RUN:   -c %s 2>&1 | FileCheck %s --check-prefix=SKIP -DMODE=-fsafe-c
+// RUN: not %clangxx -### -x c++ -fsafe-cxx -fsanitize=undefined -fsanitize-ignorelist=%s \
+// RUN:   -fsanitize-system-ignorelist=%s -fsanitize-skip-hot-cutoff=null=0.5 \
+// RUN:   -Xclang -fsanitize-ignorelist=%s -Xclang -fsanitize-blacklist=%s \
+// RUN:   -Xclang -fsanitize-system-ignorelist=%s -Xclang -fsanitize-skip-hot-cutoff=null=0.5 \
+// RUN:   -mllvm -ubsan-guard-checks -mllvm -lower-allow-check-random-rate=0 \
+// RUN:   -Xclang -mllvm -Xclang -lower-allow-check-percentile-cutoff-hot=0 \
+// RUN:   -c %s 2>&1 | FileCheck %s --check-prefix=SKIP -DMODE=-fsafe-cxx
+// SKIP-DAG: error: invalid argument '-fsanitize-ignorelist={{.*}}' not allowed with '[[MODE]]'
+// SKIP-DAG: error: invalid argument '-fsanitize-system-ignorelist={{.*}}' not allowed with '[[MODE]]'
+// SKIP-DAG: error: invalid argument '-fsanitize-skip-hot-cutoff=null=0.5' not allowed with '[[MODE]]'
+// SKIP-DAG: error: invalid argument '-Xclang -fsanitize-ignorelist={{.*}}' not allowed with '[[MODE]]'
+// SKIP-DAG: error: invalid argument '-Xclang -fsanitize-blacklist={{.*}}' not allowed with '[[MODE]]'
+// SKIP-DAG: error: invalid argument '-Xclang -fsanitize-system-ignorelist={{.*}}' not allowed with '[[MODE]]'
+// SKIP-DAG: error: invalid argument '-Xclang -fsanitize-skip-hot-cutoff=null=0.5' not allowed with '[[MODE]]'
+// SKIP-DAG: error: invalid argument '-mllvm -ubsan-guard-checks' not allowed with '[[MODE]]'
+// SKIP-DAG: error: invalid argument '-mllvm -lower-allow-check-random-rate=0' not allowed with '[[MODE]]'
+// SKIP-DAG: error: invalid argument '-Xclang -lower-allow-check-percentile-cutoff-hot=0' not allowed with '[[MODE]]'

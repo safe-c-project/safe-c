@@ -5451,6 +5451,11 @@ static void checkSafeCodeGenFlags(const Driver &D, const ArgList &Args,
            // Each leaves some locals holding what was on the stack.
            options::OPT_ftrivial_auto_var_init_max_size,
            options::OPT_ftrivial_auto_var_init_stop_after,
+           // The division, shift and null checks are sanitizer checks. Each of
+           // these leaves them out of some files, functions or hot code.
+           options::OPT_fsanitize_ignorelist_EQ,
+           options::OPT_fsanitize_system_ignorelist_EQ,
+           options::OPT_fsanitize_skip_hot_cutoff_EQ,
            options::OPT_ftrap_function_EQ))
     Refuse(A->getAsString(Args));
   for (const Arg *A : Args.filtered(options::OPT_ftrivial_auto_var_init))
@@ -5468,8 +5473,21 @@ static void checkSafeCodeGenFlags(const Driver &D, const ArgList &Args,
         V.starts_with("-ftrivial-auto-var-init") ||
         V.starts_with("-mstack-probe-size") ||
         V.starts_with("-fno-sanitize") ||
-        V.starts_with("-fsanitize-recover") || V.starts_with("-ftrap-function"))
+        V.starts_with("-fsanitize-recover") ||
+        V.starts_with("-fsanitize-ignorelist") ||
+        V.starts_with("-fsanitize-blacklist") ||
+        V.starts_with("-fsanitize-system-ignorelist") ||
+        V.starts_with("-fsanitize-skip-hot-cutoff") ||
+        V.starts_with("-ftrap-function"))
       Refuse(("-Xclang " + V).str());
+  }
+  // The same through LLVM's own switches, which drop checks at random or in
+  // hot code.
+  for (const Arg *A : Args.filtered(options::OPT_mllvm, options::OPT_Xclang)) {
+    StringRef V = A->getValue();
+    if (V.starts_with("-ubsan-guard-checks") ||
+        V.starts_with("-lower-allow-check"))
+      Refuse(A->getAsString(Args));
   }
 }
 
