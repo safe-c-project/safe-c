@@ -823,6 +823,21 @@ ExprResult Sema::DefaultFunctionArrayConversion(
       if (getLangOpts().BoundsSafety && !DisableFlexibleArrayPromotion) {
         if (Ty->isIncompleteArrayType() && Ty->isCountAttributedType()) {
           if (auto *Member = dyn_cast<MemberExpr>(E->IgnoreParens())) {
+            // The promotion replaces the member's base with an opaque value.
+            // Do that on a copy: an argument can be converted twice (tried as
+            // one type, then another), and the second time would find a base
+            // that is already opaque and never bind it.
+            Member = MemberExpr::Create(
+                Context, Member->getBase(), Member->isArrow(),
+                Member->getOperatorLoc(), Member->getQualifierLoc(),
+                Member->getTemplateKeywordLoc(), Member->getMemberDecl(),
+                Member->getFoundDecl(), Member->getMemberNameInfo(),
+                /*TemplateArgs=*/nullptr, Member->getType(),
+                Member->getValueKind(), Member->getObjectKind(),
+                Member->isNonOdrUse());
+            Res = ImplicitCastExpr::Create(
+                Context, Res.get()->getType(), CK_ArrayToPointerDecay, Member,
+                nullptr, VK_PRValue, CurFPFeatureOverrides());
             Res.get()->setType(Context.getArrayDecayedType(Ty));
             Res =
                 PromoteBoundsSafetyFlexibleArrayMember(*this, Member, Res.get());
