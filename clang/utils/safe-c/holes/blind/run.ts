@@ -44,9 +44,11 @@ const crashed = (r: Run) => !!r.signal || (r.code ?? 0) > 1 || /PLEASE submit|As
 async function judge(p: Program, i: number): Promise<string> {
   const d = join(out, String(i)); mkdirSync(d);
   const files = p.files.map((s, k) => { const f = join(d, `x${k}.c`); writeFileSync(f, s); return f; });
-  const build = (o: string) => run([cc, "-fsafe-c", ...OLD, ...sys, "-I", std, o, ...files, "-o", join(d, o)], 60);
+  // The limit is far above x60's 25 s (a 900 MB frame): a busy machine must not turn it into a crash.
+  const build = (o: string) => run([cc, "-fsafe-c", ...OLD, ...sys, "-I", std, o, ...files, "-o", join(d, o)], 240);
   for (const o of ["-O0", "-O2"]) {
     const b = await build(o);
+    if (b.signal === "SIGKILL") return `CRASH ${o}: the compiler was still running after 240 s`;
     if (b.code !== 0) return crashed(b) ? "CRASH" : "REJECT";
   }
   // Both runs first: a program both builds stop needs no plain build, and macOS scans every new program file
