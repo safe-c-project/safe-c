@@ -39,6 +39,6 @@ const known = readFileSync(K, "utf8").split("\n").filter(Boolean);
 const worse = open.filter(x => !known.includes(x)), stale = known.filter(x => !open.includes(x));
 for (const x of worse) console.log("CHANGED  " + x);
 for (const x of stale) console.log("NOT SEEN " + x + " (fixed? delete it from known.txt)");
-if (jobs.length < 80) { console.log(`only ${jobs.length} runs: cases.c was not read`); process.exit(1); }
+if (jobs.length < 141) { console.log(`only ${jobs.length} runs: cases.c was not read`); process.exit(1); }
 console.log(`kernel: ${jobs.length} runs, ${jobs.length - open.length} as they should be, ${open.length} open, ${worse.length + stale.length} changed`);
 process.exit(worse.length + stale.length ? 1 : 0);
