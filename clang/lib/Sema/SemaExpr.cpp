@@ -9220,6 +9220,8 @@ public:
   }
 };
 
+static bool isLibraryStrnlen(Sema &S, const FunctionDecl *FD);
+
 static bool checkDynamicCountPointerAsParameter(Sema &S, FunctionDecl *FDecl,
                                                 CallExpr *Call) {
   if (Call->containsErrors())
@@ -9242,6 +9244,13 @@ static bool checkDynamicCountPointerAsParameter(Sema &S, FunctionDecl *FDecl,
   for (unsigned i = 0; i < FDecl->getNumParams(); ++i) {
     FuncParmInfos.emplace_back(FDecl->getParamDecl(i));
   }
+
+  // 'strnlen' of a string (strnlenOfString): this call has no count to check.
+  if (Call->getNumArgs() == 2 && isLibraryStrnlen(S, FDecl))
+    if (const auto *PT = Call->getCallee()->getType()->getAs<PointerType>())
+      if (const auto *Proto = PT->getPointeeType()->getAs<FunctionProtoType>();
+          Proto && Proto->getParamType(0)->isValueTerminatedType())
+        return true;
 
   unsigned MinNumArgs = std::min(Call->getNumArgs(), FDecl->getNumParams());
 
@@ -9287,6 +9296,13 @@ static bool checkDynamicCountPointerAsParameter(Sema &S, FunctionDecl *FDecl,
             ActualArgExp->getBeginLoc(), ParmInfo.getDecl()->getName(),
             DependentValues) &&
         !S.allowBoundsUnsafeFunctionArg(Call, i)) {
+      if (S.getLangOpts().SafeC && i == 0 &&
+          ActualArgExp->getType()->isSinglePointerType() &&
+          isLibraryStrnlen(S, FDecl))
+        S.Diag(ArgLoc, S.Diags.getCustomDiagID(
+                           DiagnosticsEngine::Note,
+                           "if this is a string, declare it "
+                           "'__null_terminated', and 'strnlen' takes it"));
       return false;
     }
 
@@ -9577,12 +9593,78 @@ static bool checkDynamicRangePointerAsParameter(Sema &S, FunctionDecl *FDecl,
 }
 /* TO_UPSTREAM(BoundsSafety) OFF*/
 
+/// The C library's 'strnlen(const char *__counted_by(n) s, size_t n)'. It stops
+/// at a 0 or after n bytes, so 's' may be a string or a buffer of n bytes. That
+/// is only known of the library's own: a body of the program's may read all n.
+static bool isLibraryStrnlen(Sema &S, const FunctionDecl *FD) {
+  if (!FD || !FD->getIdentifier() || FD->getName() != "strnlen" ||
+      !FD->isExternC() || FD->isVariadic() || FD->getNumParams() != 2 ||
+      FD->isDefined() ||
+      !FD->getParamDecl(1)->getType()->isUnsignedIntegerType())
+    return false;
+  if (!S.SourceMgr.isInSystemHeader(FD->getFirstDecl()->getLocation()) &&
+      !S.getPreprocessor().isSafeCTypesFile(FD->getFirstDecl()->getLocation()))
+    return false;
+  const auto *CATy =
+      FD->getParamDecl(0)->getType()->getAs<CountAttributedType>();
+  if (!CATy || !CATy->isPointerType() ||
+      !CATy->getPointeeType().isConstQualified() ||
+      !CATy->getPointeeType()->isCharType())
+    return false;
+  const auto *Count =
+      dyn_cast<DeclRefExpr>(CATy->getCountExpr()->IgnoreParenImpCasts());
+  return Count && Count->getDecl() == FD->getParamDecl(1);
+}
+
+/// For 'strnlen(s, n)' with a string 's', a callee whose first parameter is
+/// '__null_terminated' in place of '__counted_by(n)'. The two types differ only
+/// in the annotation, so the call is the same one.
+static Expr *strnlenOfString(Sema &S, Expr *Fn, const FunctionDecl *FDecl,
+                             ArrayRef<Expr *> Args) {
+  if (Args.size() != 2 || !isLibraryStrnlen(S, FDecl))
+    return nullptr;
+  auto *Ref = dyn_cast<DeclRefExpr>(Fn->IgnoreParenImpCasts());
+  const auto *Proto = FDecl->getType()->getAs<FunctionProtoType>();
+  if (!Ref || !Proto)
+    return nullptr;
+  // The string: a terminated pointer or array, or a literal.
+  const Expr *Str = Args[0]->IgnoreParens();
+  QualType StrTy = Str->getType();
+  Expr *Terminator = nullptr;
+  if (const auto *Terminated = StrTy->getAs<ValueTerminatedType>()) {
+    const Type *Elem = StrTy->getPointeeOrArrayElementType();
+    if (Elem->isCharType() &&
+        Terminated->getTerminatorValue(S.Context).isZero())
+      Terminator = Terminated->getTerminatorExpr();
+  } else if (const auto *Literal = dyn_cast<StringLiteral>(Str);
+             Literal && Literal->getCharByteWidth() == 1) {
+    Terminator = S.ActOnIntegerConstant(Str->getExprLoc(), 0).get();
+  }
+  if (!Terminator)
+    return nullptr;
+  QualType Param = Proto->getParamType(0);
+  QualType StringTy = S.Context.getValueTerminatedType(
+      Param->getAs<CountAttributedType>()->desugar(),
+      Terminator);
+  QualType FnTy =
+      S.Context.getFunctionType(Proto->getReturnType(),
+                                {StringTy, Proto->getParamType(1)},
+                                Proto->getExtProtoInfo());
+  Expr *NewRef = S.BuildDeclRefExpr(const_cast<FunctionDecl *>(FDecl), FnTy,
+                                    Ref->getValueKind(), Ref->getLocation());
+  ExprResult Decayed = S.CallExprUnaryConversions(NewRef);
+  return Decayed.isUsable() ? Decayed.get() : nullptr;
+}
+
 ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
                                        SourceLocation LParenLoc,
                                        ArrayRef<Expr *> Args,
                                        SourceLocation RParenLoc, Expr *Config,
                                        bool IsExecConfig, ADLCallKind UsesADL) {
   FunctionDecl *FDecl = dyn_cast_or_null<FunctionDecl>(NDecl);
+  if (getLangOpts().BoundsSafety)
+    if (Expr *StringFn = strnlenOfString(*this, Fn, FDecl, Args))
+      Fn = StringFn;
   unsigned BuiltinID = (FDecl ? FDecl->getBuiltinID() : 0);
 
   auto IsSJLJ = [&] {

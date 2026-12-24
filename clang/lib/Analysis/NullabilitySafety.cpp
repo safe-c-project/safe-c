@@ -1110,7 +1110,7 @@ static unsigned getLibcNonnullParamMask(const CallExpr *CE) {
       .Cases({"sprintf", "vsprintf", "sscanf", "vsscanf"}, P0 | P1)
       .Cases({"snprintf", "vsnprintf"}, P2)
       // string.h.
-      .Cases({"strlen", "strdup", "strndup", "strchr", "strrchr"}, P0)
+      .Cases({"strlen", "strnlen", "strdup", "strndup", "strchr", "strrchr"}, P0)
       .Cases({"strcmp", "strncmp", "strcasecmp", "strncasecmp"}, P0 | P1)
       .Cases({"strcpy", "strncpy", "strcat", "strncat"}, P0 | P1)
       .Cases({"strstr", "strpbrk", "strspn", "strcspn", "strcoll"}, P0 | P1)
