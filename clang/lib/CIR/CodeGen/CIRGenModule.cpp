@@ -4948,3 +4948,12 @@ void CIRGenModule::emitGlobalAnnotations() {
   }
   deferredAnnotations.clear();
 }
+
+void CIRGenModule::tagSafeCVar(const VarDecl *vd, mlir::Value addr) {
+  while (auto cast = addr.getDefiningOp<cir::CastOp>())
+    addr = cast.getSrc();
+  if (auto op = addr.getDefiningOp<cir::AllocaOp>()) {
+    op->setAttr("safec.var", builder.getI64IntegerAttr(safeCVars.size()));
+    safeCVars.push_back(vd);
+  }
+}

@@ -16,6 +16,7 @@
 
 #include "clang/AST/ASTConsumer.h"
 #include "clang/Basic/CodeGenOptions.h"
+#include "clang/CIR/Dialect/IR/CIRDialect.h"
 #include "clang/CIR/Dialect/IR/CIRTypes.h"
 
 #include "llvm/ADT/IntrusiveRefCntPtr.h"
@@ -102,6 +103,9 @@ public:
   const clang::Decl *getDeclForMangledName(llvm::StringRef mangledName);
   /// The symbol a static local became, or empty if it has none.
   llvm::StringRef getStaticLocalName(const clang::VarDecl *d);
+
+  /// The variable this alloca is for, or null for a temporary (Safe C only).
+  const clang::VarDecl *getLocalVar(cir::AllocaOp op);
 
   void emitDeferredDecls();
 

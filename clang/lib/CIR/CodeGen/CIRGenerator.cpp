@@ -89,6 +89,11 @@ llvm::StringRef CIRGenerator::getStaticLocalName(const VarDecl *d) {
   return op ? op.getSymName() : llvm::StringRef();
 }
 
+const VarDecl *CIRGenerator::getLocalVar(cir::AllocaOp op) {
+  auto i = op->getAttrOfType<mlir::IntegerAttr>("safec.var");
+  return i ? cgm->safeCVars[i.getInt()] : nullptr;
+}
+
 const Decl *CIRGenerator::getDeclForMangledName(llvm::StringRef mangledName) {
   GlobalDecl result;
   if (!cgm->lookupRepresentativeDecl(mangledName, result))

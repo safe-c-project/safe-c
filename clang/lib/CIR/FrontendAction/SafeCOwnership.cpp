@@ -251,7 +251,7 @@ class FunctionCheck {
   cir::CIRGenerator &Gen;
   cir::FuncOp Fn;
   const FunctionDecl *FD;
-  llvm::StringMap<SmallVector<FileRules::Local, 1>> Locals;
+  FileRules::LocalScopes Locals;
   SmallVector<std::pair<const StmtExpr *, std::string>, 4> StmtExprs;
   const RecordMap &Records;
 
@@ -2004,11 +2004,9 @@ private:
   const VarDecl *globalDecl(cir::GetGlobalOp G) const {
     const auto *D = dyn_cast_or_null<VarDecl>(Gen.getDeclForMangledName(G.getName()));
     if (!D)
-      for (auto &KV : Locals)
-        for (const FileRules::Local &L : KV.second)
-          if (L.VD->isStaticLocal() &&
-              Gen.getStaticLocalName(L.VD) == G.getName())
-            D = L.VD;
+      for (const auto &[VD, Scope] : Locals)
+        if (VD->isStaticLocal() && Gen.getStaticLocalName(VD) == G.getName())
+          D = VD;
     return D;
   }
   static bool isLockType(QualType T) {
@@ -2550,44 +2548,12 @@ void FunctionCheck::alloca_(cir::AllocaOp Op) {
   // the rest of this pass knows it by its old name.
   X.Name = Op.getReturnSlot() ? std::string("__retval") : Op.getName().str();
   X.Pointer = isPtr(T);
-  const ParmVarDecl *Parm = nullptr;
-  for (const ParmVarDecl *P : FD->parameters())
-    if (!X.Name.empty() && P->getName() == X.Name)
-      Parm = P;
-  auto LIt = Locals.find(X.Name);
-  // The variable this slot is for: by name, and by place when names repeat.
-  const FileRules::Local *L = nullptr;
-  if (LIt != Locals.end()) {
-    unsigned Matches = 0;
-    for (const FileRules::Local &C : LIt->second) {
-      SourceManager &SM = R.Ctx.getSourceManager();
-      bool At = false;
-      for (SourceLocation VL : {C.VD->getLocation(), C.VD->getBeginLoc()}) {
-        PresumedLoc PL = SM.getPresumedLoc(VL);
-        Op.getLoc()->walk([&](mlir::Location Loc) {
-          if (auto F = mlir::dyn_cast<mlir::FileLineColLoc>(Loc))
-            At |= PL.isValid() && F.getLine() == PL.getLine() &&
-                  F.getColumn() == PL.getColumn();
-          return mlir::WalkResult::advance();
-        });
-      }
-      if (At) {
-        L = &C;
-        ++Matches;
-      }
-    }
-    if (Matches != 1) {
-      L = LIt->second.size() == 1 && !Parm ? &LIt->second.front() : nullptr;
-      const RecordDecl *RD = recordOf(T);
-      if (!L && (X.Pointer || viewOf(T) || (RD && !leaves(RD).empty())))
-        return fail(SafeCRule::NoOwnershipRule,
-                    "cannot tell which '" + X.Name + "' this is; give it its own name");
-    }
-  }
-  if (L) {
-    X.VD = L->VD;
-    X.Scope = L->Scope;
-  } else if (Parm && LIt == Locals.end()) {
+  const VarDecl *VD = Op.getReturnSlot() ? nullptr : Gen.getLocalVar(Op);
+  const auto *Parm = dyn_cast_or_null<ParmVarDecl>(VD);
+  if (auto L = Locals.find(VD); L != Locals.end()) {
+    X.VD = VD;
+    X.Scope = L->second;
+  } else if (Parm) {
     X.VD = Parm;
   }
   if (X.Pointer) {
@@ -2600,7 +2566,7 @@ void FunctionCheck::alloca_(cir::AllocaOp Op) {
                   "a pointer in an '_Atomic' or other wrapper has no rule");
     } else if (X.VD) {
       X.Owned = isOwned(X.VD->getType());
-      if (!Parm || L)
+      if (!Parm)
         X.Capable = !X.VD->getType()->getPointeeType().isConstQualified();
     } else if (X.Name == "tmp") {
       // The value of a statement expression, '({ ...; p; })': a local with no

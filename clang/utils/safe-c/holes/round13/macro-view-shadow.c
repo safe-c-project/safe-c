@@ -1,4 +1,4 @@
-// expect: SC0046
+// expect: SC0011
 #include <stdlib.h>
 #include "safec.h"
 struct _View V { const int *_Nullable p; };
