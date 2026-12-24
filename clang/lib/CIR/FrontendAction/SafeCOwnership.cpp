@@ -263,7 +263,9 @@ class FunctionCheck {
     // copied to one that has.
     bool Temporary = false;
   };
-  llvm::DenseMap<Value, Var> Vars;
+  // In the order they are declared: the first one that still owns memory at a
+  // return is the one named, the same in every run.
+  llvm::MapVector<Value, Var> Vars;
   llvm::DenseMap<Value, std::string> Globals;
   llvm::DenseSet<Value> Temporaries;
   std::map<std::string, Maker> Makers; // what Node::Made points to, one per name so the state converges

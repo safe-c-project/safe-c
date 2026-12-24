@@ -1674,8 +1674,8 @@ mlir::Value CIRGenFunction::emitRuntimeCall(mlir::Location loc,
   assert(call->getNumResults() <= 1 &&
          "runtime functions have at most 1 result");
 
-  if (!attrs.empty())
-    call->setAttrs(attrs);
+  for (mlir::NamedAttribute attr : attrs)
+    call->setAttr(attr.getName(), attr.getValue());
 
   if (call->getNumResults() == 0)
     return nullptr;

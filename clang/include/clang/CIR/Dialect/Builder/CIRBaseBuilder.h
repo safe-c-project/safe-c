@@ -637,7 +637,10 @@ public:
                            llvm::ArrayRef<mlir::NamedAttribute> resAttrs = {},
                            cir::CallingConv callingConv = cir::CallingConv::C) {
     auto op = cir::CallOp::create(*this, loc, callee, returnType, operands);
-    op->setAttrs(attrs);
+    // Add to what a listener gave the new op (an '__unsafe' block's tag, see
+    // emitAttributedStmt); setAttrs would replace it.
+    for (mlir::NamedAttribute attr : attrs)
+      op->setAttr(attr.getName(), attr.getValue());
     if (callingConv != cir::CallingConv::C)
       op.setCallingConv(callingConv);
 
