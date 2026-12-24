@@ -381,7 +381,7 @@ void fam_with_inner_pointer(struct OuterWithInnerPointer * s) {
 
 struct PointeeHeader {
     int dummy;
-    int len;
+    int len; // expected-note{{field 'len' declared here}}
 };
 struct FAMArrow {
     struct PointeeHeader *hdr;
@@ -390,6 +390,7 @@ struct FAMArrow {
 struct FAMDerefStruct {
     struct PointeeHeader *hdr;
     char fam[__counted_by((*hdr).len)]; // expected-error{{dereference operator in '__counted_by' is only allowed for function parameters}}
+    // expected-error@-1{{'counted_by' field 'len' isn't within the same struct as the annotated flexible array}}
 };
 
 typedef union {

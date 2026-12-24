@@ -7312,7 +7312,7 @@ def warn_superclass_variable_sized_type_not_at_end : Warning<
   " in superclass %3">, InGroup<ObjCFlexibleArray>;
 
 def err_count_attr_param_not_in_same_struct : Error<
-  "'%select{counted_by|sized_by|counted_by_or_null|sized_by_or_null}1' field %0 isn't within the same struct as the annotated %select{pointer|flexible array}2">;
+  "'%select{counted_by|sized_by|counted_by_or_null|sized_by_or_null|ended_by}1' field %0 isn't within the same struct as the annotated %select{pointer|flexible array}2">;
 /* TO_UPSTREAM(BoundsSafety) ON */
 // `ended_by` is downstream only.
 // FIXME: Stating `or C99 flexible array members` is only partially true.
