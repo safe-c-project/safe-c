@@ -205,6 +205,9 @@ ends. This comes from Apple's `-fbounds-safety`.
   In checked code, using 24 where 8 was meant can't reach past a buffer: the access is refused or stops the program.
 - **It is not an extra allocation.** The bounds sit in registers or on the stack, and the optimizer removes the ones
   that aren't used.
+- **It may point outside its block, as long as you don't use it there.** `p + 100` on a block of 4 is undefined behavior
+  in C. Here it is well defined: `p` keeps its bounds, and `p - 100` brings it back. Reading, writing or passing it on
+  while it is outside stops the program. In a build with another compiler it is undefined behavior again.
 - **Other compilers use a plain 8-byte pointer.** If you only check with Safe C and ship with GCC or your usual Clang,
   nothing is wide in your program, and nothing checks bounds when it runs. Use `-fsafe-c-bounds=proven`.
 - **To keep a local at 8 bytes**, declare it `int *__single p`. It can then point to one object only.
@@ -216,7 +219,7 @@ Error messages name these kinds. You rarely write them. LLVM's docs define
 |---|---|---|
 | `__single` | one object: what an unannotated parameter or field is | 8 |
 | `__bidi_indexable` | holds its bounds: what an unannotated local is | 24 |
-| `__indexable` | holds its upper bound only | 16 |
+| `__indexable` | holds its upper bound only, so it can't move backward | 16 |
 | `__unsafe_indexable` | has no bounds, and is not checked | 8 |
 
 ### Choose when it is checked
