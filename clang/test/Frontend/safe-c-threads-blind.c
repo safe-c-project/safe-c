@@ -10,6 +10,7 @@
 // RUN: %clang -fsafe-c -iquote %S/../../../safe-c-std -fsyntax-only -Xclang -verify %t/lockstore.c
 // RUN: %clang -fsafe-c -iquote %S/../../../safe-c-std -fsyntax-only -Xclang -verify %t/round2.c
 // RUN: %clang -fsafe-c -iquote %S/../../../safe-c-std -fsyntax-only -Xclang -verify %t/lockptr.c
+// RUN: %clang -fsafe-c -iquote %S/../../../safe-c-std -fsyntax-only -Xclang -verify %t/ownfree.c
 // RUN: %clang -fsafe-c -iquote %S/../../../safe-c-std -fsyntax-only -Xclang -verify %t/round3.c
 // RUN: %clang -fsafe-c -iquote %S/../../../safe-c-std -fsyntax-only -Xclang -verify %t/round4.c
 // RUN: %clang -fsafe-c -iquote %S/../../../safe-c-std -fsyntax-only -Xclang -verify %t/round5.c
@@ -334,3 +335,9 @@ void through(int i) {
   char *p = buf;
   p[i & 7] = 1; // expected-error {{this writes static data through a pointer, which any thread may hold}}
 }
+
+//--- ownfree.c
+// Only the C library's 'free' may take an atomic object's address as 'void *', not a program's own function of that name.
+static void free(void *p) { (void)p; }
+void drop(_Atomic long *p) { free(p); } // expected-error {{a pointer to an '_Atomic' object used as a plain pointer}}
+// expected-note@* {{above stopped the ownership check}}

@@ -1215,19 +1215,17 @@ public:
     return nullptr;
   }
 
-  struct Local {
-    const VarDecl *VD;
-    std::string Scope;
-  };
+  /// The variables of a body, each with the block it lives in.
+  using LocalScopes = llvm::DenseMap<const VarDecl *, std::string>;
 
   /// The blocks of the body last walked that hold a statement expression.
   SmallVector<std::pair<const StmtExpr *, std::string>, 4> StmtExprs;
 
   /// Checks a body, and lists its variables with the blocks they live in.
-  llvm::StringMap<SmallVector<Local, 1>> body(const FunctionDecl *FD) {
+  LocalScopes body(const FunctionDecl *FD) {
     struct Walk : RecursiveASTVisitor<Walk> {
       FileRules &R;
-      llvm::StringMap<SmallVector<Local, 1>> Locals;
+      LocalScopes Locals;
       std::string Scope = "/";
       unsigned Next = 0;
       unsigned Unsafe = 0; // '__unsafe { }' statements around this one
@@ -1258,7 +1256,7 @@ public:
       bool VisitVarDecl(VarDecl *V) {
         if (isa<ParmVarDecl>(V))
           return true;
-        Locals[V->getName()].push_back({V, Scope});
+        Locals[V] = Scope;
         QualType T = V->getType(), E = R.Ctx.getBaseElementType(T);
         if (V->hasInit() &&
             (V->hasGlobalStorage() || T->isRecordType() || T->isArrayType()))

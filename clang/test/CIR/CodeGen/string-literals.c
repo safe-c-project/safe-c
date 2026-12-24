@@ -17,6 +17,19 @@ char g_exact[4] = "123";
 
 // CIR: cir.global external @g_exact = #cir.const_array<"123" : !cir.array<!s8i x 3>, trailing_zeros> : !cir.array<!s8i x 4>
 
+// Too small for the terminator, then for the string itself.
+__WCHAR_TYPE__ w_exact[2] = L"ab";
+
+// CIR: cir.global external @w_exact = #cir.const_array<[#cir.int<97> : !u32i, #cir.int<98> : !u32i]> : !cir.array<!u32i x 2>
+// LLVM: @w_exact = global [2 x i32] [i32 97, i32 98]
+// OGCG: @w_exact = global [2 x i32] [i32 97, i32 98]
+
+__WCHAR_TYPE__ w_cut[2] = L"abc";
+
+// CIR: cir.global external @w_cut = #cir.const_array<[#cir.int<97> : !u32i, #cir.int<98> : !u32i]> : !cir.array<!u32i x 2>
+// LLVM: @w_cut = global [2 x i32] [i32 97, i32 98]
+// OGCG: @w_cut = global [2 x i32] [i32 97, i32 98]
+
 // CIR: cir.global "private" constant cir_private dso_local unnamed_addr @[[STR1_GLOBAL:.*]] = #cir.const_array<"1" : !cir.array<!s8i x 1>, trailing_zeros> : !cir.array<!s8i x 2>
 // CIR: cir.global "private" constant cir_private dso_local unnamed_addr @[[STR2_GLOBAL:.*]] = #cir.zero : !cir.array<!s8i x 1>
 // CIR: cir.global "private" constant cir_private dso_local unnamed_addr @[[STR3_GLOBAL:.*]] = #cir.zero : !cir.array<!s8i x 2>

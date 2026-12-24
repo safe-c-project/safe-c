@@ -243,14 +243,17 @@ SourceLocation sourceOf(ASTContext &Ctx, mlir::Location L,
 // One function
 //===----------------------------------------------------------------------===//
 
+/// The declaration of each struct and union type ClangIR made.
+using RecordMap = llvm::DenseMap<mlir::Type, const RecordDecl *>;
+
 class FunctionCheck {
   FileRules &R;
   cir::CIRGenerator &Gen;
   cir::FuncOp Fn;
   const FunctionDecl *FD;
-  llvm::StringMap<SmallVector<FileRules::Local, 1>> Locals;
+  FileRules::LocalScopes Locals;
   SmallVector<std::pair<const StmtExpr *, std::string>, 4> StmtExprs;
-  llvm::StringMap<const RecordDecl *> &Records;
+  const RecordMap &Records;
 
   llvm::DenseMap<Value, Val> Vals;
   struct Var {
@@ -293,7 +296,7 @@ class FunctionCheck {
 public:
   FunctionCheck(FileRules &R, cir::CIRGenerator &Gen, cir::FuncOp Fn,
                 const FunctionDecl *FD,
-                llvm::StringMap<const RecordDecl *> &Records)
+                const RecordMap &Records)
       : R(R), Gen(Gen), Fn(Fn), FD(FD), Records(Records) {}
   std::optional<Rejected> run();
 
@@ -325,34 +328,25 @@ private:
     if (auto A = mlir::dyn_cast<cir::ArrayType>(T))
       return ownersIn(A.getElementType());
     if (auto RT = mlir::dyn_cast<cir::RecordType>(T)) {
-      auto It = RT.getName() ? Records.find(RT.getName().getValue()) : Records.end();
-      if (It == Records.end())
-        return true;
-      const RecordDecl *RD = It->second;
-      return R.hasOwners(R.Ctx.getCanonicalTagType(RD));
+      const RecordDecl *RD = recordOf(RT);
+      return !RD || R.hasOwners(R.Ctx.getCanonicalTagType(RD));
     }
     return false;
   }
   /// A library struct a types file restated with its fields annotated
   /// (mergeSafeCTypesRecord).
   bool typesRecord(mlir::Type T) const {
-    auto RT = mlir::dyn_cast<cir::RecordType>(T);
-    if (!RT || !RT.getName())
+    const RecordDecl *RD = recordOf(T);
+    if (!RD)
       return false;
-    auto It = Records.find(RT.getName().getValue());
-    if (It == Records.end())
-      return false;
-    for (const auto *A : It->second->specific_attrs<AnnotateAttr>())
+    for (const auto *A : RD->specific_attrs<AnnotateAttr>())
       if (A->getAnnotation() == "safec_types")
         return true;
     return false;
   }
   bool libraryRecord(mlir::Type T) const {
-    auto RT = mlir::dyn_cast<cir::RecordType>(T);
-    if (!RT || !RT.getName())
-      return false;
-    auto It = Records.find(RT.getName().getValue());
-    return It != Records.end() && !R.mine(It->second);
+    const RecordDecl *RD = recordOf(T);
+    return RD && !R.mine(RD);
   }
 
   std::string lineOf(mlir::Operation *Op) const {
@@ -567,10 +561,10 @@ private:
     N->Field = M.getIndex();
     N->Record = RT;
   }
+  /// The struct or union ClangIR made this type for; null if it isn't one, or
+  /// has no definition here.
   const RecordDecl *recordOf(mlir::Type T) const {
-    auto RT = mlir::dyn_cast<cir::RecordType>(T);
-    auto It = RT && RT.getName() ? Records.find(RT.getName().getValue()) : Records.end();
-    return It == Records.end() ? nullptr : It->second;
+    return T ? Records.lookup(T) : nullptr;
   }
   /// The owning pointer fields of a struct, by path, through the structs it
   /// embeds. (Not arrays of owners: their elements are not followed.)
@@ -1356,9 +1350,8 @@ private:
   }
   /// The pointer type of A if it points to a library's struct, else T.
   QualType typeOfRecord(Value A, QualType T) const {
-    if (auto RT = mlir::dyn_cast<cir::RecordType>(pointee(A.getType())); RT && RT.getName())
-      if (auto It = Records.find(RT.getName().getValue()); It != Records.end())
-        return R.Ctx.getPointerType(R.Ctx.getCanonicalTagType(It->second));
+    if (const RecordDecl *RD = recordOf(pointee(A.getType())))
+      return R.Ctx.getPointerType(R.Ctx.getCanonicalTagType(RD));
     return T;
   }
   /// Reports moving Arg to a place whose type (or Need, if given) says another
@@ -1482,19 +1475,20 @@ private:
                  (Fn.getNumArguments() && llvm::is_contained(Fn.getArguments(), M.getAddr()) &&
                   viewPointers(viewIn(M.getAddr())).size() != 1));
   }
+  /// The field a member access is of: ClangIR leaves the field's index on the
+  /// operation. Null if it left none, or the struct has no definition here.
+  const FieldDecl *memberField(cir::GetMemberOp M) const {
+    auto I = M->getAttrOfType<mlir::IntegerAttr>("safec.field");
+    const RecordDecl *RD = recordOf(pointee(M.getAddr().getType()));
+    if (!I || !RD || I.getInt() >= std::distance(RD->field_begin(), RD->field_end()))
+      return nullptr;
+    return *std::next(RD->field_begin(), I.getInt());
+  }
   /// The field an address is in, or is an element of.
   const FieldDecl *fieldOf(Value Addr) const {
     while (mlir::Operation *Op = Addr.getDefiningOp()) {
       if (auto M = mlir::dyn_cast<cir::GetMemberOp>(Op)) {
-        auto RT = mlir::dyn_cast<cir::RecordType>(pointee(M.getAddr().getType()));
-        auto It = RT && RT.getName() ? Records.find(RT.getName().getValue())
-                                     : Records.end();
-        if (It == Records.end() || M.getName().empty())
-          return nullptr;
-        for (const FieldDecl *F : It->second->fields())
-          if (F->getName() == M.getName())
-            return F;
-        return nullptr;
+        return memberField(M);
       }
       auto C = mlir::dyn_cast<cir::CastOp>(Op);
       if (!(C && C.getKind() == cir::CastKind::array_to_ptrdecay) &&
@@ -1857,22 +1851,17 @@ private:
       return Known;
     while (auto AT = mlir::dyn_cast<cir::ArrayType>(T))
       T = AT.getElementType();
-    auto RT = mlir::dyn_cast<cir::RecordType>(T);
-    auto It = RT && RT.getName() ? Records.find(RT.getName().getValue())
-                                 : Records.end();
-    return It != Records.end() &&
-           R.isShareable(R.Ctx.getCanonicalTagType(It->second));
+    const RecordDecl *RD = recordOf(T);
+    return RD && R.isShareable(R.Ctx.getCanonicalTagType(RD));
   }
   void assignBorrow(Value A, Value P, bool Cap);
 
   const RecordDecl *viewOf(mlir::Type T) const {
-    auto RT = mlir::dyn_cast<cir::RecordType>(T);
-    auto It = RT && RT.getName() ? Records.find(RT.getName().getValue())
-                                 : Records.end();
-    return It == Records.end()
-               ? nullptr
-               : R.view(R.Ctx.getCanonicalTagType(It->second));
+    const RecordDecl *RD = recordOf(T);
+    return RD ? R.view(R.Ctx.getCanonicalTagType(RD)) : nullptr;
   }
+  bool nameViewPointers(mlir::OpBuilder &B, mlir::Location Loc, Value A,
+                        cir::RecordType RT, const RecordDecl *View);
   /// The variable that F of the view in slot V is; none if it was never named,
   /// so never set.
   Value viewField(Value V, const FieldDecl *F) const {
@@ -2015,11 +2004,9 @@ private:
   const VarDecl *globalDecl(cir::GetGlobalOp G) const {
     const auto *D = dyn_cast_or_null<VarDecl>(Gen.getDeclForMangledName(G.getName()));
     if (!D)
-      for (auto &KV : Locals)
-        for (const FileRules::Local &L : KV.second)
-          if (L.VD->isStaticLocal() &&
-              Gen.getStaticLocalName(L.VD) == G.getName())
-            D = L.VD;
+      for (const auto &[VD, Scope] : Locals)
+        if (VD->isStaticLocal() && Gen.getStaticLocalName(VD) == G.getName())
+          D = VD;
     return D;
   }
   static bool isLockType(QualType T) {
@@ -2135,16 +2122,14 @@ private:
       }
     }
   }
-  /// A member access of a field that may be guarded. By name: CIR's member
-  /// index is not the field's when bit-fields share storage, and then the
-  /// storage's name is no field's, so such a struct with a guarded field fails.
+  /// A member access of a field that may be guarded. An unnamed struct or union
+  /// in a struct with a guarded field fails.
   void guardedMember(cir::GetMemberOp M) {
     const RecordDecl *RD = recordOf(pointee(M.getAddr().getType()));
     if (!RD || LocksOff)
       return;
-    for (const FieldDecl *F : RD->fields())
-      if (!M.getName().empty() && F->getName() == M.getName())
-        return guardedUse(F);
+    if (const FieldDecl *F = memberField(M); F && F->getDeclName())
+      return guardedUse(F);
     for (const FieldDecl *F : RD->fields())
       if (F->hasAttr<GuardedByAttr>() || F->hasAttr<PtGuardedByAttr>())
         return fail(SafeCRule::Guarded,
@@ -2563,44 +2548,12 @@ void FunctionCheck::alloca_(cir::AllocaOp Op) {
   // the rest of this pass knows it by its old name.
   X.Name = Op.getReturnSlot() ? std::string("__retval") : Op.getName().str();
   X.Pointer = isPtr(T);
-  const ParmVarDecl *Parm = nullptr;
-  for (const ParmVarDecl *P : FD->parameters())
-    if (!X.Name.empty() && P->getName() == X.Name)
-      Parm = P;
-  auto LIt = Locals.find(X.Name);
-  // The variable this slot is for: by name, and by place when names repeat.
-  const FileRules::Local *L = nullptr;
-  if (LIt != Locals.end()) {
-    unsigned Matches = 0;
-    for (const FileRules::Local &C : LIt->second) {
-      SourceManager &SM = R.Ctx.getSourceManager();
-      bool At = false;
-      for (SourceLocation VL : {C.VD->getLocation(), C.VD->getBeginLoc()}) {
-        PresumedLoc PL = SM.getPresumedLoc(VL);
-        Op.getLoc()->walk([&](mlir::Location Loc) {
-          if (auto F = mlir::dyn_cast<mlir::FileLineColLoc>(Loc))
-            At |= PL.isValid() && F.getLine() == PL.getLine() &&
-                  F.getColumn() == PL.getColumn();
-          return mlir::WalkResult::advance();
-        });
-      }
-      if (At) {
-        L = &C;
-        ++Matches;
-      }
-    }
-    if (Matches != 1) {
-      L = LIt->second.size() == 1 && !Parm ? &LIt->second.front() : nullptr;
-      const RecordDecl *RD = recordOf(T);
-      if (!L && (X.Pointer || viewOf(T) || (RD && !leaves(RD).empty())))
-        return fail(SafeCRule::NoOwnershipRule,
-                    "cannot tell which '" + X.Name + "' this is; give it its own name");
-    }
-  }
-  if (L) {
-    X.VD = L->VD;
-    X.Scope = L->Scope;
-  } else if (Parm && LIt == Locals.end()) {
+  const VarDecl *VD = Op.getReturnSlot() ? nullptr : Gen.getLocalVar(Op);
+  const auto *Parm = dyn_cast_or_null<ParmVarDecl>(VD);
+  if (auto L = Locals.find(VD); L != Locals.end()) {
+    X.VD = VD;
+    X.Scope = L->second;
+  } else if (Parm) {
     X.VD = Parm;
   }
   if (X.Pointer) {
@@ -2613,7 +2566,7 @@ void FunctionCheck::alloca_(cir::AllocaOp Op) {
                   "a pointer in an '_Atomic' or other wrapper has no rule");
     } else if (X.VD) {
       X.Owned = isOwned(X.VD->getType());
-      if (!Parm || L)
+      if (!Parm)
         X.Capable = !X.VD->getType()->getPointeeType().isConstQualified();
     } else if (X.Name == "tmp") {
       // The value of a statement expression, '({ ...; p; })': a local with no
@@ -2665,7 +2618,7 @@ void FunctionCheck::alloca_(cir::AllocaOp Op) {
     for (mlir::Operation *U : V.getUsers())
       if (auto M = mlir::dyn_cast<cir::GetMemberOp>(U))
         for (const FieldDecl *F : viewPointers(X.View))
-          if (F->getName() == M.getName()) {
+          if (F == memberField(M)) {
             Value K = ViewFields.try_emplace({V.getAsOpaquePointer(), F},
                                              M.getResult()).first->second;
             reparent(K);
@@ -2859,8 +2812,8 @@ void FunctionCheck::cast(cir::CastOp Op) {
       return fail(SafeCRule::NotZeroed, "memory that will hold pointers must start null; allocate "
                                         "it with a '_Zeroed' allocator");
     if (auto RT = mlir::dyn_cast<cir::RecordType>(T)) {
-      auto It = RT.getName() ? Records.find(RT.getName().getValue()) : Records.end();
-      if (It == Records.end() || R.canFree(R.Ctx.getCanonicalTagType(It->second)))
+      const RecordDecl *RD = recordOf(RT);
+      if (!RD || R.canFree(R.Ctx.getCanonicalTagType(RD)))
         return fail(SafeCRule::PoolContents,
                     "a block of a pool holds no owner, since destroying the "
                     "pool frees nothing its fields own; allocate this struct "
@@ -2876,7 +2829,7 @@ void FunctionCheck::cast(cir::CastOp Op) {
                         return Pointers(FL->getType(), D + 1);
                       }));
       };
-      QualType RT2 = R.Ctx.getCanonicalTagType(It->second);
+      QualType RT2 = R.Ctx.getCanonicalTagType(RD);
       if (!R.poolStruct(RT2) && Pointers(RT2, 0))
         return fail(SafeCRule::PoolContents,
                     "a pool block may hold only numbers and '_In_pool' pointers, "
@@ -2967,12 +2920,8 @@ void FunctionCheck::cast(cir::CastOp Op) {
   }
   // Two definitions of one struct (C23): one type, if written the same way.
   auto SameStruct = [&] {
-    auto RF = mlir::dyn_cast<cir::RecordType>(F), RT = mlir::dyn_cast<cir::RecordType>(T);
-    if (!RF || !RT || !RF.getName() || !RT.getName())
-      return false;
-    auto IF = Records.find(RF.getName().getValue()), IT = Records.find(RT.getName().getValue());
-    return IF != Records.end() && IT != Records.end() &&
-           safec::sameStructWritten(IF->second, IT->second);
+    const RecordDecl *RF = recordOf(F), *RT = recordOf(T);
+    return RF && RT && safec::sameStructWritten(RF, RT);
   };
   if (F == T || SameStruct()) {
     if (V.K == Val::Owner)
@@ -3021,9 +2970,8 @@ void FunctionCheck::cast(cir::CastOp Op) {
     return I && I.getWidth() == 8;
   };
   auto ViewType = [&](mlir::Type Ty) {
-    auto RT = mlir::dyn_cast<cir::RecordType>(Ty);
-    auto It = RT && RT.getName() ? Records.find(RT.getName().getValue()) : Records.end();
-    return It != Records.end() && R.bytesStruct(R.Ctx.getCanonicalTagType(It->second));
+    const RecordDecl *RD = recordOf(Ty);
+    return RD && R.bytesStruct(R.Ctx.getCanonicalTagType(RD));
   };
   bool View = (ByteType(F) && ViewType(T)) || (ViewType(F) && ByteType(T));
   bool Bytes = !mlir::isa<cir::RecordType>(F) || (ToVoid && !libraryRecord(F));
@@ -4189,9 +4137,8 @@ void FunctionCheck::call(cir::CallOp Op) {
     if (isStaticBase(B)) {
       // (A struct whose pointers are all '_Static' frees nothing when changed:
       // a ring buffer in a global, over a global array.)
-      auto RT = mlir::dyn_cast<cir::RecordType>(pointee(Args[I].getType()));
-      auto RIt = RT && RT.getName() ? Records.find(RT.getName().getValue()) : Records.end();
-      if (RIt != Records.end() && !R.canFree(R.Ctx.getCanonicalTagType(RIt->second)))
+      const RecordDecl *RD = recordOf(pointee(Args[I].getType()));
+      if (RD && !R.canFree(R.Ctx.getCanonicalTagType(RD)))
         Owners = false;
       if (!Const && Owners && val(Args[I])->K == Val::Static)
         return fail(SafeCRule::SharedMutable,
@@ -4688,12 +4635,8 @@ void FunctionCheck::ret(cir::ReturnOp Op) {
 bool FunctionCheck::syncType(mlir::Type T) const {
   while (auto AT = mlir::dyn_cast<cir::ArrayType>(T))
     T = AT.getElementType();
-  auto RT = mlir::dyn_cast<cir::RecordType>(T);
-  if (!RT || !RT.getName())
-    return false;
-  auto It = Records.find(RT.getName().getValue());
-  return It != Records.end() &&
-         safec::holdsSync(R.Ctx, R.Ctx.getCanonicalTagType(It->second));
+  const RecordDecl *RD = recordOf(T);
+  return RD && safec::holdsSync(R.Ctx, R.Ctx.getCanonicalTagType(RD));
 }
 /// V points into a variable of this function (not shared with any thread):
 /// the address of a local, a field or element of one, or a cast of those.
@@ -4853,7 +4796,7 @@ void FunctionCheck::operation(mlir::Operation *Op) {
       if (!M)
         return fail(SafeCRule::ViewUse, "a '_View' parameter points to one '_View'");
       for (const FieldDecl *F : viewPointers(viewIn(Of)))
-        if (F->getName() == M.getName()) {
+        if (F == memberField(M)) {
           Value K = viewField(Of, F);
           if (!K) { // the first, made by run()
             K = ViewFields[{Of.getAsOpaquePointer(), F}] = Res;
@@ -4881,7 +4824,7 @@ void FunctionCheck::operation(mlir::Operation *Op) {
       if (const RecordDecl *RD = Vars[Of].View)
         if (auto M = mlir::dyn_cast<cir::GetMemberOp>(Op))
           for (const FieldDecl *F : viewPointers(RD))
-            if (F->getName() == M.getName()) {
+            if (F == memberField(M)) {
               Value K = viewField(Of, F);
               if (!K)
                 return fail(SafeCRule::ViewUse, "this '_View' has no rule here");
@@ -4915,7 +4858,7 @@ void FunctionCheck::operation(mlir::Operation *Op) {
     const RecordDecl *In = M ? viewOf(pointee(Src.getType())) : nullptr;
     const bool InView = M && ofConstView(*B) &&
                         !(In && llvm::any_of(viewPointers(In), [&](const FieldDecl *F) {
-                          return F->getName() == M.getName();
+                          return F == memberField(M);
                         }));
     setNode(Res, borrow(InView ? Value() : *B, Cap));
     markField(Res, Op);
@@ -5108,11 +5051,8 @@ void FunctionCheck::operation(mlir::Operation *Op) {
       Val *V = val(A);
       // One struct to another of its type, with no owner and no borrow in it.
       auto Plain = [&](mlir::Type T) {
-        auto RT = mlir::dyn_cast<cir::RecordType>(T);
-        auto It = RT && RT.getName() ? Records.find(RT.getName().getValue())
-                                     : Records.end();
-        return It != Records.end() &&
-               R.isShareable(R.Ctx.getCanonicalTagType(It->second));
+        const RecordDecl *RD = recordOf(T);
+        return RD && R.isShareable(R.Ctx.getCanonicalTagType(RD));
       };
       if (N == "copy" && Op->getOperand(0).getType() == Op->getOperand(1).getType() &&
           Plain(pointee(A.getType()))) {
@@ -5219,6 +5159,22 @@ void FunctionCheck::block(mlir::Block *B) {
   }
 }
 
+/// Makes a member access for each pointer of the view at A, a struct of type RT.
+bool FunctionCheck::nameViewPointers(mlir::OpBuilder &B, mlir::Location Loc, Value A,
+                                     cir::RecordType RT, const RecordDecl *View) {
+  for (const FieldDecl *F : viewPointers(View)) {
+    unsigned I = F->getFieldIndex();
+    if (!RT || I >= RT.getMembers().size() || !isPtr(RT.getMembers()[I])) {
+      fail(SafeCRule::ViewUse, "the layout of this '_View' has no rule");
+      return false;
+    }
+    auto M = cir::GetMemberOp::create(B, Loc, cir::PointerType::get(RT.getMembers()[I]),
+                                      A, F->getName(), I);
+    M->setAttr("safec.field", B.getI64IntegerAttr(I)); // read by memberField
+  }
+  return true;
+}
+
 std::optional<Rejected> FunctionCheck::run() {
   Locals = R.body(FD);
   StmtExprs = R.StmtExprs;
@@ -5237,30 +5193,16 @@ std::optional<Rejected> FunctionCheck::run() {
                       : cir::RecordType();
         mlir::OpBuilder B(Fn.getContext());
         B.setInsertionPointToStart(&Fn.getBody().front());
-        for (const FieldDecl *F : viewPointers(R.view(P->getType()->getPointeeType()))) {
-          unsigned I = F->getFieldIndex();
-          if (!RT || I >= RT.getMembers().size() || !isPtr(RT.getMembers()[I])) {
-            fail(SafeCRule::ViewUse, "the layout of this '_View' has no rule");
-            return Failure;
-          }
-          cir::GetMemberOp::create(B, Fn.getLoc(),
-                                   cir::PointerType::get(RT.getMembers()[I]), A,
-                                   F->getName(), I);
-        }
+        if (!nameViewPointers(B, Fn.getLoc(), A, RT,
+                              R.view(P->getType()->getPointeeType())))
+          return Failure;
       }
   for (cir::AllocaOp A : Views) {
     auto RT = mlir::cast<cir::RecordType>(A.getAllocaType());
     mlir::OpBuilder B(A->getContext());
     B.setInsertionPointAfter(A);
-    for (const FieldDecl *F : viewPointers(viewOf(RT))) {
-      unsigned I = F->getFieldIndex();
-      if (I >= RT.getMembers().size() || !isPtr(RT.getMembers()[I])) {
-        fail(SafeCRule::ViewUse, "the layout of this '_View' has no rule");
-        return Failure;
-      }
-      cir::GetMemberOp::create(B, A.getLoc(), cir::PointerType::get(RT.getMembers()[I]),
-                               A.getResult(), F->getName(), I);
-    }
+    if (!nameViewPointers(B, A.getLoc(), A.getResult(), RT, viewOf(RT)))
+      return Failure;
   }
   mlir::Block &Entry = Fn.getBody().front();
   State St;
@@ -5450,7 +5392,7 @@ void Consumer::HandleTranslationUnit(ASTContext &Ctx) {
   // Every struct definition, and later each by the name of its CIR type. Not
   // by its own name: two functions can each define a different 'struct A',
   // and CIR calls the second "A.0".
-  llvm::StringMap<const RecordDecl *> Records;
+  RecordMap Records;
   SmallVector<const RecordDecl *, 32> Defs;
   SmallVector<const FunctionDecl *, 32> Functions;
   // '__unsafe' functions: not checked, but each is run through the checks once
@@ -5562,14 +5504,14 @@ void Consumer::HandleTranslationUnit(ASTContext &Ctx) {
   if ((Fresh ? *Fresh : Diags).hasErrorOccurred() || !Gen.getModule())
     return;
   for (const RecordDecl *RD : Defs)
-    if (StringRef N = Gen.getRecordTypeName(RD); !N.empty())
-      Records[N] = RD;
+    if (cir::RecordType T = Gen.getRecordType(RD))
+      Records[T] = RD;
   // A library's undefined struct is known as the library's (no owners of the
   // program's in it); the program's own stays unknown, which counts as owners.
   for (const RecordDecl *RD : Opaque)
     if (!R.mine(RD))
-      if (StringRef N = Gen.getRecordTypeName(RD); !N.empty())
-        Records.try_emplace(N, RD);
+      if (cir::RecordType T = Gen.getRecordType(RD))
+        Records.try_emplace(T, RD);
   mlir::PassManager PM(&Gen.getMLIRContext());
   // A jump past a declaration leaves uses its slot does not dominate, which the
   // verifier rejects. Here such a variable is one that may be unset.

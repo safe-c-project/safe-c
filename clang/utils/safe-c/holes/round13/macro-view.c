@@ -1,3 +1,4 @@
+// expect: SC0011
 #include <stdlib.h>
 #include "safec.h"
 /* two views in one macro, the second pointing at a freed-by-scope array */

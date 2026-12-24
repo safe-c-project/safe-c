@@ -77,16 +77,21 @@ bool CIRGenerator::verifyModule() const { return cgm->verifyModule(); }
 
 mlir::ModuleOp CIRGenerator::getModule() const { return cgm->getModule(); }
 
-llvm::StringRef CIRGenerator::getRecordTypeName(const clang::RecordDecl *rd) {
+cir::RecordType CIRGenerator::getRecordType(const clang::RecordDecl *rd) {
   // Only a type codegen already made: making one now could reach a type CIR
   // cannot build (a block pointer field) in a struct nothing uses.
   cir::RecordType rt = cgm->getTypes().lookupRecordDeclType(rd);
-  return rt && rt.getName() ? rt.getName().getValue() : llvm::StringRef();
+  return rt && rt.getName() ? rt : cir::RecordType();
 }
 
 llvm::StringRef CIRGenerator::getStaticLocalName(const VarDecl *d) {
   cir::GlobalOp op = cgm->getStaticLocalDeclAddress(d);
   return op ? op.getSymName() : llvm::StringRef();
+}
+
+const VarDecl *CIRGenerator::getLocalVar(cir::AllocaOp op) {
+  auto i = op->getAttrOfType<mlir::IntegerAttr>("safec.var");
+  return i ? cgm->safeCVars[i.getInt()] : nullptr;
 }
 
 const Decl *CIRGenerator::getDeclForMangledName(llvm::StringRef mangledName) {

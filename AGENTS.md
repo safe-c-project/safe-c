@@ -80,25 +80,31 @@ is developed; Linux (glibc) runs the corpus natively in CI, with libc contracts 
 ```sh
 clang/utils/safe-c/check-all.sh          # every gate, one line each
 clang/utils/safe-c/check-all.sh lit corpus   # just these
+clang/utils/safe-c/check-all.sh --ci     # what the release build runs: all but the slowest, which it lists with why
 ```
 
 | Gate | What it proves |
 |---|---|
 | `lit` | Each rule's tests: the errors are exactly the expected ones |
 | `corpus` | About 10,000 programs written to break Safe C. Fails if the compiler newly **accepts** a program and ASan finds a memory error in it (a hole), if it newly accepts one not signed off in `corpus/accepted.txt`, or if it crashes on a new one |
+| `crash` | Every corpus program is also built, not only checked: a crash after the checks fails |
 | `holes` | Every hole found so far stays closed |
+| `blind` | The first blind attack, about 1,300 programs: none accepted with a memory error or a race, no compiler crash |
 | `cve` | 21 real bugs from the Magma benchmark (23 programs) stay blocked, and 10 nginx CVEs of 2026 do what `cve/nginx/expect.txt` says; the fixed versions still compile and run; fails if fewer programs ran |
 | `libc` | What each C99 library function is allowed to do |
 | `misuse` | Wrong uses of the `safe-c-std` headers are rejected |
 | `docs` | Every example in the docs gives the error it shows, word for word, the generated tables are current, and every Safe C++ error code has a refused program |
+| `cerrors` | Every Safe C error code has a program that gets it (`clang/utils/safe-c/errors`) |
 | `ports` | Ported libraries build and pass their own tests |
 | `headers` | The two copies of `safec.h` match |
 | `lean` | The Lean model builds, every file is imported, and no proof is skipped (`sorry`, `axiom`, ...) |
 | `races` | Thread programs Safe C accepts show no data race under ThreadSanitizer, and racy ones are rejected (and do race when built as plain C) |
 | `fuzz` | 200 generated programs on fixed seeds: none accepted with a memory error, and enough accepted that the run proves something |
+| `intfuzz` | 20,000 generated `__bounds_proven` functions, run on boundary values: no index out of bounds |
 | `types` | Programs using `safe-c-types/` build against the library's own headers and run (or stop where they say they stop) |
 | `std` | Programs using `safe-c-std/` build and pass their own checks |
 | `everyday` | Ordinary programs changed the smallest way Safe C accepts (`clang/utils/safe-c/everyday`) still build and run |
+| `kernel` | Programs from a port of the Linux kernel: what was fixed stays fixed, and wrong code beside it stays refused |
 | `migrate` | `safec-migrate` on each fixture in `clang/utils/safe-c/migrate/tests` writes exactly its `.golden` file, which still builds as plain C |
 | `cxx` | Safe C++: every `bad/` program is valid C++ that `-fsafe-cxx` rejects, `good/` and the ports compile, `trap/` stops at run time |
 | `respell` | Safe C++: each `bad/` program rewritten into equivalent spellings (operator by name, derived class, same-type cast, ...) is still refused; no hole, no compiler crash |
@@ -107,6 +113,9 @@ clang/utils/safe-c/check-all.sh lit corpus   # just these
 | `effects` | A std member noted as keeping references valid does so under ASan |
 | `kinds` | Every statement and expression kind of Clang has a decision in `SafeCXXKinds.def` |
 | `cxxbounds` | A `__bounds_proven` Safe C++ function has no bounds trap left at `-O2` |
+| `asmtable` | No instruction allowed in inline assembly accesses memory or branches, by LLVM's own definitions |
+| `fingerprint` | The tool that compares two compilers over every program still sees a difference. Before landing a cleanup, run it with `--old=<clang>` |
+| `gatelist` | This table and `check-all.sh` name the same gates |
 | `cxxjudge`, `p4415` | The hole judges still call a known race and error a hole; the cases of the P4415 report give their recorded errors |
 | `glibc`, `musl`, `picolibc`, `linux` | The corpus against other libcs' headers (`libc-headers.sh`), and natively on Linux under ASan; CI runs `linux` |
 

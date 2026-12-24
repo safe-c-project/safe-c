@@ -3320,6 +3320,13 @@ public:
       return;
     }
   }
+  /// The C library's 'free', not a program's own static function of that name,
+  /// which may do anything with its argument.
+  bool isLibraryFree(const FunctionDecl *F) {
+    return F && F->getIdentifier() && F->getName() == "free" &&
+           (F->getBuiltinID() ||
+            S.getSourceManager().isInSystemHeader(F->getLocation()));
+  }
   /// Arguments of 'free': the one place an '_Atomic' object's address may
   /// become 'void *' (memcpy and memset would touch it without atomics:
   /// blind attack 2026-11-29, g32, g33).
@@ -3363,7 +3370,7 @@ public:
   bool VisitCallExpr(CallExpr *Call) {
     checkGuardedRelease(Call);
     if (const FunctionDecl *F = Call->getDirectCallee();
-        F && F->getIdentifier() && F->getName() == "free" && Call->getNumArgs() == 1)
+        isLibraryFree(F) && Call->getNumArgs() == 1)
       for (const Expr *E = Call->getArg(0); E;) {
         FreedArgs.insert(E);
         if (const auto *CE = dyn_cast<CastExpr>(E))
@@ -3423,7 +3430,7 @@ public:
               }
     checkOutCall(Call);
     if (const FunctionDecl *F = Call->getDirectCallee();
-        F && F->getIdentifier() && F->getName() == "free")
+        isLibraryFree(F))
       for (const Expr *A : Call->arguments())
         while (true) {
           FlexMayConvert.insert(A);

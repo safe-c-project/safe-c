@@ -968,6 +968,8 @@ public:
   void setAddrOfLocalVar(const clang::VarDecl *vd, Address addr) {
     assert(!localDeclMap.count(vd) && "Decl already exists in LocalDeclMap!");
     localDeclMap.insert({vd, addr});
+    if (getLangOpts().SafeC)
+      cgm.tagSafeCVar(vd, addr.getPointer());
 
     // Add to the symbol table if not there already.
     if (symbolTable.count(vd))

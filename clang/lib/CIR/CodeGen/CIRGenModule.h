@@ -299,6 +299,11 @@ public:
     }
   }
 
+  /// Safe C's ownership check asks which variable an alloca is for. Names repeat,
+  /// and in a macro so do places, so the alloca gets an index into this list.
+  llvm::SmallVector<const VarDecl *, 0> safeCVars;
+  void tagSafeCVar(const VarDecl *vd, mlir::Value addr);
+
   cir::GlobalOp getStaticLocalDeclAddress(const VarDecl *d) {
     return staticLocalDeclMap[d];
   }

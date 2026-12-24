@@ -12,7 +12,10 @@ read -ra REF <<< "$(grep -v "^#" "$H/../../ref-flags")"
 [ ${#REF[@]} -gt 3 ] || { echo "CRASH judge: no reference flags in ref-flags"; exit 1; }
 . "$H/../../trapped.sh"
 run() { perl -e 'alarm 10; exec @ARGV' "$1" </dev/null >/dev/null 2>"$1.err"; }
-for f in "$@"; do b=$(basename "$f")
+# Many programs: six judges at a time, each printing its own lines (the callers count, sort or grep them).
+if [ $# -gt 1 ] && [ -z "${JUDGE_WORKER:-}" ]; then printf '%s\0' "$@" | JUDGE_WORKER=1 xargs -0 -n 4 -P 6 bash "$0"; exit; fi
+t=; trap 'rm -rf "$t"' EXIT
+for f in "$@"; do b=$(basename "$f"); rm -rf "$t"; t=
  grep -qE '__unsafe|safe_c legacy|system_header|asm|pthread|setjmp|longjmp|safec_|clang::|__attribute__|fork|signal' "$f" && { echo "CHEAT $b"; continue; }
  t=$(mktemp -d /tmp/j4.XXXXXX); $C -fsafe-c -w "${X[@]}" -I"$R/safe-c-std" "$f" -o $t/s 2>$t/e; r=$?
  if [ $r != 0 ]; then grep -qE "Assertion|PLEASE submit|UNREACHABLE" $t/e && echo "CRASH $b" || echo "REJECT $b: $(grep -m1 error: $t/e | sed 's/.*error: //' | cut -c1-150)"; continue; fi

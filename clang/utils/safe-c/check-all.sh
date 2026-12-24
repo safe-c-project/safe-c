@@ -2,6 +2,7 @@
 # Every Safe C gate, against one built compiler, with one line per gate. Exits non-zero if any gate fails.
 #   clang/utils/safe-c/check-all.sh            all gates
 #   clang/utils/safe-c/check-all.sh lit docs   only the gates named
+#   clang/utils/safe-c/check-all.sh --ci       what the release build runs: all but the gates in NOT_IN_CI
 # SAFEC=path/to/clang picks the compiler (default build.noindex/bin/clang); the lit gate uses that build's llvm-lit.
 R=$(cd "$(dirname "$0")/../../.." && pwd); cd "$R" || exit 1
 export SAFEC=${SAFEC:-$R/build.noindex/bin/clang}; export SDKROOT=${SDKROOT:-$(xcrun --show-sdk-path 2>/dev/null)}
@@ -33,6 +34,8 @@ GATES=(
   # On Linux, natively: what glibc accepts and macOS rejects, and every accepted program, run under ASan.
   "linux|bun clang/utils/safe-c/corpus/check.ts --linux --audit"
   "holes|bash clang/utils/safe-c/holes/check.sh"
+  # The programs of the first blind attack, several with two files or a ThreadSanitizer oracle.
+  "blind|bun clang/utils/safe-c/holes/blind/run.ts"
   # 200 random programs on fixed seeds (fuzz.sh fails on a hole, and when nearly nothing compiles: the
   # generator rotted unnoticed once, when the language changed and no gate ran it).
   "fuzz|FUZZ_OUT=\$(mktemp -d) bash clang/utils/safe-c/fuzz/fuzz.sh 1000 200 gate"
@@ -66,7 +69,9 @@ GATES=(
   # sees the trap in an unproven one (clang/utils/safe-cxx/bounds-proven).
   "cxxbounds|CXX=$B/bin/clang++ bash clang/utils/safe-cxx/bounds-proven/measure.sh"
   "cxxjudge|bash clang/utils/safe-cxx/holes/selftest.sh"
-  "asmtable|bun clang/utils/safe-c/check-asm-table.ts"
+  "asmtable|bun clang/utils/safe-c/check-asm-table.ts $B/bin/llvm-tblgen"
+  # Every gate here has a row in AGENTS.md's table, and the table has no other.
+  "gatelist|bash clang/utils/safe-c/gate-list.sh"
   # The 19 adversarial cases of the C++ Profiles report P4415R0: each gives the first error recorded in
   # expected.txt, or compiles where it says accepted (A17, valid C++; see the folder's README).
   "p4415|CXX=$B/bin/clang++ bash clang/utils/safe-cxx/p4415/run.sh"
@@ -77,6 +82,27 @@ GATES=(
   "effects|SAFECXX=$B/bin/clang++ bun clang/utils/safe-cxx/effect-check/check.ts"
 )
 
+# Gates 'check-all.sh --ci' leaves out, each with its reason. A gate missing here runs in CI, so a new one is never
+# forgotten: the list used to be written out in safe-c.yml, and nine gates were not on it.
+NOT_IN_CI=(
+  "lean|has a job of its own"
+  "linux|runs on the Linux builds"
+  "cxxconform|over an hour; run it before a release"
+  "respell|about 17 minutes on 10 cores, over an hour on a runner; run it before a release"
+  "effects|needs Homebrew's LLVM, which the runner does not have; run it before a release"
+)
+if [ "$1" = --ci ]; then
+  shift; [ $# = 0 ] || { echo "--ci takes no gate names"; exit 2; }
+  for x in "${NOT_IN_CI[@]}"; do
+    known=0; for g in "${GATES[@]}"; do [ "${g%%|*}" = "${x%%|*}" ] && known=1; done
+    [ $known = 1 ] || { echo "NOT_IN_CI names no gate: ${x%%|*}"; exit 2; }
+    printf '%-8s not in CI: %s\n' "${x%%|*}" "${x#*|}"
+  done
+  for g in "${GATES[@]}"; do
+    skip=0; for x in "${NOT_IN_CI[@]}"; do [ "${g%%|*}" = "${x%%|*}" ] && skip=1; done
+    [ $skip = 0 ] && set -- "$@" "${g%%|*}"
+  done
+fi
 want=" $* "
 # A misspelled gate name would run nothing and exit 0.
 for w in "$@"; do

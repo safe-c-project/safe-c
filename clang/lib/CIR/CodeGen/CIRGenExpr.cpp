@@ -71,6 +71,15 @@ static Address emitAddrOfZeroSizeField(CIRGenFunction &cgf, Address base,
   return Address(addr, base.getAlignment().alignmentAtOffset(offset));
 }
 
+/// Safe C's ownership check asks which field a member access is of. The op's own
+/// index can't tell: bit-fields share storage, and its name may be empty.
+static void tagSafeCField(CIRGenBuilderTy &builder, const LangOptions &opts,
+                          cir::GetMemberOp op, const FieldDecl *field) {
+  if (opts.SafeC)
+    op->setAttr("safec.field",
+                builder.getI64IntegerAttr(field->getFieldIndex()));
+}
+
 Address CIRGenFunction::emitAddrOfFieldStorage(Address base,
                                                const FieldDecl *field,
                                                llvm::StringRef fieldName,
@@ -112,8 +121,10 @@ Address CIRGenFunction::emitAddrOfFieldStorage(Address base,
   // For most cases fieldName is the same as field->getName() but for lambdas,
   // which do not currently carry the name, so it can be passed down from the
   // CaptureStmt.
-  mlir::Value addr = builder.createGetMember(loc, fieldPtr, base.getPointer(),
-                                             fieldName, fieldIndex);
+  cir::GetMemberOp member = builder.createGetMember(
+      loc, fieldPtr, base.getPointer(), fieldName, fieldIndex);
+  tagSafeCField(builder, getLangOpts(), member, field);
+  mlir::Value addr = member;
 
   // If the field is potentially overlapping, the record member uses the base
   // subobject type. Cast to the complete object pointer type expected by
@@ -658,6 +669,7 @@ Address CIRGenFunction::getAddrOfBitFieldStorage(LValue base,
   cir::GetMemberOp sea = getBuilder().createGetMember(
       loc, fieldPtr, base.getPointer(), field->getName(),
       mlir::isa<cir::UnionType>(rec) ? field->getFieldIndex() : index);
+  tagSafeCField(getBuilder(), getLangOpts(), sea, field);
   CharUnits offset = CharUnits::fromQuantity(
       rec.getElementOffset(cgm.getDataLayout().layout, index));
   return Address(sea, base.getAlignment().alignmentAtOffset(offset));

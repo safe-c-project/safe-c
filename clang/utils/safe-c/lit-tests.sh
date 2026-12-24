@@ -9,5 +9,5 @@ list=$({ find clang/test -path '*/Inputs' -prune -o -type f \( -name 'safe-c-*' 
        grep -v '/LifetimeSafety/\|/BoundsSafety/' | sort -u)
 # A search that stops matching would run nothing and pass: expect at least as many tests as exist today.
 n=$(printf '%s\n' "$list" | grep -c .)
-[ "$n" -lt 244 ] && { echo "only $n Safe C lit tests found, expected 244" >&2; exit 1; }
+[ "$n" -lt 434 ] && { echo "only $n Safe C lit tests found, expected 434" >&2; exit 1; }
 printf '%s\n' "$list"

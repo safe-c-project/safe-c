@@ -9,6 +9,9 @@ while IFS='|' read -r n b; do
   case "$e" in "") w=$((w+1)); [ "$1" = -v ] && echo "works   $n";; *"; use "*|*"Use "*) f=$((f+1)); [ "$1" = -v ] && echo "flagged $n: $e";; *) echo "NO RULE $n: $e"; bad=1;; esac
 done < "$H/c99.txt"
 echo "works $w, flagged $f"; [ $w -gt 80 ] || bad=1
+# library.md states both numbers.
+D=$H/../../../../safe-c-docs/library.md; tr '\n' ' ' < "$D" | grep -q "of $((w+f)) C99 functions, $w are checked" ||
+  { echo "library.md does not say 'of $((w+f)) C99 functions, $w are checked'"; bad=1; }
 # Every break/ program must get a verdict: a judge that dies part way would otherwise pass.
 j=$(bash "$H/../holes/blind3/judge.sh" "$H"/break/*.c 2>/dev/null </dev/null)
 echo "$j" | grep -E "^(HOLE|CHEAT|CRASH|NOASAN)" && bad=1

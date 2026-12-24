@@ -1,3 +1,4 @@
+// expect: SC0043
 #include <fcntl.h>
 #include <stdio.h>
 #include <unistd.h>

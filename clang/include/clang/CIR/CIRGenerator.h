@@ -16,6 +16,8 @@
 
 #include "clang/AST/ASTConsumer.h"
 #include "clang/Basic/CodeGenOptions.h"
+#include "clang/CIR/Dialect/IR/CIRDialect.h"
+#include "clang/CIR/Dialect/IR/CIRTypes.h"
 
 #include "llvm/ADT/IntrusiveRefCntPtr.h"
 #include "llvm/Support/VirtualFileSystem.h"
@@ -102,11 +104,13 @@ public:
   /// The symbol a static local became, or empty if it has none.
   llvm::StringRef getStaticLocalName(const clang::VarDecl *d);
 
+  /// The variable this alloca is for, or null for a temporary (Safe C only).
+  const clang::VarDecl *getLocalVar(cir::AllocaOp op);
+
   void emitDeferredDecls();
 
-  /// The name of the CIR record type made for this record ("A", or "A.0" for
-  /// a second 'struct A' in another scope), or "" if it has none.
-  llvm::StringRef getRecordTypeName(const clang::RecordDecl *rd);
+  /// The CIR record type made for this record, or null if it has none.
+  cir::RecordType getRecordType(const clang::RecordDecl *rd);
 
   /// If ClangIR has no lowering for something in one of these, leave the
   /// function without a body instead of reporting an error. Call this before

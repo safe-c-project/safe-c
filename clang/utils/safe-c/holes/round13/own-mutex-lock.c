@@ -1,3 +1,4 @@
+// expect: SC0047
 /* the program's own pthread_mutex_lock does nothing, and mutex.h trusts it */
 #include <stdlib.h>
 struct job { int n; };
