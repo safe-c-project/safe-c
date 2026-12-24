@@ -446,7 +446,7 @@ Projects outside this one are listed in [Independent projects](adopters.md).
 | C++ Profiles test cases ([P4415R0](https://wg21.link/p4415r0), [cases and results](../clang/utils/safe-cxx/p4415)) | 18 of the 19 adversarial dangling and use-after-free cases refused at compile time, 16 by the rule about the bug; the 19th holds a reference into a `std::map` across an insert, which is valid C++, and compiles |
 | Outside port: [markus](https://cristianadam.eu/20261217/porting-markus-to-safe-cpp/), a 9,000-line Markdown library, ported by its author with a local model | no `__unsafe`, its 727 tests pass |
 
-Safe C++: the core borrow rules are proved in Lean ([safe-c-lean/SafeCxx](../safe-c-lean/SafeCxx)), every hole found by its rounds and by the API generator is closed and kept as a test, and a generated gate checks the compiler against those rules on every change (about 8,500 programs: argument and value overlap, every way libc++ stores a view into a container, and each standard algorithm call against a checked loop doing the same work) (see [Safe C++](#safe-c-1) above).
+Safe C++: the core borrow rules are proved in Lean ([safe-c-lean/SafeCxx](../safe-c-lean/SafeCxx)), every hole found by its rounds and by the API generator is closed and kept as a test, and a generated gate checks the compiler against those rules before a release (about 8,500 programs: argument and value overlap, every way libc++ stores a view into a container, and each standard algorithm call against a checked loop doing the same work) (see [Safe C++](#safe-c-1) above).
 
 ## FAQ
 
