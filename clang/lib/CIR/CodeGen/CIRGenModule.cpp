@@ -2042,15 +2042,15 @@ CIRGenModule::getConstantArrayFromStringLiteral(const StringLiteral *e) {
 
   auto arrayEltTy = mlir::cast<cir::IntType>(arrayTy.getElementType());
 
+  // In C an array may be too small for the terminator, or for the string
+  // itself: 'wchar_t a[2] = L"ab"' holds no terminator.
   uint64_t arraySize = arrayTy.getSize();
-  unsigned literalSize = e->getLength();
-  assert(arraySize > literalSize &&
-         "wide string literal array size must have room for null terminator?");
+  uint64_t literalSize = std::min<uint64_t>(e->getLength(), arraySize);
 
   // Check if the string is all null bytes before building the vector.
   // In most non-zero cases, this will break out on the first element.
   bool isAllZero = true;
-  for (unsigned i = 0; i < literalSize; ++i) {
+  for (uint64_t i = 0; i < literalSize; ++i) {
     if (e->getCodeUnit(i) != 0) {
       isAllZero = false;
       break;
@@ -2063,7 +2063,7 @@ CIRGenModule::getConstantArrayFromStringLiteral(const StringLiteral *e) {
   // Otherwise emit a constant array holding the characters.
   SmallVector<mlir::Attribute> elements;
   elements.reserve(arraySize);
-  for (unsigned i = 0; i < literalSize; ++i)
+  for (uint64_t i = 0; i < literalSize; ++i)
     elements.push_back(cir::IntAttr::get(
         arrayEltTy, llvm::APInt(arrayEltTy.getWidth(), e->getCodeUnit(i))));
 
