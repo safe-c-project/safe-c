@@ -27790,7 +27790,10 @@ ExprResult Sema::BuildForgePtrExpr(SourceLocation KWLoc,
 
     if (Addr->getType()->isIntegralType(Context)) {
       Expr::EvalResult EvalAddr;
-      if (Addr->EvaluateAsInt(EvalAddr, Context, Expr::SE_AllowSideEffects) &&
+      // After an earlier error the address may hold a RecoveryExpr, which is
+      // value-dependent even in C and can't be evaluated.
+      if (!Addr->isValueDependent() &&
+          Addr->EvaluateAsInt(EvalAddr, Context, Expr::SE_AllowSideEffects) &&
           EvalAddr.Val.getInt() < 0) {
         Diag(Addr->getBeginLoc(), diag::err_bounds_safety_forge_negative)
             << 0 << ForgeType;
@@ -27822,7 +27825,8 @@ ExprResult Sema::BuildForgePtrExpr(SourceLocation KWLoc,
       return ExprError();
 
     Expr::EvalResult EvalSize;
-    if (RvalueSize.get()->EvaluateAsInt(EvalSize, Context,
+    if (!RvalueSize.get()->isValueDependent() &&
+        RvalueSize.get()->EvaluateAsInt(EvalSize, Context,
                                         Expr::SE_AllowSideEffects) &&
         EvalSize.Val.getInt().APInt::isNegative()) {
       // An unsigned value that is bigger than SIZE_MAX/2 ultimately
