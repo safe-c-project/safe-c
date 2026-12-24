@@ -17,6 +17,7 @@
 #include "mlir/IR/Location.h"
 #include "mlir/Support/LLVM.h"
 #include "clang/AST/ExprCXX.h"
+#include "clang/AST/SafeCTypes.h"
 #include "clang/AST/Stmt.h"
 #include "clang/AST/StmtOpenACC.h"
 #include "clang/AST/StmtOpenMP.h"
@@ -183,9 +184,34 @@ CIRGenFunction::emitAttributedStmt(const AttributedStmt &s) {
   clang::AtomicOptions savedAtomicOpts = cgm.getAtomicOpts();
   cgm.setAtomicOpts(getAdjustedAtomicOptions(savedAtomicOpts, atomicAttr));
 
+  // Safe C's ownership check asks which ops an '__unsafe { }' block holds. Their
+  // locations can't tell: in a macro, every op has the place it is expanded at.
+  struct TagUnsafe : mlir::OpBuilder::Listener {
+    mlir::OpBuilder::Listener *outer;
+    explicit TagUnsafe(mlir::OpBuilder::Listener *outer) : outer(outer) {}
+    void notifyOperationInserted(mlir::Operation *op,
+                                 mlir::OpBuilder::InsertPoint previous) override {
+      if (!previous.isSet())
+        op->setAttr("safec.unsafe", mlir::UnitAttr::get(op->getContext()));
+      if (outer)
+        outer->notifyOperationInserted(op, previous);
+    }
+    void notifyBlockInserted(mlir::Block *block, mlir::Region *previous,
+                             mlir::Region::iterator previousIt) override {
+      if (outer)
+        outer->notifyBlockInserted(block, previous, previousIt);
+    }
+  } tagUnsafe(builder.getListener());
+  bool isUnsafe = getLangOpts().SafeC &&
+                  llvm::any_of(s.getAttrs(), safec::isUnsafeAttr);
+  if (isUnsafe)
+    builder.setListener(&tagUnsafe);
+
   mlir::LogicalResult result =
       emitStmt(s.getSubStmt(), /*useCurrentScope=*/false, s.getAttrs());
 
+  if (isUnsafe)
+    builder.setListener(tagUnsafe.outer);
   cgm.setAtomicOpts(savedAtomicOpts);
   return result;
 }

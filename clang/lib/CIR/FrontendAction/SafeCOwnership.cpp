@@ -251,13 +251,6 @@ class FunctionCheck {
   llvm::StringMap<SmallVector<FileRules::Local, 1>> Locals;
   SmallVector<std::pair<const StmtExpr *, std::string>, 4> StmtExprs;
   llvm::StringMap<const RecordDecl *> &Records;
-  // The '__unsafe { }' statements of the body, where an '_Unchecked' pointer
-  // may be followed (ownership is still checked there).
-  SmallVector<SourceRange, 2> UnsafeBlocks;
-  /// Where a macro follows an '_Unchecked' pointer outside every '__unsafe'
-  /// block. An op's location is only where its macro is expanded, so a block in
-  /// the same macro would seem to hold it.
-  llvm::DenseSet<SourceLocation> OutsideBlocks;
 
   llvm::DenseMap<Value, Val> Vals;
   struct Var {
@@ -1612,17 +1605,16 @@ private:
     const FieldDecl *F = fieldOf(Addr);
     return F && pointerKind(F->getType()) == "unchecked";
   }
-  /// The op being run is in an '__unsafe' region: the function is '__unsafe'
-  /// or the op lies in one of its '__unsafe { }' statements. CIR keeps no link
-  /// back to the AST, so this goes by the op's source location. A block found
-  /// here is needed, which Sema could not see.
+  /// The op being run is in an '__unsafe' region: the function is '__unsafe',
+  /// or ClangIR tagged the op as part of an '__unsafe { }' statement. A block
+  /// found here is needed, which Sema could not see.
   bool inUnsafe() {
     if (FileRules::unsafeFunction(FD))
       return true;
-    if (!Cur || UnsafeBlocks.empty())
+    if (!Cur || !Cur->hasAttr("safec.unsafe"))
       return false;
-    // A member access is where its field is declared: look around it, as
-    // fail() does.
+    // Only to say which block was needed. A member access is where its field
+    // is declared: look around it, as fail() does.
     SourceLocation L = sourceOf(R.Ctx, Cur->getLoc(), FD);
     for (Value V : Cur->getResults())
       for (mlir::Operation *U : V.getUsers())
@@ -1631,19 +1623,9 @@ private:
     for (Value V : Cur->getOperands())
       if (mlir::Operation *D = V.getDefiningOp(); D && L.isInvalid())
         L = sourceOf(R.Ctx, D->getLoc(), FD);
-    if (L.isInvalid())
-      return false;
-    SourceManager &SM = R.Ctx.getSourceManager();
-    L = SM.getExpansionLoc(L);
-    if (OutsideBlocks.contains(L))
-      return false;
-    bool In = llvm::any_of(UnsafeBlocks, [&](SourceRange B) {
-      return SM.isPointWithin(L, SM.getExpansionLoc(B.getBegin()),
-                              SM.getExpansionLoc(B.getEnd()));
-    });
-    if (In)
-      R.S.noteSafeCUnsafeRegionUsed(L);
-    return In;
+    if (L.isValid())
+      R.S.noteSafeCUnsafeRegionUsed(R.Ctx.getSourceManager().getExpansionLoc(L));
+    return true;
   }
   /// In an '__unsafe { }' statement of a function that is checked. An
   /// '__unsafe' function is run too, to tell whether it needs to be, so a rule
@@ -5238,86 +5220,6 @@ void FunctionCheck::block(mlir::Block *B) {
 std::optional<Rejected> FunctionCheck::run() {
   Locals = R.body(FD);
   StmtExprs = R.StmtExprs;
-  struct Blocks : RecursiveASTVisitor<Blocks> {
-    SmallVectorImpl<SourceRange> &Out;
-    explicit Blocks(SmallVectorImpl<SourceRange> &O) : Out(O) {}
-    bool VisitAttributedStmt(AttributedStmt *S) {
-      for (const Attr *A : S->getAttrs())
-        if (const auto *Sup = dyn_cast<SuppressAttr>(A);
-            Sup && llvm::is_contained(Sup->diagnosticIdentifiers(), "safe-c"))
-          Out.push_back(S->getSourceRange());
-      return true;
-    }
-  } B(UnsafeBlocks);
-  B.TraverseStmt(FD->getBody());
-  struct Follows : RecursiveASTVisitor<Follows> {
-    FunctionCheck &C;
-    explicit Follows(FunctionCheck &C) : C(C) {}
-    void follow(const Expr *Pointer, SourceLocation Loc) {
-      if (Loc.isMacroID() &&
-          pointerKind(Pointer->IgnoreParenImpCasts()->getType()) ==
-              "unchecked" &&
-          !C.R.S.isInSafeCUnsafeRegion(Loc))
-        C.OutsideBlocks.insert(
-            C.R.Ctx.getSourceManager().getExpansionLoc(Loc));
-    }
-    // Skip code that never runs, which ClangIR leaves out: 'sizeof(*p)',
-    // 'typeof(*p)', and a branch of 'if (0)' or '0 ? a : b' unless a label or
-    // 'case' in it can be jumped to.
-    bool TraverseUnaryExprOrTypeTraitExpr(UnaryExprOrTypeTraitExpr *E) {
-      return E->getTypeOfArgument()->isVariablyModifiedType()
-                 ? RecursiveASTVisitor::TraverseUnaryExprOrTypeTraitExpr(E)
-                 : true;
-    }
-    bool TraverseTypeOfExprTypeLoc(TypeOfExprTypeLoc TL, bool Qualifier = true) {
-      return TL.getUnderlyingExpr()->getType()->isVariablyModifiedType()
-                 ? RecursiveASTVisitor::TraverseTypeOfExprTypeLoc(TL, Qualifier)
-                 : true;
-    }
-    static bool hasLabel(const Stmt *S) {
-      return S && (isa<LabelStmt, SwitchCase>(S) ||
-                   llvm::any_of(S->children(), hasLabel));
-    }
-    std::optional<bool> constant(const Expr *Cond) {
-      Expr::EvalResult V;
-      if (Cond->isValueDependent() || hasLabel(Cond) ||
-          !Cond->EvaluateAsInt(V, C.R.Ctx))
-        return std::nullopt;
-      return V.Val.getInt().getBoolValue();
-    }
-    // The rest of the statement runs: 'if (int t = *p; 0)' follows p.
-    bool allBut(const Stmt *Dead, Stmt *S) {
-      return llvm::all_of(S->children(), [&](Stmt *Child) {
-        return Child == Dead || TraverseStmt(Child);
-      });
-    }
-    bool TraverseIfStmt(IfStmt *S) {
-      std::optional<bool> Taken = constant(S->getCond());
-      Stmt *Dead = !Taken ? nullptr : *Taken ? S->getElse() : S->getThen();
-      return allBut(hasLabel(Dead) ? nullptr : Dead, S);
-    }
-    bool TraverseConditionalOperator(ConditionalOperator *E) {
-      std::optional<bool> Taken = constant(E->getCond());
-      Expr *Dead = !Taken ? nullptr : *Taken ? E->getFalseExpr() : E->getTrueExpr();
-      return allBut(hasLabel(Dead) ? nullptr : Dead, E);
-    }
-    bool VisitUnaryOperator(UnaryOperator *E) {
-      if (E->getOpcode() == UO_Deref)
-        follow(E->getSubExpr(), E->getOperatorLoc());
-      return true;
-    }
-    bool VisitArraySubscriptExpr(ArraySubscriptExpr *E) {
-      follow(E->getBase(), E->getRBracketLoc());
-      return true;
-    }
-    bool VisitMemberExpr(MemberExpr *E) {
-      if (E->isArrow())
-        follow(E->getBase(), E->getOperatorLoc());
-      return true;
-    }
-  };
-  if (!UnsafeBlocks.empty())
-    Follows(*this).TraverseStmt(FD->getBody());
   // Name every pointer of every view, used or not.
   SmallVector<cir::AllocaOp, 4> Views;
   Fn.walk([&](cir::AllocaOp A) {
