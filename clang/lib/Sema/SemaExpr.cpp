@@ -12767,6 +12767,20 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
           if (RHSPointer->getPointeeType()->isIncompleteOrSizelessType())
             return AssignConvertType::IncompleteSingleToIndexablePointer;
 
+          // Safe C, T *__single -> void *__bidi_indexable: take the bounds while
+          // the type still says how big the object is. As a 'void *' first, the
+          // result would have no length and trap when it is used, which plain
+          // -fbounds-safety warns about.
+          if (getLangOpts().SafeC && ConvertRHS && LHSPointer->getPointeeType()->isVoidType()) {
+            RHS = ImpCastExprToType(
+                RHS.get(),
+                Context.getBoundsSafetyPointerType(
+                    RHSType, LHSPointer->getPointerAttributes()),
+                CK_BoundsSafetyPointerCast);
+            return CheckAssignmentConstraints(OrigLHSType, RHS, Kind,
+                                              ConvertRHS);
+          }
+
           DiagnoseSingleToWideLosingBounds(LHSType, RHSType, RHS.get());
         }
       }

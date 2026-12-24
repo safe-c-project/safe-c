@@ -431,6 +431,10 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "this array has no length, so every access to its elements fails at run "
      "time; give it one with '__counted_by(<field>)' on the member or "
      "declaration"},
+    {"flex-no-count-unsafe", SafeCRule::LengthUnknown,
+     "this array has no length, so this access fails at run time, in "
+     "'__unsafe' too; declare it with its length, or index "
+     "'__unsafe_forge_bidi_indexable(T *, array, bytes)'"},
     {"flex-nested", SafeCRule::LengthUnknown,
      "%0 ends in an array whose length is a field, and inside another struct "
      "that length is not checked; keep a pointer to it"},
@@ -2294,6 +2298,23 @@ public:
   }
   bool VisitArraySubscriptExpr(ArraySubscriptExpr *E) {
     IndexedDecay.insert(E->getBase()->IgnoreParens());
+    // Outside '__unsafe' the array itself is the error (flex-no-count). In it
+    // the address may be taken, as of a linker's symbol, but an element is
+    // beyond the zero bytes the array is known to have: a trap every time.
+    if (const auto *D =
+            dyn_cast<ImplicitCastExpr>(E->getBase()->IgnoreParens());
+        D && D->getCastKind() == CK_ArrayToPointerDecay &&
+        D->getSubExpr()->getType()->isIncompleteArrayType() &&
+        !D->getSubExpr()->getType()->isBoundsAttributedType() &&
+        !D->getSubExpr()->getType()->isValueTerminatedType() &&
+        !AddressTaken.contains(E) &&
+        S.isInSafeCUnsafeRegion(E->getExprLoc()))
+      S.Diag(E->getExprLoc(),
+             S.getDiagnostics().getDiagnosticIDs()->getCustomDiagID(
+                 DiagnosticIDs::CustomDiagDesc(
+                     diag::Severity::Error,
+                     safeCDiagText(S, safeCDiagInfo("flex-no-count-unsafe")),
+                     DiagnosticIDs::CLASS_ERROR)));
     checkOrder(E->getBase(), E->getIdx(), E->getExprLoc());
     checkOrder(E->getIdx(), E->getBase(), E->getExprLoc());
     VisitMatrixOrVector(E->getBase(), E->getIdx());
@@ -2500,6 +2521,7 @@ public:
   /// Array decays that are only indexed ('table[i]'): the access itself is
   /// what the lock analysis checks.
   llvm::SmallPtrSet<const Expr *, 16> IndexedDecay;
+  llvm::SmallPtrSet<const Expr *, 8> AddressTaken; // x of '&x'
   bool isLibraryHandle(QualType T) {
     const RecordDecl *RD = T->getAsRecordDecl();
     return RD && S.getSourceManager().isInSystemHeader(RD->getLocation()) &&
@@ -2772,6 +2794,8 @@ public:
   }
   bool VisitUnaryOperator(UnaryOperator *UO) {
     VisitUnaryOperatorWrites(UO);
+    if (UO->getOpcode() == UO_AddrOf)
+      AddressTaken.insert(UO->getSubExpr()->IgnoreParens());
     if (UO->isIncrementDecrementOp())
       checkGroupBase(UO, UO->getSubExpr(), UO->getOperatorLoc());
     StringRef Tag;
