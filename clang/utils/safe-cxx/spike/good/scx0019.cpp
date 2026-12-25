@@ -1,6 +1,6 @@
 // example: SCX0019
 #include <string_view>
-class [[gsl::Pointer]] Name {
+class Name {
   std::string_view s_;
 
 public:

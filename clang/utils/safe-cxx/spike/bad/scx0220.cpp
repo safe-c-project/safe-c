@@ -2,7 +2,7 @@
 // example: SCX0220
 #include <string>
 #include <string_view>
-struct [[gsl::Pointer]] Name {
+struct Name {
   std::string_view text;
 };
 std::string full() {

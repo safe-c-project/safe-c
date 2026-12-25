@@ -69,7 +69,7 @@ void show(double ratio) {
 <tr class="code"><th colspan="2" id="scx0220">SCX0220: this kind of statement, expression or conversion is not one the checker follows</th></tr>
 <tr><td><pre><code class="language-cpp">#include &lt;string&gt;
 #include &lt;string_view&gt;
-struct [[gsl::Pointer]] Name {
+struct Name {
   std::string_view text;
 };
 std::string full() {
@@ -298,7 +298,7 @@ For example, a function can't return a pointer to its own local. A borrow that a
 <tr class="code"><th colspan="2" id="scx0006">SCX0006: this returns the view object a reference parameter refers to, not what the view borrows</th></tr>
 <tr><td><pre><code class="language-cpp">#include &lt;string&gt;
 #include &lt;string_view&gt;
-class [[gsl::Pointer]] Src {
+class Src {
   std::string_view s_;
  
 public:
@@ -314,7 +314,7 @@ std::string_view pick(const std::string &amp;a, const Src &amp;b) {
 </code></pre><pre><code class="language-text">example.cpp:13:27: error: this returns the view object a reference parameter refers to, not what the view borrows; callers keep only the borrowed data alive [SCX0006]
 </code></pre></td><td><pre><code class="language-cpp">#include &lt;string&gt;
 #include &lt;string_view&gt;
-class [[gsl::Pointer]] Src {
+class Src {
   std::string_view s_;
  
 public:
@@ -383,7 +383,7 @@ int main() {
 </code></pre><p>Keep the borrow as a reference: declare '…' as [[clang::lifetime(src)]] …, mark '…' [[clang::lifetime_params(src)]], and give it a constructor that takes what it borrows.</p></td></tr>
 <tr class="code"><th colspan="2" id="scx0019">SCX0019: … in view class '…'</th></tr>
 <tr><td><pre><code class="language-cpp">#include &lt;string_view&gt;
-class [[gsl::Pointer]] Name {
+class Name {
   std::string_view s_;
  
 public:
@@ -392,7 +392,7 @@ public:
 };
 </code></pre><pre><code class="language-text">example.cpp:7:3: error: a destructor in view class 'Name'; a view class is copied freely, so it holds only borrows and plain values and doesn't run code of its own [SCX0019]
 </code></pre></td><td><pre><code class="language-cpp">#include &lt;string_view&gt;
-class [[gsl::Pointer]] Name {
+class Name {
   std::string_view s_;
  
 public:

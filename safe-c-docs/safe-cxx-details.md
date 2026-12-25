@@ -265,7 +265,7 @@ size_t g(std::string &a, std::string &b) {
 To call a method after one source changes, get what you need first, like `g` does. Rust refuses `f1` too.
 [Try it in the playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.pVPRauMwEHzXVwwtNC4XUq6PzqVv9xWlBNleJ8KyVCTZbVry77ey3NRNXDjuAiZid3ZndrS6VqbUXUX45YNTZvcgrs8i217Ry4MQd3f4bYI7YG915RFeLGLGLyFNBZLlHtYQSmnwbJUJ4M9ColJ1TY44kPqtBP93ZcDjY6ml2eW5VjUF1dL2WTrZ-qyhwxK91LdPTyPlu8AlPOIixIcqzyda0axn4WPHC3gf4V690TaAW27jMbtFaY0PAzPgKHTOoFmlXCw4znH4bERu8K04OnzTPHU9rgerm2SiH11kP74EipWYIefezCwH8_hQsACRDGxlQ1kinSjCDWNnogVPKEZH6p_ZecUZdhgj0RCzDlSM4ib4i0G4tsCPDa5er9aY_ri2lazc9oRi4VF0cY-YnfduyFQ8vSZxMpBWp_sZ62tlKOe0rKLUhvdTH2CIeH2lOH6OeP_vI07lf5FyWqTBBXLOupxfQ0thbyt-JVqj88RC-GBr0BLp3UXGfiJu91_aLtcPG5H8HTSO8tJSJvE-2RT2hAXHF_jYr_z8Ludn_7yE8QZ4mD8).
 
-If your class only holds one view, `[[gsl::Pointer]]` is enough. `std::vector`, `std::optional`,
+If your class only holds one view, you can leave the annotations out. `std::vector`, `std::optional`,
 `std::array`, `std::deque` and `std::span` of these classes are checked too. Not supported yet: maps and
 sets of views, containers of containers of views, and saying one lifetime outlives another.
 

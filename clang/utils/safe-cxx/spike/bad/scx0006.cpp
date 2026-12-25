@@ -2,7 +2,7 @@
 // example: SCX0006
 #include <string>
 #include <string_view>
-class [[gsl::Pointer]] Src {
+class Src {
   std::string_view s_;
 
 public:
