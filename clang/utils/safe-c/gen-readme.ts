@@ -21,15 +21,18 @@ const check = process.argv.includes("--check");
 
 function annotations(): string {
   const h = readFileSync(join(root, "clang/lib/Headers/safec.h"), "utf8");
-  // @annotation SPELLING | FROM | MEANING | RUST EQUIVALENT | EXAMPLE
-  const rows = [...h.matchAll(/^\s*@annotation (.+?) \| (.+?) \| (.+?) \| (.+?) \| (.+)$/gm)].map(
-    (m) => `| ${m[1]} | ${m[3]} | ${m[4]} | ${m[5]} | ${m[2]} |`);
-  if (!rows.length) throw new Error("no @annotation lines in safec.h");
+  // @annotations HEADING starts a table; @annotation SPELLING | FROM | MEANING | RUST EQUIVALENT | EXAMPLE is a row
+  const tables = h.split(/^\s*@annotations (?=\S)/m).slice(1).map((part) => ({
+    heading: part.slice(0, part.indexOf("\n")).trim(),
+    rows: [...part.matchAll(/^\s*@annotation (.+?) \| (.+?) \| (.+?) \| (.+?) \| (.+)$/gm)].map(
+      (m) => `| ${m[1]} | ${m[3]} | ${m[4]} | ${m[5]} | ${m[2]} |`),
+  }));
+  const all = [...h.matchAll(/^\s*@annotation /gm)].length;
+  if (!all || tables.some((t) => !t.rows.length) || tables.reduce((n, t) => n + t.rows.length, 0) !== all)
+    throw new Error("safec.h: an @annotation line is malformed or outside a table");
+  tables[0]!.rows.unshift("| *(nothing)* | non-null, exactly one element | `&T` | `void reset(struct conn *c);` | Safe C default |");
   return [
-    "| Annotation | Meaning | In Rust | Example | From |",
-    "|---|---|---|---|---|",
-    "| *(nothing)* | non-null, exactly one element | `&T` | `void reset(struct conn *c);` | Safe C default |",
-    ...rows,
+    ...tables.flatMap((t, i) => [...(i ? [""] : []), `| ${t.heading} | Meaning | In Rust | Example | From |`, "|---|---|---|---|---|", ...t.rows]),
     "",
     "The Rust column is the closest equivalent, not an exact one. `T *` may free or replace what T owns, which ends",
     "other borrows of it; `const T *` may not. Several `T *` to one object may coexist.",
