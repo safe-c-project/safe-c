@@ -24,6 +24,7 @@ int load(const int *__unsafe_indexable p) { const int *__single q; __unsafe { q 
 void json_delete(struct json *_Owned item);
 struct node { int v; struct node *_Owned _Nullable next; };
 void key_free(void *_Owned _Nullable p); struct session { unsigned char *_Owned_by(key_free) _Nullable key; };
+void conn_close(struct conn *_Owned _Nullable *_Empties p);
 struct node *_Owned _Nullable pop(struct node *n) { return _Take(n->next); }
 struct op { const char *_Static name; int code; };
 size_t count_spaces(const char *s _Noescape);
@@ -35,6 +36,7 @@ struct _Private handle { struct run *_Owned _Nullable run; };
 struct _View span { const int *__counted_by(n) p; int n; };
 struct shape { int kind; union _Tagged_by(kind) { double radius _When(0); double side _When(1); }; };
 struct _Capability("mutex") mtx { int state; }; struct mtx stats_lock; int hits _Guarded_by(stats_lock);
+struct cache { int *_Owned _Nullable hits _Pt_guarded_by(stats_lock); };
 void bump(void) _Requires(&stats_lock);
 const char *dl_last_error(void) _Until_next_call;
 int first(va_list ap) { int v; __unsafe { v = va_arg(ap, int); } return v; }

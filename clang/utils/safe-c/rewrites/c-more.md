@@ -1,6 +1,22 @@
-# Refused C functions
+## Patterns that work well
 
-> This page is for C. For C++ see the [Safe C++ guide](safe-cxx.md).
+| Instead of | Write |
+|---|---|
+| a `*_free` function that might miss a field | `_Empties` on its parameter: the compiler checks it leaves every owning field empty |
+| a pointer per node, freed one by one | one array of nodes (`VEC`) and indexes into it |
+| `char *` with a length somewhere else | `struct str` to look at text, `struct text` to own it |
+| setting a pointer and then its length | `_Set(p, n, new_p, new_n)`, both at once |
+| `p = realloc(p, n)`, which loses the block if it fails | `q = realloc(p, n); if (!q) { free(p); return -1; }`, then use `q` |
+| `sizeof(p)` for the size of a stored pointer | `sizeof(int *)`: a local `p` also holds its bounds |
+| `__counted_by(m->h * m->w)` on a parameter or result | a `_View` struct that holds the pointer and its count together |
+| a union and a comment saying which member | `_Tagged_by(kind)`, and `_When(...)` on each member |
+| a pointer that may be null, and hoping | `_Nullable`: the compiler makes you check |
+| a parameter you only read | `const`: nothing it points to changes in the call |
+| returning `int` and hoping it is checked | the same `int` with `__attribute__((warn_unused_result))`: dropping it is an error |
+
+[Seven programs](../safe-c-std/programs) are written this way.
+
+## Refused C functions
 
 Safe C keeps the C library. The compiler has a contract for what each function frees, keeps and returns; of 118 C99 functions, 88 are checked as
 they are (`clang/utils/safe-c/libc/check.sh`). These are errors that say what to use instead. The table is made from the compiler's
@@ -18,15 +34,12 @@ What `conn_open` returns is an owner, and only `conn_close` may free it. Freeing
 `pclose` on what `fopen` returned.
 
 <!-- generated:libc -->
-Each is a compile error that says what to use (104 functions):
+Each is a compile error that says what to use (98 functions):
 
 | Function | Why | Use instead |
 |---|---|---|
-| `gets` | has no size | `fgets` |
-| `strcpy`, `stpcpy` | has no size | `strlcpy` |
 | `strncpy`, `stpncpy` | may leave no terminator | `strlcpy` |
-| `strcat`, `strncat` | has no size | `strlcat` |
-| `sprintf`, `vsprintf` | has no size | `snprintf`, `vsnprintf` |
+| `strncat` | has no size | `strlcat` |
 | `wcscpy` | has no size | `wcslcpy` |
 | `gets` | writes a line of any length into the buffer it is given | `fgets(buffer, sizeof buffer, stdin)` |
 | `strcpy`, `stpcpy` | writes a string of any length into the buffer it is given | `snprintf(buffer, sizeof buffer, \"%s\", s)` |
@@ -113,7 +126,7 @@ Each is a compile error that says what to use (104 functions):
 | `atoll` | is undefined for a number too big | `strtoll` |
 <!-- end generated:libc -->
 
-## Headers for what C has no safe way to do
+### Headers for what C has no safe way to do
 
 They are in [safe-c-std](../safe-c-std). Four have unsafe code inside: `arena.h`, `mutex.h`, `net.h`
 and `thread.h`.

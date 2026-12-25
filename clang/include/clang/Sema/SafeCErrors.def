@@ -88,7 +88,7 @@ SC(29, DataRaces, SignalHandler,
 SC(30, DataRaces, SentBorrow,
    "something sent to another thread isn't wholly its own")
 SC(31, Bounds, NotProven,
-   "an access isn't proven in bounds, in code that allows no run-time check")
+   "an access isn't proven in bounds, in code that can't have a run-time check")
 SC(32, Bounds, OutOfBounds,
    "an access or a conversion would go out of bounds")
 SC(33, Bounds, CountChanged,

@@ -73,21 +73,7 @@ builds and ships at every step.
 
 ## What to write instead
 
-| Instead of | Write |
-|---|---|
-| a `*_free` function that might miss a field | `_Empties` on its parameter: the compiler checks it leaves every owning field empty |
-| a pointer per node, freed one by one | one array of nodes (`VEC`) and indexes into it |
-| `char *` with a length somewhere else | `struct str` to look at text, `struct text` to own it |
-| setting a pointer and then its length | `_Set(p, n, new_p, new_n)`, both at once |
-| `p = realloc(p, n)`, which loses the block if it fails | `q = realloc(p, n); if (!q) { free(p); return -1; }`, then use `q` |
-| `sizeof(p)` for the size of a stored pointer | `sizeof(int *)`: a local `p` also holds its bounds |
-| `__counted_by(m->h * m->w)` on a parameter or result | a `_View` struct that holds the pointer and its count together |
-| a union and a comment saying which member | `_Tagged_by(kind)`, and `_When(...)` on each member |
-| a pointer that may be null, and hoping | `_Nullable`: the compiler makes you check |
-| a parameter you only read | `const`: nothing it points to changes in the call |
-| returning `int` and hoping it is checked | the same `int` with `__attribute__((warn_unused_result))`: dropping it is an error |
-
-[Seven programs](../safe-c-std/programs) are written this way.
+See [Instead of this, write this](write-c.md).
 
 ## Callbacks that take a `void *user`
 

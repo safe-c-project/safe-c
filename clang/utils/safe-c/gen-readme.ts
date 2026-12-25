@@ -15,7 +15,8 @@ const partFiles: Record<string, string> = {
   "annotations-cxx": join(root, "safe-c-docs/annotations-cxx.md"),
   juliet: join(root, "safe-c-docs/results.md"),
   rules: join(root, "safe-c-docs/rules.md"),
-  libc: join(root, "safe-c-docs/library.md"),
+  libc: join(root, "clang/utils/safe-c/rewrites/c-more.md"),
+  "safety-rules": join(root, "safe-c-docs/memory-safety.md"),
 };
 const check = process.argv.includes("--check");
 
@@ -273,7 +274,9 @@ function libc(): string {
     ["strncpy, stpncpy", "may leave no terminator", "'strlcpy'"], ["strcat, strncat", "has no size", "'strlcat'"],
     ["sprintf, vsprintf", "has no size", "'snprintf', 'vsnprintf'"], ["wcscpy", "has no size", "'wcslcpy'"],
   ];
-  const all = [...apple, ...rows];
+  // Clang's own list and ours overlap; ours says more.
+  const ours = new Set(rows.flatMap((r) => r[0].split(", ")));
+  const all = [...apple.map(([n, w, i]): [string, string, string] => [n.split(", ").filter((x) => !ours.has(x)).join(", "), w, i]).filter((r) => r[0]), ...rows];
   // Rows with the same reason and replacement go together.
   const merged = new Map<string, string[]>();
   for (const [n, w, i] of all) (merged.get(w + "|" + i) ?? merged.set(w + "|" + i, []).get(w + "|" + i)!).push(n);
@@ -284,7 +287,18 @@ function libc(): string {
   ].join("\n");
 }
 
-const parts: Record<string, () => string> = { annotations, "annotations-cxx": annotationsCxx, juliet, rules, libc };
+// The memory safety rules, from the list the compiler ties every error code to.
+const ruleLit = String.raw`((?:"(?:[^"\\]|\\.)*"\s*)+)`;
+const safetyRules = [...readFileSync(join(root, "clang/include/clang/Sema/SafetyRules.def"), "utf8").matchAll(
+  new RegExp(String.raw`^SAFETY_RULE\((\d+),\s*\w+,\s*${ruleLit},\s*${ruleLit}\)`, "gm"))].map((m) => {
+  const text = (s: string) => [...s.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((x) => x[1]).join("");
+  return { num: m[1]!, title: text(m[2]!), text: text(m[3]!) };
+});
+if (safetyRules.length < 11) throw new Error(`SafetyRules.def: only ${safetyRules.length} rules parsed`);
+const safetyTable = () => ["| Rule | Description | Examples |", "|---|---|---|", ...safetyRules.map((r) =>
+  `| **${r.num}. ${r.title}** | ${r.text} | [C++](#cxx-${r.num}) · [C](#c-${r.num}) |`)].join("\n");
+
+const parts: Record<string, () => string> = { "safety-rules": safetyTable, annotations, "annotations-cxx": annotationsCxx, juliet, rules, libc };
 const files: Record<string, { original: string; text: string }> = {};
 for (const [name, gen] of Object.entries(parts)) {
   const path = partFiles[name];
@@ -294,6 +308,15 @@ for (const [name, gen] of Object.entries(parts)) {
   const re = new RegExp(`(<!-- generated:${name} -->)[\\s\\S]*?(<!-- end generated:${name} -->)`);
   if (!re.test(f.text)) throw new Error(`${path} has no generated:${name} markers`);
   f.text = f.text.replace(re, (_m, a, b) => `${a}\n${gen()}\n${b}`);
+}
+// Each rule's section, one per language, is headed by the rule itself.
+{
+  const f = files[partFiles["safety-rules"]!]!;
+  for (const r of safetyRules) {
+    const heading = new RegExp(`^### ${r.num}\\. .*$`, "gm");
+    if (f.text.match(heading)?.length !== 2) throw new Error(`memory-safety.md: rule ${r.num} needs one C++ and one C section`);
+    f.text = f.text.replace(heading, () => `### ${r.num}. ${r.title}`);
+  }
 }
 const generatedTests: [string, string][] = [[examplesTestPath, examplesTest()], [cxxExamplesTestPath, cxxExamplesTest()]];
 const readOr = (p: string) => { try { return readFileSync(p, "utf8"); } catch { return ""; } };

@@ -58,7 +58,7 @@ Or the [installer script](https://safe-c-project.github.io/docs/install/), or a 
 - [Docs](https://safe-c-project.github.io/docs/): the full guide, rules and reference
 - [How it works](https://safe-c-project.github.io/docs/how-it-works/): borrow checking, lifetimes, bounds, threads
 - [Adopting Safe C++](https://safe-c-project.github.io/docs/adoption-cxx/) and [Adopting Safe C](https://safe-c-project.github.io/docs/adoption/)
-- Rules for [Safe C++](https://safe-c-project.github.io/docs/safe-cxx-rules/) and [Safe C](https://safe-c-project.github.io/docs/rules/): what is refused and what to write instead
+- Rules for [Safe C++](https://safe-c-project.github.io/docs/write-cxx/) and [Safe C](https://safe-c-project.github.io/docs/write-c/): what is refused and what to write instead
 - [Evidence](https://safe-c-project.github.io/docs/evidence/): CVEs blocked, attack rounds, Lean proofs, real libraries ported
 - [Independent projects](https://safe-c-project.github.io/docs/adopters/): projects outside this one
 - [Compared to Fil-C, P3390 and others](https://safe-c-project.github.io/docs/comparison/)

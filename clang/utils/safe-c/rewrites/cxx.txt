@@ -1,0 +1,249 @@
+# See c.txt for the format.
+
+in int bits(float f) { @ }
+- return *reinterpret_cast<int *>(&f);
++ return std::bit_cast<int>(f);
+why `std::bit_cast` copies the bits into a new `int`, so the `float` is never read as an `int`.
+
+in @
+- union val {
+-   int i;
+-   float f;
+- };
++ using val = std::variant<int, float>;
+why A `std::variant` remembers which member it holds, and stops you from reading the other one.
+
+in @
+- void add(std::vector<int> &v,
+-          const int &x);
+- void f(std::vector<int> &v) {
+-   add(v, v[0]); // x points into v
+- }
++ void add(std::vector<int> &v,
++          const int &x);
++ void f(std::vector<int> &v) {
++   int copy = v[0];
++   add(v, copy); // x points at copy
++ }
+why `add` can still change `v`, but `x` is now a separate `int`. If `add` calls `v.push_back`, `x` stays valid.
+
+in @
+- void f(std::vector<int> &v) {
+-   int &x = v[0];
+-   v.push_back(1);
+-   x = 2;
+- }
++ void f(std::vector<int> &v) {
++   v.push_back(1);
++   v[0] = 2;
++ }
+why Nothing points into `v` during `push_back`, and `v[0]` looks the element up again afterwards.
+
+in @
+- std::string_view f() {
+-   std::string s = "hi";
+-   return s;
+- }
++ std::string f() {
++   std::string s = "hi";
++   return s;
++ }
+why The caller gets its own string instead of a view of one that is gone.
+
+in auto f() { @ }
+- int n = 0;
+- return [&n] { return n; };
++ int n = 0;
++ return [n] { return n; };
+why The lambda keeps its own copy of `n`.
+
+in @
+- int at(const int *p, std::size_t i) {
+-   return p[i];
+- }
++ int at(std::span<const int> p,
++        std::size_t i) {
++   return p[i];
++ }
+why A `std::span` knows its length, so `p[i]` is checked.
+
+in int f(std::size_t i) { @ }
+- int buf[16] = {};
+- return buf[i];
++ std::array<int, 16> buf{};
++ return buf[i];
+why A `std::array` knows its size, so `buf[i]` is checked.
+
+in void f(std::vector<int> &v) { @ }
+- std::sort(v.begin(), v.begin() + 3);
++ std::ranges::sort(std::span(v).first(3));
+why `first(3)` checks that `v` has 3 elements before anything is sorted.
+
+in std::size_t f(std::string a) { @ }
+- std::string b = std::move(a);
+- return a.size();
++ std::string b = std::move(a);
++ return b.size();
+why `b` holds the string after the move.
+
+in @
+- int hits = 0;
+- void hit() {
+-   ++hits;
+- }
++ std::atomic<int> hits = 0;
++ void hit() {
++   ++hits;
++ }
+why No reference into an atomic's value can be held, and two threads can change it safely.
+
+in void f(std::vector<int> v) { @ }
+- std::jthread t([&v] { v.clear(); });
++ std::jthread t([v = std::move(v)]() mutable {
++   v.clear();
++ });
+why The vector moves into the thread, so no other code can touch it.
+
+in @
+- int *make() {
+-   return new int(1);
+- }
++ std::unique_ptr<int> make() {
++   return std::make_unique<int>(1);
++ }
+why The `unique_ptr` frees the `int` exactly once.
+
+in int f(const int *_Nullable p) { @ }
+- return *p;
++ return p ? *p : 0;
+why `*p` runs only when `p` isn't null.
+
+in @
+- int half(int n) {
+-   if (n > 0)
+-     return n / 2;
+- }
++ int half(int n) {
++   if (n > 0)
++     return n / 2;
++   return 0;
++ }
+why Every path returns a value.
+
+in int get(std::map<int, int> &m, int k) { @ }
+- auto it = m.find(k);
+- return it == m.end() ? 0 : it->second;
++ return m.contains(k) ? m.at(k) : 0;
+why `at` gives the value itself, so no iterator is left that could dangle or point at the end.
+
+in @
+- struct memo {
+-   mutable int n = 0;
+-   int get() const {
+-     return ++n;
+-   }
+- };
++ struct memo {
++   int n = 0;
++   int get() {
++     return ++n;
++   }
++ };
+why Without `const`, callers can see that `get` changes the object.
+
+in struct shape { virtual ~shape() = default; }; struct box : shape { int w = 1; }; int f(shape &s) { @ }
+- return static_cast<box &>(s).w;
++ return dynamic_cast<box &>(s).w;
+why `dynamic_cast` checks the real type when it runs, and throws if `s` isn't a `box`.
+
+# Library functions and classes: `fn` is the name the page lists.
+
+fn malloc, calloc, realloc, free
+in void f() { @ }
+- void *p = std::malloc(16);
+- std::free(p);
++ auto p = std::make_unique<int[]>(4);
+why The `unique_ptr` frees the array exactly once.
+
+fn memcpy, memmove
+in void f(std::vector<char> &a, const std::vector<char> &b) { @ }
+- std::memcpy(a.data(), b.data(), b.size());
++ a = b;
+why The assignment resizes `a` to fit, so nothing is written past its end.
+
+fn memset
+in void f(std::vector<char> &a) { @ }
+- std::memset(a.data(), 0, a.size());
++ std::ranges::fill(a, 0);
+why `fill` covers exactly the elements `a` has.
+
+fn strcpy, strncpy
+in void f(std::string &a, const std::string &b) { @ }
+- std::strcpy(a.data(), b.c_str());
++ a = b;
+why The string grows to fit.
+
+fn strtok
+in void f(std::string &s) { @ }
+- std::strtok(s.data(), ",");
++ auto word =
++     std::string_view(s).substr(0, s.find(','));
+why `s` isn't changed, and nothing is remembered between calls.
+
+fn sprintf, snprintf
+in void f(std::string &out, int n) { @ }
+- std::array<char, 16> b{};
+- std::snprintf(b.data(), b.size(), "%d", n);
++ out = std::to_string(n);
+why The string is always the right size, so nothing is cut off.
+
+fn fopen, fclose
+in bool f() { @ }
+- std::FILE *p = std::fopen("x", "r");
+- return p;
++ std::ifstream in("x");
++ return in.good();
+why The file closes itself, exactly once.
+
+fn qsort
+in int cmp(const void *, const void *); void f(std::vector<int> &v) { @ }
+- std::qsort(v.data(), v.size(), sizeof(int),
+-            cmp);
++ std::ranges::sort(v);
+why `sort` knows the element type and the length, so there are no `void *` casts to get wrong.
+
+fn rand, srand
+in int f() { @ }
+- return std::rand() % 6;
++ std::random_device r;
++ return std::uniform_int_distribution<int>(
++     0, 5)(r);
+why The generator is a local, so threads don't share it.
+
+fn exit
+in int f() { @ }
+- std::exit(1);
++ std::_Exit(1);
+why `_Exit` ends the program without destroying globals that other threads may still use.
+
+fn std::thread
+in void f() { @ }
+- std::thread t([] {});
+- t.join();
++ std::jthread t([] {});
+why A `std::jthread` joins itself, so it can't be forgotten.
+
+fn std::shared_mutex
+in struct s { @ };
+- std::shared_mutex m;
+- int x = 0;
+- int get() {
+-   std::shared_lock l(m);
+-   return x;
+- }
++ safe::synchronized<int> x{0};
++ int get() {
++   auto l = x.read();
++   return l.get();
++ }
+why The lock holds the data, so `x` can't be reached without locking it.
