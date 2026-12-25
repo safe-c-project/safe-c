@@ -114,7 +114,7 @@ public:
 
 // A view, like an owner, may not hand checked code a raw pointer.
 int raw(const RawView &v) {
-  return *v.ptr(); // expected-error {{a raw pointer from a [[gsl::Pointer]] class's method is not allowed; it may point one}}
+  return *v.ptr(); // expected-error {{a raw pointer from a view class's method is not allowed; it may point one}}
 }
 
 // A method re-exported with 'using Base::m;' is held to the owner's rules.

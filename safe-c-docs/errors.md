@@ -695,12 +695,13 @@ return it == m.end() ? 0 : it-&gt;second;
 </code></pre></td><td><pre><code class="language-cpp">return m.contains(k) ? m.at(k) : 0;
 </code></pre><p><code>at</code> gives the value itself, so no iterator is left that could dangle or point at the end.</p></td></tr>
 <tr class="code"><th colspan="2" id="scx0231">SCX0231: '…' has a '_Pre', which Safe C++ doesn't prove</th></tr>
-<tr><td><pre><code class="language-cpp">#include &lt;safec.h&gt;
-#include &lt;vector&gt;
+<tr><td><pre><code class="language-cpp">#include &lt;vector&gt;
+ 
+#include &lt;safec.h&gt;
 int get(const std::vector&lt;int&gt; &amp;v, unsigned i) _Pre(i &lt; 4) {
   return v[i];
 }
-</code></pre><pre><code class="language-text">example.cpp:3:48: error: 'get' has a '_Pre', which Safe C++ doesn't prove; the condition could be false when 'get' relies on it [SCX0231]
+</code></pre><pre><code class="language-text">example.cpp:4:48: error: 'get' has a '_Pre', which Safe C++ doesn't prove; the condition could be false when 'get' relies on it [SCX0231]
 </code></pre></td><td><pre><code class="language-cpp">#include &lt;vector&gt;
 int get(const std::vector&lt;int&gt; &amp;v, unsigned i) {
   if (i &gt;= v.size())

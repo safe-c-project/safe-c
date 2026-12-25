@@ -1,4 +1,4 @@
-// expect: a method of a [[gsl::Pointer]] class that takes a reference or view
+// expect: a method of a view class that takes a reference or view
 // r22 #150: a view class re-pointed by an operator at a temporary.
 #include <string>
 #include <r22/me.h>
