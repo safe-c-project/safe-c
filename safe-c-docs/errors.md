@@ -1054,9 +1054,9 @@ Otherwise the access is refused, or checked at run time.
 
 <a id="rule-11"></a>
 
-## Rule 11: Code that is certain to be undefined must not compile
+## Rule 11: Undefined behavior must never run
 
-For example, dividing by a constant zero, or not returning a value.
+Code that is certain to be undefined is refused. A division or shift that might be undefined is proven or checked at run time. For example, `1 / 0` doesn't compile, and `a / b` stops the program if `b` is 0.
 
 <table class="instead">
 <tr><th>Instead of</th><th>Write</th></tr>

@@ -59,8 +59,10 @@ SAFETY_RULE(10, Null,
             "A pointer that may be null must be checked before it is used",
             "Otherwise the access is refused, or checked at run time.")
 SAFETY_RULE(11, UndefinedBehavior,
-            "Code that is certain to be undefined must not compile",
-            "For example, dividing by a constant zero, or not returning a"
-            " value.")
+            "Undefined behavior must never run",
+            "Code that is certain to be undefined is refused. A division or "
+            "shift that might be undefined is proven or checked at run time. "
+            "For example, `1 / 0` doesn't compile, and `a / b` stops the "
+            "program if `b` is 0.")
 
 #undef SAFETY_RULE
