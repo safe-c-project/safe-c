@@ -250,6 +250,13 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "%0 of this function has different ownership or bounds annotations than "
      "in %1, so a call through the pointer would not be checked the same way; "
      "write the function's annotations in the pointer's type"},
+    {"fn-null-param", SafeCRule::FunctionType,
+     "parameter %0 of this function can't be null, but %1 lets a caller pass "
+     "null; declare the function's parameter '_Nullable' and test it, or drop "
+     "'_Nullable' from the pointer's type"},
+    {"fn-null-result", SafeCRule::FunctionType,
+     "this function may return null, but %0 says its result is never null; "
+     "declare the result '_Nullable' in the pointer's type"},
     {"lock-field", SafeCRule::LockUnknown,
      "a lock's fields are used only by its lock and unlock functions (marked "
      "'__unsafe'); a write here races with every thread that takes the lock"},
@@ -744,6 +751,44 @@ static const SafeCDiagInfo &safeCDiagInfo(StringRef Key) {
   return *It->second;
 }
 
+// -fbounds-safety's own errors have no warning group to look up, so their names
+// decide. One that fits no other kind is about how a length was declared, so a
+// bounds error added upstream gets a code too.
+static std::optional<SafeCRule> boundsSafetyErrorRule(unsigned ID) {
+  static const llvm::DenseMap<unsigned, SafeCRule> Rules = [] {
+    static constexpr std::pair<unsigned, llvm::StringLiteral> Names[] = {
+#define DIAG(ENUM, ...) {diag::ENUM, #ENUM},
+#include "clang/Basic/DiagnosticSemaKinds.inc"
+#undef DIAG
+    };
+    llvm::DenseMap<unsigned, SafeCRule> M;
+    for (const auto &Entry : Names) {
+      StringRef Name = Entry.second;
+      if (!Name.starts_with("err_") ||
+          !(Name.contains("bounds_safety") || Name.contains("counted_by")))
+        continue;
+      auto Has = [&](std::initializer_list<StringRef> Words) {
+        return llvm::any_of(Words,
+                            [&](StringRef W) { return Name.contains(W); });
+      };
+      M[Entry.first] = Has({"terminated_by"}) ? SafeCRule::Terminator
+              : Has({"single_pointer_arithmetic", "safety_pointer_subscript"})
+                  ? SafeCRule::LengthUnknown
+              : Has({"arithmetic", "subscript", "negative", "bad_size",
+                     "from_null", "wrong_count", "null_base"})
+                  ? SafeCRule::OutOfBounds
+              : Has({"side_effect", "dependent_var", "assignment", "_assign",
+                     "increment", "read_only", "taking_address",
+                     "unsynchronized", "bound_share"})
+                  ? SafeCRule::CountChanged
+                  : SafeCRule::LengthUnknown;
+    }
+    return M;
+  }();
+  auto It = Rules.find(ID);
+  return It == Rules.end() ? std::nullopt : std::optional(It->second);
+}
+
 std::string clang::safeCDiagCode(DiagnosticIDs &IDs, unsigned ID) {
   auto Rule = [&]() -> std::optional<SafeCRule> {
     switch (ID) {
@@ -778,6 +823,8 @@ std::string clang::safeCDiagCode(DiagnosticIDs &IDs, unsigned ID) {
     case diag::err_safe_c_self_declared_system_header:
       return SafeCRule::TurnsOffChecks;
     }
+    if (std::optional<SafeCRule> R = boundsSafetyErrorRule(ID))
+      return R;
     StringRef G = IDs.getWarningOptionForDiag(ID);
     if (G.contains("uninitialized"))
       return SafeCRule::ReadBeforeSet;
@@ -1460,8 +1507,31 @@ void clang::checkSafeCFunctionConversion(Sema &S, QualType Dst,
       return;
     }
   if (safec::promise(S.Context, DP->getReturnType()) !=
-      safec::promise(S.Context, SP->getReturnType()))
+      safec::promise(S.Context, SP->getReturnType())) {
     S.SafeCDiag(Src->getExprLoc(), "fn-promise") << "the result" << Dst;
+    return;
+  }
+  // A caller passes null where the pointer's type allows it, and tests a result
+  // only where that type says it may be null.
+  auto MayBeNull = [](QualType T) {
+    return T->getNullability() == NullabilityKind::Nullable;
+  };
+  // The library functions that can be stored ('fn-library-pointer') take null,
+  // and the allocators return it, whatever their header says.
+  const auto *DRE = dyn_cast<DeclRefExpr>(Src->IgnoreParenCasts());
+  const auto *FD = DRE ? dyn_cast<FunctionDecl>(DRE->getDecl()) : nullptr;
+  bool Library =
+      FD && S.getSourceManager().isInSystemHeader(FD->getLocation());
+  for (unsigned I = 0, N = DP->getNumParams(); I != N && !Library; ++I)
+    if (MayBeNull(DP->getParamType(I)) && !MayBeNull(SP->getParamType(I))) {
+      S.SafeCDiag(Src->getExprLoc(), "fn-null-param")
+          << std::to_string(I + 1) << Dst;
+      return;
+    }
+  QualType Result = SP->getReturnType();
+  if (Result->isAnyPointerType() && !MayBeNull(DP->getReturnType()) &&
+      (Library || MayBeNull(Result)))
+    S.SafeCDiag(Src->getExprLoc(), "fn-null-result") << Dst;
 }
 
 /// How the source spells it: 'safec_in_pool_of' is '_In_pool_of'.
