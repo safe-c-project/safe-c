@@ -2,4 +2,6 @@
 // example: SCX0001
 #include <vector>
 // Inserting a vector into itself: the insert may reallocate while it reads.
-void twice(std::vector<int> &v) { v.insert(v.end(), v.begin(), v.end()); }
+void twice(std::vector<int> &v) {
+  v.insert(v.end(), v.begin(), v.end());
+}

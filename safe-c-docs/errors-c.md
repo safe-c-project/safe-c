@@ -290,7 +290,7 @@ void work(void) {
 </code></pre><p>Resetting a pool frees everything in it. Only the pool's owner can show that no pointer into it is still in use, so reset it where it is owned.</p></td></tr>
 </table>
 
-## Rule 4: A borrow must not leave the scope of what it points to
+## Rule 4: Lifetimes are enforced: a borrow must not outlive what it points to
 
 For example, a function can't return a pointer to its own local. A borrow that a function returns is tied to specific parameters in its signature.
 

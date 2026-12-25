@@ -439,18 +439,21 @@ All three of these compile with no warnings under `clang++ -Wall -Wextra`. Under
 ```cpp
 void grow(std::vector<std::unique_ptr<int>> &v) {
   int &first = *v[0];
-  v.erase(v.begin());   // frees what first points to
-  first = 3;            // use after free
+  v.erase(v.begin()); // frees what first points to
+  first = 3;          // use after free
 }
 
 int moved(std::unique_ptr<int> p) {
   auto q = std::move(p);
-  return *p;            // p is null now
+  return *p; // p is null now
 }
 
-std::string_view label(const std::unique_ptr<std::string> &p) { return *p; }
+std::string_view label(const std::unique_ptr<std::string> &p) {
+  return *p;
+}
 std::string_view dangling() {
-  return label(std::make_unique<std::string>(std::string("hi")));  // the string is freed at the semicolon
+  return label(std::make_unique<std::string>(
+      std::string("hi"))); // the string is freed at the semicolon
 }
 ```
 
@@ -502,7 +505,10 @@ borrow checker rejects two kinds of bug:
   prevents this with exclusivity; Safe C++ invalidates the borrow at the `push_back`, so a later use is an error.
 
 ```cpp
-std::string_view name() { std::string s = load(); return s; }
+std::string_view name() {
+  std::string s = load();
+  return s;
+}
 // error: stack memory associated with local variable 's' is returned
 
 std::vector<int> v = {1, 2, 3};
@@ -571,7 +577,7 @@ when you want a looser contract than the safe default.
 | A function defined in the same file | none, the compiler works out from the body what the result points into |
 | A function declared in a header, with its body in another file | none: the result is treated as pointing into every reference parameter. Add `[[clang::lifetimebound]]` to the ones it really points into, and you can change the others while holding it |
 | The standard library | none, it's already annotated |
-| A class that holds one view | `[[gsl::Pointer]]` |
+| A class with a reference or view field, such as `std::string_view` | none: give it a constructor that says what it borrows |
 | A struct that holds several borrows with different lifetimes | `[[clang::lifetime_params]]` |
 | Your own container library | `[[gsl::Owner]]` |
 
@@ -579,24 +585,27 @@ when you want a looser contract than the safe default.
 in a header:
 
 ```cpp
-const std::string &pick(const std::string &a, const std::string &b [[clang::lifetimebound]]);
+const std::string &pick(const std::string &a,
+                        const std::string &b [[clang::lifetimebound]]);
 
 const std::string &r = pick(a, b);
-a += "z";   // ok: r doesn't point into a
+a += "z"; // ok: r doesn't point into a
 b += "z";
 // error: 'r' points into 'b', which a later call may move or free before 'r' is used
 ```
 
 Without the annotation, both lines are errors.
 
-A class that stores a view is annotated `[[gsl::Pointer]]`, and its constructor says what it borrows. The compiler then
-tracks it like a `std::string_view`:
+A class that stores a view needs a constructor that says what it borrows. The compiler then tracks the class like a
+`std::string_view`:
 
 ```cpp
-struct [[gsl::Pointer]] Cursor {
+struct Cursor {
   std::span<int> s;
   Cursor(std::vector<int> &v [[clang::lifetimebound]]) : s(v) {}
-  int first() const { return s[0]; }
+  int first() const {
+    return s[0];
+  }
 };
 
 Cursor c(v);
@@ -606,7 +615,8 @@ return c.first();
 ```
 
 A struct with several borrows that can die at different times uses `[[clang::lifetime_params]]` to name each one
-(see [Lifetimes](safe-cxx-details.md#writing-lifetimes-yourself)). Without either annotation, the field is refused.
+(see [Lifetimes](safe-cxx-details.md#writing-lifetimes-yourself)). `[[gsl::Pointer]]` is only for a class whose fields
+don't show that it borrows, such as a library class that holds a raw pointer.
 
 #### How much of a port is new annotations?
 Most of what a port adds is plain C or C++ that the compiler verifies as safe: no annotations, no trusted code. "Upstream lines" is the size of the library files the port changed, before the port; "Lines changed" counts every new or edited line, and the shares are of those; "Net" is how much the files grew. From a grep over each port's diff from upstream (tests left out).

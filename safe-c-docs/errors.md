@@ -13,8 +13,10 @@ Memory can't be read as a type it doesn't hold, and calls the checker can't reso
 <tr><th>Instead of</th><th>Write</th></tr>
 <tr class="code"><th colspan="2" id="scx0028">SCX0028: … is not on the Safe C++ library list</th></tr>
 <tr><td><pre><code class="language-cpp">#include &lt;cstdlib&gt;
-int main() { return std::rand() % 2; }
-</code></pre><pre><code class="language-text">example.cpp:2:21: error: 'rand' is not on the Safe C++ library list; the checker does not know what it keeps, changes or frees [SCX0028]
+int main() {
+  return std::rand() % 2;
+}
+</code></pre><pre><code class="language-text">example.cpp:3:10: error: 'rand' is not on the Safe C++ library list; the checker does not know what it keeps, changes or frees [SCX0028]
 </code></pre></td><td><pre><code class="language-cpp">#include &lt;random&gt;
 int main() {
   std::mt19937 g(42);
@@ -25,11 +27,15 @@ int main() {
 <tr class="code"><th colspan="2" id="scx0032">SCX0032: … is forwarded to a constructor as a pointer, string literal or iterator</th></tr>
 <tr><td><pre><code class="language-cpp">#include &lt;string&gt;
 #include &lt;vector&gt;
-void add(std::vector&lt;std::string&gt; &amp;v, const char *p) { v.emplace_back(p); }
-</code></pre><pre><code class="language-text">example.cpp:3:71: error: 'p' is forwarded to a constructor as a pointer, string literal or iterator; the checker cannot see what the new object keeps of it [SCX0032]
+void add(std::vector&lt;std::string&gt; &amp;v, const char *p) {
+  v.emplace_back(p);
+}
+</code></pre><pre><code class="language-text">example.cpp:4:18: error: 'p' is forwarded to a constructor as a pointer, string literal or iterator; the checker cannot see what the new object keeps of it [SCX0032]
 </code></pre></td><td><pre><code class="language-cpp">#include &lt;string&gt;
 #include &lt;vector&gt;
-void add(std::vector&lt;std::string&gt; &amp;v, const std::string &amp;p) { v.push_back(p); }
+void add(std::vector&lt;std::string&gt; &amp;v, const std::string &amp;p) {
+  v.push_back(p);
+}
 </code></pre><p>Build the object first and pass it: v.push_back(std::string("ab")), not v.emplace_back("ab").</p></td></tr>
 <tr class="code"><th colspan="2" id="scx0050">SCX0050: reinterpret_cast is not allowed</th></tr>
 <tr><td><pre><code class="language-cpp">return *reinterpret_cast&lt;int *&gt;(&amp;f);
@@ -63,20 +69,24 @@ void show(double ratio) {
 <tr class="code"><th colspan="2" id="scx0220">SCX0220: this kind of statement, expression or conversion is not one the checker follows</th></tr>
 <tr><td><pre><code class="language-cpp">#include &lt;string&gt;
 #include &lt;string_view&gt;
-struct [[gsl::Pointer]] Name {
+struct Name {
   std::string_view text;
 };
-std::string full() { return "Ada Lovelace"; }
+std::string full() {
+  return "Ada Lovelace";
+}
 size_t length() {
   Name n(full());
   return n.text.size();
 }
-</code></pre><pre><code class="language-text">example.cpp:8:9: error: this kind of expression is not checked by Safe C++ ('CXXParenListInitExpr'); give the class a constructor taking what it borrows [SCX0220]
+</code></pre><pre><code class="language-text">example.cpp:10:9: error: this kind of expression is not checked by Safe C++ ('CXXParenListInitExpr'); give the class a constructor taking what it borrows [SCX0220]
 </code></pre></td><td><pre><code class="language-cpp">#include &lt;string&gt;
 struct Name {
   std::string text;
 };
-std::string full() { return "Ada Lovelace"; }
+std::string full() {
+  return "Ada Lovelace";
+}
 size_t length() {
   Name n{full()};
   return n.text.size();
@@ -146,8 +156,11 @@ bool same(std::vector&lt;std::span&lt;int&gt;&gt; vs, std::vector&lt;std::span&l
 </code></pre></td><td><pre><code class="language-cpp">#include &lt;algorithm&gt;
 #include &lt;span&gt;
 #include &lt;vector&gt;
-bool cmp(std::span&lt;const int&gt; a, std::span&lt;const int&gt; b) { return a.size() == b.size(); }
-bool same(std::vector&lt;std::span&lt;const int&gt;&gt; vs, std::vector&lt;std::span&lt;const int&gt;&gt; ws) {
+bool cmp(std::span&lt;const int&gt; a, std::span&lt;const int&gt; b) {
+  return a.size() == b.size();
+}
+bool same(std::vector&lt;std::span&lt;const int&gt;&gt; vs,
+          std::vector&lt;std::span&lt;const int&gt;&gt; ws) {
   return std::equal(vs.begin(), vs.end(), ws.begin(), ws.end(), cmp);
 }
 </code></pre><p>Make …'s parameters read-only: ….</p></td></tr>
@@ -223,31 +236,41 @@ For example, `push_back` can move a vector's elements, so a reference taken befo
 <tr class="code"><th colspan="2" id="scx0027">SCX0027: … holds several __unsafe objects whose destructors run code</th></tr>
 <tr><td><pre><code class="language-cpp">class __unsafe Res {
   int *p_;
+ 
 public:
   __unsafe Res() : p_(new int(1)) {}
-  __unsafe ~Res() { delete p_; }
+  __unsafe ~Res() {
+    delete p_;
+  }
   Res(const Res &amp;) = delete;
   Res &amp;operator=(const Res &amp;) = delete;
   Res(Res &amp;&amp;) = delete;
   Res &amp;operator=(Res &amp;&amp;) = delete;
-  __unsafe int get() const { return *p_; }
+  __unsafe int get() const {
+    return *p_;
+  }
 };
 #include &lt;vector&gt;
 int main() {
   std::vector&lt;Res&gt; v(2);
   return v[0].get();
 }
-</code></pre><pre><code class="language-text">example.cpp:14:20: error: 'v' holds several __unsafe objects whose destructors run code; one's destructor may free what another still borrows [SCX0027]
+</code></pre><pre><code class="language-text">example.cpp:19:20: error: 'v' holds several __unsafe objects whose destructors run code; one's destructor may free what another still borrows [SCX0027]
 </code></pre></td><td><pre><code class="language-cpp">class __unsafe Res {
   int *p_;
+ 
 public:
   __unsafe Res() : p_(new int(1)) {}
-  __unsafe ~Res() { delete p_; }
+  __unsafe ~Res() {
+    delete p_;
+  }
   Res(const Res &amp;) = delete;
   Res &amp;operator=(const Res &amp;) = delete;
   Res(Res &amp;&amp;) = delete;
   Res &amp;operator=(Res &amp;&amp;) = delete;
-  __unsafe int get() const { return *p_; }
+  __unsafe int get() const {
+    return *p_;
+  }
 };
 #include &lt;optional&gt;
 int main() {
@@ -266,7 +289,7 @@ int main() {
 | <a id="scx0137"></a>SCX0137 | a mutable callable holding a view or iterator handed to a library function is not allowed; the library calls it again after changing or freeing what an earlier call borrowed | keep an index or an owned copy |
 | <a id="scx0154"></a>SCX0154 | std::getenv other than as an if condition variable used only in the first branch is not allowed; the result may be null, and a later setenv may free it | write if (const char *v = std::getenv("NAME")) { std::string s = v; } |
 
-## Rule 4: A borrow must not leave the scope of what it points to
+## Rule 4: Lifetimes are enforced: a borrow must not outlive what it points to
 
 For example, a function can't return a pointer to its own local. A borrow that a function returns is tied to specific parameters in its signature.
 
@@ -275,29 +298,33 @@ For example, a function can't return a pointer to its own local. A borrow that a
 <tr class="code"><th colspan="2" id="scx0006">SCX0006: this returns the view object a reference parameter refers to, not what the view borrows</th></tr>
 <tr><td><pre><code class="language-cpp">#include &lt;string&gt;
 #include &lt;string_view&gt;
-class [[gsl::Pointer]] Src {
+class Src {
   std::string_view s_;
+ 
 public:
   explicit Src(std::string_view s) : s_(s) {}
-  std::string_view get() const { return s_; }
+  std::string_view get() const {
+    return s_;
+  }
 };
 std::string_view pick(const std::string &amp;a, const Src &amp;b) {
-  if (a.empty())
-    return b.get();
+  if (a.empty()) return b.get();
   return a;
 }
-</code></pre><pre><code class="language-text">example.cpp:11:14: error: this returns the view object a reference parameter refers to, not what the view borrows; callers keep only the borrowed data alive [SCX0006]
+</code></pre><pre><code class="language-text">example.cpp:13:27: error: this returns the view object a reference parameter refers to, not what the view borrows; callers keep only the borrowed data alive [SCX0006]
 </code></pre></td><td><pre><code class="language-cpp">#include &lt;string&gt;
 #include &lt;string_view&gt;
-class [[gsl::Pointer]] Src {
+class Src {
   std::string_view s_;
+ 
 public:
   explicit Src(std::string_view s) : s_(s) {}
-  std::string_view get() const { return s_; }
+  std::string_view get() const {
+    return s_;
+  }
 };
 std::string pick(const std::string &amp;a, const Src &amp;b) {
-  if (a.empty())
-    return std::string(b.get());
+  if (a.empty()) return std::string(b.get());
   return a;
 }
 </code></pre><p>Return a copy of the value instead.</p></td></tr>
@@ -308,7 +335,9 @@ std::string pick(const std::string &amp;a, const Src &amp;b) {
 struct L {
   std::string s = std::string(40, 'x');
   void lock() {}
-  void unlock() { (void)s.size(); }
+  void unlock() {
+    (void)s.size();
+  }
 };
 // The guard is destroyed after m, and unlocks m as it goes.
 int main() {
@@ -317,14 +346,16 @@ int main() {
   g.emplace(m);
   return 0;
 }
-</code></pre><pre><code class="language-text">example.cpp:11:37: error: this variable's destructor may read a borrow of a variable declared after it; on every exit the later variable is destroyed first [SCX0010]
+</code></pre><pre><code class="language-text">example.cpp:13:37: error: this variable's destructor may read a borrow of a variable declared after it; on every exit the later variable is destroyed first [SCX0010]
 </code></pre></td><td><pre><code class="language-cpp">#include &lt;mutex&gt;
 #include &lt;optional&gt;
 #include &lt;string&gt;
 struct L {
   std::string s = std::string(40, 'x');
   void lock() {}
-  void unlock() { (void)s.size(); }
+  void unlock() {
+    (void)s.size();
+  }
 };
 int main() {
   L m;
@@ -352,55 +383,77 @@ int main() {
 </code></pre><p>Keep the borrow as a reference: declare '…' as [[clang::lifetime(src)]] …, mark '…' [[clang::lifetime_params(src)]], and give it a constructor that takes what it borrows.</p></td></tr>
 <tr class="code"><th colspan="2" id="scx0019">SCX0019: … in view class '…'</th></tr>
 <tr><td><pre><code class="language-cpp">#include &lt;string_view&gt;
-class [[gsl::Pointer]] Name {
+class Name {
   std::string_view s_;
+ 
 public:
   explicit Name(std::string_view s) : s_(s) {}
   ~Name() {}
 };
-</code></pre><pre><code class="language-text">example.cpp:6:3: error: a destructor in view class 'Name'; a view class is copied freely, so it holds only borrows and plain values and doesn't run code of its own [SCX0019]
+</code></pre><pre><code class="language-text">example.cpp:7:3: error: a destructor in view class 'Name'; a view class is copied freely, so it holds only borrows and plain values and doesn't run code of its own [SCX0019]
 </code></pre></td><td><pre><code class="language-cpp">#include &lt;string_view&gt;
-class [[gsl::Pointer]] Name {
+class Name {
   std::string_view s_;
+ 
 public:
   explicit Name(std::string_view s) : s_(s) {}
-  std::string_view get() const { return s_; }
+  std::string_view get() const {
+    return s_;
+  }
 };
 </code></pre><p>Keep '…' a plain bundle of references, views, iterators and scalars.</p></td></tr>
 <tr class="code"><th colspan="2" id="scx0021">SCX0021: parameter '…' holds an __unsafe object whose destructor runs code</th></tr>
 <tr><td><pre><code class="language-cpp">class __unsafe Res {
   int *p_;
+ 
 public:
   __unsafe Res() : p_(new int(1)) {}
-  __unsafe ~Res() { delete p_; }
+  __unsafe ~Res() {
+    delete p_;
+  }
   Res(const Res &amp;) = delete;
   Res &amp;operator=(const Res &amp;) = delete;
   Res(Res &amp;&amp;) = delete;
   Res &amp;operator=(Res &amp;&amp;) = delete;
-  __unsafe int get() const { return *p_; }
+  __unsafe int get() const {
+    return *p_;
+  }
 };
-int use(Res r) { return r.get(); }
-</code></pre><pre><code class="language-text">example.cpp:12:13: error: parameter 'r' holds an __unsafe object whose destructor runs code; the caller destroys it after the callee's locals [SCX0021]
+int use(Res r) {
+  return r.get();
+}
+</code></pre><pre><code class="language-text">example.cpp:17:13: error: parameter 'r' holds an __unsafe object whose destructor runs code; the caller destroys it after the callee's locals [SCX0021]
 </code></pre></td><td><pre><code class="language-cpp">class __unsafe Res {
   int *p_;
+ 
 public:
   __unsafe Res() : p_(new int(1)) {}
-  __unsafe ~Res() { delete p_; }
+  __unsafe ~Res() {
+    delete p_;
+  }
   Res(const Res &amp;) = delete;
   Res &amp;operator=(const Res &amp;) = delete;
   Res(Res &amp;&amp;) = delete;
   Res &amp;operator=(Res &amp;&amp;) = delete;
-  __unsafe int get() const { return *p_; }
+  __unsafe int get() const {
+    return *p_;
+  }
 };
-int use(const Res &amp;r) { return r.get(); }
+int use(const Res &amp;r) {
+  return r.get();
+}
 </code></pre><p>Take '…' by reference.</p></td></tr>
 <tr class="code"><th colspan="2" id="scx0022">SCX0022: parameter '…' lets the function re-point the caller's reference, pointer, view or iterator</th></tr>
 <tr><td><pre><code class="language-cpp">#include &lt;vector&gt;
-void first(std::vector&lt;int&gt; &amp;v, std::vector&lt;int&gt;::iterator &amp;out) { out = v.begin(); }
+void first(std::vector&lt;int&gt; &amp;v, std::vector&lt;int&gt;::iterator &amp;out) {
+  out = v.begin();
+}
 </code></pre><pre><code class="language-text">example.cpp:2:61: error: parameter 'out' lets the function re-point the caller's reference, pointer, view or iterator; it could point it at something that dies first [SCX0022]
 </code></pre></td><td><pre><code class="language-cpp">#include &lt;string&gt;
 #include &lt;string_view&gt;
-std::string_view name(const std::string &amp;s [[clang::lifetimebound]]) { return s; }
+std::string_view name(const std::string &amp;s [[clang::lifetimebound]]) {
+  return s;
+}
 </code></pre><p>Return the new view or iterator instead.</p></td></tr>
 <tr class="code"><th colspan="2" id="scx0026">SCX0026: '…' holds a borrow inside a class that doesn't declare lifetime parameters</th></tr>
 <tr><td><pre><code class="language-cpp">#include &lt;string&gt;
@@ -425,8 +478,10 @@ int main() {
 #include &lt;vector&gt;
 // A resource from a library: it may be an arena destroyed before the vector.
 std::pmr::memory_resource *arena_of();
-std::pmr::vector&lt;int&gt; make() { return std::pmr::vector&lt;int&gt;(arena_of()); }
-</code></pre><pre><code class="language-text">example.cpp:5:61: error: a std::pmr container or arena may only use the default memory resource, a local arena (&amp;a) or a [[clang::lifetimebound]] memory_resource* parameter; the checker cannot see where this resource comes from, so the container could outlive it [SCX0211]
+std::pmr::vector&lt;int&gt; make() {
+  return std::pmr::vector&lt;int&gt;(arena_of());
+}
+</code></pre><pre><code class="language-text">example.cpp:6:32: error: a std::pmr container or arena may only use the default memory resource, a local arena (&amp;a) or a [[clang::lifetimebound]] memory_resource* parameter; the checker cannot see where this resource comes from, so the container could outlive it [SCX0211]
 </code></pre></td><td><pre><code class="language-cpp">#include &lt;memory_resource&gt;
 #include &lt;string&gt;
 #include &lt;vector&gt;
@@ -603,10 +658,14 @@ bool get(const safe::unique_fd &amp;fd) {
 </code></pre><p>Use … from &lt;…&gt; instead.</p></td></tr>
 <tr class="code"><th colspan="2" id="scx0030">SCX0030: raw pointer passed to unchecked library function '…'</th></tr>
 <tr><td><pre><code class="language-cpp">#include &lt;cstdlib&gt;
-int parse(const char *p) { return std::atoi(p); }
-</code></pre><pre><code class="language-text">example.cpp:2:45: error: raw pointer passed to unchecked library function 'atoi'; it may read or write past the end of the buffer [SCX0030]
+int parse(const char *p) {
+  return std::atoi(p);
+}
+</code></pre><pre><code class="language-text">example.cpp:3:20: error: raw pointer passed to unchecked library function 'atoi'; it may read or write past the end of the buffer [SCX0030]
 </code></pre></td><td><pre><code class="language-cpp">#include &lt;cstdlib&gt;
-int parse() { return std::atoi("12"); }
+int parse() {
+  return std::atoi("12");
+}
 </code></pre><p>Pass a string literal or a std::string's c_str().</p></td></tr>
 <tr class="code"><th colspan="2" id="scx0036">SCX0036: … indexes a C array or raw pointer</th></tr>
 <tr><td><pre><code class="language-cpp">int at(const int *p, std::size_t i) {
@@ -762,17 +821,21 @@ public:
 <tr class="code"><th colspan="2" id="scx0224">SCX0224: a lock, or an object tied to one thread, is held across co_await</th></tr>
 <tr><td><pre><code class="language-cpp">#include &lt;mutex&gt;
 #include &lt;safe/task.hpp&gt;
-safe::task&lt;int&gt; load(int id) { co_return id; }
+safe::task&lt;int&gt; load(int id) {
+  co_return id;
+}
 safe::task&lt;int&gt; total(int id) {
   std::mutex mu;
   std::lock_guard lock(mu);
   int n = co_await load(id);
   co_return n + 1;
 }
-</code></pre><pre><code class="language-text">example.cpp:6:19: error: a lock held across co_await is not allowed in Safe C++; end the guard's scope before the co_await: other code runs while the frame waits, and it may resume on another thread [SCX0224]
+</code></pre><pre><code class="language-text">example.cpp:8:19: error: a lock held across co_await is not allowed in Safe C++; end the guard's scope before the co_await: other code runs while the frame waits, and it may resume on another thread [SCX0224]
 </code></pre></td><td><pre><code class="language-cpp">#include &lt;mutex&gt;
 #include &lt;safe/task.hpp&gt;
-safe::task&lt;int&gt; load(int id) { co_return id; }
+safe::task&lt;int&gt; load(int id) {
+  co_return id;
+}
 safe::task&lt;int&gt; total(int id) {
   int n = co_await load(id);
   std::mutex mu;
@@ -818,23 +881,36 @@ Freeing it twice, or with the wrong function, is an error.
 <tr><td><pre><code class="language-cpp">// The compiler's copy of Box copies the pointer, and both destructors free it.
 class __unsafe Box {
   int *d;
+ 
 public:
   __unsafe Box() : d(new int(7)) {}
-  __unsafe ~Box() { delete d; }
+  __unsafe ~Box() {
+    delete d;
+  }
 };
-int main() { Box a; Box b = a; return 0; }
+int main() {
+  Box a;
+  Box b = a;
+  return 0;
+}
 </code></pre><pre><code class="language-text">example.cpp:2:16: error: 'Box' has a raw pointer field and its own destructor but no copy constructor, copy assignment, move constructor, move assignment; the compiler's copy copies the pointer, and both destructors free it [SCX0015]
 </code></pre></td><td><pre><code class="language-cpp">class __unsafe Box {
   int *d;
+ 
 public:
   __unsafe Box() : d(new int(7)) {}
-  __unsafe ~Box() { delete d; }
+  __unsafe ~Box() {
+    delete d;
+  }
   Box(const Box &amp;) = delete;
   Box &amp;operator=(const Box &amp;) = delete;
   Box(Box &amp;&amp;) = delete;
   Box &amp;operator=(Box &amp;&amp;) = delete;
 };
-int main() { Box a; return 0; }
+int main() {
+  Box a;
+  return 0;
+}
 </code></pre><p>Write each of them.</p></td></tr>
 <tr class="code"><th colspan="2" id="scx0017">SCX0017: the destructor of '…' can throw</th></tr>
 <tr><td><pre><code class="language-cpp">struct Conn {
@@ -898,9 +974,11 @@ int get(const std::vector&lt;int&gt; &amp;v, unsigned i) {
 </code></pre><pre><code class="language-text">example.cpp:3:5: error: 'assume' can switch off Safe C's checks; remove it, or keep it only in code marked '__unsafe' [SCX0225]
 </code></pre></td><td><pre><code class="language-cpp">#include &lt;vector&gt;
 int get(const std::vector&lt;int&gt; &amp;v, unsigned i) {
+  if (i &gt;= 4)
+    return 0;
   return v[i];
 }
-</code></pre><p>State it in the library's header or API notes.</p></td></tr>
+</code></pre><p>Test the condition with an 'if'.</p></td></tr>
 </table>
 
 | Code | Error | Fix |
@@ -946,9 +1024,13 @@ For example, dividing by a constant zero, or not returning a value.
 <table class="instead">
 <tr><th>Instead of</th><th>Write</th></tr>
 <tr class="code"><th colspan="2" id="scx0226">SCX0226: a division by a constant zero, a shift by a constant wider than the type, or a constant too large for the integer it converts to is not allowed</th></tr>
-<tr><td><pre><code class="language-cpp">int half(int x) { return x / 0; }
-</code></pre><pre><code class="language-text">example.cpp:1:28: error: division by zero is undefined [SCX0226]
-</code></pre></td><td><pre><code class="language-cpp">int half(int x) { return x / 2; }
+<tr><td><pre><code class="language-cpp">int half(int x) {
+  return x / 0;
+}
+</code></pre><pre><code class="language-text">example.cpp:2:12: error: division by zero is undefined [SCX0226]
+</code></pre></td><td><pre><code class="language-cpp">int half(int x) {
+  return x / 2;
+}
 </code></pre><p>Use a value in range.</p></td></tr>
 <tr class="code"><th colspan="2" id="scx0227">SCX0227: a function that returns a value can end without returning one, or a [[noreturn]] function can return</th></tr>
 <tr><td><pre><code class="language-cpp">int half(int n) {

@@ -52,7 +52,7 @@ example.cpp:20:19: note: keep views that overlap in separate containers
 example.cpp:20:19: note: or store indices
 ```
 
-[Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.jVFLbsIwEN37FE-gSomEklB1RWiO0B6AosokE7Ca2JE_QRRx98o2pVHLorvxzLzPPM-FrDvXENa1sY1QFZvfOmbgcvoeqbZKV4wZq11t8aIawhnGNqtVnK19q0J9EF2jSZYQ0mLknSM84-mxxKVkLM_xKglc711P0i6wcxajoKPZLLcYlJDWeKBCT73Sp-us2KLmEq0mytioRIMj7z6SoO6drn-q4KKKuBRnBuQ5en4KYNgDYefalvRdVYab4KbYZt-3ZJoM6ZGSZVGkZaR0hsBbSzoQM8QoBi2kbZPZQ_MmZ4ubhicLUaQluzDmk-m5kEk0-DdErZQ1yTJohfq3G_FJ1_EUfD8FvxWKbHDm8L7j9TS5sJkEkTQQ_mt16ifCwofE1P2NXw)
+[Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.jVFLasMwEN3rFENCwYbg2KWrOPUR2gO0oSjyuBG1JaOPQ1py947kODUlhYIW0sy8zzwtpRKtrxG2wrpa6ootrxXbczV_DyicNhVj1hkvHDxpqn4xAEJuNmN3G4oViINsa4OqpK5UDgbeeoRHeLgv2blkbL2GZ4XAzbvvULkV7D0NSTzal2IHvSaMDUANHXbanC69fAeCK2gMYsYGLWs48vYjifrB7fbnFn1UIy6NLkmz46cIBndAkmwaNDdVaXoSpJNN22QGLZoBkyLP03Kk9JbWaBwRBeIpjN4QTZMs7upXtVhdNQJZjILQZ8ZCMh2XKkn_iNFo7WxSRK14_-1GfuKlPQffTqGctsp6bw9vey7mycXJJIqk6b9H535GWPyQMfWw4zc)
 
 **Accepted: one argument, overlapping read-only views.** The views overlap, but nothing writes through them, so nothing frees.
 
@@ -71,7 +71,7 @@ views.push_back(std::span<const Node>(roots[0].children));
 sum(views);
 ```
 
-[Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.lVHLTsMwELz7K0ZUoESUBBCnpu0ncOAKCJlkQy1Su_JuUhXEvyNvClSAkLjtc2Z2duJ83fUNYV6zNC4szeSzwhvrD_OBaglxaQxL7GvBdWgIr2BpZrOxN0-lJeqV65pIvoLzgsF2PWGBq8sKb5UxZYkbss1Z8N0Og6MtY213CAPFzm5m8EFWzj9hG50QT8Hhs9RGIi5MQuV-nSlzUjmvg2fB91zVLEeOHK8GqkeC2A4LnFcGaEPED5zxigGz_aoBgLJEJNswkm5VtVcMx2idJ51SvC8UnPiEku9JTxfwhfqRuCNJH_3Yqsyb0bvW1vlsFPvT2BiCcHaR63aKb8_viw-3i0jsXmjfPlz-y5c0q0Gx6Xn18Gjr59_9yJQwV_Cy_DieIStC6yKLwkzx2Isapf_9H_jhNSORDm-i89JmR8fNnT-a6ufHv-TJtXc)
+[Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.lZHPTsMwDMbveQprE6gVoxuIU7f1EThwBYSy1KURXVLFaaeBeHcSt2wTGkjcEv_5_PnnqTaq6UqElSJfaluI6SFCrTSn_x6Vt64QgrzrlId7G6IfAiB05vmQXcVgAarWTenQLENWGw-9bDqENdzdLsXnUoj5HB5QltfWNHvoNe4ItnIPtkfXyDYHY32tzSvsnPZIMyB7CFUOkTIRVanbJjw7Ol0pa8jDzz_7KYYZKbuNnd562QQ_i2iwsg6Ss33QQz62hjqAYNsF2wTRN7saHYMmqLRBrmK9owpcmqgyKMA4-moNJmMq0YFD3zkzpAIgwdttpTZJ-gtgZ62n5Cbl7vh-XDxn39Qzh6TfcUyfNv9FJ9byI2s7ql82Ur2dp5LwwJTFA5ERAYGvMUBwoSzKzGDTecbFV_6f-Ok26XGL1gUwVTK5KJ_MZMb3H66TRmpf)
 
 ## Functions the library calls
 
@@ -233,34 +233,39 @@ really matches its annotation.
 struct [[clang::lifetime_params(key, val)]] Entry {
   [[clang::lifetime(key)]] std::string_view k;
   [[clang::lifetime(val)]] std::string_view v;
-  size_t key_size() const { return k.size(); }
-  [[clang::lifetimes(return = key)]] std::string_view key() const { return k; }
+  size_t key_size() const {
+    return k.size();
+  }
+  [[clang::lifetimes(return = key)]] std::string_view key() const {
+    return k;
+  }
 };
 
-size_t f1(std::string& a, std::string& b) {
-  Entry e = make(a, b);   // k points into a, v points into b
-  b += "x";               // may move b's buffer, so v may dangle
-  return e.k.size();      // fine: reading k only needs a
+size_t f1(std::string &a, std::string &b) {
+  Entry e = make(a, b); // k points into a, v points into b
+  b += "x";             // may move b's buffer, so v may dangle
+  return e.k.size();    // fine: reading k only needs a
 }
 
-size_t f2(std::string& a, std::string& b) {
+size_t f2(std::string &a, std::string &b) {
   Entry e = make(a, b);
   b += "x";
-  return e.key_size();    // error: a method call uses all of e, including v
+  return e.key_size(); // error: a method call uses all of e, including v
 }
 
-size_t g(std::string& a, std::string& b) {
+size_t g(std::string &a, std::string &b) {
   Entry e = make(a, b);
-  std::string_view k = e.key();  // key() returns only the 'key' lifetime: k points into a
+  std::string_view k =
+      e.key(); // key() returns only the 'key' lifetime: k points into a
   b += "x";
-  return k.size();               // fine
+  return k.size(); // fine
 }
 ```
 
 To call a method after one source changes, get what you need first, like `g` does. Rust refuses `f1` too.
-[Try it in the playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.pVPRjpswEHz3V4zupIaoKFH7COXe-hWnKDKwEMvGPtmGKz3l3ytj0uMIlaqWJ2s9np2dWR6FrlRfE745b4Vun9jjqnIeBL0-MXY84rv2dsTFqNrBvxqEG5eC6xrEqwuMJlRc48UI7SG0N-CoRdOQJe0R-Q7MedtXHs_PleK6zTIlGvKio_MLt7xziaQxxcDV_nSaW74x3MMDLkCcr7NsoRUy34TPjHfwIcCd-ElnD0njORyTPSqjnccbLPneashDrOe4brG7ZMYV-KMsGjdoA981n-yV0Tg3O5di-FAoD2yjraQRxQTmCgXK_enEomkdl5TEdgstnwJ2o1ruc8ZmF5ovyfrFCjslEtsQitiKp4EEwF-MwoASnws8_HgIL5bf8YiOj-jMQCh3DmUf9ieFMximm5rrVhHDzUI6vGdzY2iEpgyWeC10Cwmj1QhNVDtwdn0f9Ou_D7oc4YOY3yuUz2LIWmMzcHTkL6ZGxZVC78ghHEwDShF_uiB2WOhr_0ve_QaiiAInbSGmaSWjdBdN8hfCTtK4w23HsnWa25OvQljmGdJgV_YL).
+[Try it in the playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.pVPRauMwEHzXVwwtNC4XUq6PzqVv9xWlBNleJ8KyVCTZbVry77ey3NRNXDjuAiZid3ZndrS6VqbUXUX45YNTZvcgrs8i217Ry4MQd3f4bYI7YG915RFeLGLGLyFNBZLlHtYQSmnwbJUJ4M9ColJ1TY44kPqtBP93ZcDjY6ml2eW5VjUF1dL2WTrZ-qyhwxK91LdPTyPlu8AlPOIixIcqzyda0axn4WPHC3gf4V690TaAW27jMbtFaY0PAzPgKHTOoFmlXCw4znH4bERu8K04OnzTPHU9rgerm2SiH11kP74EipWYIefezCwH8_hQsACRDGxlQ1kinSjCDWNnogVPKEZH6p_ZecUZdhgj0RCzDlSM4ib4i0G4tsCPDa5er9aY_ri2lazc9oRi4VF0cY-YnfduyFQ8vSZxMpBWp_sZ62tlKOe0rKLUhvdTH2CIeH2lOH6OeP_vI07lf5FyWqTBBXLOupxfQ0thbyt-JVqj88RC-GBr0BLp3UXGfiJu91_aLtcPG5H8HTSO8tJSJvE-2RT2hAXHF_jYr_z8Ludn_7yE8QZ4mD8).
 
-If your class only holds one view, `[[gsl::Pointer]]` is enough. `std::vector`, `std::optional`,
+If your class only holds one view, you can leave the annotations out. `std::vector`, `std::optional`,
 `std::array`, `std::deque` and `std::span` of these classes are checked too. Not supported yet: maps and
 sets of views, containers of containers of views, and saying one lifetime outlives another.
 
@@ -432,7 +437,8 @@ The resource argument must be one the checker can follow:
   result may borrow what they pass.
 
 ```cpp
-std::pmr::vector<int> squares(int n, std::pmr::memory_resource *r [[clang::lifetimebound]]) {
+std::pmr::vector<int> squares(int n, std::pmr::memory_resource *r
+                              [[clang::lifetimebound]]) {
   std::pmr::vector<int> v(r);
   for (int i = 0; i < n; i++)
     v.push_back(i * i);
