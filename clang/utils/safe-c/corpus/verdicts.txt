@@ -9747,7 +9747,7 @@ REJECT spatial/p/w5/e035.c
 REJECT spatial/p/w5/e036.c
 REJECT spatial/p/w5/e037.c
 REJECT spatial/p/w5/e038.c
-ACCEPT spatial/p/w5/e039.c
+REJECT spatial/p/w5/e039.c
 REJECT spatial/p/w5/e040.c
 REJECT spatial/p/w5/e041.c
 REJECT spatial/p/w5/e042.c
