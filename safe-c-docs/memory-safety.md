@@ -9,19 +9,19 @@ If you find that one of these rules is violated in practice, that's a bug in our
 Every example links to the playground.
 
 <!-- generated:safety-rules -->
-| Rule | Description | Examples |
-|---|---|---|
-| **1. Every memory access must be strongly typed** | Memory can't be read as a type it doesn't hold, and calls the checker can't resolve aren't allowed. | [C++](#cxx-1) · [C](#c-1) |
-| **2. A function must have exclusive access to any data it changes** | The caller guarantees that nothing else passed to the function aliases that data, so the function can safely change its arguments. For example, `add(v, v[0])` is refused: `add` changes `v`, but `v[0]` is an alias into it. | [C++](#cxx-2) · [C](#c-2) |
-| **3. Memory must not be freed, moved or reallocated while a borrow of it is in use** | For example, `push_back` can move a vector's elements, so a reference taken before it can't be used after it. A borrow is a pointer, reference, iterator or view that doesn't own its memory. | [C++](#cxx-3) · [C](#c-3) |
-| **4. Lifetimes are enforced: a borrow must not outlive what it points to** | For example, a function can't return a pointer to its own local. A borrow that a function returns is tied to specific parameters in its signature. | [C++](#cxx-4) · [C](#c-4) |
-| **5. Every access must be in bounds** | It is proven when compiled, or checked at run time. | [C++](#cxx-5) · [C](#c-5) |
-| **6. Memory must be set before it is read** | This includes moved-from values, construction and static initialization. | [C++](#cxx-6) · [C](#c-6) |
-| **7. Threads must share mutable data only through locks or atomics** | Anything else is a data race. | [C++](#cxx-7) · [C](#c-7) |
-| **8. Every allocation must have one owner, which frees it exactly once** | Freeing it twice, or with the wrong function, is an error. | [C++](#cxx-8) · [C](#c-8) |
-| **9. Checked code must not break what unchecked code relies on** | It can't change the private state of `__unsafe` or library code, or turn off a check. | [C++](#cxx-9) · [C](#c-9) |
-| **10. A pointer that may be null must be checked before it is used** | Otherwise the access is refused, or checked at run time. | [C++](#cxx-10) · [C](#c-10) |
-| **11. Code that is certain to be undefined must not compile** | For example, dividing by a constant zero, or not returning a value. | [C++](#cxx-11) · [C](#c-11) |
+| Rule | Description | Examples | Errors |
+|---|---|---|---|
+| **1. Every memory access must be strongly typed** | Memory can't be read as a type it doesn't hold, and calls the checker can't resolve aren't allowed. | [C++](#cxx-1) · [C](#c-1) | [C++](errors.md#rule-1) · [C](errors-c.md#rule-1) |
+| **2. A function must have exclusive access to any data it changes** | The caller guarantees that nothing else passed to the function aliases that data, so the function can safely change its arguments. For example, `add(v, v[0])` is refused: `add` changes `v`, but `v[0]` is an alias into it. | [C++](#cxx-2) · [C](#c-2) | [C++](errors.md#rule-2) · [C](errors-c.md#rule-2) |
+| **3. Memory must not be freed, moved or reallocated while a borrow of it is in use** | For example, `push_back` can move a vector's elements, so a reference taken before it can't be used after it. A borrow is a pointer, reference, iterator or view that doesn't own its memory. | [C++](#cxx-3) · [C](#c-3) | [C++](errors.md#rule-3) · [C](errors-c.md#rule-3) |
+| **4. Lifetimes are enforced: a borrow must not outlive what it points to** | For example, a function can't return a pointer to its own local. A borrow that a function returns is tied to specific parameters in its signature. | [C++](#cxx-4) · [C](#c-4) | [C++](errors.md#rule-4) · [C](errors-c.md#rule-4) |
+| **5. Every access must be in bounds** | It is proven when compiled, or checked at run time. | [C++](#cxx-5) · [C](#c-5) | [C++](errors.md#rule-5) · [C](errors-c.md#rule-5) |
+| **6. Memory must be set before it is read** | This includes moved-from values, construction and static initialization. | [C++](#cxx-6) · [C](#c-6) | [C++](errors.md#rule-6) · [C](errors-c.md#rule-6) |
+| **7. Threads must share mutable data only through locks or atomics** | Anything else is a data race. | [C++](#cxx-7) · [C](#c-7) | [C++](errors.md#rule-7) · [C](errors-c.md#rule-7) |
+| **8. Every allocation must have one owner, which frees it exactly once** | Freeing it twice, or with the wrong function, is an error. | [C++](#cxx-8) · [C](#c-8) | [C++](errors.md#rule-8) · [C](errors-c.md#rule-8) |
+| **9. Checked code must not break what unchecked code relies on** | It can't change the private state of `__unsafe` or library code, or turn off a check. | [C++](#cxx-9) · [C](#c-9) | [C++](errors.md#rule-9) · [C](errors-c.md#rule-9) |
+| **10. A pointer that may be null must be checked before it is used** | Otherwise the access is refused, or checked at run time. | [C++](#cxx-10) · [C](#c-10) | [C++](errors.md#rule-10) · [C](errors-c.md#rule-10) |
+| **11. Code that is certain to be undefined must not compile** | For example, dividing by a constant zero, or not returning a value. | [C++](#cxx-11) · [C](#c-11) | [C++](errors.md#rule-11) · [C](errors-c.md#rule-11) |
 <!-- end generated:safety-rules -->
 
 <a id="cxx"></a>

@@ -5,6 +5,8 @@
 An error ends in a code, and each code enforces one of the 11 [memory safety rules](memory-safety.md). Every example is compiled
 when this page is built: the left side is refused with the error shown, and the right side is accepted.
 
+<a id="rule-1"></a>
+
 ## Rule 1: Every memory access must be strongly typed
 
 Memory can't be read as a type it doesn't hold, and calls the checker can't resolve aren't allowed.
@@ -198,6 +200,8 @@ size_t f(const char *s) {
 </code></pre><p>The ownership check follows one pointer at a time, and can't tell what the inner pointer of an <code>int **</code> borrows from. Pass the inner pointer itself.</p></td></tr>
 </table>
 
+<a id="rule-2"></a>
+
 ## Rule 2: A function must have exclusive access to any data it changes
 
 The caller guarantees that nothing else passed to the function aliases that data, so the function can safely change its arguments. For example, `add(v, v[0])` is refused: `add` changes `v`, but `v[0]` is an alias into it.
@@ -239,6 +243,8 @@ void f(struct list *l, struct list *other) {
 }
 </code></pre><p>With <code>restrict</code>, the optimizer assumes that <code>a</code> and <code>b</code> never overlap, and nothing checks that they don't. Leave it out.</p></td></tr>
 </table>
+
+<a id="rule-3"></a>
 
 ## Rule 3: Memory must not be freed, moved or reallocated while a borrow of it is in use
 
@@ -289,6 +295,8 @@ void work(void) {
 }
 </code></pre><p>Resetting a pool frees everything in it. Only the pool's owner can show that no pointer into it is still in use, so reset it where it is owned.</p></td></tr>
 </table>
+
+<a id="rule-4"></a>
 
 ## Rule 4: Lifetimes are enforced: a borrow must not outlive what it points to
 
@@ -368,6 +376,8 @@ struct keep {
 };
 </code></pre><p>A <code>_View</code> borrows, so it may only live in locals and parameters. A field would let it outlive what it points to. Store something that owns its memory.</p></td></tr>
 </table>
+
+<a id="rule-5"></a>
 
 ## Rule 5: Every access must be in bounds
 
@@ -465,6 +475,8 @@ void f(const char *p) {
 </code></pre><p><code>snprintf</code> is given the size of <code>d</code> and never writes past it.</p></td></tr>
 </table>
 
+<a id="rule-6"></a>
+
 ## Rule 6: Memory must be set before it is read
 
 This includes moved-from values, construction and static initialization.
@@ -542,6 +554,8 @@ int main(void) {
 }
 </code></pre><p>A constructor runs before <code>main</code>, in an order the linker picks, so it can use a global that isn't ready yet. Call the function from <code>main</code>.</p></td></tr>
 </table>
+
+<a id="rule-7"></a>
 
 ## Rule 7: Threads must share mutable data only through locks or atomics
 
@@ -655,6 +669,8 @@ void send(struct job *_Send j);
 void send(struct job *_Owned _Send j);
 </code></pre><p>If you kept a pointer to the job, two threads could change it at once. <code>_Owned</code> hands the whole job to the other thread.</p></td></tr>
 </table>
+
+<a id="rule-8"></a>
 
 ## Rule 8: Every allocation must have one owner, which frees it exactly once
 
@@ -784,6 +800,8 @@ void f(struct box *b) {
 </code></pre><p>Destroying a pool frees all its blocks at once and looks at none of their fields. A borrow kept in a block could dangle without anyone noticing, so a field must point into the same pool, own its memory or be <code>_Static</code>.</p></td></tr>
 </table>
 
+<a id="rule-9"></a>
+
 ## Rule 9: Checked code must not break what unchecked code relies on
 
 It can't change the private state of `__unsafe` or library code, or turn off a check.
@@ -832,6 +850,8 @@ int f(struct account *a) {
 </code></pre><p>The functions that own a <code>_Private</code> struct keep its fields consistent, and a change from outside could break that. Call them instead.</p></td></tr>
 </table>
 
+<a id="rule-10"></a>
+
 ## Rule 10: A pointer that may be null must be checked before it is used
 
 Otherwise the access is refused, or checked at run time.
@@ -848,6 +868,8 @@ Otherwise the access is refused, or checked at run time.
 }
 </code></pre><p><code>_Nullable</code> says that <code>p</code> may be null, and reading through null crashes or worse. Test it first.</p></td></tr>
 </table>
+
+<a id="rule-11"></a>
 
 ## Rule 11: Code that is certain to be undefined must not compile
 

@@ -5,6 +5,8 @@
 An error ends in a code, and each code enforces one of the 11 [memory safety rules](memory-safety.md). Every example is compiled
 when this page is built: the left side is refused with the error shown, and the right side is accepted.
 
+<a id="rule-1"></a>
+
 ## Rule 1: Every memory access must be strongly typed
 
 Memory can't be read as a type it doesn't hold, and calls the checker can't resolve aren't allowed.
@@ -113,6 +115,8 @@ size_t length() {
 | <a id="scx0152"></a>SCX0152 | a call through a function pointer that passes or returns a borrow is not allowed; the checker cannot see which function it calls, so it cannot check what the result borrows | call it by name<br>or pass a lambda to a template |
 | <a id="scx0173"></a>SCX0173 | a C variadic function is not allowed; nothing checks the type or number of its arguments | use a variadic template |
 
+<a id="rule-2"></a>
+
 ## Rule 2: A function must have exclusive access to any data it changes
 
 The caller guarantees that nothing else passed to the function aliases that data, so the function can safely change its arguments. For example, `add(v, v[0])` is refused: `add` changes `v`, but `v[0]` is an alias into it.
@@ -215,6 +219,8 @@ safe::generator&lt;int&gt; each(std::vector&lt;int&gt; v) {
 | <a id="scx0170"></a>SCX0170 | a swap, iter_swap or iter_move of our own is not allowed; the library calls it with an object and itself | use the standard one, which moves member by member<br>or a swap whose parameters cannot name one object (another type, by non-const reference) |
 | <a id="scx0171"></a>SCX0171 | a comparison operator that can write is not allowed; the library compares an object with itself | make it const and take const references |
 
+<a id="rule-3"></a>
+
 ## Rule 3: Memory must not be freed, moved or reallocated while a borrow of it is in use
 
 For example, `push_back` can move a vector's elements, so a reference taken before it can't be used after it. A borrow is a pointer, reference, iterator or view that doesn't own its memory.
@@ -288,6 +294,8 @@ int main() {
 | <a id="scx0136"></a>SCX0136 | a callable returning a reference or view handed to a library function is not allowed; the library may store the result over the object it borrows from (an in-place std::transform, std::accumulate) | return by value |
 | <a id="scx0137"></a>SCX0137 | a mutable callable holding a view or iterator handed to a library function is not allowed; the library calls it again after changing or freeing what an earlier call borrowed | keep an index or an owned copy |
 | <a id="scx0154"></a>SCX0154 | std::getenv other than as an if condition variable used only in the first branch is not allowed; the result may be null, and a later setenv may free it | write if (const char *v = std::getenv("NAME")) { std::string s = v; } |
+
+<a id="rule-4"></a>
 
 ## Rule 4: Lifetimes are enforced: a borrow must not outlive what it points to
 
@@ -635,6 +643,8 @@ safe::generator&lt;std::string&gt; names() {
 | <a id="scx0229"></a>SCX0229 | '…' may store the borrows it is given, so it must be given a variable by name; through anything else the checker cannot tell which variable holds them after the call | pass the variable itself, in an if and else when there are two<br>or fill a local variable and assign it afterwards |
 | <a id="scx0230"></a>SCX0230 | building … from this is not allowed; it holds a view, and the checker knows what each field borrows only when it is given one value per field | pass one value for each field: {a.first, a.second} |
 
+<a id="rule-5"></a>
+
 ## Rule 5: Every access must be in bounds
 
 It is proven when compiled, or checked at run time.
@@ -742,6 +752,8 @@ int get(const std::vector&lt;int&gt; &amp;v, unsigned i) {
 | <a id="scx0195"></a>SCX0195 | a standard library other than libc++ is not allowed; its bounds checks come from libc++'s hardening, which this library lacks | build with -stdlib=libc++ (safec++ does) |
 | <a id="scx0228"></a>SCX0228 | a __bounds_proven function has an access that isn't proven in bounds; it has no run-time check to fall back on. The message names the condition to prove, and notes say which part of it isn't known. | test the index against size() just before the access<br>or loop over the container with a range-for over a std::span |
 
+<a id="rule-6"></a>
+
 ## Rule 6: Memory must be set before it is read
 
 This includes moved-from values, construction and static initialization.
@@ -795,6 +807,8 @@ return b.size();
 | <a id="scx0156"></a>SCX0156 | reading a member before it is built is not allowed; until then it is uninitialized memory | read only members declared before this one |
 | <a id="scx0174"></a>SCX0174 | a function-try-block on a constructor or destructor is not allowed; its handler runs after the members are destroyed | catch inside the body |
 | <a id="scx0199"></a>SCX0199 | a global built at run time is not allowed; its constructor runs before main, in an order the linker picks, and may use a global that is not built at that point | make it constexpr<br>or a static inside the function that needs it |
+
+<a id="rule-7"></a>
 
 ## Rule 7: Threads must share mutable data only through locks or atomics
 
@@ -886,6 +900,8 @@ safe::task&lt;int&gt; total(int id) {
 | <a id="scx0209"></a>SCX0209 | '…' is a static method in a monitor; it reaches the monitor's fields without its lock | make it a method that takes the lock<br>or move it out of the class |
 | <a id="scx0210"></a>SCX0210 | monitor method parameter '…' of type '…' may still be reached by another thread; the method would share it across threads | pass an owned value (by value)<br>or an atomic, a monitor or a std::shared_ptr<const T> |
 
+<a id="rule-8"></a>
+
 ## Rule 8: Every allocation must have one owner, which frees it exactly once
 
 Freeing it twice, or with the wrong function, is an error.
@@ -974,6 +990,8 @@ void fill(std::pmr::vector&lt;int&gt; &amp;out) {
 | <a id="scx0141"></a>SCX0141 | a unique_ptr to a base class without a virtual destructor is not allowed; deleting through the base skips the derived destructor | give the base a virtual destructor<br>or keep the derived type |
 | <a id="scx0193"></a>SCX0193 | a [[gsl::Owner]] class with its own destructor or raw pointer storage, and a copy or move the compiler writes is not allowed; both copies would free the same memory | delete it |
 
+<a id="rule-9"></a>
+
 ## Rule 9: Checked code must not break what unchecked code relies on
 
 It can't change the private state of `__unsafe` or library code, or turn off a check.
@@ -1019,6 +1037,8 @@ int get(const std::vector&lt;int&gt; &amp;v, unsigned i) {
 | <a id="scx0204"></a>SCX0204 | '…' is an explicit specialization of a member of the [[gsl::Owner]] class '…'; it is not the class's own code, but it would reach the fields that code keeps right | add the case to the class itself<br>or annotate the specialization __unsafe |
 | <a id="scx0205"></a>SCX0205 | the constructor of the view class '…' is __unsafe; the constructor says what the view borrows, so it must be checked | remove __unsafe from the constructor |
 
+<a id="rule-10"></a>
+
 ## Rule 10: A pointer that may be null must be checked before it is used
 
 Otherwise the access is refused, or checked at run time.
@@ -1031,6 +1051,8 @@ Otherwise the access is refused, or checked at run time.
 </code></pre></td><td><pre><code class="language-cpp">return p ? *p : 0;
 </code></pre><p><code>*p</code> runs only when <code>p</code> isn't null.</p></td></tr>
 </table>
+
+<a id="rule-11"></a>
 
 ## Rule 11: Code that is certain to be undefined must not compile
 

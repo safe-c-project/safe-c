@@ -295,8 +295,8 @@ const safetyRules = [...readFileSync(join(root, "clang/include/clang/Sema/Safety
   return { num: m[1]!, title: text(m[2]!), text: text(m[3]!) };
 });
 if (safetyRules.length < 11) throw new Error(`SafetyRules.def: only ${safetyRules.length} rules parsed`);
-const safetyTable = () => ["| Rule | Description | Examples |", "|---|---|---|", ...safetyRules.map((r) =>
-  `| **${r.num}. ${r.title}** | ${r.text} | [C++](#cxx-${r.num}) · [C](#c-${r.num}) |`)].join("\n");
+const safetyTable = () => ["| Rule | Description | Examples | Errors |", "|---|---|---|---|", ...safetyRules.map((r) =>
+  `| **${r.num}. ${r.title}** | ${r.text} | [C++](#cxx-${r.num}) · [C](#c-${r.num}) | [C++](errors.md#rule-${r.num}) · [C](errors-c.md#rule-${r.num}) |`)].join("\n");
 
 const parts: Record<string, () => string> = { "safety-rules": safetyTable, annotations, "annotations-cxx": annotationsCxx, juliet, rules, libc };
 const files: Record<string, { original: string; text: string }> = {};
