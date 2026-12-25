@@ -5113,8 +5113,9 @@ bool Sema::CheckUnaryExprOrTypeTraitOperand(Expr *E,
             DiagnosticIDs::CustomDiagDesc(
                 diag::Severity::Warning,
                 "'sizeof(%0)' is %1 bytes, not the %2 of an address: a local "
-                "pointer also holds its bounds; write the type, "
-                "'sizeof(%3)', or declare '%0' '__single'",
+                "pointer also holds its bounds; for the size of an address write "
+                "the type, 'sizeof(%3)', or declare '%0' '__single'; for the "
+                "whole %1-byte object write 'sizeof(typeof(%0))'",
                 DiagnosticIDs::CLASS_WARNING, false, false,
                 diag::Group::SizeofPointerMemaccess));
         QualType Thin = Context.getPointerType(PT->getPointeeType());
