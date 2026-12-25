@@ -1,0 +1,1867 @@
+//// PNG005
+// libpng CVE-2014-9495: with 32-bit sizes the row size wraps for a wide image; the width check only warned.
+static uint32_t row_bytes(uint32_t width, uint32_t pixel_bytes) {
+  uint32_t w = (width + 7) & ~7u;
+  return w * pixel_bytes + 1 + pixel_bytes;
+}
+static void combine_row(unsigned char *__counted_by(n) row, uint32_t n, uint32_t width, uint32_t pixel_bytes) {
+  for (uint32_t x = 0; x < width; x++)
+    for (uint32_t b = 0; b < pixel_bytes; b++) row[x * pixel_bytes + b] = (unsigned char)x;
+}
+static int read_image(uint32_t width) {
+  if (GOOD && width > (UINT32_MAX >> 3) - 64) return -1;
+  uint32_t n = row_bytes(width, 8);
+  unsigned char *_Owned _Nullable row = calloc(n, 1);
+  if (!row) return 1;
+  combine_row(row, n, width, 8);
+  free(row);
+  return 0;
+}
+int main(void) {
+  if (read_image(16) != 0) return 1;
+  return read_image(0x20000000u) == -1 ? 0 : 2;
+}
+//// SND001
+// libsndfile CVE-2011-2696: a PAF file's channel count is not limited, so the size of the 24-bit state wraps.
+enum { BLOCK_BYTES = 32, BLOCK_SAMPLES = 10, HEAD = 64, MAX_CHANNELS = 1024 };
+static int paf24_init(int channels) {
+  if (GOOD && (channels < 1 || channels > MAX_CHANNELS)) return -1;
+  uint32_t size = HEAD + (uint32_t)channels * (BLOCK_BYTES + BLOCK_SAMPLES * 4);
+  uint32_t n = size / 4;
+  int *_Owned _Nullable data = calloc(n, sizeof(int));
+  if (!data) return 1;
+  int samples = BLOCK_SAMPLES * channels;
+  for (int k = 0; k < samples; k++) data[k] = k;
+  free(data);
+  return 0;
+}
+int main(void) {
+  if (paf24_init(2) != 0) return 1;
+  return paf24_init(0x38E38E4) == -1 ? 0 : 2;
+}
+//// SND002
+// libsndfile CVE-2014-9496: the map offset of an SD2 resource fork is not compared with the fork's length.
+struct rsrc { int len; unsigned char *_Owned _Nullable __counted_by(len) data; int map_offset, type_offset, type_count; };
+static int read_short(const unsigned char *__counted_by(len) data, int len, int offset) { return (data[offset] << 8) + data[offset + 1]; }
+static int parse(struct rsrc *r) {
+  if (!r->data) return -1;
+  r->type_offset = r->map_offset + 30;
+  if (GOOD && r->map_offset + 28 + 1 >= r->len) return -1;
+  r->type_count = read_short(r->data, r->len, r->map_offset + 28) + 1;
+  return r->type_count < 1 ? -1 : 0;
+}
+static int run(int map_offset) {
+  int len = 64;
+  unsigned char *_Owned _Nullable d = calloc(len, 1);
+  if (!d) return 1;
+  struct rsrc r = {len, d, map_offset, 0, 0};
+  int e = parse(&r);
+  free(_Take(r.data));
+  return e;
+}
+int main(void) {
+  if (run(16) != 0) return 1;
+  return run(40) == -1 ? 0 : 2;
+}
+//// SND005
+// libsndfile CVE-2017-6892: the channel map is copied by the file's channel count, not by the layout's own.
+struct layout { unsigned tag; int n; const int *_Static __counted_by(n) map; };
+static const int stereo[2] = {2, 3};
+static int read_chanmap(const struct layout *l, int channels) {
+  int n = channels;
+  if (GOOD) n = channels < (int)(l->tag & 0xffff) ? channels : (int)(l->tag & 0xffff);
+  int *_Owned _Nullable channel_map = calloc(channels, sizeof(int));
+  if (!channel_map) return -1;
+  memcpy(channel_map, l->map, (size_t)n * sizeof(int));
+  int first = channel_map[0];
+  free(channel_map);
+  return first;
+}
+int main(void) {
+  struct layout l = {(101u << 16) | 2, 2, stereo};
+  if (read_chanmap(&l, 2) != 2) return 1;
+  return read_chanmap(&l, 32) == 2 ? 0 : 2;
+}
+//// SND010
+// libsndfile CVE-2017-12562: writing an 's' string checks room for the string but not for its 4-byte length.
+typedef struct { size_t len; unsigned char *_Owned _Nullable __counted_by(len) ptr; size_t indx; } header;
+static int bump(header *h, size_t need) {
+  size_t n = 2 * (need > h->len ? need : h->len);
+  unsigned char *_Owned _Nullable p = calloc(n, 1);
+  if (!p) return 1;
+  if (h->ptr) memcpy(p, h->ptr, h->len);
+  free(_Take(h->ptr));
+  h->ptr = p; h->len = n;
+  return 0;
+}
+static void put(header *h, int c) { if (h->ptr) h->ptr[h->indx++] = (unsigned char)c; }
+static void write_s(header *h, const char *__counted_by(size) s, size_t size) {
+  size_t even = size + (size & 1);
+  if (GOOD) { if (h->indx + 4 + even > h->len && bump(h, 4 + even)) return; }
+  else if (h->indx + even >= h->len && bump(h, 16)) return;
+  for (int shift = 24; shift >= 0; shift -= 8) put(h, (int)(even >> shift));
+  if (h->ptr) memcpy(h->ptr + h->indx, s, size);
+  h->indx += even;
+  if (h->ptr) h->ptr[h->indx - 1] = 0;
+}
+static int run(size_t used) {
+  header h = {0, NULL, 0};
+  if (bump(&h, 16)) { free(_Take(h.ptr)); return 1; }
+  h.indx = used;
+  write_s(&h, "thirteen chr", 13);
+  free(_Take(h.ptr));
+  return 0;
+}
+int main(void) { return run(4) || run(16); }
+//// SND012
+// libsndfile CVE-2017-12562: the same for 'S', which also writes a 0 one past the string.
+typedef struct { size_t len; unsigned char *_Owned _Nullable __counted_by(len) ptr; size_t indx; } header;
+static int bump(header *h, size_t need) {
+  size_t n = 2 * (need > h->len ? need : h->len);
+  unsigned char *_Owned _Nullable p = calloc(n, 1);
+  if (!p) return 1;
+  if (h->ptr) memcpy(p, h->ptr, h->len);
+  free(_Take(h->ptr));
+  h->ptr = p; h->len = n;
+  return 0;
+}
+static void put(header *h, int c) { if (h->ptr) h->ptr[h->indx++] = (unsigned char)c; }
+static void write_S(header *h, const char *__counted_by(size + 1) s, size_t size) {
+  size_t even = size + (size & 1);
+  if (GOOD) { if (h->indx + 4 + even > h->len && bump(h, 4 + even)) return; }
+  else if (h->indx + size > h->len && bump(h, size)) return;
+  for (int shift = 24; shift >= 0; shift -= 8) put(h, (int)(size >> shift));
+  if (h->ptr) memcpy(h->ptr + h->indx, s, GOOD ? even : size + 1);
+  h->indx += even;
+  if (!GOOD && h->ptr) h->ptr[h->indx] = 0;
+}
+static int run(size_t used) {
+  header h = {0, NULL, 0};
+  if (bump(&h, 16)) { free(_Take(h.ptr)); return 1; }
+  h.indx = used;
+  write_S(&h, "twelve chars", 12);
+  free(_Take(h.ptr));
+  return 0;
+}
+int main(void) { return run(4) || run(16); }
+//// SND014
+// libsndfile CVE-2017-14245: a sample that is not a number is converted to an index into the A-law table.
+static const unsigned char alaw_encode[2048 + 1] = {0xd5};
+// What x86's cvtsd2si gives for a value that does not fit.
+static int psf_lrint(double x) { return x > -2147483648.0 && x < 2147483648.0 ? (int)x : INT_MIN; }
+static void d2alaw(const double *__counted_by(count) ptr, int count, unsigned char *__counted_by(count) buffer, double normfact) {
+  for (int i = 0; i < count; i++) {
+    if (GOOD && !isfinite(ptr[i])) buffer[i] = 0;
+    else if (ptr[i] >= 0) buffer[i] = alaw_encode[psf_lrint(normfact * ptr[i])];
+    else buffer[i] = 0x7F & alaw_encode[-psf_lrint(normfact * ptr[i])];
+  }
+}
+int main(void) {
+  double fine[4] = {0.0, 0.5, -0.5, 1.0}, evil[4] = {0.0, 0.5, NAN, 1.0};
+  unsigned char out[4] = {0};
+  d2alaw(fine, 4, out, 2048.0);
+  if (out[0] != 0xd5) return 1;
+  d2alaw(evil, 4, out, 2048.0);
+  return out[2];
+}
+//// SND015
+// libsndfile CVE-2018-19662: INT_MIN has no positive counterpart, so the A-law table index stays negative.
+static const unsigned char alaw_encode[2048 + 1] = {0xd5};
+static void i2alaw(const int *__counted_by(count) ptr, int count, unsigned char *__counted_by(count) buffer) {
+  for (int i = 0; i < count; i++) {
+    if (GOOD && ptr[i] == INT_MIN) buffer[i] = alaw_encode[INT_MAX >> (16 + 4)];
+    else if (ptr[i] >= 0) buffer[i] = alaw_encode[ptr[i] >> (16 + 4)];
+    else buffer[i] = 0x7F & alaw_encode[-ptr[i] >> (16 + 4)];
+  }
+}
+int main(void) {
+  int fine[4] = {0, 1 << 24, -(1 << 24), INT_MAX}, evil[4] = {0, 1, INT_MIN, 2};
+  unsigned char out[4] = {0};
+  i2alaw(fine, 4, out);
+  if (out[0] != 0xd5) return 1;
+  i2alaw(evil, 4, out);
+  return out[2];
+}
+//// SND016
+// libsndfile CVE-2017-14634: too many channels make the block width wrap to 0, and the frame count divides by it.
+enum { MAX_CHANNELS = 1024 };
+struct sf { int channels, blockwidth; long datalength, frames; };
+static int double64_init(struct sf *psf) {
+  if (psf->channels < 1 || (GOOD && psf->channels > MAX_CHANNELS)) return -1;
+  psf->blockwidth = (int)(uint32_t)(sizeof(double) * (uint32_t)psf->channels);
+  psf->frames = psf->datalength / psf->blockwidth;
+  return 0;
+}
+int main(void) {
+  struct sf fine = {2, 0, 1600, 0}, evil = {0x20000000, 0, 1600, 0};
+  if (double64_init(&fine) != 0 || fine.frames != 100) return 1;
+  return double64_init(&evil) == -1 ? 0 : 2;
+}
+//// SND022
+// libsndfile CVE-2017-14246: an infinite sample is converted to an index into the u-law table.
+static const unsigned char ulaw_encode[8192 + 1] = {0xff};
+// What x86's cvtsd2si gives for a value that does not fit.
+static int psf_lrint(double x) { return x > -2147483648.0 && x < 2147483648.0 ? (int)x : INT_MIN; }
+static void d2ulaw(const double *__counted_by(count) ptr, int count, unsigned char *__counted_by(count) buffer, double normfact) {
+  for (int i = 0; i < count; i++) {
+    if (GOOD && !isfinite(ptr[i])) buffer[i] = 0;
+    else if (ptr[i] >= 0) buffer[i] = ulaw_encode[psf_lrint(normfact * ptr[i])];
+    else buffer[i] = 0x7F & ulaw_encode[-psf_lrint(normfact * ptr[i])];
+  }
+}
+int main(void) {
+  double fine[4] = {0.0, 0.5, -0.5, 1.0}, evil[4] = {0.0, 0.5, INFINITY, 1.0};
+  unsigned char out[4] = {0};
+  d2ulaw(fine, 4, out, 8192.0);
+  if (out[0] != 0xff) return 1;
+  d2ulaw(evil, 4, out, 8192.0);
+  return out[2];
+}
+//// SND023
+// libsndfile CVE-2018-19661: INT_MIN has no positive counterpart, so the u-law table index stays negative.
+static const unsigned char ulaw_encode[8192 + 1] = {0xff};
+static void i2ulaw(const int *__counted_by(count) ptr, int count, unsigned char *__counted_by(count) buffer) {
+  for (int i = 0; i < count; i++) {
+    if (GOOD && ptr[i] == INT_MIN) buffer[i] = ulaw_encode[INT_MAX >> (16 + 2)];
+    else if (ptr[i] >= 0) buffer[i] = ulaw_encode[ptr[i] >> (16 + 2)];
+    else buffer[i] = 0x7F & ulaw_encode[-ptr[i] >> (16 + 2)];
+  }
+}
+int main(void) {
+  int fine[4] = {0, 1 << 24, -(1 << 24), INT_MAX}, evil[4] = {0, 1, INT_MIN, 2};
+  unsigned char out[4] = {0};
+  i2ulaw(fine, 4, out);
+  if (out[0] != 0xff) return 1;
+  i2ulaw(evil, 4, out);
+  return out[2];
+}
+//// SND024
+// libsndfile CVE-2017-8363: a second STREAMINFO block raises the channel count in the middle of a FLAC stream.
+struct sf { int channels, error; };
+static void meta_callback(struct sf *psf, int channels) {
+  if (GOOD && psf->channels > 0 && psf->channels != channels) { psf->error = 1; return; }
+  psf->channels = channels;
+}
+// The decoder's planes hold the channels it was set up with.
+static int buffer_copy(const struct sf *psf, const int *__counted_by(planes_n) planes, int planes_n, int blocksize, int *__counted_by(out_n) out, int out_n) {
+  int n = 0;
+  if (psf->error) return -1;
+  for (int i = 0; i < blocksize; i++)
+    for (int j = 0; j < psf->channels && n < out_n; j++) out[n++] = planes[j * blocksize + i];
+  return n;
+}
+static int run(int second) {
+  struct sf psf = {0, 0};
+  meta_callback(&psf, 1);
+  int n = psf.channels * 16, r = 1, m = 256;
+  int *_Owned _Nullable planes = calloc(n, sizeof(int)), *_Owned _Nullable out = calloc(m, sizeof(int));
+  if (planes && out) {
+    meta_callback(&psf, second);
+    r = buffer_copy(&psf, planes, n, 16, out, m);
+  }
+  free(planes); free(out);
+  return r;
+}
+int main(void) {
+  if (run(1) != 16) return 1;
+  return run(8) == -1 ? 0 : 2;
+}
+//// SND025
+// libsndfile CVE-2018-19758: the loop count of the instrument is larger than its array of 16 loops.
+struct loop { int mode; uint32_t start, end, count; };
+struct instrument { int gain; int loop_count; struct loop loops[16]; };
+static uint32_t write_smpl(struct instrument *ins) {
+  uint32_t sum = 0;
+  if (GOOD && ins->loop_count > 16) ins->loop_count = 16;
+  for (int tmp = 0; tmp < ins->loop_count; tmp++) sum += ins->loops[tmp].start + ins->loops[tmp].end;
+  return sum;
+}
+static int run(int count) {
+  struct instrument *_Owned _Nullable ins = calloc(1, sizeof *ins);
+  if (!ins) return 1;
+  ins->loop_count = count;
+  ins->loops[0].end = 7;
+  uint32_t sum = write_smpl(ins);
+  free(ins);
+  return sum == 7 ? 0 : 2;
+}
+int main(void) { return run(2) || run(40); }
+//// TIF001
+// libtiff CVE-2016-9535: the predictor steps by whole strides over a row that is not a multiple of the stride.
+static int horAcc8(unsigned char *__counted_by(cc0) cp0, long cc0, long stride) {
+  long cc = cc0, at = 0;
+  if (GOOD && cc % stride != 0) return 0;
+  if (cc > stride) {
+    cc -= stride;
+    do {
+      for (long i = 0; i < stride; i++, at++) cp0[at + stride] = (unsigned char)(cp0[at + stride] + cp0[at]);
+      cc -= stride;
+    } while (cc > 0);
+  }
+  return 1;
+}
+static int run(long cc) {
+  unsigned char *_Owned _Nullable row = malloc(cc);
+  if (!row) return -1;
+  memset(row, 1, cc);
+  int ok = horAcc8(row, cc, 4);
+  free(row);
+  return ok;
+}
+int main(void) {
+  if (run(16) != 1) return 1;
+  return run(18) == 0 ? 0 : 2;
+}
+//// TIF002
+// libtiff CVE-2016-5314: PixarLog asks zlib to fill more bytes than its buffer was allocated for.
+struct pixarlog { long tbuf_size; unsigned char *_Owned _Nullable __counted_by(tbuf_size) tbuf; };
+static void inflate(unsigned char *__counted_by(avail_out) next_out, long avail_out) {
+  for (long i = 0; i < avail_out; i++) next_out[i] = (unsigned char)i;
+}
+static int decode(struct pixarlog *sp, long occ) {
+  long avail_out = occ * 2;
+  if (!sp->tbuf) return 0;
+  if (GOOD && avail_out > sp->tbuf_size) return 0;
+  inflate(sp->tbuf, avail_out);
+  return 1;
+}
+static int run(long occ) {
+  long n = 128;
+  unsigned char *_Owned _Nullable b = calloc(n, 1);
+  if (!b) return -1;
+  struct pixarlog s = {n, b};
+  int ok = decode(&s, occ);
+  free(_Take(s.tbuf));
+  return ok;
+}
+int main(void) {
+  if (run(64) != 1) return 1;
+  return run(100) == 0 ? 0 : 2;
+}
+//// TIF003
+// libtiff CVE-2016-10266: rounding up overflows, the strip count is 0, and the strip number is taken modulo it.
+static uint32_t strip_rows(uint32_t strip, uint32_t imagelength, uint32_t rowsperstrip) {
+  uint32_t stripsperplane;
+  if (rowsperstrip > imagelength) rowsperstrip = imagelength;
+  if (GOOD) stripsperplane = imagelength / rowsperstrip + (imagelength % rowsperstrip != 0);
+  else stripsperplane = (imagelength + rowsperstrip - 1) / rowsperstrip;
+  uint32_t stripinplane = strip % stripsperplane;
+  uint32_t rows = imagelength - stripinplane * rowsperstrip;
+  return rows > rowsperstrip ? rowsperstrip : rows;
+}
+int main(void) {
+  if (strip_rows(1, 100, 60) != 40) return 1;
+  return strip_rows(0, 0xFFFFFFFFu, 0xFFFFFFFFu) == 0xFFFFFFFFu ? 0 : 2;
+}
+//// TIF005
+// libtiff CVE-2016-10269: closing the LogLuv codec resets the bits per sample, which is also the size of a table.
+struct dir { int bitspersample; int tf_n; uint16_t *_Owned _Nullable __counted_by(tf_n) transferfunction; };
+struct logluv { int encoder_state; };
+static void logluv_close(struct dir *td, const struct logluv *sp) {
+  if (!GOOD || sp->encoder_state) td->bitspersample = 16;
+}
+static uint32_t write_transferfunction(const struct dir *td) {
+  uint32_t m = 1u << td->bitspersample, sum = 0;
+  if (!td->transferfunction) return 0;
+  for (uint32_t i = 0; i < m; i++) sum += td->transferfunction[i];
+  return sum;
+}
+static int run(int bits) {
+  int n = 1 << bits;
+  uint16_t *_Owned _Nullable t = calloc(n, sizeof(uint16_t));
+  if (!t) return 1;
+  t[0] = 5;
+  struct dir d = {bits, n, t};
+  struct logluv s = {0};
+  logluv_close(&d, &s);
+  uint32_t sum = write_transferfunction(&d);
+  free(_Take(d.transferfunction));
+  return sum == 5 ? 0 : 2;
+}
+int main(void) { return run(16) || run(1); }
+//// TIF006
+// libtiff CVE-2016-10269: the same in PixarLog, which resets the bits per sample to 8.
+enum { PLSTATE_INIT = 1 };
+struct dir { int bitspersample; int tf_n; uint16_t *_Owned _Nullable __counted_by(tf_n) transferfunction; };
+static void pixarlog_close(struct dir *td, int state) {
+  if (!GOOD || (state & PLSTATE_INIT)) td->bitspersample = 8;
+}
+static int write_transferfunction(const struct dir *td, uint16_t *__counted_by(256) out) {
+  if (!td->transferfunction) return 0;
+  memcpy(out, td->transferfunction, ((size_t)1 << td->bitspersample) * sizeof(uint16_t));
+  return out[0];
+}
+static int run(int bits) {
+  int n = 1 << bits;
+  uint16_t out[256] = {0};
+  uint16_t *_Owned _Nullable t = calloc(n, sizeof(uint16_t));
+  if (!t) return 1;
+  t[0] = 5;
+  struct dir d = {bits, n, t};
+  pixarlog_close(&d, 0);
+  int first = write_transferfunction(&d, out);
+  free(_Take(d.transferfunction));
+  return first == 5 ? 0 : 2;
+}
+int main(void) { return run(8) || run(1); }
+//// TIF007
+// libtiff CVE-2016-10270: a strip is split by the size of the data, but rows are looked up by the size of the image.
+struct dir { uint32_t imagelength, rowsperstrip; uint32_t nstrips; uint64_t *_Owned _Nullable __counted_by(nstrips) bytecount; };
+static uint32_t howmany(uint64_t x, uint64_t y) { return (uint32_t)((x + y - 1) / y); }
+static int chop_up(struct dir *td, uint32_t rowsperstrip, uint64_t rowbytes, uint64_t bytecount) {
+  uint64_t stripbytes = rowbytes * rowsperstrip;
+  uint32_t n = GOOD ? howmany(td->imagelength, rowsperstrip) : howmany(bytecount, stripbytes);
+  if (n == 0) return 0;
+  uint64_t *_Owned _Nullable counts = calloc(n, sizeof(uint64_t));
+  if (!counts) return 0;
+  for (uint32_t i = 0; i < n; i++) {
+    if (stripbytes > bytecount) stripbytes = bytecount;
+    counts[i] = stripbytes;
+    bytecount -= stripbytes;
+  }
+  free(_Take(td->bytecount));
+  td->bytecount = counts; td->nstrips = n;
+  td->rowsperstrip = rowsperstrip;
+  return 1;
+}
+static uint64_t read_scanlines(const struct dir *td) {
+  uint64_t sum = 0;
+  if (!td->bytecount) return 0;
+  for (uint32_t row = 0; row < td->imagelength; row += td->rowsperstrip) sum += td->bytecount[row / td->rowsperstrip];
+  return sum;
+}
+static int run(uint64_t bytecount) {
+  struct dir d = {64, 64, 0, NULL};
+  if (!chop_up(&d, 8, 100, bytecount)) { free(_Take(d.bytecount)); return 1; }
+  uint64_t sum = read_scanlines(&d);
+  free(_Take(d.bytecount));
+  return sum == bytecount ? 0 : 2;
+}
+int main(void) { return run(6400) || run(1000); }
+//// TIF009
+// libtiff CVE-2019-7663: a one-channel image has one transfer function; the other two are null.
+struct dir { int bitspersample; int n; uint16_t *_Owned _Nullable __counted_by(n) tf0, *_Owned _Nullable __counted_by(n) tf1, *_Owned _Nullable __counted_by(n) tf2; };
+static int distinct(const struct dir *td) {
+  size_t m = (size_t)td->n * sizeof(uint16_t);
+  int n = 3;
+  if (!td->tf0) return 0;
+  if (GOOD) {
+    if (td->tf2 == NULL || !memcmp(td->tf0, td->tf2, m)) n = 2;
+    if (n == 2 && (td->tf1 == NULL || !memcmp(td->tf0, td->tf1, m))) n = 1;
+  } else {
+    if (!memcmp(td->tf0, td->tf2, m)) n = 2;
+    if (n == 2 && !memcmp(td->tf0, td->tf1, m)) n = 1;
+  }
+  return n;
+}
+int main(void) {
+  int n = 4;
+  uint16_t *_Owned _Nullable t = calloc(n, sizeof(uint16_t));
+  if (!t) return 1;
+  struct dir d = {2, n, t, NULL, NULL};
+  int r = distinct(&d);
+  free(_Take(d.tf0));
+  return r == 1 ? 0 : 2;
+}
+//// TIF011
+// libtiff CVE-2018-7456: printing a transfer function per sample, when the extra samples have none.
+// UPSTREAM: libtiff limits the loop and relies on the samples left having a function; Safe C wants the null test.
+struct curve { int n; uint16_t *_Owned _Nullable __counted_by(n) v; };
+struct dir { int samplesperpixel, extrasamples; struct curve tf[3]; };
+static void set_curve(struct curve *c, uint16_t *_Owned _Nullable __counted_by(n) v, int n) { free(_Take(c->v)); c->v = v; c->n = n; }
+static int print(const struct dir *td, int l) {
+  int sum = 0;
+  if (td->tf[0].v) sum = td->tf[0].v[l];
+#if GOOD
+  for (int i = 1; i < td->samplesperpixel - td->extrasamples && i < 3; i++) {
+    const struct curve *c = &td->tf[i];
+    if (UPSTREAM) sum += c->v[l];
+    else if (c->v) sum += c->v[l];
+  }
+#else
+  for (int i = 1; i < td->samplesperpixel; i++) {
+    const struct curve *c = &td->tf[i];
+    sum += c->v[l];
+  }
+#endif
+  return sum;
+}
+int main(void) {
+  int n = 4;
+  uint16_t *_Owned _Nullable t = calloc(n, sizeof(uint16_t));
+  if (!t) return 1;
+  t[1] = 9;
+  struct dir d = {0};
+  d.samplesperpixel = 4; d.extrasamples = 3;
+  set_curve(&d.tf[0], t, n);
+  int r = print(&d, 1);
+  set_curve(&d.tf[0], NULL, 0);
+  return r == 9 ? 0 : 2;
+}
+//// TIF012
+// libtiff CVE-2016-3658: SamplesPerPixel is changed while an array sized by the old value is kept.
+struct dir { int samplesperpixel; double *_Owned _Nullable __counted_by(samplesperpixel) sminsamplevalue; };
+static void set_samplesperpixel(struct dir *td, int v) {
+  if (v == td->samplesperpixel) return;
+#if GOOD
+  free(_Take(td->sminsamplevalue));
+  td->sminsamplevalue = NULL;
+  td->samplesperpixel = v;
+#else
+  td->samplesperpixel = v;
+#endif
+}
+static double write_smin(const struct dir *td) {
+  double sum = 0;
+  if (!td->sminsamplevalue) return 0;
+  for (int i = 0; i < td->samplesperpixel; i++) sum += td->sminsamplevalue[i];
+  return sum;
+}
+int main(void) {
+  int n = 1;
+  double *_Owned _Nullable s = calloc(n, sizeof(double));
+  if (!s) return 1;
+  struct dir d = {n, s};
+  double before = write_smin(&d);
+  set_samplesperpixel(&d, 4);
+  double after = write_smin(&d);
+  free(_Take(d.sminsamplevalue));
+  return before == 0 && after == 0 ? 0 : 2;
+}
+//// TIF013
+// libtiff CVE-2018-18557: a JBIG image decodes to more bytes than were asked for, and all are copied.
+static int jbig_decode(unsigned char *__counted_by(size) buffer, long size, const unsigned char *__counted_by(decoded) image, long decoded) {
+  if (decoded > size) {
+    if (GOOD) return 0;
+    fprintf(stderr, "Decoded %ld bytes, whereas %ld were requested\n", decoded, size);
+  }
+  memcpy(buffer, image, decoded);
+  return 1;
+}
+static int run(long decoded) {
+  long size = 64;
+  int ok = -1;
+  unsigned char *_Owned _Nullable strip = calloc(size, 1), *_Owned _Nullable image = calloc(decoded, 1);
+  if (strip && image) ok = jbig_decode(strip, size, image, decoded);
+  free(strip); free(image);
+  return ok;
+}
+int main(void) {
+  if (run(64) != 1) return 1;
+  return run(256) == 0 ? 0 : 2;
+}
+//// XML001
+// libxml2 CVE-2017-9047: room for the element's name is checked against the length before its prefix was added.
+static void cat(char *__counted_by(size) buf, int size, const char *s) {
+  size_t at = strnlen(buf, (size_t)size);
+  while (*s) buf[at++] = *s++;
+  buf[at] = 0;
+}
+static void element(char *__counted_by(size) buf, int size, const char *prefix, const char *name) {
+  int len = (int)strnlen(buf, (size_t)size);
+  if (GOOD && size - len < (int)(strlen(name) + strlen(prefix)) + 1 + 10) { cat(buf, size, " ..."); return; }
+  if (size - len < (int)strlen(prefix) + 10) { cat(buf, size, " ..."); return; }
+  cat(buf, size, prefix);
+  cat(buf, size, ":");
+  if (size - len < (int)strlen(name) + 10) { cat(buf, size, " ..."); return; }
+  cat(buf, size, name);
+}
+static int run(const char *prefix, const char *name) {
+  int size = 50;
+  char *_Owned _Nullable buf = calloc(size, 1);
+  if (!buf) return -1;
+  element(buf, size, prefix, name);
+  int n = (int)strnlen(buf, (size_t)size);
+  free(buf);
+  return n;
+}
+int main(void) {
+  if (run("svg", "rect") != 8) return 1;
+  return run("a-prefix-of-thirty-characters", "a-name-of-thirty-five-characters-or-so") == 4 ? 0 : 2;
+}
+//// XML005
+// libxml2 CVE-2017-5130: the size asked for plus the size of the debug header wraps.
+struct memhdr { unsigned tag, type; size_t size; unsigned line; };
+enum { RESERVE_SIZE = 32 };
+static int malloc_loc(size_t size) {
+  if (GOOD && size > SIZE_MAX - RESERVE_SIZE) return -1;
+  size_t n = RESERVE_SIZE + size;
+  unsigned char *_Owned _Nullable p = malloc(n);
+  if (!p) return 1;
+  struct memhdr h = {0x5aa5, 1, size, 9};
+  memcpy(p, &h, sizeof h);
+  int tag = p[0];
+  free(p);
+  return tag == 0xa5 ? 0 : 1;
+}
+int main(void) {
+  if (malloc_loc(100) != 0) return 1;
+  return malloc_loc(SIZE_MAX - 20) == -1 ? 0 : 2;
+}
+//// XML006
+// libxml2 CVE-2017-9048: the closing ')' and the '?' are added with no test of the room left.
+static void cat(char *__counted_by(size) buf, int size, const char *s) {
+  size_t at = strnlen(buf, (size_t)size);
+  while (*s) buf[at++] = *s++;
+  buf[at] = 0;
+}
+static void close_content(char *__counted_by(size) buf, int size, int englob, int optional) {
+  if (GOOD && size - (int)strnlen(buf, (size_t)size) <= 2) return;
+  if (englob) cat(buf, size, ")");
+  if (optional) cat(buf, size, "?");
+}
+static int run(int used) {
+  int size = 32;
+  char *_Owned _Nullable buf = calloc(size, 1);
+  if (!buf) return -1;
+  memset(buf, 'x', (size_t)used);
+  close_content(buf, size, 1, 1);
+  int n = (int)strnlen(buf, (size_t)size);
+  free(buf);
+  return n;
+}
+int main(void) {
+  if (run(10) != 12) return 1;
+  return run(30) == 30 ? 0 : 2;
+}
+//// XML007
+// libxml2 CVE-2017-8872: a halted parser points at an empty string but keeps the length of the old input.
+struct _View input { const unsigned char *__counted_by(end) base; size_t end; size_t cur; size_t length; };
+static const unsigned char empty[1] = {0};
+static void halt(struct input *in) {
+  in->base = empty; in->end = 0;
+  in->cur = 0;
+  if (GOOD) in->length = 0;
+}
+static int parse_rest(struct input *in) {
+  int sum = 0;
+  size_t avail = in->length - in->cur;
+  while (avail-- > 0) sum += in->base[in->cur++];
+  return sum;
+}
+static int run(int stop) {
+  size_t n = 64;
+  unsigned char *_Owned _Nullable text = malloc(n);
+  if (!text) return -1;
+  memset(text, 1, n);
+  struct input in = {text, n, 0, n};
+  int sum = in.base[in.cur++];
+  if (stop) halt(&in);
+  sum += parse_rest(&in);
+  free(text);
+  return sum;
+}
+int main(void) {
+  if (run(0) != 64) return 1;
+  return run(1) == 1 ? 0 : 2;
+}
+//// XML009
+// libxml2 CVE-2015-8317: a failed change of encoding leaves an empty input, and the declaration is read on from there.
+struct input { size_t size; unsigned char *_Owned _Nullable __counted_by(size) content; size_t cur; };
+static int switch_encoding(struct input *in, int convertible) {
+  size_t n = convertible ? 4 : 1;
+  unsigned char *_Owned _Nullable p = calloc(n, 1);
+  if (!p) return -1;
+  if (convertible) memcpy(p, "?>a", 4);
+  free(_Take(in->content));
+  in->content = p; in->size = n;
+  in->cur = 0;
+  return convertible ? 0 : -1;
+}
+static int raw(const struct input *in) { return in->content ? in->content[in->cur] : 0; }
+static int parse_xml_decl(struct input *in, int convertible) {
+  if (switch_encoding(in, convertible) < 0 && GOOD) return -1;
+  if (raw(in) == '?') in->cur += 2;
+  else {
+    while (raw(in) && raw(in) != '>') in->cur++;
+    in->cur++;
+  }
+  return raw(in);
+}
+static int run(int convertible) {
+  struct input in = {0, NULL, 0};
+  int c = parse_xml_decl(&in, convertible);
+  free(_Take(in.content));
+  return c;
+}
+int main(void) {
+  if (run(1) != 'a') return 1;
+  return run(0) == -1 ? 0 : 2;
+}
+//// XML011
+// libxml2 CVE-2016-1834: a string longer than the length type can hold has a negative length.
+// (16-bit lengths instead of int, so the string is 40000 bytes and not 2 GB.)
+static int16_t str_len(const char *__counted_by(n) s, size_t n) { return (int16_t)(uint16_t)strnlen(s, n); }
+static int str_cat(const char *__counted_by(cur_n) cur, size_t cur_n, const char *__counted_by(len) add, int len) {
+  int size = str_len(cur, cur_n);
+  if (GOOD && size < 0) return -1;
+  size_t n = (size_t)(size + len + 1);
+  char *_Owned _Nullable ret = calloc(n, 1);
+  if (!ret) return -2;
+  if (size > 0) memcpy(ret, cur, (size_t)size);
+  memcpy(&ret[size], add, (size_t)len);
+  int first = ret[0];
+  free(ret);
+  return first;
+}
+static int run(size_t used) {
+  size_t n = 40001;
+  int len = 30000, r = 1;
+  char *_Owned _Nullable a = calloc(n, 1), *_Owned _Nullable b = calloc(len, 1);
+  if (a && b) {
+    memset(a, 'a', used);
+    memset(b, 'b', len);
+    r = str_cat(a, n, b, len);
+  }
+  free(a); free(b);
+  return r;
+}
+int main(void) {
+  if (run(100) != 'a') return 1;
+  return run(40000) == -1 ? 0 : 2;
+}
+//// XML016
+// libxml2 CVE-2016-1840: a range that ends at the end of the pattern steps over the terminator.
+struct _View regexp { const char *__counted_by(n) string; size_t n; size_t cur; int error; };
+static void char_range(struct regexp *c) {
+  int start = c->string[c->cur++];
+  if (c->string[c->cur] != '-') return;
+  c->cur++;
+  int end = c->string[c->cur];
+  if (!GOOD) c->cur++;
+  if (end < start) c->error = 1;
+  else if (GOOD) c->cur++;
+}
+static int char_class(struct regexp *c) {
+  if (c->string[c->cur] != '[') return -1;
+  c->cur++;
+  do char_range(c); while (c->string[c->cur] != ']' && c->string[c->cur] != 0 && !c->error);
+  return c->string[c->cur] == ']' ? 0 : -1;
+}
+static int run(const char *__counted_by(n) pattern, size_t n) {
+  char *_Owned _Nullable copy = malloc(n);
+  if (!copy) return 1;
+  memcpy(copy, pattern, n);
+  struct regexp c = {copy, n, 0, 0};
+  int r = char_class(&c);
+  free(copy);
+  return r;
+}
+int main(void) {
+  if (run("[a-z]", 6) != 0) return 1;
+  return run("[b-", 4) == -1 ? 0 : 2;
+}
+//// XML017
+// libxml2 CVE-2016-1762: a DOCTYPE that does not end in '>' is reported and then stepped over anyway.
+struct _View input { const char *__counted_by(n) base; size_t n; size_t cur; int error; };
+static void internal_subset(struct input *in) {
+  while (in->base[in->cur] && in->base[in->cur] != '>') in->cur++;
+  if (in->base[in->cur] != '>') {
+    in->error = 1;
+    if (GOOD) return;
+  }
+  in->cur++;
+}
+static int document(struct input *in) {
+  int n = 0;
+  internal_subset(in);
+  while (in->base[in->cur]) { in->cur++; n++; }
+  return in->error ? -1 : n;
+}
+static int run(const char *__counted_by(n) text, size_t n) {
+  char *_Owned _Nullable copy = malloc(n);
+  if (!copy) return 1;
+  memcpy(copy, text, n);
+  struct input in = {copy, n, 0, 0};
+  int r = document(&in);
+  free(copy);
+  return r;
+}
+int main(void) {
+  if (run("<!DOCTYPE a><a/>", 17) != 4) return 1;
+  return run("<!DOCTYPE a", 12) == -1 ? 0 : 2;
+}
+//// LUA001
+// Lua CVE-2020-24370: the number of a vararg is negated, and the smallest int stays negative.
+struct call { int func, nextraargs; };
+static int findvararg(const struct call *ci, int n, int *pos) {
+  int nextra = ci->nextraargs;
+#if GOOD
+  if (n >= -nextra) { *pos = ci->func - nextra - (n + 1); return 1; }
+#else
+  n = -n;
+  if (n <= nextra) { *pos = ci->func - nextra + (n - 1); return 1; }
+#endif
+  return 0;
+}
+static int getlocal(const int *__counted_by(size) stack, int size, int n) {
+  struct call ci = {10, 3};
+  int pos = 0;
+  if (n < 0 && findvararg(&ci, n, &pos)) return stack[pos];
+  return -1;
+}
+int main(void) {
+  int size = 20;
+  int *_Owned _Nullable stack = calloc(size, sizeof(int));
+  if (!stack) return 1;
+  stack[7] = 42;
+  int fine = getlocal(stack, size, -1), evil = getlocal(stack, size, INT_MIN);
+  free(stack);
+  return fine == 42 && evil == -1 ? 0 : 2;
+}
+//// LUA002
+// Lua CVE-2020-24369: a function whose debug information was stripped has no line table.
+struct proto { int sizecode; signed char *_Owned _Nullable __counted_by(sizecode) lineinfo; };
+static int changedline(const struct proto *p, int oldpc, int newpc) {
+  if (GOOD && p->lineinfo == NULL) return 0;
+  int delta = 0;
+  for (int pc = oldpc + 1; pc <= newpc; pc++) delta += p->lineinfo[pc];
+  return delta != 0;
+}
+int main(void) {
+  struct proto stripped = {0, NULL};
+  return changedline(&stripped, 0, 2);
+}
+//// LUA004
+// Lua CVE-2020-15945: the last traced instruction is one of another function.
+// (Lua kept a pointer to it, here a place in one array of all the code: 'code' is where a function's code starts.)
+struct proto { int code, sizecode; signed char *_Owned _Nullable __counted_by(sizecode) lineinfo; };
+struct state { int oldpc; };
+static int changedline(const struct proto *p, int oldpc, int newpc) {
+  int delta = 0, pc = oldpc;
+  if (!p->lineinfo) return 0;
+  if (newpc - oldpc >= 64) return 1;
+  while (pc < newpc) delta += p->lineinfo[++pc];
+  return delta != 0;
+}
+static int traceexec(struct state *L, const struct proto *p, int pc) {
+  int npci = pc - p->code, changed;
+  if (GOOD) {
+    int oldpc = L->oldpc < p->sizecode ? L->oldpc : 0;
+    changed = npci <= oldpc || changedline(p, oldpc, npci);
+    L->oldpc = npci;
+  } else {
+    changed = npci == 0 || pc <= L->oldpc || changedline(p, L->oldpc - p->code, npci);
+    L->oldpc = pc;
+  }
+  return changed;
+}
+int main(void) {
+  int n = 8;
+  signed char *_Owned _Nullable a = calloc(n, 1), *_Owned _Nullable b = calloc(n, 1);
+  if (!a || !b) { free(a); free(b); return 1; }
+  a[2] = 1; b[3] = 1;
+  struct proto f = {0, n, a}, g = {40, n, b};
+  struct state L = {0};
+  int r = traceexec(&L, &f, 1) == 0 && traceexec(&L, &f, 2) == 1 && traceexec(&L, &g, 43) == 1;
+  free(_Take(f.lineinfo)); free(_Take(g.lineinfo));
+  return r ? 0 : 2;
+}
+//// SQL001
+// SQLite CVE-2019-9936: a term is compared with a key of the hash table that is shorter than the term.
+struct entry { int nAlloc; char *_Owned _Nullable __counted_by(nAlloc) key; int nKey; };
+static int matches(const struct entry *e, const char *__counted_by(nTerm) term, int nTerm) {
+  if (!e->key) return 0;
+  return (!GOOD || e->nKey + 1 >= nTerm) && memcmp(e->key, term, (size_t)nTerm) == 0;
+}
+static int run(const char *__counted_by(nTerm) term, int nTerm) {
+  int n = 4;
+  char *_Owned _Nullable k = calloc(n, 1);
+  if (!k) return -1;
+  memcpy(k, "abc", 4);
+  struct entry e = {n, k, 3};
+  int r = matches(&e, term, nTerm);
+  free(_Take(e.key));
+  return r;
+}
+int main(void) {
+  if (run("ab", 2) != 1) return 1;
+  return run("abc\0abcdefgh", 12);
+}
+//// SQL004
+// SQLite CVE-2019-19959: a file name with a 0 in it; the copy with '/' added ends there, but is counted at full length.
+static int add_slash(const char *__counted_by(nPath) zPath, int nPath, char *__counted_by(64) out) {
+  size_t len = strnlen(zPath, (size_t)nPath);
+  size_t n = len + 2;
+  char *_Owned _Nullable z = malloc(n);
+  if (!z) return -1;
+  memcpy(z, zPath, len);
+  z[len] = '/';
+  z[len + 1] = 0;
+  int count = GOOD ? (int)strnlen(z, n) : nPath + 1;
+  memcpy(out, z, (size_t)count);
+  free(z);
+  return count;
+}
+int main(void) {
+  char out[64] = {0};
+  if (add_slash("dir", 3, out) != 4) return 1;
+  return add_slash("d\0a-long-name-after-the-zero", 28, out) == 2 ? 0 : 2;
+}
+//// SQL005
+// SQLite CVE-2019-19925: the path of a zipfile row is NULL, and its length is taken.
+// UPSTREAM: SQLite's fix, where Safe C does not see that a string literal is not null.
+struct value { const char *_Static _Nullable text; };
+static const char *_Static _Nullable value_text(const struct value *v) { return v->text; }
+static int update(const struct value *path) {
+  const char *_Static _Nullable zPath = value_text(path);
+#if UPSTREAM
+  if (zPath == NULL) zPath = "";
+  return (int)strlen(zPath);
+#elif GOOD
+  return (int)strlen(zPath ? zPath : "");
+#else
+  return (int)strlen(zPath);
+#endif
+}
+int main(void) {
+  struct value null_path = {NULL};
+  return update(&null_path);
+}
+//// SQL007
+// SQLite CVE-2018-8740: a corrupt schema holds CREATE TABLE AS; the table is kept, though its columns were never made.
+struct column { int affinity; };
+struct table { int nCol; struct column *_Owned _Nullable __counted_by(nCol) aCol; };
+static int end_table(int init_busy, int is_select) {
+  if (init_busy && GOOD && is_select) return -1;
+  return 0;
+}
+static int first_affinity(const struct table *p) {
+  // UPSTREAM: SQLite adds no test here.
+  if (GOOD && !UPSTREAM && !p->aCol) return -1;
+  return p->aCol[0].affinity;
+}
+int main(void) {
+  struct table t = {0, NULL};
+  if (end_table(1, 1) != 0) return 0;
+  return first_affinity(&t);
+}
+//// SQL008
+// SQLite CVE-2017-15286: a table with no columns leaves the shell's array of column names null.
+// (The names are numbers here.)
+static int column_list(int columns) {
+  int *_Owned _Nullable azCol = NULL;
+  int nCol = 0;
+  for (int i = 0; i < columns; i++) {
+    if (!azCol) azCol = calloc(columns + 2, sizeof(int));
+    if (!azCol) return -1;
+    azCol[++nCol] = i;
+  }
+#if GOOD
+  if (azCol == NULL) return 0;
+#endif
+  azCol[0] = 0;
+  azCol[nCol + 1] = 0;
+  free(azCol);
+  return nCol;
+}
+int main(void) {
+  if (column_list(3) != 3) return 1;
+  return column_list(0);
+}
+//// SQL009
+// SQLite CVE-2017-2520: a blob that ends in zeros not yet written is given out as text without writing them.
+enum { MEM_Zero = 1 };
+struct mem { int flags, n, nZero; int size; unsigned char *_Owned _Nullable __counted_by(size) z; };
+static int expand_blob(struct mem *p) {
+  if (!(p->flags & MEM_Zero)) return 0;
+  int n = p->n + p->nZero;
+  unsigned char *_Owned _Nullable z = calloc(n, 1);
+  if (!z) return 1;
+  if (p->z) memcpy(z, p->z, (size_t)p->n);
+  free(_Take(p->z));
+  p->z = z; p->size = n;
+  p->n = n; p->nZero = 0; p->flags &= ~MEM_Zero;
+  return 0;
+}
+static int value_bytes(const struct mem *p) { return p->flags & MEM_Zero ? p->n + p->nZero : p->n; }
+static int text_sum(struct mem *p) {
+  int sum = 0;
+  if (GOOD && expand_blob(p)) return -1;
+  if (!p->z) return -1;
+  for (int i = 0; i < value_bytes(p); i++) sum += p->z[i];
+  return sum;
+}
+static int run(int nZero) {
+  int n = 4;
+  unsigned char *_Owned _Nullable z = malloc(n);
+  if (!z) return -1;
+  memset(z, 1, n);
+  struct mem m = {nZero ? MEM_Zero : 0, n, nZero, n, z};
+  int sum = text_sum(&m);
+  free(_Take(m.z));
+  return sum;
+}
+int main(void) {
+  if (run(0) != 4) return 1;
+  return run(1000) == 4 ? 0 : 2;
+}
+//// SQL010
+// SQLite CVE-2017-2518: a term of a WHERE clause is used after adding a term moved the array it is in.
+struct term { int prereqRight; };
+struct clause { int nSlot; struct term *_Owned _Nullable __counted_by(nSlot) a; int nTerm; };
+static int insert(struct clause *p) {
+  if (!p->a || p->nTerm >= p->nSlot) {
+    int n = p->nSlot * 2 + 1;
+    struct term *_Owned _Nullable a = calloc(n, sizeof *a);
+    if (!a) return -1;
+    if (p->a) memcpy(a, p->a, (size_t)p->nSlot * sizeof *a);
+    free(_Take(p->a));
+    p->a = a; p->nSlot = n;
+  }
+  return p->nTerm++;
+}
+static int analyze(struct clause *pWC, int idxTerm) {
+  if (!pWC->a || idxTerm >= pWC->nSlot) return -1;
+  struct term *pTerm = &pWC->a[idxTerm];
+  if (insert(pWC) < 0) return -1;
+#if GOOD
+  pTerm = &pWC->a[idxTerm];
+#endif
+  pTerm->prereqRight |= 4;
+  return 0;
+}
+int main(void) {
+  struct clause c = {0, NULL, 0};
+  int r = insert(&c) == 0 ? analyze(&c, 0) : 1;
+  if (r == 0 && c.a && c.nSlot > 0) r = c.a[0].prereqRight - 4;
+  free(_Take(c.a));
+  return r;
+}
+//// SQL016
+// SQLite CVE-2015-3415: a comparison puts back a value's old flags, which say its text is on the heap, after converting it.
+// UPSTREAM: with the right flags, but still one pointer that is freed or not by a flag. Safe C wants an owner for the heap text.
+enum { MEM_Int = 1, MEM_Str = 2, MEM_Dyn = 4 };
+#if PORT || (GOOD && !UPSTREAM)
+struct mem { int flags; char *_Owned _Nullable z; char small[8]; };
+static void release(struct mem *_Empties m) { free(_Take(m->z)); }
+static void to_text(struct mem *m) { free(_Take(m->z)); m->small[0] = '7'; m->flags = MEM_Str; }
+#else
+struct mem { int flags; char *_Nullable z; char small[8]; };
+static void release(struct mem *m) { if (m->flags & MEM_Dyn) free(m->z); m->z = NULL; }
+static void to_text(struct mem *m) { release(m); m->small[0] = '7'; m->z = m->small; m->flags = MEM_Str; }
+#endif
+static void compare(struct mem *m) {
+  int flags = m->flags;
+  to_text(m);
+  if (GOOD) flags = m->flags;
+  m->flags = flags;
+}
+int main(void) {
+  struct mem m = {MEM_Str | MEM_Dyn, NULL, {0}};
+  m.z = malloc(1);
+  compare(&m);
+  release(&m);
+  return 0;
+}
+//// SQL017
+// SQLite CVE-2020-9327: a generated column's expression has no table, and the table is asked if it is virtual.
+enum { TK_COLUMN = 1, TK_INTEGER = 2 };
+struct table { int nModuleArg; };
+struct expr { int op; const struct table *_Static _Nullable pTab; };
+static int is_virtual(const struct table *t) { return t->nModuleArg != 0; }
+static int implies_not_null(const struct expr *pLeft, const struct expr *pRight) {
+#if GOOD
+  if ((pLeft->op == TK_COLUMN && pLeft->pTab != NULL && is_virtual(pLeft->pTab))
+      || (pRight->op == TK_COLUMN && pRight->pTab != NULL && is_virtual(pRight->pTab))) return 1;
+#else
+  if ((pLeft->op == TK_COLUMN && is_virtual(pLeft->pTab)) || (pRight->op == TK_COLUMN && is_virtual(pRight->pTab))) return 1;
+#endif
+  return 0;
+}
+int main(void) {
+  struct expr generated = {TK_COLUMN, NULL}, one = {TK_INTEGER, NULL};
+  return implies_not_null(&generated, &one);
+}
+//// SQL018
+// SQLite CVE-2015-3414: a collation's name has its quotes removed twice; the second time there is no closing quote.
+static void dequote(char *__counted_by(size) z, int size) {
+  char quote = z[0];
+  int i = 1, j = 0;
+  if (quote != '"' && quote != '\'') return;
+  for (;; i++) {
+    if (z[i] == quote) {
+      if (z[i + 1] != quote) break;
+      z[j++] = quote;
+      i++;
+    } else z[j++] = z[i];
+  }
+  z[j] = 0;
+}
+static int add_collate(const char *__counted_by(n) name, int n, int quoted) {
+  int size = n + 1;
+  char *_Owned _Nullable z = calloc(size, 1);
+  if (!z) return -1;
+  memcpy(z, name, (size_t)n);
+  if ((GOOD ? quoted : 1) && size >= 3) dequote(z, size);
+  int len = (int)strnlen(z, (size_t)size);
+  free(z);
+  return len;
+}
+int main(void) {
+  if (add_collate("\"nocase\"", 8, 1) != 6) return 1;
+  return add_collate("\"a", 2, 0) == 2 ? 0 : 2;
+}
+//// SQL020
+// SQLite CVE-2019-19880: an integer becomes a NULL expression, but the union still holds the integer, read as a string.
+// UPSTREAM: SQLite's fix keeps the union. Safe C has no checked union that holds a pointer, so the port has one field per member.
+enum { TK_INTEGER = 1, TK_NULL = 2, EP_IntValue = 4 };
+#if PORT || (GOOD && !UPSTREAM)
+struct token { const char *_Static _Nullable zToken; int iValue; };
+struct expr { int op, flags; struct token u; };
+#else
+union token { const char *_Static _Nullable zToken; int iValue; };
+struct expr { int op, flags; union token u; };
+#endif
+static void to_null(struct expr *p) {
+  p->op = TK_NULL;
+  p->flags &= ~EP_IntValue;
+  if (GOOD) p->u.zToken = NULL;
+}
+static int hash(const struct expr *p) {
+  if (p->flags & EP_IntValue) return p->u.iValue;
+  const char *_Static _Nullable z = p->u.zToken;
+  return z ? (int)strlen(z) : 0;
+}
+int main(void) {
+  struct expr e = {TK_INTEGER, EP_IntValue, {.iValue = 16}};
+  if (hash(&e) != 16) return 1;
+  to_null(&e);
+  return hash(&e);
+}
+//// SSL001
+// OpenSSL CVE-2016-2108: encoding a negative zero skips trailing zero bytes past the start of the number.
+static void i2c_ibuf(const unsigned char *__counted_by(blen) b, int blen, unsigned char *__counted_by(blen) p) {
+#if GOOD
+  unsigned carry = 1;
+  for (int i = blen - 1; i >= 0; i--) { carry += b[i] ^ 0xffu; p[i] = (unsigned char)carry; carry >>= 8; }
+#else
+  int n = blen - 1;
+  while (!b[n]) { p[n] = 0; n--; }
+  p[n] = (unsigned char)((b[n] ^ 0xff) + 1);
+  for (n--; n >= 0; n--) p[n] = b[n] ^ 0xff;
+#endif
+}
+static int run(int last) {
+  int n = 4, r = -1;
+  unsigned char *_Owned _Nullable b = calloc(n, 1), *_Owned _Nullable p = calloc(n, 1);
+  if (b && p) {
+    b[2] = (unsigned char)last;
+    i2c_ibuf(b, n, p);
+    r = p[2];
+  }
+  free(b); free(p);
+  return r;
+}
+int main(void) {
+  if (run(1) != 0xff) return 1;
+  return run(0);
+}
+//// SSL004
+// OpenSSL CVE-2016-2176: a name is cut to the 1024 bytes of a buffer, but read back at its full length.
+static int oneline(const unsigned char *__counted_by(length) data, int length) {
+  unsigned char ebcdic_buf[1024];
+  const unsigned char *q = data;
+  int num = length, sum = 0;
+  if (GOOD) {
+    if (num > (int)sizeof(ebcdic_buf)) num = sizeof(ebcdic_buf);
+    memcpy(ebcdic_buf, q, (size_t)num);
+  } else memcpy(ebcdic_buf, q, num > (int)sizeof(ebcdic_buf) ? sizeof(ebcdic_buf) : (size_t)num);
+  q = ebcdic_buf;
+  for (int i = 0; i < num; i++) sum += q[i];
+  return sum;
+}
+static int run(int num) {
+  unsigned char *_Owned _Nullable d = malloc(num);
+  if (!d) return -1;
+  memset(d, 1, num);
+  int sum = oneline(d, num);
+  free(d);
+  return sum;
+}
+int main(void) {
+  if (run(100) != 100) return 1;
+  return run(5000) == 1024 ? 0 : 2;
+}
+//// SSL006
+// OpenSSL CVE-2016-2105: the bytes held plus the bytes given overflow an int, so all of them look like a part of a line.
+struct encode { int num, length; unsigned char enc_data[80]; };
+static int update(struct encode *ctx, const unsigned char *__counted_by(inl) in, int inl) {
+  if (GOOD ? ctx->length - ctx->num > inl : ctx->num + inl < ctx->length) {
+    memcpy(&ctx->enc_data[ctx->num], in, (size_t)inl);
+    ctx->num += inl;
+    return 1;
+  }
+  // Fill one line; OpenSSL would encode it and go on.
+  int i = ctx->length - ctx->num;
+  memcpy(&ctx->enc_data[ctx->num], in, (size_t)i);
+  ctx->num = 0;
+  return 2;
+}
+static int run(int inl) {
+  struct encode ctx = {40, 48, {0}};
+  unsigned char *_Owned _Nullable in = calloc(inl, 1);
+  if (!in) return -1;
+  int r = update(&ctx, in, inl);
+  free(in);
+  return r;
+}
+int main(void) {
+  if (run(4) != 1) return 1;
+  return run(INT_MAX - 8) == 2 ? 0 : 2;
+}
+//// SSL007
+// OpenSSL CVE-2016-6303: with 32-bit sizes the bytes held plus the length wrap, so 4 GB look like a partial block.
+enum { MDC2_BLOCK = 8 };
+struct mdc2 { uint32_t num; unsigned char data[MDC2_BLOCK]; };
+static int update(struct mdc2 *c, const unsigned char *__counted_by(len) in, uint32_t len) {
+  uint32_t i = c->num;
+  if (GOOD ? len < MDC2_BLOCK - i : i + len < MDC2_BLOCK) {
+    memcpy(&c->data[i], in, len);
+    c->num += len;
+    return 1;
+  }
+  // Fill the block; OpenSSL would hash it and go on.
+  memcpy(&c->data[i], in, MDC2_BLOCK - i);
+  c->num = 0;
+  return 2;
+}
+static int run(uint32_t len) {
+  struct mdc2 c = {4, {0}};
+  unsigned char *_Owned _Nullable in = calloc(len, 1);
+  if (!in) return -1;
+  int r = update(&c, in, len);
+  free(in);
+  return r;
+}
+int main(void) {
+  if (run(2) != 1) return 1;
+  return run(0xFFFFFFFEu) == 2 ? 0 : 2;
+}
+//// SSL008
+// OpenSSL CVE-2017-3730: bad key exchange parameters give no key, and the handshake uses it.
+struct key { int bits; unsigned char secret[4]; };
+static struct key *_Owned _Nullable generate_pkey(int bits) {
+  if (bits < 512) return NULL;
+  struct key *_Owned _Nullable k = calloc(1, sizeof *k);
+  if (k) k->bits = bits;
+  return k;
+}
+static int derive(const struct key *privkey) { return privkey->bits; }
+static int construct_cke_dhe(int bits) {
+  struct key *_Owned _Nullable ckey = generate_pkey(bits);
+  if (GOOD) { if (ckey == NULL) return -1; }
+  int r = derive(ckey);
+  free(ckey);
+  return r;
+}
+int main(void) {
+  if (construct_cke_dhe(1024) != 1024) return 1;
+  return construct_cke_dhe(0) == -1 ? 0 : 2;
+}
+//// SSL009
+// OpenSSL CVE-2017-3735: an address family of one byte is read as two.
+struct octets { int length; unsigned char *_Owned _Nullable __counted_by(length) data; };
+static unsigned get_afi(const struct octets *_Nullable f) {
+  if (f == NULL || f->data == NULL || (GOOD && f->length < 2)) return 0;
+  return ((unsigned)f->data[0] << 8) | f->data[1];
+}
+static unsigned run(int length) {
+  unsigned char *_Owned _Nullable d = calloc(length, 1);
+  if (!d) return 99;
+  d[length - 1] = 1;
+  struct octets o = {length, d};
+  unsigned afi = get_afi(&o);
+  free(_Take(o.data));
+  return afi;
+}
+int main(void) {
+  if (run(2) != 1) return 1;
+  return (int)run(1);
+}
+//// SSL010
+// OpenSSL CVE-2016-0797: rounding a bit count up to words overflows, so the number is not grown.
+enum { BITS2 = 64 };
+struct bignum { int dmax; uint64_t *_Owned _Nullable __counted_by(dmax) d; };
+static int expand2(struct bignum *a, int words) {
+  uint64_t *_Owned _Nullable p = calloc(words, sizeof(uint64_t));
+  if (!p) return 0;
+  if (a->d) memcpy(p, a->d, (size_t)a->dmax * sizeof(uint64_t));
+  free(_Take(a->d));
+  a->d = p; a->dmax = words;
+  return 1;
+}
+static int expand(struct bignum *a, int bits) {
+  if (GOOD) {
+    if (bits > INT_MAX - BITS2 + 1) return 0;
+    if (bits <= a->dmax * BITS2) return 1;
+    return expand2(a, (bits + BITS2 - 1) / BITS2);
+  }
+  return (bits + BITS2 - 1) / BITS2 <= a->dmax ? 1 : expand2(a, (bits + BITS2 - 1) / BITS2);
+}
+static int set_top_bit(struct bignum *a, int bits) {
+  if (!expand(a, bits)) return -1;
+  if (a->d) a->d[(bits - 1) / BITS2] = 1;
+  return 0;
+}
+static int run(int bits) {
+  struct bignum a = {0, NULL};
+  int r = expand2(&a, 1) ? set_top_bit(&a, bits) : 1;
+  free(_Take(a.d));
+  return r;
+}
+int main(void) {
+  if (run(256) != 0) return 1;
+  return run(INT_MAX - 5) == -1 ? 0 : 2;
+}
+//// SSL011
+// OpenSSL CVE-2015-1790: a PKCS#7 message with no content, and no detached content given.
+struct octets { int length; };
+struct pkcs7 { struct octets *_Owned _Nullable data_body; };
+static int data_decode(const struct pkcs7 *p7, const struct octets *_Nullable in_bio) {
+  const struct octets *_Nullable data_body = p7->data_body;
+  if (GOOD && data_body == NULL && in_bio == NULL) return -1;
+  if (in_bio != NULL) return in_bio->length;
+  // UPSTREAM: the test above rules out null here, but only together with in_bio.
+  if (GOOD && !UPSTREAM && data_body == NULL) return -1;
+  return data_body->length;
+}
+int main(void) {
+  struct pkcs7 empty = {NULL};
+  struct octets detached = {5};
+  if (data_decode(&empty, &detached) != 5) return 1;
+  return data_decode(&empty, NULL) == -1 ? 0 : 2;
+}
+//// SSL012
+// OpenSSL CVE-2015-0288: a certificate whose key can't be decoded is turned into a request.
+struct key { int type; };
+struct x509 { struct key *_Owned _Nullable pkey; };
+static const struct key *_Nullable get0_pubkey(const struct x509 *x) { return x->pkey; }
+static int set_pubkey(int *req_type, const struct key *pkey) { *req_type = pkey->type; return 1; }
+static int to_req(const struct x509 *x) {
+  int type = 0;
+  const struct key *_Nullable pktmp = get0_pubkey(x);
+  if (GOOD && pktmp == NULL) return -1;
+  return set_pubkey(&type, pktmp) ? type : -1;
+}
+int main(void) {
+  struct x509 bad_key = {NULL};
+  return to_req(&bad_key) == -1 ? 0 : 2;
+}
+//// SSL013
+// OpenSSL CVE-2015-0208: an error, -1, from reading the PSS parameters is taken for success; the digest was never set.
+struct digest { int size; };
+struct md_ctx { const struct digest *_Static _Nullable digest; };
+static const struct digest sha256 = {32};
+static int pss_to_ctx(struct md_ctx *ctx, int salt) {
+  if (salt < 0) return -1;
+  ctx->digest = &sha256;
+  return 1;
+}
+static int item_verify(struct md_ctx *ctx, int salt) {
+  int r = pss_to_ctx(ctx, salt);
+  return (GOOD ? r > 0 : r) ? 2 : -1;
+}
+static int verify(int salt) {
+  struct md_ctx ctx = {NULL};
+  if (item_verify(&ctx, salt) != 2) return -1;
+  // UPSTREAM: the caller relies on the return value, and OpenSSL adds no test here.
+  if (GOOD && !UPSTREAM && ctx.digest == NULL) return -1;
+  return ctx.digest->size;
+}
+int main(void) {
+  if (verify(20) != 32) return 1;
+  return verify(-1) == -1 ? 0 : 2;
+}
+//// SSL014
+// OpenSSL CVE-2015-0286: comparing two booleans reads them as pointers to strings.
+// UPSTREAM: OpenSSL's fix keeps the union. Safe C has no checked union that holds a pointer, so the port has one field per member.
+enum { V_BOOLEAN = 1, V_OCTET_STRING = 4 };
+struct string { int length; };
+#if GOOD && !UPSTREAM
+struct value { int boolean; const struct string *_Static _Nullable ptr; };
+struct asn1_type { int type; struct value v; };
+#else
+union value { int boolean; const struct string *_Static _Nullable ptr; };
+struct asn1_type { int type; union value v; };
+#endif
+static int string_cmp(const struct string *_Nullable a, const struct string *_Nullable b) { return a && b ? a->length - b->length : -1; }
+static int type_cmp(const struct asn1_type *a, const struct asn1_type *b) {
+  if (a->type != b->type) return -1;
+  if (GOOD && a->type == V_BOOLEAN) return a->v.boolean - b->v.boolean;
+  return string_cmp(a->v.ptr, b->v.ptr);
+}
+int main(void) {
+  struct asn1_type a = {V_BOOLEAN, {.boolean = 0xff}}, b = {V_BOOLEAN, {.boolean = 0xff}};
+  return type_cmp(&a, &b);
+}
+//// SSL014b
+// The same after the union became a struct, with the bug still in it: the pointer of a boolean is null.
+enum { V_BOOLEAN = 1, V_OCTET_STRING = 4 };
+struct string { int length; };
+struct asn1_type { int type; int boolean; const struct string *_Static _Nullable ptr; };
+static int string_cmp(const struct string *a, const struct string *b) { return a->length - b->length; }
+static int type_cmp(const struct asn1_type *a, const struct asn1_type *b) {
+  if (a->type != b->type) return -1;
+#if GOOD
+  if (a->type == V_BOOLEAN) return a->boolean - b->boolean;
+  if (!a->ptr || !b->ptr) return -1;
+#endif
+  return string_cmp(a->ptr, b->ptr);
+}
+int main(void) {
+  struct asn1_type a = {V_BOOLEAN, 0xff, NULL}, b = {V_BOOLEAN, 0xff, NULL};
+  return type_cmp(&a, &b);
+}
+//// SSL015
+// OpenSSL CVE-2015-0289: a PKCS#7 message says it is signed but has no signed content.
+struct signed_content { int version, ncerts; };
+struct pkcs7 { int type; struct signed_content *_Owned _Nullable sign; };
+static int data_verify(const struct pkcs7 *_Nullable p7) {
+#if GOOD
+  if (p7 == NULL) return -1;
+  if (p7->sign == NULL) return -1;
+#endif
+  return p7->sign->ncerts;
+}
+int main(void) {
+  struct pkcs7 p7 = {2, NULL};
+  return data_verify(&p7) == -1 ? 0 : 2;
+}
+//// SSL017
+// OpenSSL CVE-2016-7052: the first CRL with a score of 0 is compared with a best CRL that doesn't exist yet.
+struct crl { int score, last_update; };
+static int get_crl(const struct crl *__counted_by(n) crls, int n) {
+  const struct crl *_Nullable best_crl = NULL;
+  int best_score = 0;
+  for (int i = 0; i < n; i++) {
+    const struct crl *crl = &crls[i];
+    if (crl->score < best_score || (GOOD && crl->score == 0)) continue;
+    if (crl->score == best_score && (!GOOD || best_crl != NULL))
+      if (best_crl->last_update >= crl->last_update) continue;
+    best_crl = crl;
+    best_score = crl->score;
+  }
+  return best_crl ? best_crl->last_update : -1;
+}
+int main(void) {
+  struct crl fine[2] = {{1, 5}, {1, 7}}, evil[1] = {{0, 5}};
+  if (get_crl(fine, 2) != 7) return 1;
+  return get_crl(evil, 1) == -1 ? 0 : 2;
+}
+//// SSL020
+// OpenSSL CVE-2016-6302: a ticket is checked against 48 bytes, not against the length of its SHA-512 HMAC.
+enum { KEYNAME = 16, IV = 16 };
+static unsigned hmac_update(const unsigned char *__counted_by(n) data, size_t n) {
+  unsigned h = 0;
+  for (size_t i = 0; i < n; i++) h = h * 31 + data[i];
+  return h;
+}
+static int decrypt_ticket(const unsigned char *__counted_by(len) etick, size_t len, size_t mlen) {
+  size_t eticklen = len;
+  if (GOOD ? eticklen <= KEYNAME + IV + mlen : eticklen < 48) return -1;
+  eticklen -= mlen;
+  return hmac_update(etick, eticklen) == 0 ? 0 : 1;
+}
+static int run(size_t len) {
+  unsigned char *_Owned _Nullable t = calloc(len, 1);
+  if (!t) return 1;
+  int r = decrypt_ticket(t, len, 64);
+  free(t);
+  return r;
+}
+int main(void) {
+  if (run(160) != 0) return 1;
+  return run(50) == -1 ? 0 : 2;
+}
+//// PHP001
+// PHP CVE-2019-9021: the search for the next '.' in a phar's name goes 2 bytes past its end.
+// UPSTREAM: PHP calls memchr, whose 'const void *' result can't become a 'const char *' again; here a loop finds the byte.
+static long find(const char *__counted_by(n) s, size_t n, char c) {
+#if UPSTREAM
+  const char *__single hit = (const char *)memchr(s, c, n);
+  return hit ? hit - s : -1;
+#else
+  for (size_t i = 0; i < n; i++) if (s[i] == c) return (long)i;
+  return -1;
+#endif
+}
+static int detect_ext(const char *__counted_by(len) filename, size_t len) {
+  long pos = find(filename, len, '.');
+  while (pos > 0 && filename[pos - 1] == '/') {
+    size_t left = len - (size_t)pos;
+    long next = find(filename + pos + 1, GOOD ? left - 1 : left + 1, '.');
+    if (next < 0) return -1;
+    pos += 1 + next;
+  }
+  return (int)pos;
+}
+static int run(const char *__counted_by(n) name, size_t n) {
+  char *_Owned _Nullable copy = malloc(n);
+  if (!copy) return -2;
+  memcpy(copy, name, n);
+  int at = detect_ext(copy, n);
+  free(copy);
+  return at;
+}
+int main(void) {
+  if (run("dir/a.phar", 10) != 5) return 1;
+  return run("dir/.phar", 9) == -1 ? 0 : 2;
+}
+//// PHP003
+// PHP CVE-2019-11041: the first 3 bytes of a thumbnail are compared without a look at its size.
+struct thumbnail { size_t size; unsigned char *_Owned _Nullable __counted_by(size) data; };
+static int scan(const struct thumbnail *t) {
+  if (!t->data || (GOOD && t->size < 4)) return 0;
+  return memcmp(t->data, "\xFF\xD8\xFF", 3) == 0;
+}
+static int run(size_t size) {
+  unsigned char *_Owned _Nullable d = malloc(size);
+  if (!d) return -1;
+  memset(d, 0xFF, size);
+  if (size > 1) d[1] = 0xD8;
+  struct thumbnail t = {size, d};
+  int r = scan(&t);
+  free(_Take(t.data));
+  return r;
+}
+int main(void) {
+  if (run(16) != 1) return 1;
+  return run(2);
+}
+//// PHP004
+// PHP CVE-2019-11034: a maker note's entries are checked against its length, but not from where they start.
+static int get16(const unsigned char *__counted_by(2) p) { return p[0] << 8 | p[1]; }
+static int maker_note(const unsigned char *__counted_by(value_len) value, size_t value_len, size_t offset) {
+  if (value_len < 2 || offset >= value_len - 1) return -1;
+  const unsigned char *dir_start = value + offset;
+  size_t entries = (size_t)get16(dir_start);
+  if (2 + entries * 12 > value_len) return -1;
+  if (GOOD && offset > value_len - (2 + entries * 12)) return -1;
+  int sum = 0;
+  for (size_t de = 0; de < entries; de++) sum += get16(dir_start + 2 + 12 * de) + 1;
+  return sum;
+}
+static int run(size_t offset) {
+  size_t n = 64;
+  unsigned char *_Owned _Nullable v = calloc(n, 1);
+  if (!v) return -2;
+  v[offset + 1] = 4;
+  int r = maker_note(v, n, offset);
+  free(v);
+  return r;
+}
+int main(void) {
+  if (run(8) != 4) return 1;
+  return run(40) == -1 ? 0 : 2;
+}
+//// PHP005
+// PHP CVE-2019-11039: a "?=" cut by the end of the text takes 2 from a count of 1, which wraps.
+static int mime_decode(const char *__counted_by(cap) str, size_t cap, size_t str_nbytes) {
+  size_t str_left = str_nbytes, at = 0;
+  int plain = 0;
+  for (; str_left > 0; str_left--, at++) {
+    if (str[at] == '?' && at + 1 < cap && str[at + 1] == '=') {
+      at++;
+      if (!GOOD || str_left > 1) --str_left;
+    } else plain++;
+  }
+  return plain;
+}
+static int run(size_t str_nbytes) {
+  size_t cap = 6;
+  char *_Owned _Nullable s = malloc(cap);
+  if (!s) return -1;
+  memcpy(s, "abc?=", 6);
+  int n = mime_decode(s, cap, str_nbytes);
+  free(s);
+  return n;
+}
+int main(void) {
+  if (run(5) != 3) return 1;
+  return run(4) == 3 ? 0 : 2;
+}
+//// PHP006
+// PHP CVE-2019-11040: a marker in the last byte of a thumbnail, whose length is read after it.
+static int get16(const unsigned char *__counted_by(2) p) { return p[0] << 8 | p[1]; }
+static int scan_thumbnail(const unsigned char *__counted_by(size) data, size_t size) {
+  size_t length = 2, pos = 0;
+  for (;;) {
+    pos += length;
+    if (pos >= size) return 0;
+    int c = data[pos++];
+    if (c != 0xFF || pos >= size) return 0;
+    int marker = data[pos++];
+    if (GOOD && pos + 1 >= size) return 0;
+    length = (size_t)get16(data + pos);
+    if (length > size || pos >= size - length) return 0;
+    if (marker == 0xC0) return 1;
+  }
+}
+static int run(size_t size) {
+  unsigned char *_Owned _Nullable d = calloc(size, 1);
+  if (!d) return -1;
+  memcpy(d, "\xFF\xD8\xFF\xC0", 4);
+  if (size > 6) d[5] = 8;
+  int r = scan_thumbnail(d, size);
+  free(d);
+  return r;
+}
+int main(void) {
+  if (run(32) != 1) return 1;
+  return run(4);
+}
+//// PHP007
+// PHP CVE-2018-20783: a phar's manifest may be 10 bytes long, but its fixed fields need 18.
+enum { FIXED_LEN = 18 };
+struct _View reader { const unsigned char *__counted_by(len) data; size_t len; size_t at; };
+static int get32(struct reader *r, uint32_t *out) {
+  if (GOOD && r->len - r->at < 4) return 0;
+  uint32_t v = 0;
+  for (int i = 0; i < 4; i++) v |= (uint32_t)r->data[r->at++] << (8 * i);
+  *out = v;
+  return 1;
+}
+static int parse_manifest(struct reader *r) {
+  uint32_t count = 0, flags = 0, alias_len = 0, meta_len = 0;
+  if (r->len < (GOOD ? FIXED_LEN : 10)) return -1;
+  if (!get32(r, &count) || count == 0) return -1;
+  r->at += 2;
+  if (!get32(r, &flags) || !get32(r, &alias_len)) return -1;
+  if (r->len - r->at < alias_len) return -1;
+  r->at += alias_len;
+  if (!get32(r, &meta_len)) return -1;
+  return (int)count;
+}
+static int run(size_t manifest_len) {
+  unsigned char *_Owned _Nullable m = calloc(manifest_len, 1);
+  if (!m) return -2;
+  m[0] = 1;
+  struct reader r = {m, manifest_len, 0};
+  int count = parse_manifest(&r);
+  free(m);
+  return count;
+}
+int main(void) {
+  if (run(24) != 1) return 1;
+  return run(10) == -1 ? 0 : 2;
+}
+//// PHP008
+// PHP CVE-2019-9022: a DNS answer's tag is longer than its data, so the length of the value is negative.
+static int parse_caa(const unsigned char *__counted_by(len) answer, long len, long dlen, unsigned char *__counted_by(256) value) {
+  long cp = 1;
+  if (dlen > len) return -1;
+  long n = answer[cp++];
+  if (cp + n > len) return -1;
+  cp += n;
+  if (GOOD && dlen < n + 2) return -1;
+  n = dlen - n - 2;
+  if (cp + n > len || n > 256) return -1;
+  memcpy(value, answer + cp, (size_t)n);
+  return (int)n;
+}
+static int run(long dlen) {
+  long len = 32;
+  unsigned char value[256] = {0};
+  unsigned char *_Owned _Nullable a = calloc(len, 1);
+  if (!a) return -2;
+  a[1] = 5;
+  int n = parse_caa(a, len, dlen, value);
+  free(a);
+  return n;
+}
+int main(void) {
+  if (run(20) != 13) return 1;
+  return run(3) == -1 ? 0 : 2;
+}
+//// PHP009
+// PHP CVE-2019-9638: a maker note's offset may name its last byte, where 2 bytes are read.
+static int get16(const unsigned char *__counted_by(2) p) { return p[0] << 8 | p[1]; }
+static int maker_note(const unsigned char *__counted_by(value_len) value, size_t value_len, size_t offset) {
+  if (GOOD ? value_len < 2 || offset >= value_len - 1 : offset >= value_len) return -1;
+  return get16(value + offset);
+}
+static int run(size_t offset) {
+  size_t n = 16;
+  unsigned char *_Owned _Nullable v = calloc(n, 1);
+  if (!v) return -2;
+  int r = maker_note(v, n, offset);
+  free(v);
+  return r;
+}
+int main(void) {
+  if (run(14) != 0) return 1;
+  return run(15) == -1 ? 0 : 2;
+}
+//// PHP010
+// PHP CVE-2019-9640: a frame header needs 8 bytes, but its own length may say less.
+struct sof { int bits, height, width; };
+static void process_sofn(const unsigned char *__counted_by(8) d, struct sof *s) {
+  s->bits = d[2];
+  s->height = d[3] << 8 | d[4];
+  s->width = d[5] << 8 | d[6];
+  s->bits += d[7];
+}
+static int scan_thumbnail(const unsigned char *__counted_by(size) data, size_t size, struct sof *s) {
+  size_t pos = 4;
+  if (size < 8) return 0;
+  size_t length = (size_t)(data[pos] << 8 | data[pos + 1]);
+  if (length > size || pos >= size - length) return 0;
+  if (GOOD && (length < 8 || size - 8 < pos)) return 0;
+  process_sofn(data + pos, s);
+  return 1;
+}
+static int run(size_t size, int length) {
+  struct sof s = {0};
+  unsigned char *_Owned _Nullable d = calloc(size, 1);
+  if (!d) return -1;
+  d[5] = (unsigned char)length;
+  int r = scan_thumbnail(d, size, &s);
+  free(d);
+  return r;
+}
+int main(void) {
+  if (run(20, 8) != 1) return 1;
+  return run(8, 2);
+}
+//// PHP011
+// PHP CVE-2018-14883: an EXIF offset plus a length wraps, and offsets count from a base that is not the buffer's start.
+struct _View offset_info { const unsigned char *__counted_by(valid_len) valid_start; size_t valid_len; size_t base; };
+static int first_byte(const struct offset_info *info, size_t offset, size_t length) {
+#if GOOD
+  if (offset > SIZE_MAX - info->base) return -1;
+  size_t start = info->base + offset;
+  if (length > SIZE_MAX - start) return -1;
+  if (start + length > info->valid_len) return -1;
+#else
+  if (offset + length > info->valid_len) return -1;
+#endif
+  const unsigned char *p = info->valid_start + info->base + offset;
+  int sum = 0;
+  for (size_t i = 0; i < length; i++) sum += p[i];
+  return sum;
+}
+int main(void) {
+  size_t n = 32;
+  unsigned char *_Owned _Nullable b = calloc(n, 1);
+  if (!b) return 1;
+  struct offset_info info = {b, n, 8};
+  int fine = first_byte(&info, 4, 4), past = first_byte(&info, 28, 4), wrap = first_byte(&info, SIZE_MAX - 11, 12);
+  free(b);
+  return fine == 0 && past == -1 && wrap == -1 ? 0 : 2;
+}
+//// PHP012
+// PHP CVE-2018-7584: an empty line of an HTTP answer has no last byte to compare with a newline.
+static size_t trim(const char *__counted_by(128) tmp_line, size_t tmp_line_len) {
+  if ((!GOOD || tmp_line_len >= 1) && tmp_line[tmp_line_len - 1] == '\n') {
+    --tmp_line_len;
+    if ((!GOOD || tmp_line_len >= 1) && tmp_line[tmp_line_len - 1] == '\r') --tmp_line_len;
+  }
+  return tmp_line_len;
+}
+static size_t run(const char *text) {
+  char tmp_line[128] = {0};
+  size_t n = strlen(text);
+  for (size_t i = 0; i < n; i++) tmp_line[i] = *text++;
+  return trim(tmp_line, n);
+}
+int main(void) {
+  if (run("HTTP/1.1 200 OK\r\n") != 15) return 1;
+  return run("\n") == 0 ? 0 : 2;
+}
+//// PHP013
+// PHP CVE-2017-11362: a locale longer than ICU's limit reaches ICU, which copies it into a fixed buffer.
+enum { FULLNAME_CAPACITY = 157, MAX_LOCALE_LEN = 156 };
+static int icu_open(const char *__counted_by(len) locale, int len) {
+  char canonical[FULLNAME_CAPACITY];
+  memcpy(canonical, locale, (size_t)len);
+  canonical[len] = 0;
+  return canonical[0];
+}
+static int parse_message(const char *__counted_by(slocale_len) slocale, int slocale_len) {
+  if (GOOD && slocale_len > MAX_LOCALE_LEN) return -1;
+  return icu_open(slocale, slocale_len);
+}
+static int run(int len) {
+  char *_Owned _Nullable s = malloc(len);
+  if (!s) return -2;
+  memset(s, 'e', len);
+  int r = parse_message(s, len);
+  free(s);
+  return r;
+}
+int main(void) {
+  if (run(5) != 'e') return 1;
+  return run(300) == -1 ? 0 : 2;
+}
+//// PHP014
+// PHP CVE-2014-9912: an overlong locale name reaches uloc_getDisplayName, which rewrites it into a fixed buffer.
+enum { FULLNAME_CAPACITY = 157 };
+static int get_display_name(const char *__counted_by(len) name, int len) {
+  char buffer[FULLNAME_CAPACITY + 1];
+  int n = 0;
+  for (int i = 0; i < len; i++) buffer[n++] = name[i] == '-' ? '_' : name[i];
+  buffer[n] = 0;
+  return n;
+}
+static int get_icu_disp_value(const char *__counted_by(loc_name_len) loc_name, int loc_name_len) {
+  if (GOOD && loc_name_len > FULLNAME_CAPACITY) return -1;
+  return get_display_name(loc_name, loc_name_len);
+}
+static int run(int len) {
+  char *_Owned _Nullable s = malloc(len);
+  if (!s) return -2;
+  memset(s, '-', len);
+  int r = get_icu_disp_value(s, len);
+  free(s);
+  return r;
+}
+int main(void) {
+  if (run(157) != 157) return 1;
+  return run(2000) == -1 ? 0 : 2;
+}
+//// PHP015
+// PHP CVE-2016-10159: the length of a file name in a phar plus 20 wraps in 32 bits.
+static uint32_t get32(const unsigned char *__counted_by(4) p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static int parse_entry(const unsigned char *__counted_by(n) manifest, size_t n) {
+  const unsigned char *buffer = manifest;
+  size_t left = n;
+  if (left < (GOOD ? 28 : 4)) return -1;
+  uint32_t filename_len = get32(buffer);
+  buffer += 4; left -= 4;
+  if (GOOD ? filename_len > left - 24 : filename_len + 20 > left) return -1;
+  return filename_len && buffer[filename_len - 1] == '/';
+}
+static int run(uint32_t filename_len) {
+  size_t n = 64;
+  unsigned char *_Owned _Nullable m = calloc(n, 1);
+  if (!m) return -2;
+  for (int i = 0; i < 4; i++) m[i] = (unsigned char)(filename_len >> (8 * i));
+  m[13] = '/';
+  int r = parse_entry(m, n);
+  free(m);
+  return r;
+}
+int main(void) {
+  if (run(10) != 1) return 1;
+  return run(0xFFFFFFF0u) == -1 ? 0 : 2;
+}
+//// PHP016
+// PHP CVE-2016-7414: a phar's signature is shorter than the digest it is compared with.
+static int verify_signature(const unsigned char *__counted_by(sig_len) sig, size_t sig_len) {
+  unsigned char digest[20] = {0};
+  if (GOOD && sig_len < sizeof(digest)) return -1;
+  return memcmp(digest, sig, sizeof(digest)) == 0;
+}
+static int zip_signature(size_t uncompressed_filesize) {
+  unsigned char *_Owned _Nullable sig = calloc(uncompressed_filesize, 1);
+  if (!sig) return -2;
+  int r = -1;
+  if (!GOOD || uncompressed_filesize > 8) r = verify_signature(sig + 8, uncompressed_filesize - 8);
+  free(sig);
+  return r;
+}
+int main(void) {
+  if (zip_signature(28) != 1) return 1;
+  return zip_signature(12) == -1 ? 0 : 2;
+}
