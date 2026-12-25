@@ -68,6 +68,9 @@ GATES=(
   # function returns is accepted (the proved rule), and nothing accepted through the library table fails under ASan.
   # One program in five; drop --every for all 48,000 (hours).
   "cxxdepth|CXX=$B/bin/clang++ bun clang/utils/safe-cxx/resultdepth/gen.ts --check --every 5 --jobs 2"
+  # 111 real, fixed memory bugs from open source C++ projects, each as a bad program ASan reports and a fixed twin:
+  # every bad one is refused or stopped at run time, and the verdicts match expected.tsv (clang/utils/safe-cxx/replay).
+  "cxxreplay|CXX_SAFECXX=$B/bin/clang++ bun clang/utils/safe-cxx/replay/run.ts"
   # The Safe C++ hole judges still call a known race and a known UBSan error a HOLE (plain clang++ as the checker).
   # __bounds_proven under Safe C++: no libc++ bounds trap left at -O2 in a proven function, and the count still
   # sees the trap in an unproven one (clang/utils/safe-cxx/bounds-proven).
@@ -93,6 +96,7 @@ NOT_IN_CI=(
   "linux|runs on the Linux builds"
   "cxxconform|over an hour; run it before a release"
   "cxxdepth|about half an hour and needs ASan runs; run it before a release"
+  "cxxreplay|needs ASan runs; run it before a release"
   "respell|about 17 minutes on 10 cores, over an hour on a runner; run it before a release"
   "effects|needs Homebrew's LLVM, which the runner does not have; run it before a release"
 )
