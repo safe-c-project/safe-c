@@ -73,4 +73,4 @@ Safe C++ uses standard C++ (`std::unique_ptr`, references, `std::span`) plus two
 Clang attributes, `[[gsl::Pointer]]` and `[[clang::lifetimebound]]`, which stock Clang also reads for its lifetime
 warnings, and `__unsafe`.
 
-Every annotation, with examples: [annotations](annotations.md).
+Every annotation, with examples: [Safe C](annotations.md), [Safe C++](annotations-cxx.md).

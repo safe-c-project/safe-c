@@ -57,7 +57,7 @@
 // Every annotation -fsafe-cxx reads, one per @annotation line:
 //   @annotation SPELLING | FROM | API NOTES KEY | WRITTEN IN | MEANING | RUST | EXAMPLE
 // clang/utils/safe-c/gen-readme.ts makes the C++ table in
-// safe-c-docs/annotations.md from these lines, and
+// safe-c-docs/annotations-cxx.md from these lines, and
 // clang/test/SemaCXX/safe-cxx-annotation-examples.cpp from their examples
 // (a "library header" example is compiled in a system header, the others in
 // checked code). Library marks are claims the checker cannot check, so in

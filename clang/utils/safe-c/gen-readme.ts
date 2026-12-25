@@ -12,7 +12,7 @@ const root = join(import.meta.dir, "../../..");
 // Which file holds each generated part.
 const partFiles: Record<string, string> = {
   annotations: join(root, "safe-c-docs/annotations.md"),
-  "annotations-cxx": join(root, "safe-c-docs/annotations.md"),
+  "annotations-cxx": join(root, "safe-c-docs/annotations-cxx.md"),
   juliet: join(root, "safe-c-docs/results.md"),
   rules: join(root, "safe-c-docs/rules.md"),
   libc: join(root, "safe-c-docs/library.md"),
