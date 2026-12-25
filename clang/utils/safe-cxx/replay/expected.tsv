@@ -8,7 +8,7 @@ asylo-recvfrom-result	stopped	-	accepted	-
 asylo-recvmsg	stopped	-	accepted	-
 asylo-sockaddr-length	stopped	-	accepted	-
 audiofile-ima-index	stopped	-	accepted	-
-bento4-atom-factory-hvce	stopped	-	accepted	-
+bento4-atom-factory-hvce	refused	SCX0216	accepted	-
 bento4-avcc-inspect	stopped	-	accepted	-
 bento4-avcc-parameter-length	stopped	-	accepted	-
 bento4-data-atom-source	banned	SCX0016	accepted	-
@@ -55,7 +55,7 @@ envoy-lua-local-reply	refused	SCX0004	accepted	-
 envoy-response-details-emplace	refused	SCX0001	accepted	-
 envoy-statsd-flush	stopped	-	accepted	-
 exiv2-ciff-directory	stopped	-	accepted	-
-exiv2-http-status	stopped	-	accepted	-
+exiv2-http-status	refused	SCX0216	accepted	-
 exiv2-png-raw-profile	stopped	-	accepted	-
 exiv2-psd-resources	stopped	-	accepted	-
 gdal-expat-realloc	banned	SCX0049	accepted	-
@@ -88,7 +88,7 @@ hhvm-substr-compare	stopped	-	accepted	-
 hhvm-unserialize-dynamic-props	refused	SCX0011	accepted	-
 hhvm-xbuf-terminator	stopped	-	accepted	-
 hyprland-animation-end	refused	SCX0001	accepted	-
-icinga-cluster-message	stopped	-	accepted	-
+icinga-cluster-message	refused	SCX0216	accepted	-
 icu-pkgdata-command	refused	SCX0004	accepted	-
 icu-unicode-string-append	stopped	-	accepted	-
 ladybird-argsparser-enum	banned	SCX0109	accepted	-
@@ -161,7 +161,7 @@ openttd-empty-spritesets	stopped	-	accepted	-
 openttd-graph-filler	banned	SCX0189	refused	SCX0019
 openttd-grfconfig-ternary	refused	SCX0215	accepted	-
 openttd-strgen-names	refused	SCX0004	accepted	-
-podofo-translator-source	stopped	-	accepted	-
+podofo-translator-source	refused	SCX0216	accepted	-
 ppsspp-pending-screenshot	refused	SCX0001	accepted	-
 protobuf-json-chunk-error	refused	SCX0004	accepted	-
 protobuf-move-extension	refused	SCX0001	accepted	-
@@ -189,7 +189,7 @@ squid-uri-parse	stopped	-	accepted	-
 tcpflow-handle-prism	stopped	-	accepted	-
 tensorflow-decode-bmp	stopped	-	accepted	-
 tensorflow-dlpack-python-object	banned	SCX0052	refused	SCX0052
-tensorflow-dlpack-status	stopped	-	accepted	-
+tensorflow-dlpack-status	refused	SCX0216	accepted	-
 tensorflow-gif-color-map	refused	SCX0216	accepted	-
 tensorflow-gif-error-string	banned	SCX0030	refused	SCX0030
 tensorflow-quantize-axis	stopped	-	accepted	-

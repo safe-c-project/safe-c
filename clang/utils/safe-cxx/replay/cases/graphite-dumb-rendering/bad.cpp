@@ -15,7 +15,7 @@ struct Face {
   std::unique_ptr<const Silf> _Nullable silf;
 };
 
-std::unique_ptr<Face> make_face(bool has_tables, bool dumb_rendering) {
+std::unique_ptr<Face> _Nullable make_face(bool has_tables, bool dumb_rendering) {
   if (!has_tables && !dumb_rendering) return nullptr;
   auto face = std::make_unique<Face>();
   if (has_tables) face->silf = std::make_unique<const Silf>();

@@ -8013,6 +8013,24 @@ static bool returnsDeclaredNonnull(const FunctionDecl *FD, unsigned Depth = 0) {
   return false;
 }
 
+// Whether FD's smart pointer result holds an object: every such result does
+// unless a declaration, or a method it overrides, says _Nullable. Callers
+// dereference it unchecked, so its returns are checked.
+static bool returnsNonnullSmart(const FunctionDecl *FD, unsigned Depth = 0) {
+  if (!FD || Depth > 8 ||
+      !isSmartPtrValueType(FD->getReturnType().getNonReferenceType()))
+    return false;
+  for (const FunctionDecl *R : FD->redecls())
+    if (isDeclaredNullable(R->getReturnType()))
+      return false;
+  if (const auto *MD = dyn_cast<CXXMethodDecl>(FD))
+    for (const CXXMethodDecl *O : MD->overridden_methods())
+      if (isSmartPtrValueType(O->getReturnType().getNonReferenceType()) &&
+          !returnsNonnullSmart(O, Depth + 1))
+        return false;
+  return true;
+}
+
 // The value type of an iterator or range type: a pointer's pointee, or the
 // class's value_type member.
 static QualType valueTypeOf(QualType T) {
@@ -8121,9 +8139,16 @@ static bool isNonnullSmartValue(
       if ((N == "static_pointer_cast" || N == "const_pointer_cast") &&
           CE->getNumArgs() == 1)
         return isNonnullSmartValue(CE->getArg(0), Place);
+      // exchange(p, q) gives back what p held.
+      if (N == "exchange" && CE->getNumArgs() == 2)
+        return isNonnullSmartValue(CE->getArg(0), Place);
+      // An element or member accessor names a place that holds an object
+      // (nothing may empty one); any other library result may be empty
+      // (weak_ptr::lock, dynamic_pointer_cast).
+      return FD->getReturnType()->isReferenceType() &&
+             isSmartPtrValueType(FD->getReturnType().getNonReferenceType());
     }
-    return isSmartPtrValueType(FD->getReturnType()) &&
-           returnsDeclaredNonnull(FD);
+    return returnsNonnullSmart(FD);
   }
   // A non-null member of any object: the object is live (use after move
   // stops reads of a moved-from local, and nothing else can be moved from).
@@ -8309,8 +8334,17 @@ class SmartMemberChecker {
         return Kinds[*I] != MovedParam && bit(St, *I);
       // Untracked: a non-null member keeps its promise, anything else (a
       // global, a reference, a member we do not follow) may be empty.
-      return (K->size() > 1 && isNonnullField(K->back())) ||
-             (K->size() == 1 && isNonnullRefParam((*K)[0]));
+      if (K->size() > 1)
+        return isNonnullField(K->back());
+      if (isNonnullRefParam((*K)[0]))
+        return true;
+      // A reference that is not declared _Nullable names a place that holds
+      // an object: a const reference parameter, or a local reference to an
+      // element or member.
+      const auto *VD = cast<VarDecl>((*K)[0]);
+      return VD->getType()->isReferenceType() && VD->hasLocalStorage() &&
+             isSmartPtrValueType(VD->getType().getNonReferenceType()) &&
+             !isDeclaredNullable(VD->getType());
     });
   }
 
@@ -8745,12 +8779,18 @@ class SmartMemberChecker {
     }
     if (const auto *RS = dyn_cast<ReturnStmt>(St0)) {
       if (RS->getRetValue() && isSmartPtrValueType(Fn->getReturnType()) &&
-          returnsDeclaredNonnull(Fn) && !nonnull(RS->getRetValue(), St))
+          returnsNonnullSmart(Fn) && !nonnull(RS->getRetValue(), St))
         error(RS->getBeginLoc(),
-              "returning a value that may be null from a function declared "
-              "to return _Nonnull",
+              returnsDeclaredNonnull(Fn)
+                  ? "returning a value that may be null from a function "
+                    "declared to return _Nonnull"
+                  : "returning a value that may be null from a function "
+                    "whose result is not declared _Nullable",
               "return " + smartMaker(Fn->getReturnType()) +
-                  "(...) or a pointer checked non-null first");
+                  "(...) or a pointer checked non-null first, or declare "
+                  "the result 'std::" +
+                  stdRecordName(Fn->getReturnType()).str() +
+                  "<T> _Nullable' so callers check it");
       return;
     }
     const auto *E = dyn_cast<Expr>(St0);
@@ -9173,7 +9213,7 @@ public:
       track(Key{MoveRoot}, MovedParam);
     if (llvm::any_of(Fn->parameters(), isNonnullRefParam))
       Col.Relevant = true;
-    if (!Col.Relevant && !returnsDeclaredNonnull(Fn))
+    if (!Col.Relevant && !returnsNonnullSmart(Fn))
       return;
 
     CFG *Cfg = AC.getCFG();

@@ -85,7 +85,7 @@ struct Box {
     n->bump();
   }
   void clearN() { n.reset(); }
-  std::unique_ptr<T> takeN() { return std::move(n); }
+  std::unique_ptr<T> _Nullable takeN() { return std::move(n); }
 };
 
 int lockChecked(std::weak_ptr<T> w) {
