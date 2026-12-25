@@ -7,10 +7,16 @@
 Each error is copied from the compiler (line numbers left out). They share:
 
 ```c
-struct node { int v; struct node *_Owned _Nullable next; };
-struct list { struct node *_Owned _Nullable head; };
+struct node {
+  int v;
+  struct node *_Owned _Nullable next;
+};
+struct list {
+  struct node *_Owned _Nullable head;
+};
 void clear(struct list *l);
-void node_free(struct node *_Owned _Nullable n);   /* frees n and the rest of its list */
+void node_free(struct node *_Owned
+               _Nullable n); /* frees n and the rest of its list */
 ```
 
 ## Code that compiles
@@ -111,7 +117,10 @@ it points to, '_Static' if it points to a literal or a global, or keep an index
 int grow(int *_Owned p, size_t n) {
   int *first = p;
   int *_Owned _Nullable q = realloc(p, n * sizeof *p);
-  if (!q) { free(p); return 0; }
+  if (!q) {
+    free(p);
+    return 0;
+  }
   int r = *first;
   free(q);
   return r;
@@ -125,7 +134,9 @@ error: 'first' is read after it was passed to 'realloc' (which may free it)
 
 ```c
 void both(struct list *a, const struct list *b);
-void alias(struct list *l) { both(l, l); }
+void alias(struct list *l) {
+  both(l, l);
+}
 ```
 ```
 error: two arguments of 'both' reach the same owner and it may change one; make that parameter
@@ -149,8 +160,14 @@ error: 'i.cur' is tested after '_Take'
 ### 9. Following a back pointer
 
 ```c
-struct tree { struct tree *_Owned _Nullable kid; struct tree *_Unchecked _Nullable up; int v; };
-int parent(const struct tree *t) { return t->up ? t->up->v : 0; }
+struct tree {
+  struct tree *_Owned _Nullable kid;
+  struct tree *_Unchecked _Nullable up;
+  int v;
+};
+int parent(const struct tree *t) {
+  return t->up ? t->up->v : 0;
+}
 ```
 ```
 error: an '_Unchecked' pointer is followed only inside '__unsafe'
@@ -173,7 +190,9 @@ error: passing array 'x' (which has 3 elements) to parameter 'v' of type
 ### 11. Null
 
 ```c
-int value(const struct node *_Nullable n) { return n->v; }
+int value(const struct node *_Nullable n) {
+  return n->v;
+}
 ```
 ```
 error: dereference of nullable pointer 'const struct node *__single _Nullable'
@@ -182,8 +201,12 @@ error: dereference of nullable pointer 'const struct node *__single _Nullable'
 ### 12. `malloc` in a signal handler
 
 ```c
-void handler(int s) { free(malloc(4)); }
-void install(void) { signal(SIGINT, handler); }
+void handler(int s) {
+  free(malloc(4));
+}
+void install(void) {
+  signal(SIGINT, handler);
+}
 ```
 ```
 error: a signal may arrive in the middle of 'malloc' or 'printf', so a handler calls nothing but
@@ -214,7 +237,10 @@ for (struct str rest = csv; rest.len; rest = str_after(rest, ',')) {
 #include "map.h"
 
 struct counts m = {0};
-if (!counts_put(&m, STR("apple"), 1)) { counts_free(&m); return 1; }
+if (!counts_put(&m, STR("apple"), 1)) {
+  counts_free(&m);
+  return 1;
+}
 int *_Nullable n = counts_get(&m, STR("apple"));
 if (n) (*n)++;
 counts_free(&m);

@@ -76,7 +76,9 @@ const int table[1] = {7};
 // b.c
 #include <stdio.h>
 extern const int table[1000];
-int main(void) { printf("%d\n", table[500]); }
+int main(void) {
+  printf("%d\n", table[500]);
+}
 ```
 
 C compiles each file on its own, so plain C builds this and reads past the end of `table`. Safe C refuses to link it.

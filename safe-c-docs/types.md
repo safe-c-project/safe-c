@@ -56,7 +56,10 @@ A struct with no tag, such as nginx's `typedef struct { size_t len; u_char *data
 typedef, with the same rules:
 
 ```c
-typedef struct { size_t len; u_char *__counted_by(len) data; } ngx_str_t;
+typedef struct {
+  size_t len;
+  u_char *__counted_by(len) data;
+} ngx_str_t;
 ```
 
 ## Libraries with a types file

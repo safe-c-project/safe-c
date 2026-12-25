@@ -5,7 +5,9 @@
 struct L {
   std::string s = std::string(40, 'x');
   void lock() {}
-  void unlock() { (void)s.size(); }
+  void unlock() {
+    (void)s.size();
+  }
 };
 int main() {
   L m;

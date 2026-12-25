@@ -32,7 +32,7 @@ Every example links to the playground. If a rule isn't being enforced, please
 
 **Rule:** Memory is read only as the type it holds, so a cast that reads it as another type is refused.
 
-**Example (unsafe):** an `int` read as a `float` through a cast. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.NctBCoMwEEbh_ZziX0mSjd2n9Coy1QkEdCqTKQji3UuEbh_fK-uHHe_qLVR1HBEnAeMIE14aWNEzNzBKpwSY-NcUyaSqi-0mPs3c_HkDpFcYjpjpIurrxlVDxPnfHhkX_QA)
+**Example (unsafe):** an `int` read as a `float` through a cast. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.LYwxCoAwFEP3niKTtF10V7yKfLVCQav8fqEg3t1W3ZK8JMu6k2D0ErUPgmRwKaCuwY7mCAooMWWFpVQzZCcnB1h2GTk-sh8mitK9BdheV8m06laqTDfyQX-v_7Ap7AE)
 
 ```cpp
 float bits(int x) {
@@ -45,7 +45,7 @@ float bits(int x) {
 example.cpp:3:11: error: reinterpret_cast is not allowed; it reads memory as a type it does not hold, which can forge a pointer [SCX0050]
 ```
 
-**Example (safe):** the bits are copied into a new `float`. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.NYxNCoMwEIX3c4oH3SQru1bxKiWJKR2wk2KeVBDvLg10_f3c1NKyzRljVE7yXEogorI6NWL3OAToOqTy0VzBV24UaiwIsPxFawRYM7fVUDn3fVQ-UqgcG5zc7gc5RX7Pd1BzHsffvw845QI)
+**Example (safe):** the bits are copied into a new `float`. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.LYxBCoMwEEX3c4oP3cSVXVvxKhLjSAfspJgRBendG6O7D--_9xAN8zoy2kGso2mO3pBncqKGvcJBQF0jxK9wgr25UGQa4aG8oTj5tbCtiyLZ2DT50wefrC2wc3v1oh_R2fx4UXd1b-N5sj8)
 
 ```cpp
 #include <bit>
@@ -62,7 +62,7 @@ float bits(int x) {
 **Rule:** Two arguments can't overlap if the function can write through either. Inside a function, overlap is fine, and rule 3
 catches the bug.
 
-**Example (unsafe): two arguments alias.** `out` and `in` are the same string, so `push_back` may move the buffer the loop is reading: a use after free. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.VY5BCoMwFET3_xSDhZKA1K617VUkxlRD648kP4Ui3r203ehy3jyGOXi2z9w7XJJEz8ON6BV8Dxvmd-tZgkrS1_W_xDFkKWEDJ8GOe9ZYcA8Ryo4mwqLGl4Uspzmnse2MfSirG6xEngWT8aw0FsJuKOG6zaownS10Q0BVoQsywsQhT44lwUSHRNheLZF-cnSSI-Pc0Eof)
+**Example (unsafe): two arguments alias.** `out` and `in` are the same string, so `push_back` may move the buffer the loop is reading: a use after free. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.VY7NDoJADITv-xQTTMyaEPGMP69ClgVho3TJtmtijO9ulQve2pl-M90E8vfc9TixpEDDxZhHDB18nJ9NIImWpavrxcQ2ZinVIxb86YF2eBngGhOsH12CRw1VVQOU2s-Zx6Z1_mb97mjexmg4JhfILuQ6jnFe77ZwrS-UAqoKbZQRLg156klYpx6szurhEvw7Tr3kRDh86z4)
 
 ```cpp
 void copy_into(std::string &out, const std::string &in) {
@@ -106,10 +106,12 @@ example.cpp:6:26: note: or make it const
 example.cpp:6:26: note: or, for a number, bool or enum shared across threads, use std::atomic<T>
 ```
 
-**Example (safe): const where the function only reads.** `same(s, s)` compiles once both parameters are `const`, and `append` is called with two different strings. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.bZBBboNADEX3c4ovolagorKHkpN0M8OYMmqw0YwJiqLcvaK0URJl6e9n-dm7wN1h9oSPLqkPsje7a5I0Bv7aG3OU4GGnidjnSX1dbx28yqwlOuGkuMsDFzhDZsVbi8ANLsZU1R8pDCc61LB8As-jowjpkQYbycNJjLIkjPYEOVI82OndOJEDkh0pf7LMPlVwq0EknSPDom3hfi0CK0YbOC9wNrgbSWhv6zyzrsuK5oHSR8pTv1FVBfmuoYvAh76nSLw6rVQyuP6vhN7iTEEHiugsY4lB6X_fFANrn2cv_pOzcrs-lUhF0ZiL-QE)
+**Example (safe): const where the function only reads.** `same(s, s)` compiles once both parameters are `const`, and `append` is called with two different strings. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.bZDBboMwEETv_ooRUStQUXMnJV-Si8FLsUp2kb0ERVX_vaY0FY1y9M4b78zuPLfD5AhvbVTn5Wh2f5OowfP70ZiLeAc7jsQuT1RVrQqeZdISrXBU_Jt7LvBpgKTjpYbng_kyZr__ZYXRiPYVLF_B07mhAOkQexvIJSkEmSPO9gq5UBjs-GoakQHRnil_sM4-DNGsGQLpFBgWdY3mJ4dnTZ97zldga4qot-88s02bFYc7Su8pR91KpYryUUFngfNdR4F4SbVQMcm3G5bQLc7ktU83aC1jDl7ptm9MRu3y7MmdOCvX_skci2Ip8g0)
 
 ```cpp
-void append(std::string &out, const std::string &in) { out += in; }
+void append(std::string &out, const std::string &in) {
+  out += in;
+}
 
 bool same(const std::string &a, const std::string &b) {
   return a == b;
@@ -117,7 +119,7 @@ bool same(const std::string &a, const std::string &b) {
 
 // ok: two different strings
 append(s, t);
-same(s, s);    // ok: neither can write
+same(s, s); // ok: neither can write
 ```
 
 **Example (safe): an atomic counter and a const global.** Neither global can free memory a caller is borrowing. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.Rc7BbsIwDAbgu5_iF1xaaQJxbVlfBYXUNNZSR0pc0Dbt3RFttt0s2_9n70V9XEbG2VmaxQ-0_-sUy6LTQHQ8In10cHhkMYYPTicusMDQZb5yfoPynTNumblg5jnlTyo2dt2mnkVtQBAr_T_mkxbDFNPVxZqvMm2jFdiewJSZ7VW8Yxc4xrTriUQNdyliTYtvwnrgcGPz4eLGsTm1PQGZbcmKYs7EX7wrtn7T_IqHIl_ctG1PP5s4O9EK1my98dp4Ag)
@@ -249,7 +251,7 @@ example.cpp:19:17: error: stack memory associated with local variable 'trimmed' 
       |                 ^~~~~~~
 ```
 
-**Example (unsafe): a view of a temporary.** The temporary string is destroyed at the end of the line, so `t` points at freed memory when it is used. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.ZY7BisJQDEX3-YpLRXgPRMetVb9EkOrL2ICNkqSKiv_uQkcGuj1wz7kj0f2xL4zl3qPIaU2jL_Ew0cOQbC_C1zWRR1ks_iGESZcG1DMeMI7eFD71fudhaZ5rPIlEA10jmjIeBMxmiJYR3J1P1tgNrMXRsjEBwxxWg2SqgFaqnOuPDqXRw5H9T3A20fhN1fjeb7SaIKYud07vweflT01PegE)
+**Example (unsafe): a view of a temporary.** The temporary string is destroyed at the end of the line, so `t` points at freed memory when it is used. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.ZY7bCoJAEIbv9ykGJVghtG6tfJIgzJ10QEfZnS0yevc2rAj2bvj-06TETe8Nwr5xYmisVPojTixxG5PTlfBWKRUCZfmHIJyDjqjL4KEALIq3DC53_hxkvc126qkUscBQE-vFVRQgHYLgMI22tndANg46tBjEeBAO0ahOADpKslC_1IGpue3RfQum4JKLTlazP3KyBskdzaiXwOfLzfu3Fw)
 
 ```cpp
 std::string_view trim(std::string_view s) { return s.substr(1); }
@@ -266,7 +268,7 @@ example.cpp:9:29: error: temporary object does not live long enough [SCX0215]
       |                             ^~~~~~~~~~~~~~~~~~~
 ```
 
-**Example (unsafe): pointer field.** `last` can outlive the string it points to, and nothing at a later `*last` shows it. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.LcwxDsIwDAXQ3af4EguwlLkBFk4SpVFiyTgodqhQ1bszwP70DqxJxpJxNe-s5U40TdDmlbXA4sdQ2wppWnCWaA7hdzYy7yM5HjHVjA2pqTnMl3n-PX98gw6Rl_eAPRCxOp6R9XjChp59dMUlYKcv)
+**Example (unsafe): pointer field.** `last` can outlive the string it points to, and nothing at a later `*last` shows it. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.LYwxDsIwEAT7e8VKNEAT6gRoeInlWLGl44x8ZyKE-DsnQjma2d0VidznhLNaK7JciYYBUi07QMNLkesKrk5HDmrg8kxKXvdouIWYE94ExCou1eZx3J7--QXSmR_WJvpMREUM91Bkf_itWrLeBCeX9AU)
 
 ```cpp
 // nothing says how long *last lives
@@ -305,7 +307,7 @@ If the body is in another file, or a class holds borrows, you may need to
 
 **Rule:** Every index is proven in bounds at compile time (in a `__bounds_proven` function) or checked at run time by hardened libc++; indexing a raw pointer is refused. If you build with another compiler, only the proven ones are safe.
 
-**Example (unsafe):** a raw pointer doesn't know how many elements it has. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.NY7BDoIwEAXv-xUvMVHwIMYjID9iPNR2Yxtx25QFD4R_N0I8T2YyuyC2Hx2jndhqzB0FUagP2RU2yqAY1NX1Btsg2mE_lZgJqCoYZPNBikGUM7wZIBE9y1M9AZv_6x0TrphOzqgpyoaAzDpmQbpd7s1askYOigfDerYvdrTQevI2QYoS8984N1joCw)
+**Example (unsafe):** a raw pointer doesn't know how many elements it has. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.LY5NDoIwEIX3PcVLTBRciHEJyEWMi7Gd2EackjLgwnh3i7h93_vbBLH95BjtzFZj6kwQhfqQXGGjjIpRXV2vsM2sw3Yu8TZAVYGQ6IUhZp0TPI2QiJ7lrj4b1vzStx9wxnxwpFSUTUaJdUqC4XK6NkuRJdkpbgzr2T7YmY_5HXlSkGKd-0eOTWZf)
 
 ```cpp
 #include <vector>
@@ -320,7 +322,7 @@ int third(const std::vector<int> &v) {
 example.cpp:4:18: error: a raw pointer from data(), begin() or end() is not allowed; nothing bounds the pointer [SCX0126]
 ```
 
-**Example (safe):** `v[2]` is checked at run time, and stops the program if `v` has fewer than three elements. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.NcxBCsIwEEbh_ZziB0GSjS0u29KLSBchGeygTiGZZmHp3cWK6-_xTqLxuSbGUDnakkcSNdgsObm4aDEUS133w0HURpyrx0ZA0yDOHB-cEO5Bvm29FHmz8wRktjUr6u069bTTsX0FUeex_bHtsdMH)
+**Example (safe):** `v[2]` is checked at run time, and stops the program if `v` has fewer than three elements. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.U87MS84pTUlVsClLTS7JL7LjyswrUSjJyCxK0UjOzysuUSguSbGygkjaAOXsFNTKNBWquRQU9PUVkjNSk7NTUxQS0xMzQWrL9Iozq1I1NIGyRaklpUV5CmXRRrHWXLVcYGNzgao0IJqh0gYgOQA)
 
 ```cpp
 #include <vector>
@@ -330,7 +332,7 @@ int third(const std::vector<int> &v) {
 }
 ```
 
-**Example (unsafe):** with `__bounds_proven`, an index the compiler can't prove is an error. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.PY1BDoIwEEX3c4qfsIFExTUQLmIMqW2FiTIldOpCwt0NGN2-__NexmKfyXk0Nqpz_t5S9kdxMtJSWUIC5iRH5dHDDt4-IligA0fck1jlINR1t5DExW6aw8sLsSh6r3lUV1WbqbFBooJFW5gDvpzfvlNwgYWAvaQDS49dEsFoYE7bKy8ImL2mWWAufK1ppb0xGpa8wPIbzzVW-gA)
+**Example (unsafe):** with `__bounds_proven`, an index the compiler can't prove is an error. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.PY3LDoIwFET3_YpJ3ECi4hoJP2JMU9sLNMot6cOFxn-3BeP2zMyZnWX9SIbQ6RCNoaEXuz8Ki-JeNA3YwSc-RDsT9ET6HmAZcbIBQ2IdrWMh5c0lNkEu3j2JcyFipFhlbdsWU6cdh1h4D7XHxu2LZGY13gJYn7KVR6yS_IIO6lhaVZ0LnmLyDHWx17P4CFE-ZmW52va_-FSyLw)
 
 ```cpp
 #include <cstddef>
@@ -347,7 +349,7 @@ int get(std::span<const int> a, std::size_t i) {
 example.cpp:7:10: error: Safe C++ cannot prove 'i < a.size()' for 'a[i]' [SCX0228]
 ```
 
-**Example (safe):** the check comes first. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.RY7BCoMwEETv-xUDvSiU2rNaf6QUiSaWhbgRs7ZQ8d-LSu31vZlhTiytn6xD2Ua11nUVnQ4UByMV1XUTJrGxHsbwckIsiqfTJKrN8zVStkGigkUrmDN2zh9XKzjFTECWYStHMEqYy2qTFI3z4U0Ad0gY1e0wKUan0yi4Fnu7Df3A3kVogMHgDQt8MJbwS5o7PwpaaLvXG5YkxfyfwUJf)
+**Example (safe):** the check comes first. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.RY5BCsIwFET3OcWAmxTEum5rLiJS0iSVD2kSmlRB6d1NrNTtezPz_4Gcsos26FRMWptRsMOOYpBOsL4f_OJ07MPsH8aBXMLdJJ7zTVMinfIupsIF5BEbp5fpM6vwZkBd41uOIHSQp2J5hcFY_8yaRnCCuOymwmzSMjuc262t_BTI5n7ykAhWkoP1Umf7S8or3Vq2Mlbem7Ln2-n_0Mo-)
 
 ```cpp
 #include <cstddef>
@@ -367,7 +369,7 @@ int get(std::span<const int> a, std::size_t i) {
 
 **Rule:** A variable can't be read before it has a value, or after it was moved from.
 
-**Example (unsafe):** `s` is set on one path only. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.NY0xCsMwEAT7e8WUUmWllp2_uFBiQXIy1pkoGP89KOBuF2Z2sxo1P9VlNZrnEOixRhgGtBg1mfxLTUZRiibW2RaKvr4df-Aad4KnMnGLAluyfdNrZdeufpakNMaJIKdIf3nPWZ3nuPgQOeUH)
+**Example (unsafe):** `s` is set on one path only. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.LY0xDsIwEAR7v2JKp4qpTfhLCkMswQXFjjBC_J21iHTF3N7tbrZKyTfzWdAGPg46lsg4YqsoVWlaBKymSTznugju7_59xTcuhIHCxClK21LdNztCduvO15KMxnkiuK9zveMxZ_P_ysMQom4_)
 
 ```cpp
 int sign(int x) {
@@ -382,7 +384,7 @@ int sign(int x) {
 example.cpp:4:7: error: variable 's' is used uninitialized whenever 'if' condition is false [SCX0218]
 ```
 
-**Example (safe):** `s` is set on every path. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.NYwxCoQwEAD7fcWUSWWsg_7FImoKV0nWw0P8-5EDu4EZJqtR86Iuq3F5boGGlYEQoeuoydiV9EnlyzHZ2pIZdzES_L_so0BJdhalRnlE2mObsjrP_ZoQeeQH)
+**Example (safe):** `s` is set on every path. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.LYwxDoAgEAT7e8WWUIE10b9QoFJ4GjgNxvh3Qe0mO5ONLMhxYhUrFI2LgIYZPayDMchBsDLCEdKJzcvcihGqYIDVb9i5uqUge2JkRzdRu1h8ZPU9_s429wA)
 
 ```cpp
 int sign(int x) {
@@ -398,7 +400,7 @@ int sign(int x) {
 
 **Rule:** Two threads can use the same data only if it is read-only, atomic or guarded by a lock.
 
-**Example (unsafe):** two threads change `hits` at the same time. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.NY5BCsIwEEX3c4oPgrR00a4b9SLiIiSRjNgEJhO7KL27xOLyLd77_8TJvasPuGiUYP2NPpk9XK5Jux4bAZwUkbXgiskQMI5YhTUUPCUvsClrDILDJ6Con-fXgdDufm7yA9svMgwGe98yf2o9sS4UrKwRSjtRm1wsp_YAErRKwmSw0xc)
+**Example (unsafe):** two threads change `hits` at the same time. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.NY5BCsIwFET3OcWAIC1d1HWrXkRchCSSLzaBnx-7KLm7idXlY5g3c6BgXtk6nMWz0_aq3pEsTMxBuh6bAigIPEnCBae58jhiZRKX8OC4QIco3jH2fs2T2Gl67gjpbsdWvmP7SoZhRumb5k9Vx9pU20riIaoo1RYXTeF3gJ1kDm28qA8)
 
 ```cpp
 #include <thread>
@@ -414,13 +416,15 @@ void count() {
 example.cpp:5:18: error: '[&hits] { hits++; }' is handed to a thread that does not own it; the thread may outlive what it points to [SCX0033]
 ```
 
-**Example (safe):** each change is one atomic step. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.JYpNCoAgEEb3c4oP2hQuam3SXUKFBmoMHdtEd49y-X46Fr_XEOFWTQf7hYoGaxs4Fl2wsZaZxhFJIlpA0XjSlTjApyraD7j_z5gZDxGL4lhZfp-j1iyYvvIC)
+**Example (safe):** each change is one atomic step. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.Lcs7CoAwEIThfk8xYKOkiHUU7yJJwAXdiNnYiHf3WQ7f_BWLn0uI6EdNC_uBsgbnvtGz6ICJNXdkLZJEfICscaU9cYBPRbRucBDepzEdnUR3iWVk-WWLWjZB-9gF)
 
 ```cpp
 #include <atomic>
 std::atomic<int> hits;
 // one atomic step
-void count() { hits++; }
+void count() {
+  hits++;
+}
 ```
 
 <a id="cxx-8"></a>
@@ -429,7 +433,7 @@ void count() { hits++; }
 
 **Rule:** Every allocation has one owner, which frees it exactly once, so `new` and `delete` by hand are refused.
 
-**Example (unsafe):** nothing says who deletes `p`. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.LY1BCsIwEADv-4o5tiJUz8HHlGa1gbopSdogpX-XoMc5zMweg-fZ9RwCw4DFMgd7kcdPps4Rr4sWzYQiEKxwWXlgWht09979vCluiydtRqlh0isxYbprEv4JVienSEu8x2BtSdKyJePmOOUL)
+**Example (unsafe):** nothing says who deletes `p`. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.LY3BCoMwEETv-Yo5ainYnqUfI2ZbF-yubDaGIv33Jtjj8Gbe7MoRz67HEYBhgKgvLC-k6ZNQFkWklZwS2GuBxXHZ8IBQaaG79-O5mzWvEZYFXnimK9RqaSer-FRgG8M3hKZ4Tyz_SyPPJrg19gM)
 
 ```cpp
 void f() {
@@ -444,7 +448,7 @@ void f() {
 example.cpp:3:12: error: 'new' is not allowed; a raw owning pointer could be freed twice or used after it is freed [SCX0048]
 ```
 
-**Example (safe):** `p` deletes it, once, when it ends. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.FcxBDoJADAXQfU_xEzewQraAXMVMbI2NTAeHVmMIdze-A7yT2m0JFkxZcqnfmd5FGfemxU5A14FlERfG5yGGFWK8EZDCC1ZcsDkPQ05PuYbpK2RS87np25EOIjVHTmr_DVU8quE84qAf)
+**Example (safe):** `p` deletes it, once, when it ends. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.LYzBCsJADAXv-YoHXtpT9Vprf0UWEzHYzeo2UUT8d1fwNsPAbNROS7BgypJLfc30KMo4dz3eBAwDWBZxYTwvYrhBjNcWUnhpdsDqPI45XeUYpveQSc3nbtfv6UPUGDmp_W9VPKph-2tf)
 
 ```cpp
 #include <memory>
@@ -460,7 +464,7 @@ void f() {
 
 **Rule:** Data that `__unsafe` or library code relies on can be changed only through that code's own functions.
 
-**Example (unsafe):** `Samples::get` is `__unsafe` and trusts `size`. If any code could change `size`, `get` could read out of bounds. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.XY7BDoIwEETv_Yo5CSTG1ivEr_ADSCkFm8DWsK1GCf9ugOrB02Z33s6MGTQz6joS687iqsf7YBmzuMdmcKYUgJTYlyPYQ9PLk4XRBHPT1Fu4IABHAezeFheoan8KU-TAyNZzlpDehnydroDxxKESSyWkBPnnphWYrG4ZPgb4Do2P1LJ4eNeiy7_lDlxgBp9S3lkpVWERYjVOTFn-J2HGZEOcCO4Hj9pRvnolZbP5AA)
+**Example (unsafe):** `Samples::get` is `__unsafe` and trusts `size`. If any code could change `size`, `get` could read out of bounds. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.XY7NDoIwEITvfYo5CU2M4BXiU_gApJSCTWBr2Fajhne3_GiMp83ufDOzulfMqKpArFqDsxquvWG8xDXUvdWFALIM67IHOyh6ODLQiqAvijoD6yNkyYPt0-CEvFxNfgzsGcl8TjakMz6dp5XQjtiXYipFZMndF01iNKphuODhWtQuUMPi5myDNv08t2MZHwT4sDUe8zyWTkLM0RtVFP9di2c0PowE-8UHZSmVv9oS9QY)
 
 ```cpp
 class __unsafe Samples {
@@ -471,26 +475,33 @@ public:
   int get(int i) const;
 };
 // now get() reads out of bounds
-void f(Samples &s) { s.size = 1000; }
+void f(Samples &s) {
+  s.size = 1000;
+}
 ```
 
 ```text
-example.cpp:9:24: error: a field of an __unsafe class reached from outside the class is not allowed; its unchecked code relies on its fields changing only through its methods [SCX0090]
+example.cpp:10:5: error: a field of an __unsafe class reached from outside the class is not allowed; its unchecked code relies on its fields changing only through its methods [SCX0090]
 ```
 
-**Example (safe):** `size` is private, so only the class can change it. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.XY6xDoJAEET7_YqpDDRiDbGwtDPxA8h5LnAR7sjtHYWEfzeHSGG1xduZN7pXIqjraEU1jLsaxp4FM43x0RtdElAUeDGPAjFvhnbesw4ETM48oXtWPssxf-kZpwoLAcYGtByydE0O7ayEikZvJhU4tSawR2ipqCjQOhaEzrvYdggd43K70qppst-yg6yy4yZONkpdGy_LfytmeA7RW5j9eVDGrqM3so7-AA)
+**Example (safe):** `size` is private, so only the class can change it. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.XY6xDsIgEIb3e4qbTLtY5zYOjm4mPkCDeK1ECg0HHTR9d68VNZGEXIDv5_-0VczYtsmx6gjPahgtMT5hTBdrdA2IVYV3opGRzYNQ-xBIR7mfvLmitqRCUUoAZa3EHneNnGbZxkXsKRbLNKVkHccGYAxmUpHqTPxScwPS1nsxiLfgU3-TSXg4HWFt64qP4IbfnbzNBhIGWH7LRF3_F698oJiCQ_PFB2Vc9s9viwe8AA)
 
 ```cpp
 class __unsafe Samples {
 public:
   // keeps size correct
-  void clear() { size = 0; }
+  void clear() {
+    size = 0;
+  }
   int get(int i) const;
+
 private:
   int size = 0;
 };
 // goes through the API
-void f(Samples &s) { s.clear(); }
+void f(Samples &s) {
+  s.clear();
+}
 ```
 
 <a id="cxx-10"></a>
@@ -499,7 +510,7 @@ void f(Samples &s) { s.clear(); }
 
 **Rule:** A pointer that may be null is tested before it is used; where the compiler can't tell, the program stops instead of using it.
 
-**Example (unsafe):** `p` is empty, so `*p` reads through null. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.NcxBCsJADEbhfU7xgxsVoa47pVcR6aQQmEnHNFkU6d2lBfffexfRqURmDJXrYttIoo75esOXgK4D1-bbA-sCjVIIWD33fah8gl_NbRD1ES0RYOxhintLZ3l4ZDae2Vgnpp3OeX2LHv-_fybs9AM)
+**Example (unsafe):** `p` is empty, so `*p` reads through null. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.LYyxCsMwDER3f8VBl7YU0jkO-ZVSYgUMtuIq0hBC_71KyXDLvXt3yTwVS4ShUl1kG0NmxXy9YQ9A14Fq0-2BdQFbKd6tmvreOH-MXk1l8P2IFp0IqQnj3uIhHnMkEpo9PFH4hv93fWc-70_hGZ39AA)
 
 ```cpp
 #include <memory>
@@ -514,7 +525,7 @@ int f() {
 example.cpp:5:10: error: dereferencing 'p', which may be null here is not allowed in Safe C++; check it first (if (p)), or give it a value [SCX0216]
 ```
 
-**Example (safe):** `p` is tested first. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.Rc1BCoMwEEbh_ZziL0KbSMGuVbxKEU3oQDKmyWQh4t0LhdLdW3zwGpYl1NVhjC5ueZ-IReHNsklRFF37vgq_q3smzSOLTrgmi4OArsPs1WXoi8sdCVzkppAaAgHsYS7JIjutWfAYCL9u00AnfUdxZjEWx5_hpA8)
+**Example (safe):** `p` is tested first. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.RY3BCsIwEETv-YoRQWMR6rkt_RUpbYILyTZuNgeR_nuDCt6GeY-ZI_EcyuIwRBdXeY2GWOHtvHJWZF26rjA9i7snlaGyEad0wdsAbYvJqxPog_IVCZT5rOASQqXkYQ_VFKdFGLe-dr_cpN5s5nMUJ2L7nfuLm9kB)
 
 ```cpp
 #include <memory>
@@ -531,22 +542,26 @@ int f(const std::unique_ptr<int> &p) {
 
 **Rule:** Code that is certain to be undefined is an error, and overflow, division by zero and a shift that is too far stop the program when it runs.
 
-**Example (unsafe):** a division by zero. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.09dXKM1LSU3LzEtNUUhKzUgsy8wv4srMK1FI0wCRFZoK1QpFqSWlRXkKFQr6CgbWCrVcYPncxMw8DSRZsAwA)
+**Example (unsafe):** a division by zero. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.09dXKM1LSU3LzEtNUUhKzUgsy8wv4srMK1FI0wCRFZoK1VwKCkWpJaVFeQoVCvoKBtZctVxgFbmJmXkaKPJgOQA)
 
 ```cpp
 // undefined behavior
-int f(int x) { return x / 0; }
+int f(int x) {
+  return x / 0;
+}
 ```
 
 ```text
-example.cpp:2:25: error: division by zero is undefined [SCX0226]
+example.cpp:3:12: error: division by zero is undefined [SCX0226]
 ```
 
-**Example (safe):** `y` is tested first. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.TYsxCoAwEAT7vGJKBSFXK8G3WJyYwhRnlATx7xIrm51iZr2nEg-SXmoIm5q6mDJr17YMNNSeG9N8WqISAsKMMFLw1InHfZ99ian7pdLMCw)
+**Example (safe):** `y` is tested first. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.09dXqFTILFbISy1LLVIwUMhILUrlyswrUUjTAJEVOgogqlJToZpLQaEotaS0KA-owdYWqNQeiK0UKhSAJlhz1XKBdeUmZuZpoCg2AMkBAA)
 
 ```cpp
 // y is never 0 here
-int f(int x, int y) { return y == 0 ? 0 : x / y; }
+int f(int x, int y) {
+  return y == 0 ? 0 : x / y;
+}
 ```
 
 <a id="c"></a>
@@ -561,7 +576,7 @@ In Safe C an owner is an `_Owned` pointer, and every other pointer is a borrow.
 
 **Rule:** Memory is read only as the type it holds, so a pointer can't be converted to a pointer to an unrelated type.
 
-**Example (unsafe):** a pointer to a struct turned into a pointer to another type. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.TY7LCsIwEEX3-Yq76wOhLko3wV_oL0hiRg20E8lMfFD671IK4vLCPZwjmstFMaZAWBBZ0Z7HMk3OTwSmt1qs1jxTDLjW8nduucFigK6D3gniZoL_KMkBTuDAZfaUDTAlvqH1UQUn1Ptq2O4opxeqTVPhkSKrwClcCJlEMPQGP3LorVmN2QpnF7nekhosyKQlM44Wq_kC)
+**Example (unsafe):** a pointer to a struct turned into a pointer to another type. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.TY5LCgIxEAX3OcXbzQdhXAxuBq8wV5DEtBrIdCTp-EG8u4mD4LLpKl4lifkomIMlvBTgWNAf5uy9Np7A9JBJvSd1C87i1KY_vOfuqwwD5EJIeiGYp1DaQCdocF4MxQL4wGf0xknCHu16dTytKoc7mjrT4BrKejEF2tpIKWE3Fuhn7sZSolQtXLTjtiatBZEkR8a2_j8)
 
 ```c
 struct Node { int *_Nullable next; };
@@ -577,7 +592,7 @@ void f(struct Node *n) {
 example.c:4:16: error: converting 'struct Node *__single' to 'long *' can treat memory as the wrong type [SC0038]
 ```
 
-**Example (safe):** copy the bytes instead of casting the pointer. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.NY3BCoMwEAXv-xUPCpKA1N4t_ReNm7qgG0nWoi3-e5HS6wzMXETDtA6Me7Es-ryOD4pT6gy9WHGihs3jQ8CPxpaApkFIi3CBjYx-Ny41NGFJosYZoStGwMxzWHZXxRrVVqPIm1N00fuzkdnWrGfvIDo3cyfqXkkGj8_f3loc9AU)
+**Example (safe):** copy the bytes instead of casting the pointer. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.LY3bCoMwEETf8xUDBYkgte8t_ReNm7pgLiSraEv_vQn2bZgznLmwN8s6ER5ZEvvXdX4qu4RBMLJkzV6wt_go4GztvcS-hwmRKUNmwngI5Q4-IIaypwQzZCkzR87EQze2Q7N3yPymYLVt2-pIJGvy1fdVqt64gb3eAk_n3Z_fKv8B)
 
 ```c
 #include <string.h>
@@ -595,29 +610,37 @@ float bits(int x) {
 
 **Rule:** Two arguments can't overlap if the function can change what one of them owns. Inside a function, overlap is fine, and rule 3 catches the bug.
 
-**Example (unsafe):** `grow` may free `b->data` while it still has `x`, which points to the same memory. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.lY1BDsIgFET3PcUsS1ODa0lceAA9QgOWGpIWDAWLIb27AarRpbufmXnvU4rusmjZH3DyAwYr5YyeO17Nzvqry2mE0g5NGaI7-3HkYpR5x7CyilJM_JlpiN0x8w-jetysWeovUyPazfWRBJL5gLtR2s2pNhAFH35ZgliMon2_IQxr9ccvRNRpTQTbjpANaThxpUuGCCudtxr71L4A)
+**Example (unsafe):** `grow` may free `b->data` while it still has `x`, which points to the same memory. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.lY5BDoIwEEX3PcVfUqKpa0lceAA9AmmlGBJoTWkFY7i77ZQQXbqbzH__zQiB-joZ3RxxDi1ap_WIRnrJRu_CzdP2zYDOeJQZRX0JfS9Vr4ms2FIxITDIF_Wh9icyPG3X4O7sVHy5SrVbXZtk5tSf8bAxGVNsoXK9_e1y-oWc0bMeivWF_XGNHEXiuaq2cSZLggfZmbwj0mkfnMEh5R8)
 
 ```c
 // _Owned: Buf frees data
-struct Buf { int *_Owned _Nullable data; };
+struct Buf {
+  int *_Owned _Nullable data;
+};
 // may free b->data
 void grow(struct Buf *b, int *_Nullable x);
 // x points into b
-void f(struct Buf *b) { grow(b, b->data); }
+void f(struct Buf *b) {
+  grow(b, b->data);
+}
 ```
 
 ```text
-example.c:6:25: error: two arguments of 'grow' reach the same owner and it may change one; make that parameter 'const', or pass a copy [SC0016]
+example.c:9:3: error: two arguments of 'grow' reach the same owner and it may change one; make that parameter 'const', or pass a copy [SC0016]
 ```
 
-**Example (safe):** pass the value. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.hY5BDoIwEEX3nOLvBKKBtU008QB6BDKlRRtrMTAFDOHupoAxrtz9zJv3Z1pufMk4-QojjGOkxaV3WqE4e2tJWg1FTAKTiLIMTHfdglDWzxfqCnzTwYq62ihcm7qP229hKrdz5ZDMbsAoyW0YxnVkjSLWMKtc_ZoJxqVPbiF3h_ADjkg_cY88EZiif4cxIg4riRRrGGYt0AcZt8wwotHsG4c80Dc)
+**Example (safe):** pass the value. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.hY5BDoIwEEX3PcXfCUQDa0k08QB6BNJC0UZsTZkCxnB320o0rtxN5v_3ZnqyriYcXIsnA5QmZNVp1LJBdXRdx0Un0XDiJZtLlucgfpU9OGpzf8C0oIsMFBuManC2Zkz6rzIT66ic0siGGDXXK_LbgXfKiz29wO0vmcaHotFbxGYXvsDeJ8u4ReG1M_t3OnqSUEpF-RmniIbGjSv93sWmleSsRhHyFw)
 
 ```c
-struct Buf { int *_Owned _Nullable data; };
+struct Buf {
+  int *_Owned _Nullable data;
+};
 // takes a copy of the int
 void grow(struct Buf *b, int x);
 // grow can't invalidate it
-void f(struct Buf *b) { grow(b, b->data ? *b->data : 0); }
+void f(struct Buf *b) {
+  grow(b, b->data ? *b->data : 0);
+}
 ```
 
 <a id="c-3"></a>
@@ -626,7 +649,7 @@ void f(struct Buf *b) { grow(b, b->data ? *b->data : 0); }
 
 **Rule:** Once memory may have been freed, moved or reallocated, every pointer into it is dead, and using one is an error.
 
-**Example (unsafe):** `p` is read after the `free`. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.TY7LDoIwFET3_YpJ3ACJ4lp8JH6AbtyTll5iYy2kvdUF4d-NBYzbmTknszKusVET9oG1NWpzP4qyRH19O9I7nGOL1hMFaMlSBPax4ZQOMI5RTEPUl2itVJbSrsJYiW_dZn9EoXIMAihL9FCd99171mJ2_SQ9DlDrY3JNxHTCMKTTCMRh6cEdXLRWIG2y-iYflM1lnn9xTxy9Q48Tih47bKukjIEgWyafQDGKdPkpjctendE5hoXcVhjFBw)
+**Example (unsafe):** `p` is read after the `free`. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.TY_LDsIgFET3fMUkbtomPtbWR-IH6MZ9A3IbiUgbuOjC-O9SWo1bZs5h7sy4i42asAmsrVGL604sl2hOT0d6jUNs0XqiAC1ZisA-Xji_vgRgHKMaq2iO0VqpLOVmLd61GOK2-GMqVWYufdBDdd53z0n8df0kPbZQ893oysQ4wzCk0wjE4ZuDO7jEpdrQKZqzvFExhWU54J44epeke1Q91ljVgzEGgmyZfObEW-TFd2lc8eiMHrdO6CpdJD4)
 
 ```c
 #include <stdlib.h>
@@ -645,7 +668,7 @@ int f(struct Buf *b) {
 example.c:9:10: error: 'p' is tested after '_Take' on line 8 [SC0001]
 ```
 
-**Example (safe):** read it before the `free`. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.TY5BTsMwEEX3PsWXWDSJKOm6oUXiALBhH9nxWB3VOJE9LkJR7o7iBsR25r2n_8Bh8NkSnpNYz-bpclZti_79K5A94jU7uEiUYLVolSTmQcp1BgdBcwfRv2XvtfFUuA5Lp9a3q_4ZjakxK2zenzDhBLM_F08BbYtI2sKQGyNBLlQGbJ7jmAQnTHhBM-GIw-qsQNV_6CtVW6mut5bGME7fj0gjWHYJSdh73LRnq4BIkmO4Vzu1qDL6U3OobiPbGvMvceiwqB8)
+**Example (safe):** read it before the `free`. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.TY7LbsIwEEX3_oorsWgS0cKaV6V-AN2wj-x4LEYYJ7LHIIT49-aliu3cc-7cBYfGZ0vYJbGezdf5oFYr1L_3QHaDn-zgIlGC1aJVkpgbGa9PBXAQVBOK-pi918bTSG7Va6uG2BVvTmXKN-9f6LCH-TxMHtC_j6QtDLk2EuRM44TZcxyT9EKHb1QdNlgPzgAU9UlfqJibynLu0mja7rFEasHykZCEvcdNe7Y9EElyDFNrP1qNo6-aQ3Fr2U5zZ2Y95H8)
 
 ```c
 #include <stdlib.h>
@@ -667,7 +690,7 @@ int f(struct Buf *b) {
 
 **Rule:** A pointer can't outlive what it points to: not a returned address of a local, and not a pointer kept after its owner is gone.
 
-**Example (unsafe):** a pointer to a local, which ends when the function returns. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.NY1BCsIwEADv-4o5SRWh9Rx8TDCrDepGklUC0r-LhV5nYCabc7gOn5LTnq9ANqdz5hRgHCmGz0rzeLnLSjpqqTFr1SOtrPpVsrlWUrTbQ5tAVX9XY9eDLCL_6DNm2z6bngKL_AA)
+**Example (unsafe):** a pointer to a local, which ends when the function returns. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.TY3BCsIwEETv-Yo5iRWh9hz6MaHZ2qDuSjZKoPTfuykevM57M5O44DKfv5Jih9UByYKKEYNH30MYZSFoCdPDoCUVxFGxUKYrVA78FmtRRgx8f5KamKl8MuNUvduca5uvkPjv5ifcGt8B)
 
 ```c
 int *f(void) {
@@ -681,7 +704,7 @@ int *f(void) {
 example.c:4:3: error: this returns a pointer to 'x', which ends with the function [SC0011]
 ```
 
-**Example (safe):** the value is returned, not its address. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.y8wrUUjTKMvPTNFUqOZSUMjMK1GoULBVMLTmUlAoSi0pLcpTqLBWUNDXh_KKFRIVkvMLKrlqubhAinMTM_Ng-mEaDKwVarkA)
+**Example (safe):** the value is returned, not its address. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.y8wrUUjTKMvPTNFUqOZSUMgE8isUbBUMrYGcotSS0qI8hQprBX19KKdYIVEhOb-gkquWiwukNjcxMw9JO1SHgTVQHgA)
 
 ```c
 int f(void) {
@@ -698,7 +721,7 @@ A borrow that crosses a call can be described with `_Noescape`, `_Until_next_cal
 
 **Rule:** Every access is proven in bounds at compile time (in a `__bounds_proven` function) or checked at run time against the pointer's bounds; a pointer parameter or field with no count points to one object. If you build with another compiler, only the proven ones are safe. [How bounds checks work](bounds.md).
 
-**Example (unsafe):** `p` points to one `int`, and the code reads the third. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.NcsxDsIwDEDR3af4Y9sliLVHQR2gKcIDdpQ4LFXvXoHE-qSXEoXiatEIx21DLUQtiJfWPKxuLb7GVEZ2gbpFr0a5XZcZUsJ74E8e3i03OeS333e14eOaR_Z_ucwccgI)
+**Example (unsafe):** `p` points to one `int`, and the code reads the third. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.VYsxDoAgEAR7XrGl2pyx5SnGQgUjhXcEDhvj30U7i0k2sxkiREQJrBkqEPao21Sge0iuWYWzvg5dbHEZIHktiRHHYbIgghSFbFiksMvmNl98zIGbU4L7Nb2t_wM)
 
 ```c
 // p points to one int
@@ -711,7 +734,7 @@ int third(const int *p) {
 example.c:3:11: error: array subscript on single pointer 'p' must use a constant index of 0 to be in bounds
 ```
 
-**Example (safe):** `__counted_by(n)` says how many elements there are, and `p[2]` is checked against it at run time. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.NY1BCsMgEEX3c4q_1FKwdJujlCJWpRlKRjFjIYTcvRjo7vF4n-8cKmph0RVaIBhELAqduSUTi6w6JC7ex9JFc_KvzYhFvZ5eLHYCnEOcc_zkhPAOPFaCoGhdoLxkAlrW3gT1cX9OdND5sgQW8y2cLPZ_cJtw0A8)
+**Example (safe):** `__counted_by(n)` says how many elements there are, and `p[2]` is checked against it at run time. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.LY3BCgIxDETv_Yo5VhG6ePVTREptw26QTUs3FUT8d9vVyzBMXmacQ0HJLLpBMwTDmS7QhWuyMcumI8TR-5ibKCV_f1k5oJz2vLu3AZxDXCg-KCHMgceXIChqEyiv1JFK2qqgXM-3i_mYfWXtqH1mTr-WPzKN-xc)
 
 ```c
 // p points to n ints
@@ -721,7 +744,7 @@ int third(const int *__counted_by(n) p, int n) {
 }
 ```
 
-**Example (unsafe):** with `__bounds_proven`, an index the compiler can't prove is an error. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.NY1BCoMwFET3OcUstbTYvb1JKUFjqp_i_JL8CEW8e9HS1TADb17TgIpUeDGZI8IUwytDCJsk41kYTJTO-14Lh-zfSZdIJzSM0aqgzIa9nbwPWmhx8P2nYo3ufOz8hdRYHZCilUR0d3m0QLPLbRKOOH4zBDfQbe4QzJ2wWlSGGuufvLbY3Bc)
+**Example (unsafe):** with `__bounds_proven`, an index the compiler can't prove is an error. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.VY3NCsIwEITveYo5tqLUe30TkdAmsV2kE0k2BRHf3bSePC2z8_N1HRiRCk8qS4Cbg3tkCKGzZNwLnUqksXaMhT7bZ4prYA0opqCNi8y6q4O1rkY0eDu-GrYYjvufvyMt3gZIQUsihqvcenQbu3I4YZ-tXFxA8zFmqyyDsFmj-L_qua_-Fw)
 
 ```c
 // no run-time checks in this function
@@ -735,7 +758,7 @@ int get(const int *__counted_by(n) a, int n, int i) {
 example.c:4:10: error: Safe C cannot prove '0 <= i && i < n' for 'a[i]' ('a' holds 'n' elements) [SC0031]
 ```
 
-**Example (safe):** the check comes first. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.RY5BCoMwFET3OcUsk1LQvdqLlBKiScuH-L-YaCnq3YtK6WqYYeYx1rYysU92GGUOrIgzXiHrTjhl7O5ibScT5-Bt-9Fs4K5HzqeQwaKAosBBSChRNyDUYLQhylsB9ITekxLrCsKtARuMIU8jo6zOdSf9QDEkZIHDEB0xojiv8Gu6Oz0qtanjY--I9SzkDZY_Cpv6Ag)
+**Example (safe):** the check comes first. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.RY1NCoMwEIX3OcVbxlLQvdqLlBKiSctAnBGNSqnevVELXQ3zvvdjTCMTu9H0g8yeQRzx8lG3wmM8vosxbbJE70zz1pzBXg-dz0MZPgrIcxwNIwpUNQgVGI0PsiRIT-hdKbCuCd1qpJrBx2lgFOWZbqXrKaR8FFj0wRIjiHWJ_pz2To9SbUrts13iehZy5_y_bFNf)
 
 ```c
 __bounds_proven
@@ -753,7 +776,7 @@ int get(const int *__counted_by(n) a, int n, int i) {
 
 **Rule:** A variable can't be read before every path has given it a value.
 
-**Example (unsafe):** `s` is set on one path only. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.NY1BCsIwFET3_xRvmawa17HepWC0Af2R5lcjpXeXCN3Ng3kzWY2a7-qyGs2zCfRYIwwDWoyaTP5Qk1GUoonXZDNFH99ev-EaF4KnMnKKAkuyddFjZdWufuakNM4jQXaR_vKcsrp3yVfPdjghsssP)
+**Example (unsafe):** `s` is set on one path only. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.LY3BDoMwDEPv_Qofy4ly7uBfkFYg0pYiWkbRtH_H1ZByeHFiWzQjyaxWCKXB1wAVk0fbQiMpZGpcCIjKCVjHvBBeZ_2eYAsGuAYJPTpPbQt53_QO2bU6jyUoCh49nPkZUzveo6j9RHn-a2-T87xf)
 
 ```c
 int sign(int x) {
@@ -768,7 +791,7 @@ int sign(int x) {
 example.c:4:7: error: variable 's' is used uninitialized whenever 'if' condition is false [SC0018]
 ```
 
-**Example (safe):** `s` is set on every path. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.NYwxCsMwEMD2e4VGe4o7m_YvgTjtDb0U-xISQv5eXOgmkJCa0_RpQc3ZI6dAx8adlGEYaMVZjLKVevAZ_dWTmbDzIMVfecsCtfhajZblEumP96gWtkWnyPm3KXPJFw)
+**Example (safe):** `s` is set on every path. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.LYwxDoAgEAR7XrElVmBN9C8kol7hYQAJxvh3Qe0mO5MlToi0sKQKpcMlgIYRA7SBUoguwTNcduHEbtPaihmyYITu3rA3dQsuHYERjbiFaBebJZbZ0_S9_l43_wA)
 
 ```c
 int sign(int x) {
@@ -784,26 +807,30 @@ int sign(int x) {
 
 **Rule:** Two threads can use the same data only if it is `const`, `_Atomic` or guarded by a lock.
 
-**Example (unsafe):** two threads can change `hits` at the same time. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.PcsxCsMwDEbhXaf4x4YM7p7TKLbAGiqDrCSEkLsHl9LtwcdLCb2yS8F6QnbxE1FduFAPDs1QC1SNvlBKiKP9uCOzwTkL7U0LctssXiMnXN9hnhfcROP_sNrfXGJzw3voAw)
+**Example (unsafe):** two threads can change `hits` at the same time. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.TcyxCsMwDIThXU9xY0MGd8_TKLbAGiqDrCSEkHcPLh26HXzcnxJ6ZZeC9YTs4ieiunChHhyaoRaoGn2hlBBH-3FHZoNzFtqbFuS2WbzGnHARvpd5XugmGoUPq_2pS2xueA9_AA)
 
 ```c
 // shared by every thread
 static int hits;
 // two threads can race
-void count(void) { hits++; }
+void count(void) {
+  hits++;
+}
 ```
 
 ```text
 example.c:2:12: error: 'hits' can be changed by any thread, so two threads could race on it; declare it '_Thread_local' (one per thread, the same as now in a program with one thread), '_Atomic', '_Guarded_by(lock)', 'const' if it never changes, or mark it '__unsafe' if one thread sets it before the others start [SC0024]
 ```
 
-**Example (safe):** each change is one atomic step. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.PYtBCoMwFET3_xQDbiyCulcKPUkJScAP-lPMpBvx7iUK3Q3vvWnU_FpCxJwZHNOmvl-ekumoHu_XRaBGLMo8yTAgWcRdIjN-5Js0wKdibOt84LjarptwitTr5tT-bo8su2Gs9gc)
+**Example (safe):** each change is one atomic step. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.TYtBCoMwFET3_xQDbiyCulcKPUkJScAP-lPMpBvx7iW66W54702j5tcSIubM4Jg29f3ylExH9Xi_LgI1YlHmSYYBySLuEpnxI9-kAT4VY1vnA4fgqrtuklOknjen9mf3yLIbxup_)
 
 ```c
 #include <stdatomic.h>
 static _Atomic int hits;
 // one atomic step
-void count(void) { hits++; }
+void count(void) {
+  hits++;
+}
 ```
 
 <a id="c-8"></a>
@@ -812,7 +839,7 @@ void count(void) { hits++; }
 
 **Rule:** Every allocation has one owner, an `_Owned` pointer, which frees it exactly once or gives it away.
 
-**Example (unsafe):** `p` ends and nothing frees its block. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.Nc0xDoJAEEbhfk_xJzZgIdaiHkGPQBZ2CBOGWcLOSqLh7oZEq9d978DaSQ6Ea7Ig3J6Gu3tFDuiLPSU-DqgqzIirJthAaCV2owNYDcfmuSoFNI8s4lshzLhh8iKxKxK_KfYFq5Vl7bafQxoSVrYhZoNHvxBd4CHkR-d2c_Ks_zkWsrwozjU29wU)
+**Example (unsafe):** `p` ends and nothing frees its block. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.TY3LCsIwEEX3-YoLbloX1rWvT7CfUNJmSodOJ9IkBhT_3RQ3rg5cDufuWAdJjnAJ0Qn3h-lmnp4dxmpDjbcBmgYP-KwBcSL04oe5rKwR-67NSg7dPYnYXqiIVyxWilMFfpEfq-LV9dl8fhlSF5A5Tj5FWIwr0alQyM7GbMnFsv59rxTTqjiWgPkC)
 
 ```c
 #include <stdlib.h>
@@ -826,7 +853,7 @@ void f(void) {
 example.c:5:1: error: 'p' still owns memory when the function returns; free it first, or give it away [SC0004]
 ```
 
-**Example (safe):** `p` is freed once. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.NY3NDoIwEAbv-xRf4qX1IN5RH0EfgZR2CY3LltAi_oR3N5h4msxlZhfVyxwYp1yCxPbQX-iRYkBnNlh8CKgqjEiLZpSe0UrydwKiFuyb26Ic0FxnEdcKY8QZgxNJ3uT45tSZqMXamoBuYjajrX_BTQL46XyRF5J6ppVoaw4u6n-Oics8KY41VvoC)
+**Example (safe):** `p` is freed once. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.TY1LDsIwDET3OcVIbBIWlH2BI8ARqjRx1QjXqZqU8hF3J9mx8sjz_LwL4nj1hFPKnkN_GC_qEYPHoOsw-CigaTAjbpKQR0LP0d3LNkjGvrttQh7ddWW2PVMBz5gsF0an8KY46MIZ05aDYSHSs2mrr2YPelqX-YUojtRXqaqcbJC_3wvldREc29L_AA)
 
 ```c
 #include <stdlib.h>
@@ -843,27 +870,35 @@ void f(void) {
 
 **Rule:** The fields of a `_Private` struct can be used only by `__unsafe` code, so everything else goes through its functions.
 
-**Example (unsafe):** code outside the API changes `size`. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.NY1BCsIwFET3OcUsqyCJ66JnEDxAie2PDbQ_kv9T0NK7S4PuBubNG2uReHqj6wqLD4Q-DQQhFUj8kBHNpVd0txwXr4S7n18TCVZE1oq02Fpjbc3ghCnxkzJmr_1IAh0JjxICZbOkOCA0P-XfdJQDVsjpWgUXnJ1zLTZj9oPZR2723c5k0pIZtf0C)
+**Example (unsafe):** code outside the API changes `size`. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.Nc3BCsIwDMbxe57iO05BOs9Dn0HwAUbdUlfYWmnSwRTf3a3qLZB_fjEGMYwL2jYHsY7RxZ4hrALxTybRlDtFe0l-tsq42ukxsuBFgA9aoobeDRlTZoSIMYY7J0xWu2FNdWDcsnOcaI6-h6t-6N_ay654cjgX4oRjXderSrS9mKwP1Xb5rRJrTgFl_wE)
 
 ```c
 // only __unsafe code sets size
-struct _Private Samples { int size; };
+struct _Private Samples {
+  int size;
+};
 // size no longer matches the buffer
-void f(struct Samples *s) { s->size = 1000; }
+void f(struct Samples *s) {
+  s->size = 1000;
+}
 ```
 
 ```text
-example.c:4:32: error: 'size' is a field of 'Samples', which is '_Private': its fields are used only inside '__unsafe', by the functions that keep its promises; call them instead [SC0050]
+example.c:7:6: error: 'size' is a field of 'Samples', which is '_Private': its fields are used only inside '__unsafe', by the functions that keep its promises; call them instead [SC0050]
 ```
 
-**Example (safe):** the change goes through a reviewed function. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.jc9BCoMwEAXQfU7xl1oodh9a6LI7oQcIQUcNaFIyiUKDdy9RSqF00fXMfzOfg49NgKq9mXUg3PX0GImRYGwAmydJrFJUFTzNhhZqoVS0rDtC41oSszMteE-pZiTtC97NN3XgcgN6R4wweBf7AWEgXOvbHu9-RJC-1VJiFf_dQ_p8mcDHSy6CM04Sa0Zyt0kbW2Qtb3sK0dttLl4)
+**Example (safe):** the change goes through a reviewed function. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.jY_BCsIwDIbvfYocpyDzPhQ8ehv4AKVs2VbYWknaDpS-u-2KHsSDp_CHfF8SduQ7B7IlHZRDuKnlPiPDUwBo44D1AxsRG1HXQBg0rtiDlN6wGhA626MIVvfAhZPdjIoqLta3bM-7TTDaFNxE1o9TqgiX9lrw4Qey3fDlTZ4o_tu44Z9Lc0i2wzk_BCc4NqkRsyx_uShtqmwtFKHzZPJMFC8)
 
 ```c
-struct _Private Samples { int size; };
+struct _Private Samples {
+  int size;
+};
 // reviewed __unsafe code
 void samples_clear(struct Samples *s);
 // goes through the API
-void f(struct Samples *s) { samples_clear(s); }
+void f(struct Samples *s) {
+  samples_clear(s);
+}
 ```
 
 <a id="c-10"></a>
@@ -872,7 +907,7 @@ void f(struct Samples *s) { samples_clear(s); }
 
 **Rule:** A pointer that may be null is annotated `_Nullable`, and must be tested before it is used.
 
-**Example (unsafe):** `p` may be null when it is read. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.NcxBCoAgEEbh_ZziX1Yb23uHrhCWIwjTJKZBRHePhHZv8z1jkLC5CwtDqwhFLQjduutR8PUwT1XELcJIPW4CMpeaFUOygDFNwXPmwJl1ZXqoTTYXtTv36HvcvxktHnoB)
+**Example (unsafe):** `p` may be null when it is read. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.VYxBCoAgFET3nmKW5sb23qErhNYPBP2KWRDR3TN3LQaGebzRGhnRXnAEPkIQnis2uSTeK76u5qnN1gVCHnALoFA9CkNlA627hJUKbS28kHhE_4jWszyTX3_SaBp_AQ)
 
 ```c
 // p may be null
@@ -885,7 +920,7 @@ int f(const int *_Nullable p) {
 example.c:3:10: error: dereference of nullable pointer 'const int *__single _Nullable' [SC0023]
 ```
 
-**Example (safe):** `p` is tested first. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.RcxBCsIwEEDR_ZziuzIpQt33Dl5BoqY4EKchnbgpvbu4EHd_8fhqzhzui62OmjNcL72UdCuZGtkExpE0e274U9cTFV3t6FgvRUBnwqFGWvbejPMk_Hqok-wi3-srqYX3oo_I9qfs8gE)
+**Example (safe):** `p` is tested first. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.RYxBCoMwEEX3c4rvqqkIdu8deoUS24QOpGNIxm4kd-8UBXeP_x-PRRHdc5GqYOP-cV9T8nMKyFdsBIwjfNRQoG-uAzK4ykUhptnLEa4zswRdi-A22XZwnydqRP_qx7O478KvPXnKjX4)
 
 ```c
 int f(const int *_Nullable p) {
@@ -901,22 +936,26 @@ int f(const int *_Nullable p) {
 
 **Rule:** Code that is certain to be undefined is an error, division by zero and a shift that is too far stop the program when it runs, and signed overflow wraps around.
 
-**Example (unsafe):** a division by zero. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.09dXKM1LSU3LzEtNUUhKzUgsy8wv4srMK1FI0wCRFZoK1QpFqSWlRXkKFQr6CgbWCrVcYPncxMw8jbL8zBQkFWBZAA)
+**Example (unsafe):** a division by zero. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.09dXKM1LSU3LzEtNUUhKzUgsy8wv4srMK1FI0wCRFZoK1VwKCkWpJaVFeQoVCvoKBtZctVxgFbmJmXkaZfmZKShqwPIA)
 
 ```c
 // undefined behavior
-int f(int x) { return x / 0; }
+int f(int x) {
+  return x / 0;
+}
 ```
 
 ```text
-example.c:2:25: error: division by zero is undefined [SC0051]
+example.c:3:12: error: division by zero is undefined [SC0051]
 ```
 
-**Example (safe):** `y` is tested first. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.TYuxCoAgGAZ3n-JGg0DnQnqWoD9yyMBMlOjdw6aW74a7zxgq_iRIlohlkyjKh8Sq25aehtpxEyVdMVBxDsuEZaBgqCOP-j777IPOh19-uW32BQ)
+**Example (safe):** `y` is tested first. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.09dXqFTILFbISy1LLVIwUMhILUrlyswrUUjTAJEVOgogqlJToZpLQaEotaS0KA-owdYWqNQeiK0UKhSAJlhz1XKBdeUmZuZplOVnpqBoMADJAwA)
 
 ```c
 // y is never 0 here
-int f(int x, int y) { return y == 0 ? 0 : x / y; }
+int f(int x, int y) {
+  return y == 0 ? 0 : x / y;
+}
 ```
 
 ## What is checked at compile time and at run time

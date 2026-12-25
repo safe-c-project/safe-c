@@ -439,18 +439,21 @@ All three of these compile with no warnings under `clang++ -Wall -Wextra`. Under
 ```cpp
 void grow(std::vector<std::unique_ptr<int>> &v) {
   int &first = *v[0];
-  v.erase(v.begin());   // frees what first points to
-  first = 3;            // use after free
+  v.erase(v.begin()); // frees what first points to
+  first = 3;          // use after free
 }
 
 int moved(std::unique_ptr<int> p) {
   auto q = std::move(p);
-  return *p;            // p is null now
+  return *p; // p is null now
 }
 
-std::string_view label(const std::unique_ptr<std::string> &p) { return *p; }
+std::string_view label(const std::unique_ptr<std::string> &p) {
+  return *p;
+}
 std::string_view dangling() {
-  return label(std::make_unique<std::string>(std::string("hi")));  // the string is freed at the semicolon
+  return label(std::make_unique<std::string>(
+      std::string("hi"))); // the string is freed at the semicolon
 }
 ```
 
@@ -502,7 +505,10 @@ borrow checker rejects two kinds of bug:
   prevents this with exclusivity; Safe C++ invalidates the borrow at the `push_back`, so a later use is an error.
 
 ```cpp
-std::string_view name() { std::string s = load(); return s; }
+std::string_view name() {
+  std::string s = load();
+  return s;
+}
 // error: stack memory associated with local variable 's' is returned
 
 std::vector<int> v = {1, 2, 3};
@@ -579,10 +585,11 @@ when you want a looser contract than the safe default.
 in a header:
 
 ```cpp
-const std::string &pick(const std::string &a, const std::string &b [[clang::lifetimebound]]);
+const std::string &pick(const std::string &a,
+                        const std::string &b [[clang::lifetimebound]]);
 
 const std::string &r = pick(a, b);
-a += "z";   // ok: r doesn't point into a
+a += "z"; // ok: r doesn't point into a
 b += "z";
 // error: 'r' points into 'b', which a later call may move or free before 'r' is used
 ```
@@ -596,7 +603,9 @@ tracks it like a `std::string_view`:
 struct [[gsl::Pointer]] Cursor {
   std::span<int> s;
   Cursor(std::vector<int> &v [[clang::lifetimebound]]) : s(v) {}
-  int first() const { return s[0]; }
+  int first() const {
+    return s[0];
+  }
 };
 
 Cursor c(v);

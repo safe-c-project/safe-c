@@ -4,7 +4,9 @@
 struct S {
   std::vector<int> v{1};
   int go() {
-    auto grow = [this] { v.push_back(1); };
+    auto grow = [this] {
+      v.push_back(1);
+    };
     int &r = v.at(0);
     grow();
     return r;

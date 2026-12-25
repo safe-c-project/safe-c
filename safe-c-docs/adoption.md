@@ -84,18 +84,28 @@ library function with `__attribute__((callback(cb, user)))` (Clang's attribute: 
 `user`, `__` for each of its other arguments) in your types file, and write the callback `static`:
 
 ```c
-typedef int (*handler)(void *user, const char *section, const char *name, const char *value);
+typedef int (*handler)(void *user, const char *section, const char *name,
+                       const char *value);
 int ini_parse(const char *filename, handler h _Noescape, void *user)
     __attribute__((callback(h, user, __, __, __)));
 
-struct cfg { int v; const char *_Static _Nullable name; };
-static int on_value(void *user, const char *section, const char *name, const char *value) {
+struct cfg {
+  int v;
+  const char *_Static _Nullable name;
+};
+static int on_value(void *user, const char *section, const char *name,
+                    const char *value) {
   struct cfg *c = (struct cfg *)user;
   c->v++;
-  (void)section; (void)name; (void)value;
+  (void)section;
+  (void)name;
+  (void)value;
   return 1;
 }
-int main(void) { struct cfg c = {0, 0}; return ini_parse("test.ini", on_value, &c) < 0; }
+int main(void) {
+  struct cfg c = {0, 0};
+  return ini_parse("test.ini", on_value, &c) < 0;
+}
 ```
 
 The cast is accepted when the callback is `static`, does nothing else with its `void *`, and every use of
@@ -122,15 +132,16 @@ depends on where the library comes from:
 - **The library is compiled with Safe C:** the promise is checked. Its body may only pass `user` to `cb`:
 
   ```c
-  int run(int (*_Noescape cb)(void *user, int x), void *user)
-      __attribute__((callback(cb, user, __)));
+int run(int (*_Noescape cb)(void *user, int x), void *user)
+    __attribute__((callback(cb, user, __)));
 
-  int run(int (*_Noescape cb)(void *user, int x), void *user) {
-    struct cfg *c = (struct cfg *)user;   // error: 'run' is declared to call 'cb' with 'user',
-    c->v = 7;                             //   so 'user' is only passed to 'cb' ...
-    return cb(user, 42);
-  }
-  ```
+int run(int (*_Noescape cb)(void *user, int x), void *user) {
+  struct cfg *c =
+      (struct cfg *)user; // error: 'run' is declared to call 'cb' with 'user',
+  c->v = 7;               //   so 'user' is only passed to 'cb' ...
+  return cb(user, 42);
+}
+```
 
   The link step keeps it honest: a Safe C file that declares `run` must be linked with a Safe C definition
   that has the same attribute, so a plain C `run` that writes into `user` does not link.
@@ -145,12 +156,25 @@ audit:
 typedef int (*cb_t)(void *user);
 int run(cb_t cb, void *user);
 
-struct cfg { int v; const char *_Static _Nullable name; };
-__unsafe static void *cfg_to_user(struct cfg *c) { return c; }
-__unsafe static struct cfg *cfg_from_user(void *user) { return user; }
+struct cfg {
+  int v;
+  const char *_Static _Nullable name;
+};
+__unsafe static void *cfg_to_user(struct cfg *c) {
+  return c;
+}
+__unsafe static struct cfg *cfg_from_user(void *user) {
+  return user;
+}
 
-int my_cb(void *user) { struct cfg *c = cfg_from_user(user); return c->v; }
-int main(void) { struct cfg c = {1, 0}; return run(my_cb, cfg_to_user(&c)); }
+int my_cb(void *user) {
+  struct cfg *c = cfg_from_user(user);
+  return c->v;
+}
+int main(void) {
+  struct cfg c = {1, 0};
+  return run(my_cb, cfg_to_user(&c));
+}
 ```
 
 The promise is that every call that passes `cfg_to_user(&c)` goes to a callback that uses
