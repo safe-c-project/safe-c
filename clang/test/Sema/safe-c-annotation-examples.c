@@ -11,10 +11,16 @@ typedef __builtin_va_list va_list;
 struct conn;
 struct json;
 char *_Nullable getenv(const char *name);
+void clear(int *c) { int *__single p = c; *p = 0; }
 int sum(const int *__counted_by(n) v, size_t n);
 void fill(void *__sized_by(n) dst, size_t n);
 int scan(const char *__ended_by(end) p, const char *end);
 size_t my_strlen(const char *__null_terminated s);
+int head(const int *__terminated_by(-1) p) { return *p; }
+int nth(const int *__bidi_indexable p, int i) { return p[i]; }
+int nth_after(const int *__indexable p, int i) { return p[i]; }
+int second(const int *__unsafe_indexable p) { int v; __unsafe { v = p[1]; } return v; }
+int load(const int *__unsafe_indexable p) { const int *__single q; __unsafe { q = __unsafe_forge_single(const int *, p); } return *q; }
 void json_delete(struct json *_Owned item);
 struct node { int v; struct node *_Owned _Nullable next; };
 void key_free(void *_Owned _Nullable p); struct session { unsigned char *_Owned_by(key_free) _Nullable key; };
