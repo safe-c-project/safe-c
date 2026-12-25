@@ -412,6 +412,11 @@ const SafeCDiagInfo SafeCDiagTable[] = {
     {"library-function", SafeCRule::TrustedPromise,
      "%0 is the C library's or the C++ runtime's, and code that calls it "
      "relies on what theirs does; use another name, or define it '__unsafe'"},
+    {"system-header-function", SafeCRule::TrustedPromise,
+     "%0 is declared in a system header ('%1'), and code that calls it relies "
+     "on what the library's does; use another name, define it '__unsafe', or, "
+     "if the header is your own, include it with '-I' and put '#pragma clang "
+     "safe_c legacy' at its top until it is ported"},
     {"redeclared", SafeCRule::TrustedPromise,
      "%0 is a library function; include its header, whose declaration says "
      "what it accesses"},
@@ -3759,13 +3764,7 @@ static void checkDeclAllowed(Sema &S, const Decl *D) {
     // that see only the header rely on what the header says. The names are
     // for a file that does not include it.
     else if (FD->hasExternalFormalLinkage() &&
-             (llvm::any_of(FD->redecls(),
-                           [&](const FunctionDecl *R) {
-                             return R->getLocation().isValid() &&
-                                    S.getSourceManager().isInSystemHeader(
-                                        R->getLocation());
-                           }) ||
-              // Of 'abort' or 'exit', others rely only on it never returning,
+             (// Of 'abort' or 'exit', others rely only on it never returning,
               // which is checked in the body of a noreturn function.
               (FD->isExternC() && safec::isTrustedLibraryName(FD->getName()) &&
                !(FD->isNoReturn() && safec::libraryContract(FD->getName()) ==
@@ -3778,6 +3777,20 @@ static void checkDeclAllowed(Sema &S, const Decl *D) {
                              return FD->getName().starts_with(P);
                            })))
       S.SafeCDiag(FD->getLocation(), "library-function") << FD;
+    else if (FD->hasExternalFormalLinkage())
+      for (const FunctionDecl *R : FD->redecls()) {
+        SourceLocation L = R->getLocation();
+        // (A header marked legacy is the program's own, often while the file
+        // it describes is ported.)
+        if (L.isInvalid() || !S.getSourceManager().isInSystemHeader(L) ||
+            S.getPreprocessor().isSafeCLegacyFile(L))
+          continue;
+        S.SafeCDiag(FD->getLocation(), "system-header-function")
+            << FD
+            << llvm::sys::path::filename(S.getSourceManager().getFilename(
+                   S.getSourceManager().getExpansionLoc(L)));
+        break;
+      }
   }
   if (const auto *FD = dyn_cast<FunctionDecl>(D);
       FD && SafeCRedeclared && FD->getIdentifier() && FD->isExternC() &&

@@ -39,6 +39,7 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Support/Path.h"
 #include "llvm/Support/Timer.h"
 #include <algorithm>
 #include <cassert>
@@ -481,6 +482,35 @@ void Preprocessor::HandlePragmaPoison() {
     if (II->isFromAST())
       II->setChangedSinceDeserialization();
   }
+}
+
+bool Preprocessor::isSafeCLegacyFile(SourceLocation L) {
+  while (L.isValid()) {
+    FileID F = SourceMgr.getFileID(SourceMgr.getExpansionLoc(L));
+    if (SafeCLegacyFiles.count(F))
+      return true;
+    OptionalFileEntryRef E = SourceMgr.getFileEntryRefForID(F);
+    L = SourceMgr.getIncludeLoc(F);
+    if (!E || L.isInvalid())
+      return false;
+    if (HeaderInfo.getFileDirFlavor(*E) == SrcMgr::C_User)
+      continue;
+    // A file that '#include "x.h"' finds beside its includer takes the
+    // includer's kind, which the pragma had changed; any other is in a system
+    // directory.
+    OptionalFileEntryRef By =
+        SourceMgr.getFileEntryRefForID(SourceMgr.getFileID(L));
+    StringRef Name = Lexer::getSourceText(CharSourceRange::getTokenRange(L),
+                                          SourceMgr, getLangOpts());
+    if (!By || !Name.consume_front("\"") || !Name.consume_back("\""))
+      return false;
+    SmallString<256> Beside(By->getDir().getName());
+    llvm::sys::path::append(Beside, Name);
+    OptionalFileEntryRef Found = FileMgr.getOptionalFileRef(Beside);
+    if (!Found || *Found != *E)
+      return false;
+  }
+  return false;
 }
 
 /// HandlePragmaSystemHeader - Implement \#pragma GCC system_header.  We know
@@ -2110,6 +2140,7 @@ struct PragmaSafeCHandler : public PragmaHandler {
       return;
     }
     PP.Diag(Tok.getLocation(), diag::remark_pp_safe_c_legacy_header);
+    PP.markSafeCLegacyFile(Tok.getLocation());
     PP.HandlePragmaSystemHeader(Tok, /*SafeCLegacy=*/true);
   }
 };

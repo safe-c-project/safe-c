@@ -3078,6 +3078,7 @@ private:
   // Cached identifiers used to implement __set_pp_state.
   IdentifierInfo *Ident__GLIBCXX__;
   llvm::SmallDenseSet<FileID, 4> SafeCTypesFiles;
+  llvm::SmallDenseSet<FileID, 4> SafeCLegacyFiles;
 
 public:
   void HandlePragmaOnce(Token &OnceTok);
@@ -3093,6 +3094,13 @@ public:
     return L.isValid() &&
            SafeCTypesFiles.count(SourceMgr.getFileID(SourceMgr.getExpansionLoc(L)));
   }
+  /// Headers with "#pragma clang safe_c legacy", and those they include that
+  /// are in no system directory: the program's own, though they count as
+  /// system headers.
+  void markSafeCLegacyFile(SourceLocation L) {
+    SafeCLegacyFiles.insert(SourceMgr.getFileID(L));
+  }
+  bool isSafeCLegacyFile(SourceLocation L);
   void HandlePragmaDependency(Token &DependencyTok);
   void HandlePragmaPushMacro(Token &Tok);
   void HandlePragmaPopMacro(Token &Tok);
