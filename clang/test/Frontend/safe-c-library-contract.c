@@ -45,7 +45,7 @@ int leaks(void) {
 //--- strdup_types.h
 #include <pkt.h>
 #pragma clang safe_c types
-char *_Static strdup(const char *s); // expected-error {{an earlier declaration marks the result differently}}
+char *_Static strdup(const char *s); // expected-error {{an earlier declaration annotates the result differently}}
 
 //--- table.c
 #include "strdup_types.h"

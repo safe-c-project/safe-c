@@ -21,7 +21,7 @@ struct cfg { int v; };
 // not apply.
 int my_cb(void *user) {
   struct cfg *c = (struct cfg *)user; // expected-error {{converting 'void *__single' to 'struct cfg *' can treat memory as the wrong type}} \
-                                      // expected-note {{keep the typed pointer instead of 'void *', or convert in a small function marked '__unsafe' that does only the cast}}
+                                      // expected-note {{keep the typed pointer instead of 'void *', or convert in a small function annotated '__unsafe' that does only the cast}}
   return c->v;
 }
 

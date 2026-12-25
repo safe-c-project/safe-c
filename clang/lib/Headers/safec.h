@@ -285,15 +285,16 @@ __safec_size_t wcstombs(char *__sized_by_or_null(__n) __dst,
 #if (defined(__SAFE_C__) && !defined(__SAFEC_EDITOR))
 #define __bounds_proven __attribute__((annotate("safec_bounds_proven")))
 #define __bounds_unproven __attribute__((annotate("safec_bounds_unproven")))
-#else
+#elif !defined(__SAFE_CXX__) /* -fsafe-cxx defines them itself */
 #define __bounds_unproven
 #define __bounds_proven
 #endif
 
 /* _Pre(cond) after a function's parameter list: every caller must prove cond
    when it is compiled, and the body can rely on it, so neither checks at run
-   time. cond compares integer parameters and constants, joined by '&&'. */
-#if (defined(__SAFE_C__) && !defined(__SAFEC_EDITOR))
+   time. cond compares integer parameters and constants, joined by '&&'. Safe C++
+   doesn't prove it, so there it is an error. */
+#if ((defined(__SAFE_C__) || defined(__SAFE_CXX__)) && !defined(__SAFEC_EDITOR))
 #define _Pre(...) __attribute__((safec_pre(__VA_ARGS__)))
 #else
 #define _Pre(...)

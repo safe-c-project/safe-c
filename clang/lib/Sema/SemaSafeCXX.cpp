@@ -256,6 +256,12 @@ static void refuse(Sema &S, SourceLocation Loc, Rule R,
   SafeCXXRefuse(S, Loc, R, Args, NoteLocs);
 }
 
+void clang::refuseSafeCXXPre(Sema &S, const FunctionDecl *FD,
+                             SourceLocation Loc) {
+  refuse(S, Loc, Rule::PreconditionNotChecked,
+         {FD->getDeclName().getAsString()});
+}
+
 // The source text of E, quoted, when it is short and not from a macro;
 // otherwise Else.
 static std::string quoted(Sema &S, const Expr *E, StringRef Else) {
@@ -3643,6 +3649,9 @@ public:
   // locks its FILE.
   bool VisitDeclRefExpr(DeclRefExpr *E) {
     checkTrustedMember(E->getDecl(), E->getBeginLoc());
+    if (const auto *FD = dyn_cast<FunctionDecl>(E->getDecl());
+        FD && FD->getFirstDecl()->hasAttr<SafeCPreAttr>())
+      refuse(S, E->getBeginLoc(), Rule::PreconditionNotChecked, {nameOf(FD)});
     if (const auto *VD = dyn_cast<VarDecl>(E->getDecl());
         VD && ArgvSpanVars.contains(VD))
       checkArgvSpanUse(E);
@@ -7231,7 +7240,7 @@ public:
       Named = Ctor->getParent();
     ban(S, Rule::UncheckedRawPointer, L,
         ("'" + Named->getNameAsString() +
-         "', marked [[clang::unsafe_buffer_usage]],")
+         "', annotated [[clang::unsafe_buffer_usage]],")
             .c_str(),
         "its author keeps it from checked code (unchecked buffer access, or "
         "API notes UnsafeBufferUsage); use the safe alternative it documents, "

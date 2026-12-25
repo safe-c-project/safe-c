@@ -19,5 +19,5 @@ __unsafe _No_bounds_checks int unchecked(int *__counted_by(n) a, int n, int i) {
 
 #ifdef MISSING_UNSAFE
 _No_bounds_checks int bad(int *__counted_by(n) a, int n, int i) { return a[i]; }
-// ERR: error: 'bad' is '_No_bounds_checks', which compiles it without run-time bounds checks; that is a promise only an audited function can make, so mark it '__unsafe' too
+// ERR: error: 'bad' is '_No_bounds_checks', which compiles it without run-time bounds checks; that is a promise only an audited function can make, so annotate it '__unsafe' too
 #endif

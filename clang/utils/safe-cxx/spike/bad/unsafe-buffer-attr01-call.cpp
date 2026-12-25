@@ -1,4 +1,4 @@
-// expect: marked [[clang::unsafe_buffer_usage]], is not allowed
+// expect: annotated [[clang::unsafe_buffer_usage]], is not allowed
 // A function its author marked [[clang::unsafe_buffer_usage]] (Safe Buffers):
 // it trusts n instead of v.size().
 #include <vector>

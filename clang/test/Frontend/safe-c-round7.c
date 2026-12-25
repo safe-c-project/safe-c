@@ -12,7 +12,7 @@
 [[gnu::alloc_size(1)]] void *_Owned _Nullable one(size_t a, size_t b) { return malloc(a); }
 [[gnu::alloc_size(1, 2)]] void *_Owned _Nullable one(size_t a, size_t b); // expected-error {{'one' is already defined, and its body was checked against the 'alloc_size' written there}} expected-error {{an earlier declaration of 'one' gives 'alloc_size' different sizes}}
 [[gnu::alloc_size(1)]] void *_Owned _Nullable small(unsigned char n) { return malloc(n); }
-[[gnu::alloc_size(1)]] void *_Owned _Nullable narrows(size_t n) { return small(n); } // expected-error {{'narrows' is marked 'alloc_size'}}
+[[gnu::alloc_size(1)]] void *_Owned _Nullable narrows(size_t n) { return small(n); } // expected-error {{'narrows' is annotated 'alloc_size'}}
 [[gnu::alloc_size(1)]] void *_Owned _Nullable widens(unsigned char n) { return malloc(n); }
 int wide(char *__counted_by(n) p, size_t n) {
   return p[((unsigned __int128)1 << 64) + 4]; // no crash: checked at run time

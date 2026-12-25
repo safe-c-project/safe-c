@@ -58,7 +58,7 @@ void unlock_not_held(void) {
 void return_holding(void) {
   mutex_lock(&lock);
   hits++;
-} // expected-error {{'lock' is still held when 'return_holding' returns; call 'mutex_unlock(&lock)' first on every path, or mark 'return_holding' '_Acquires(&lock)'}}
+} // expected-error {{'lock' is still held when 'return_holding' returns; call 'mutex_unlock(&lock)' first on every path, or annotate 'return_holding' '_Acquires(&lock)'}}
 void return_early(int c) {
   mutex_lock(&lock);
   if (c)

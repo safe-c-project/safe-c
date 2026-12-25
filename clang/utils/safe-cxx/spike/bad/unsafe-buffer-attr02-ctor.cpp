@@ -1,4 +1,4 @@
-// expect: marked [[clang::unsafe_buffer_usage]], is not allowed
+// expect: annotated [[clang::unsafe_buffer_usage]], is not allowed
 // A constructor marked [[clang::unsafe_buffer_usage]].
 struct Buf {
   [[clang::unsafe_buffer_usage]] Buf(int n);

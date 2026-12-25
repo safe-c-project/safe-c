@@ -174,7 +174,7 @@ int f(void) {
 #include "api.h"
 int run(handler h _Noescape, void *user) __attribute__((callback(h, user, __))) {
   struct other o = {0};
-  return h(&o, "x"); // expected-error {{'run' is declared to call 'h' with 'user', so 'user' is only passed to 'h', and 'h' is only called with 'user' or passed on with it to another function declared 'callback(...)'; or mark 'run' '__unsafe'}}
+  return h(&o, "x"); // expected-error {{'run' is declared to call 'h' with 'user', so 'user' is only passed to 'h', and 'h' is only called with 'user' or passed on with it to another function declared 'callback(...)'; or annotate 'run' '__unsafe'}}
 }
 // '_Noescape' promises 'h' is not kept, so it does not go on to 'later'.
 int run2(handler h _Noescape, void *user) __attribute__((callback(h, user, __))) {

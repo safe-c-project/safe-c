@@ -39,6 +39,9 @@ void checkSafeCXXDefaultBounds(Sema &S, const Expr *E);
 /// or not its own bounds are proven.
 bool safeCCallsPre(const Decl *D);
 
+/// Report a _Pre on a C++ function.
+void refuseSafeCXXPre(Sema &S, const FunctionDecl *FD, SourceLocation Loc);
+
 /// Whether the prover can read Cond, a _Pre written on FD: comparisons joined
 /// by '&&' of sums and differences of integer parameters and constants.
 /// Reports it if not. Key gets the condition in a canonical form.

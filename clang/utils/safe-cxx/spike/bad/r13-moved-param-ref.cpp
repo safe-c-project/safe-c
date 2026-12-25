@@ -1,4 +1,4 @@
-// expect: parameter in intra-TU function should be marked [[clang::lifetimebound]]
+// expect: parameter in intra-TU function should be annotated [[clang::lifetimebound]]
 #include <algorithm>
 #include <array>
 #include <cstdio>

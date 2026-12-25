@@ -204,7 +204,7 @@ int this_dies() {
 }
 
 // Safe C++ fix notes.
-// expected-note@51 {{mark the parameter it comes from [[clang::lifetime_capture_by(<the parameter it is stored into>)]]}}
+// expected-note@51 {{annotate the parameter it comes from [[clang::lifetime_capture_by(<the parameter it is stored into>)]]}}
 // expected-note@51 {{or return the new view instead, or store a copy}}
 
 // Safe C++ fix notes.

@@ -11,5 +11,5 @@ class [[clang::trusted_interface]] mine {}; // expected-error {{[[clang::trusted
 
 [[clang::unsafe_buffer_usage]] void g();
 void call_g() {
-  g(); // expected-error {{'g', marked [[clang::unsafe_buffer_usage]], is not allowed in Safe C++}}
+  g(); // expected-error {{'g', annotated [[clang::unsafe_buffer_usage]], is not allowed in Safe C++}}
 }

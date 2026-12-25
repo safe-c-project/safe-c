@@ -12,7 +12,7 @@ __unsafe unsigned long read_fn_ok(void) { return sp; }
 void call_ok(void) { __unsafe { asm volatile("nop" : "+r"(sp)); } }
 unsigned long size_ok(void) { return sizeof(sp); }
 
-unsigned long read_reg(void) { return sp; } // expected-error {{'sp' is a CPU register, which compiled code uses for its own purposes, so a write to it can corrupt any function; mark its declaration and each use of it '__unsafe'}}
+unsigned long read_reg(void) { return sp; } // expected-error {{'sp' is a CPU register, which compiled code uses for its own purposes, so a write to it can corrupt any function; annotate its declaration and each use of it '__unsafe'}}
 void write_reg(void) { sp = 0; } // expected-error {{'sp' is a CPU register}}
 void bump(void) { sp += 8; } // expected-error {{'sp' is a CPU register}}
 

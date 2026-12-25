@@ -9,6 +9,6 @@ struct Cursor {
 };
 
 // Safe C++ fix notes.
-// expected-note@8 {{keep the borrow as a reference: declare 'p' as [[clang::lifetime(src)]] const int &, mark}}
+// expected-note@8 {{keep the borrow as a reference: declare 'p' as [[clang::lifetime(src)]] const int &, annotate}}
 // expected-note@8 {{or store an owning type: std::string, std::vector, std::unique_ptr}}
 // expected-note@8 {{or store an index into the container it points into}}

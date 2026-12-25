@@ -4622,7 +4622,7 @@ DiagnosticBuilder CIRGenModule::errorNYI(SourceLocation loc,
         levelOfNYI(),
         "Safe C cannot check this yet: its ownership check runs on ClangIR, "
         "which does not support it (%0); write it another way, or move it "
-        "into a small function marked '__unsafe' [%1]");
+        "into a small function annotated '__unsafe' [%1]");
     return diags.Report(loc, diagID)
            << feature << safeCCode(SafeCRule::KindNotChecked);
   }

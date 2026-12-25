@@ -110,7 +110,7 @@ SC(40, TypedAccess, ConstRemoved,
 SC(41, TypedAccess, FormatString,
    "a format and its arguments aren't checked against each other")
 SC(42, TypedAccess, FunctionType,
-   "a function doesn't match the type or marks it is called through")
+   "a function doesn't match the type or annotations it is called through")
 SC(43, TypedAccess, UncheckedCall,
    "nothing says what this function accesses, keeps or frees")
 SC(44, TypedAccess, UncheckedPointer,

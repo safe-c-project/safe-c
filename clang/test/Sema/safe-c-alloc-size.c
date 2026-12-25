@@ -28,7 +28,7 @@ __attribute__((alloc_size(1))) void *_Nullable wraps(size_t n) {
 static _Thread_local long pool[64];
 __attribute__((alloc_size(1))) void *_Nullable lies(size_t n) {
   (void)n;
-  return pool; // expected-error {{'lies' is marked 'alloc_size', so callers take its result as fresh memory of the size they passed, but this returns something else}}
+  return pool; // expected-error {{'lies' is annotated 'alloc_size', so callers take its result as fresh memory of the size they passed, but this returns something else}}
 }
 
  struct node *_Nullable make(void) {

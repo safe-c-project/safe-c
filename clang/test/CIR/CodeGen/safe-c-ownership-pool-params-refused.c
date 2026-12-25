@@ -72,7 +72,7 @@ void owned_handle(void) {
 void eat(struct pool *_Owned p, struct node *_In_pool_of(p) n); // decl-error {{'_In_pool_of(p)' needs 'p' to be a plain borrowed pool pointer, not '_Owned', '_Resets_pool', '_Static' or '_Unchecked', so the function cannot free the pool its blocks live in}}
 
 // H3: no global holds a block (nor any borrow), so none is stored there.
-static struct node *_Nullable keep; // decl-error {{'keep' can be changed by any thread, so two threads could race on it; declare it '_Thread_local' (one per thread, the same as now in a program with one thread), '_Atomic', '_Guarded_by(lock)', 'const' if it never changes, or mark it '__unsafe' if one thread sets it before the others start}} decl-error {{'keep' is shared by the whole program and holds a pointer; if it never changes put 'const' after the '*', otherwise keep it in a struct that main owns and pass that}}
+static struct node *_Nullable keep; // decl-error {{'keep' can be changed by any thread, so two threads could race on it; declare it '_Thread_local' (one per thread, the same as now in a program with one thread), '_Atomic', '_Guarded_by(lock)', 'const' if it never changes, or annotate it '__unsafe' if one thread sets it before the others start}} decl-error {{'keep' is shared by the whole program and holds a pointer; if it never changes put 'const' after the '*', otherwise keep it in a struct that main owns and pass that}}
 void to_global(struct pool *p, struct node *_In_pool_of(p) n) {
   keep = n; // decl-error {{this global holds pointers}}
 }
@@ -90,7 +90,7 @@ struct counted { size_t n; char *_Nullable _In_pool __attribute__((counted_by(n)
 // H4: a block is not a struct that holds pointers, unless it is a pool struct.
 struct text { const char *_Static _Nullable s; };
 void static_in_block(struct pool *p) {
-  struct text *_Nullable t = pool_alloc(p, sizeof *t); // expected-error {{a pool block may hold only numbers and '_In_pool' pointers, and this struct holds other pointers; mark its pointer fields '_In_pool', or allocate it with 'malloc' and keep it in an '_Owned' pointer}}
+  struct text *_Nullable t = pool_alloc(p, sizeof *t); // expected-error {{a pool block may hold only numbers and '_In_pool' pointers, and this struct holds other pointers; annotate its pointer fields '_In_pool', or allocate it with 'malloc' and keep it in an '_Owned' pointer}}
   (void)t;
 }
 
@@ -143,7 +143,7 @@ void call_through(void (*_Nullable f)(struct pool *p, struct node *_In_pool_of(p
 #ifdef DECL
 // Every declaration says the same.
 void redeclared(struct pool *p, struct node *n);
-void redeclared(struct pool *p, struct node *_In_pool_of(p) n) {} // decl-error {{this declaration of 'redeclared' disagrees with an earlier one about '_In_pool_of'; every declaration must tag the same parameters with the same pool}} decl-error@-0 {{an earlier declaration marks this parameter differently}}
+void redeclared(struct pool *p, struct node *_In_pool_of(p) n) {} // decl-error {{this declaration of 'redeclared' disagrees with an earlier one about '_In_pool_of'; every declaration must tag the same parameters with the same pool}} decl-error@-0 {{an earlier declaration annotates this parameter differently}}
 #endif
 
 // H1, one owner: an owned handle is moved, never copied.

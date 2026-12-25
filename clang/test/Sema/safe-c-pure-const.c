@@ -31,7 +31,7 @@ __attribute__((pure)) int ok_pure(const int *__counted_by(n) p, int n, const cha
 __attribute__((pure)) int bad_pure(int *p) {
   *p = 1;           // expected-error {{'pure' function 'bad_pure' writes memory other than its own local variables}}
   counter++;        // expected-error {{writes memory other than its own local variables}}
-  log_it(*p);       // expected-error {{calls 'log_it', which is not marked 'pure' or 'const'}}
+  log_it(*p);       // expected-error {{calls 'log_it', which is not annotated 'pure' or 'const'}}
   int (*fp)(int) = square;
   (void)reg;        // expected-error {{accesses volatile memory}}
   return fp(2);     // expected-error {{calls through a function pointer}}
@@ -45,7 +45,7 @@ __attribute__((const)) int ok_const(int x) {
 __attribute__((const)) int bad_const(const int *p) {
   return *p        // expected-error {{'const' function 'bad_const' reads memory through a pointer}}
          + counter // expected-error {{reads the global variable 'counter', which can change}}
-         + peek(p); // expected-error {{calls 'peek', which is not marked 'const'}}
+         + peek(p); // expected-error {{calls 'peek', which is not annotated 'const'}}
 }
 
 // pure added after the definition would go unchecked, but clang already drops
