@@ -185,6 +185,102 @@ a type other than integers, `std::byte`, `float`, `double` or arrays of them, `s
 return raw pointers, indexing `std::unique_ptr<T[]>`, and any C or library function given a raw pointer other than a string
 literal or `c_str()` (so `memcpy`, `strlen(&c)`, `std::fill_n(v.data(), ...)`).
 
+### How borrows are checked
+
+The [rules](memory-safety.md) say what is enforced. This section says how the compiler enforces rules 2 and 3 in Safe C++, and why that method is sound.
+
+#### Paths and loans
+
+A borrow is a pointer, reference, iterator or view that doesn't own its memory. The checker gives every borrow a set of **loans**. A loan names where the borrow may point, as a path from a variable: `roots.*` is any element of `roots`, and `roots.*.children.*.name` is the name of any child of any element.
+
+Every operation that may free or move memory ends the loans at or below its path. Using a borrow whose loan has ended is the error.
+
+```cpp
+void f(std::vector<Node> &roots) {
+  Node &n = roots[0];                  // n: loan on  roots.*
+  std::string &s = n.children[0].name; // s: loan on  roots.*.children.*.name
+  roots[0].children.clear();           // may free    roots.*.children.*
+  s = "x";                             // error: s is inside what was freed
+}
+```
+
+A change on another path leaves the borrow alone:
+
+```cpp
+  std::string &s = n.name; // loan on   roots.*.name
+  n.children.clear();      // may free  roots.*.children.*
+  s = "x";                 // accepted
+```
+
+This is the method of Rust's borrow checker (places and loans). The difference is what ends a loan: in Rust, any other access to the data; here, an operation that may free or move it.
+
+#### This is sound because one invariant holds at every step
+
+**Claim.** If every function passes the checker, no run of the program uses a dangling borrow.
+
+**Invariant.** At every point of a run, each borrow the checker counts as valid points to live memory, and its loans name every place it points to.
+
+**Proof, by induction on the steps of the run.** The invariant holds at the start, where there are no borrows. Each kind of step keeps it:
+
+| Step | Why the invariant still holds after it |
+|---|---|
+| Take a borrow | Its loans are the path it was taken from, or wider |
+| Copy a borrow | The copy gets the same loans |
+| Free or move memory at a path | The checker ends every loan at or below that path, so a borrow that is still valid doesn't point there |
+| Use a borrow | The checker allows it only if the borrow is valid, and by the invariant a valid borrow points to live memory |
+| Call a function | Rule 2 makes the arguments different memory, which is what the callee's own check assumed, so the invariant holds inside it (induction on call depth). On return, the result holds the arguments' loans widened to any depth, and every loan the callee could have freed is ended |
+
+So no step can be the first use of a dangling borrow. Branches and loops are covered by joining the loans of each path. The proof is checked by Lean: [`program_sound`](https://github.com/safe-c-project/safe-c/blob/main/safe-c-lean/SafeCxx/Compose.lean).
+
+**What the proof assumes of the compiler.** A path is a name for memory, so the steps above are right only if:
+
+| Assumption | What provides it |
+|---|---|
+| A borrow's loans cover everything it could point to | When the checker can't tell, it widens: `*` is any element, `**` is anything below |
+| Two different paths never reach the same memory unnoticed | Inside a function, a reference holds the loans of what it was bound to. Across a call, [rule 2](memory-safety.md#cxx-2) |
+| Every operation that may free or move memory is known | The library table says what each library member does. Any other call that can change an object is taken to free everything inside it |
+
+#### Rule 2 is what lets each function be checked alone
+
+Rule 2 refuses a call that is given aliased mutable data. It is what lets each function be checked alone: inside `append`, `out` and `in` are different paths, and rule 2 at every call makes them different memory.
+
+```cpp
+void append(std::vector<int> &out, const std::vector<int> &in) {
+  for (int x : in)
+    out.push_back(x); // may move out's elements; 'in' is different memory, by rule 2
+}
+void g(std::vector<int> &v) {
+  append(v, v); // error: 'v' is passed twice, and the function can change it
+}
+```
+
+Inside one function, two names for the same data are allowed. Rule 3 finds the uses that go wrong.
+
+#### What the checker assumes when it doesn't know
+
+| Case | Assumption |
+|---|---|
+| Result of a function with no table entry and no written lifetime | It may point anywhere inside the argument it came from (`**`) |
+| A call that can change an object, with no table entry | It may free everything inside the object |
+| A library member with no table entry | It can't be called |
+| An expression kind the checker has no rule for | Refused |
+
+Precision comes only from a written lifetime in a signature, which the compiler checks against the function's body, or from an entry in the library table, which is trusted and tested (see the [trust model](trust-model.md)).
+
+#### What is proved, and what is tested
+
+| Part | How we know |
+|---|---|
+| The rules on paths and loans, across calls | Proved in Lean: [`program_sound`](https://github.com/safe-c-project/safe-c/blob/main/safe-c-lean/SafeCxx/Compose.lean). If every function passes, no run of the program uses a dangling borrow |
+| The compiler turns C++ into the loans the proof assumes | Tested. Generated programs are judged by the proved rule, and a program the compiler accepts against the rule fails the build |
+| The library table | Tested, not proved. Generated programs take a borrow through library members, change what it points into, and run under AddressSanitizer |
+
+The compiler may refuse more than the proved rules do. It must never accept more.
+
+#### Where the checker runs
+
+The checker runs on Clang's syntax tree and control-flow graph, so its errors name your variables and types. C++ has hundreds of expression kinds, and each needs a rule that says which loans it creates. A mid-level representation such as ClangIR has a few instruction kinds (load, store, call, take a field) and would make that layer much smaller. ClangIR can't compile all the code we check yet, so this is a direction for later.
+
 ## How to try it
 
 There are several ways.
@@ -519,9 +615,7 @@ r = 5;
 ```
 
 #### How does Safe C/C++ enforce exclusivity and catch aliasing bugs?
-Within a function, mutable borrows can coexist as in ordinary C++, and a borrow is invalidated wherever its memory may be
-freed or moved. At a call, arguments can't overlap if either is mutable, because the callee can't see what its caller
-holds. The [memory safety rules](memory-safety.md) have examples.
+Inside a function, two names for the same data are allowed, and a borrow ends wherever its memory may be freed or moved. At a call, arguments can't alias if the call can change either. [How borrows are checked](#how-borrows-are-checked) has the method and the proof.
 
 #### Will it reject code that's actually safe?
 Yes, sometimes. No tool can be exactly right about every possible program: it either rejects some safe code or misses

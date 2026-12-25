@@ -1074,7 +1074,7 @@ in December 2026.
 
 ## Proof
 
-The core rules are proved sound in Lean:
+The core rules are proved sound in Lean ([the argument in brief](guide.md#how-borrows-are-checked)):
 
 | | What is proved | Theorem |
 |---|---|---|
