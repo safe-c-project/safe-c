@@ -1,7 +1,7 @@
 # Memory safety rules
 
-The compiler keeps memory safe by enforcing these 11 rules. Any time the checker raises an error, it traces to one of them. The
-core rules are also [proven sound in Lean](#proof).
+The compiler keeps memory safe by enforcing these 11 rules. Any time a memory safety issue is found, it traces to one of
+them. The core rules are also [proven sound in Lean](#proof).
 
 If you find that one of these rules is violated in practice, that's a bug in our implementation. Please
 [file an issue](https://github.com/safe-c-project/safe-c/issues) so we can fix it.
