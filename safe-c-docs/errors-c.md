@@ -125,7 +125,7 @@ void f(const char *s) {
   printf("%s", s);
 }
 </code></pre><p>If <code>s</code> contains <code>%s</code> or <code>%n</code>, <code>printf</code> reads or writes memory that you never passed. Print it as data.</p></td></tr>
-<tr class="code"><th colspan="2" id="sc0042">SC0042: a function doesn't match the type or marks it is called through</th></tr>
+<tr class="code"><th colspan="2" id="sc0042">SC0042: a function doesn't match the type or annotations it is called through</th></tr>
 <tr><td><pre><code class="language-c">void run(void (*_Nonnull fn)(int *_Owned
                              _Nullable));
 static void take(int *_Nullable p) {
@@ -311,7 +311,7 @@ int *f(void) {
 }
 </code></pre><p><code>x</code> ends when the function returns, so its address is useless to the caller. Return the value instead.</p></td></tr>
 <tr><td><pre><code class="language-c">char *path;
-</code></pre><pre><code class="language-text">example.c:1:7: error: 'path' stores a borrow, which nothing can end when its owner does; mark the struct '_View' if it only lives in locals and parameters, declare the field '_Owned' if it frees what it points to, '_Static' if it points to a literal or a global, or keep an index [SC0011]
+</code></pre><pre><code class="language-text">example.c:1:7: error: 'path' stores a borrow, which nothing can end when its owner does; annotate the struct '_View' if it only lives in locals and parameters, declare the field '_Owned' if it frees what it points to, '_Static' if it points to a literal or a global, or keep an index [SC0011]
 </code></pre></td><td><pre><code class="language-c">char *_Owned _Nullable path;
 </code></pre><p><code>_Owned</code> says this struct frees <code>path</code>, so the compiler knows how long it lives.</p></td></tr>
 <tr class="code"><th colspan="2" id="sc0012">SC0012: a pointer isn't known to be in the pool it is said to live in</th></tr>
@@ -335,7 +335,7 @@ void link(struct node *a,
   *a = 1;
   return b;
 }
-</code></pre><pre><code class="language-text">example.c:3:3: error: a borrow may only be returned from inside the first parameter that is not '_Owned'; put the parameter it borrows from first, or return an index into it; if the caller frees it, mark the result '_Owned'; if it is a literal or a global, '_Static' [SC0013]
+</code></pre><pre><code class="language-text">example.c:3:3: error: a borrow may only be returned from inside the first parameter that is not '_Owned'; put the parameter it borrows from first, or return an index into it; if the caller frees it, annotate the result '_Owned'; if it is a literal or a global, '_Static' [SC0013]
 </code></pre></td><td><pre><code class="language-c">int *second(int *b, int *a) {
   *a = 1;
   return b;
@@ -438,6 +438,15 @@ void f(struct msg *m) {
   return n &gt; 0 ? a[0] : 0;
 }
 </code></pre><p>Nothing checks that the caller's array really has <code>n</code> elements. <code>__counted_by(n)</code> makes the compiler check it at every call.</p></td></tr>
+<tr><td><pre><code class="language-c">int at(const int *a, int n, int i) {
+  return a[i];
+}
+</code></pre><pre><code class="language-text">example.c:2:11: error: array subscript on single pointer 'a' must use a constant index of 0 to be in bounds [SC0034]
+</code></pre></td><td><pre><code class="language-c">int at(const int *__counted_by(n) a, int n,
+       int i) {
+  return a[i];
+}
+</code></pre><p><code>__counted_by(n)</code> says <code>a</code> has <code>n</code> elements, so <code>a[i]</code> is checked against <code>n</code>.</p></td></tr>
 <tr class="code"><th colspan="2" id="sc0035">SC0035: a string could lose its terminator, or isn't known to have one</th></tr>
 <tr><td><pre><code class="language-c">#include &lt;stdio.h&gt;
 void f(char *p) {
@@ -450,15 +459,6 @@ void f(const char *p) {
 }
 </code></pre><p><code>%s</code> reads until it finds a 0. A plain <code>char *</code> points to one character, with no promise of a 0 after it. A <code>const char *</code> is a string.</p></td></tr>
 <tr class="code"><th colspan="2">From Clang's own checks, with no code</th></tr>
-<tr><td><pre><code class="language-c">int at(const int *a, int n, int i) {
-  return a[i];
-}
-</code></pre><pre><code class="language-text">example.c:2:11: error: array subscript on single pointer 'a' must use a constant index of 0 to be in bounds
-</code></pre></td><td><pre><code class="language-c">int at(const int *__counted_by(n) a, int n,
-       int i) {
-  return a[i];
-}
-</code></pre><p><code>__counted_by(n)</code> says <code>a</code> has <code>n</code> elements, so <code>a[i]</code> is checked against <code>n</code>.</p></td></tr>
 <tr><td><pre><code class="language-c">strcpy(d, s);
 </code></pre><pre><code class="language-text">example.c:1:1: error: 'strcpy' is unavailable: unavailable with -fbounds-safety. Use strlcpy instead.
 </code></pre></td><td><pre><code class="language-c">snprintf(d, n, "%s", s);
@@ -534,7 +534,7 @@ int f(void) {
 <tr class="code"><th colspan="2" id="sc0022">SC0022: a function runs before or after 'main'</th></tr>
 <tr><td><pre><code class="language-c">__attribute__((constructor)) static void
 before(void) {}
-</code></pre><pre><code class="language-text">example.c:1:16: error: a 'constructor' function runs before or after 'main', in an order the linker picks, so it can run before the program's startup checks (that every struct the files pass between them has one definition); mark it '__unsafe', or call it from 'main' [SC0022]
+</code></pre><pre><code class="language-text">example.c:1:16: error: a 'constructor' function runs before or after 'main', in an order the linker picks, so it can run before the program's startup checks (that every struct the files pass between them has one definition); annotate it '__unsafe', or call it from 'main' [SC0022]
 </code></pre></td><td><pre><code class="language-c">static void before(void) {}
 int main(void) {
   before();
@@ -554,7 +554,7 @@ Anything else is a data race.
 void f(void) {
   count++;
 }
-</code></pre><pre><code class="language-text">example.c:1:5: error: 'count' can be changed by any thread, so two threads could race on it; declare it '_Thread_local' (one per thread, the same as now in a program with one thread), '_Atomic', '_Guarded_by(lock)', 'const' if it never changes, or mark it '__unsafe' if one thread sets it before the others start [SC0024]
+</code></pre><pre><code class="language-text">example.c:1:5: error: 'count' can be changed by any thread, so two threads could race on it; declare it '_Thread_local' (one per thread, the same as now in a program with one thread), '_Atomic', '_Guarded_by(lock)', 'const' if it never changes, or annotate it '__unsafe' if one thread sets it before the others start [SC0024]
 </code></pre></td><td><pre><code class="language-c">_Atomic int count;
 void f(void) {
   count++;
@@ -809,7 +809,7 @@ void f(void) {
 __attribute__((no_sanitize("bounds"))) int f(void) {
   return 1;
 }
-</code></pre><pre><code class="language-text">example.c:3:16: error: 'no_sanitize' can switch off Safe C's checks; remove it, or keep it only in code marked '__unsafe' [SC0048]
+</code></pre><pre><code class="language-text">example.c:3:16: error: 'no_sanitize' can switch off Safe C's checks; remove it, or keep it only in code annotated '__unsafe' [SC0048]
 </code></pre></td><td><pre><code class="language-c">int f(void) {
   return 1;
 }
@@ -948,13 +948,13 @@ Each is a compile error that says what to use (98 functions):
 | `getwd` | writes a path of any length | `getcwd(buffer, sizeof buffer)` |
 | `tmpnam`, `tempnam`, `mktemp` | names a file that another program may create first | `mkstemp` |
 | `asctime` | writes into one buffer the whole program shares | `strftime` |
-| `accept` | writes an address as long as '*len' says, past the end of a 'struct sockaddr' | `accept(s, NULL, NULL)`, or a small function marked `__unsafe` that passes a `struct sockaddr_storage` and its size |
-| `accept4` | writes an address as long as '*len' says, past the end of a 'struct sockaddr' | NULL for the address and its length, or a small function marked `__unsafe` that passes a `struct sockaddr_storage` and its size |
-| `recvfrom` | writes an address as long as '*len' says, past the end of a 'struct sockaddr' | `recv`, or a small function marked `__unsafe` that passes a `struct sockaddr_storage` and its size |
+| `accept` | writes an address as long as '*len' says, past the end of a 'struct sockaddr' | `accept(s, NULL, NULL)`, or a small function annotated `__unsafe` that passes a `struct sockaddr_storage` and its size |
+| `accept4` | writes an address as long as '*len' says, past the end of a 'struct sockaddr' | NULL for the address and its length, or a small function annotated `__unsafe` that passes a `struct sockaddr_storage` and its size |
+| `recvfrom` | writes an address as long as '*len' says, past the end of a 'struct sockaddr' | `recv`, or a small function annotated `__unsafe` that passes a `struct sockaddr_storage` and its size |
 | `ctime` | writes into one buffer the whole program shares | `localtime_r` and `strftime` |
 | `localtime` | returns one struct the whole program shares | `localtime_r` |
-| `setlocale` | changes the locale every thread is using | a small function marked `__unsafe` that sets it before threads start; `setlocale(category, NULL)` reads it |
-| `setlogmask` | changes the log mask every thread uses | a small function marked `__unsafe` that sets it before threads start |
+| `setlocale` | changes the locale every thread is using | a small function annotated `__unsafe` that sets it before threads start; `setlocale(category, NULL)` reads it |
+| `setlogmask` | changes the log mask every thread uses | a small function annotated `__unsafe` that sets it before threads start |
 | `mbtowc` | keeps a conversion state the whole program shares | `mbrtowc` with a state of your own |
 | `mblen` | keeps a conversion state the whole program shares | `mbrlen` with a state of your own |
 | `wctomb` | keeps a conversion state the whole program shares | `wcrtomb` with a state of your own |
@@ -973,50 +973,50 @@ Each is a compile error that says what to use (98 functions):
 | `hsearch` | uses the one hash table the whole program shares | a map of your own (map.h) |
 | `hdestroy` | frees the one hash table the whole program shares | a map of your own (map.h) |
 | `gmtime` | returns one struct the whole program shares | `gmtime_r` |
-| `setusershell` | frees and reads the one list of shells the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `endusershell` | frees the one list of shells the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `setttyent` | changes the one open tty file the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `endttyent` | closes the one open tty file the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `ttyslot` | reads the one open tty file the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `setfsent` | changes the one open fstab file the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `endfsent` | closes the one open fstab file the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `setpwent` | rewinds the one user list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `endpwent` | closes the one user list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `setgrent` | rewinds the one group list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `endgrent` | closes the one group list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `sethostent` | rewinds the one host list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `endhostent` | closes the one host list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `setnetent` | rewinds the one network list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `endnetent` | closes the one network list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `setprotoent` | rewinds the one protocol list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `endprotoent` | closes the one protocol list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `setservent` | rewinds the one service list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `endservent` | closes the one service list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `setutxent` | rewinds the one login record file the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `endutxent` | closes the one login record file the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `setnetgrent` | rewinds the one network group list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `endnetgrent` | closes the one network group list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `res_init` | changes the one resolver state the whole program shares | a small function marked `__unsafe` that calls it before threads start |
+| `setusershell` | frees and reads the one list of shells the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `endusershell` | frees the one list of shells the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `setttyent` | changes the one open tty file the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `endttyent` | closes the one open tty file the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `ttyslot` | reads the one open tty file the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `setfsent` | changes the one open fstab file the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `endfsent` | closes the one open fstab file the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `setpwent` | rewinds the one user list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `endpwent` | closes the one user list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `setgrent` | rewinds the one group list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `endgrent` | closes the one group list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `sethostent` | rewinds the one host list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `endhostent` | closes the one host list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `setnetent` | rewinds the one network list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `endnetent` | closes the one network list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `setprotoent` | rewinds the one protocol list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `endprotoent` | closes the one protocol list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `setservent` | rewinds the one service list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `endservent` | closes the one service list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `setutxent` | rewinds the one login record file the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `endutxent` | closes the one login record file the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `setnetgrent` | rewinds the one network group list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `endnetgrent` | closes the one network group list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `res_init` | changes the one resolver state the whole program shares | a small function annotated `__unsafe` that calls it before threads start |
 | `asctime_r` | writes a string of any length | `strftime` |
 | `ctime_r` | writes a string of any length | `localtime_r` and `strftime` |
-| `putenv` | keeps the string it is given | a small function marked `__unsafe` that calls `setenv`, before any `getenv` |
-| `setenv`, `unsetenv` | may free what 'getenv' returned | a small function marked `__unsafe` that calls it, before any `getenv` |
+| `putenv` | keeps the string it is given | a small function annotated `__unsafe` that calls `setenv`, before any `getenv` |
+| `setenv`, `unsetenv` | may free what 'getenv' returned | a small function annotated `__unsafe` that calls it, before any `getenv` |
 | `strxfrm` | returns a length that may be more than it wrote | `strcoll` |
 | `setbuf` | does not know how big the buffer is | the buffer the stream has |
 | `setvbuf`, `setbuffer` | keeps the buffer it is given | the buffer the stream has |
-| `gethostbyname` | returns memory the next call changes | a small function marked `__unsafe` that calls `getaddrinfo` |
-| `gethostbyaddr` | returns memory the next call changes | a small function marked `__unsafe` that calls `getnameinfo` |
-| `inet_ntoa` | returns memory the next call changes | a small function marked `__unsafe` that calls `inet_ntop` |
+| `gethostbyname` | returns memory the next call changes | a small function annotated `__unsafe` that calls `getaddrinfo` |
+| `gethostbyaddr` | returns memory the next call changes | a small function annotated `__unsafe` that calls `getnameinfo` |
+| `inet_ntoa` | returns memory the next call changes | a small function annotated `__unsafe` that calls `inet_ntop` |
 | `getlogin` | returns memory the next call changes | `getlogin_r` |
 | `ttyname` | returns memory the next call changes | `ttyname_r` |
 | `ptsname` | returns memory the next call changes | `ptsname_r` |
 | `swab` | reads and writes a length it cannot check | a loop |
 | `valloc` | returns memory that is not zeroed | `calloc` |
 | `memccpy` | returns a pointer past what it wrote | a loop |
-| `vfork` | shares the parent's memory | a small function marked `__unsafe` that calls `posix_spawn` |
+| `vfork` | shares the parent's memory | a small function annotated `__unsafe` that calls `posix_spawn` |
 | `brk`, `sbrk` | takes memory away from under 'malloc' | `malloc` |
 | `freopen` | closes its stream even when it fails | `fclose` and `fopen` |
-| `localeconv` | returns memory the next call changes | a small function marked `__unsafe` that copies what you need |
+| `localeconv` | returns memory the next call changes | a small function annotated `__unsafe` that copies what you need |
 | `setjmp`, `longjmp` | goes back past frees and checks | a result that says what failed |
 | `atoi`, `atol` | is undefined for a number too big | `strtol` |
 | `atoll` | is undefined for a number too big | `strtoll` |

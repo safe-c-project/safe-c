@@ -279,7 +279,7 @@ struct Cache { const std::string *last = nullptr; };
 example.cpp:4:35: error: field 'last' borrows memory the struct doesn't own; Safe C++ needs to know how long it lives [SCX0014]
     3 | struct Cache { const std::string *last = nullptr; };
       |                                   ^
-example.cpp:4:35: note: keep the borrow as a reference: declare 'last' as [[clang::lifetime(src)]] const std::string &, mark 'Cache' [[clang::lifetime_params(src)]], and give it a constructor that takes what it borrows
+example.cpp:4:35: note: keep the borrow as a reference: declare 'last' as [[clang::lifetime(src)]] const std::string &, annotate 'Cache' [[clang::lifetime_params(src)]], and give it a constructor that takes what it borrows
 example.cpp:4:35: note: or store an owning type: std::string, std::vector, std::unique_ptr
 example.cpp:4:35: note: or store an index into the container it points into
 ```
@@ -819,7 +819,7 @@ void count(void) {
 ```
 
 ```text
-example.c:2:12: error: 'hits' can be changed by any thread, so two threads could race on it; declare it '_Thread_local' (one per thread, the same as now in a program with one thread), '_Atomic', '_Guarded_by(lock)', 'const' if it never changes, or mark it '__unsafe' if one thread sets it before the others start [SC0024]
+example.c:2:12: error: 'hits' can be changed by any thread, so two threads could race on it; declare it '_Thread_local' (one per thread, the same as now in a program with one thread), '_Atomic', '_Guarded_by(lock)', 'const' if it never changes, or annotate it '__unsafe' if one thread sets it before the others start [SC0024]
 ```
 
 **Example (safe):** each change is one atomic step. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.TYtBCoMwFET3_xQDbiyCulcKPUkJScAP-lPMpBvx7iW66W54702j5tcSIubM4Jg29f3ylExH9Xi_LgI1YlHmSYYBySLuEpnxI9-kAT4VY1vnA4fgqrtuklOknjen9mf3yLIbxup_)
