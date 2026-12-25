@@ -179,8 +179,8 @@ function annotationsCxx(): string {
     ...cxxRows().map((r) => `| ${r.spelling} | ${r.meaning} | ${r.rust} | ${r.example} | ${r.notes} | ${r.where} | ${r.from} |`),
     "",
     "An API notes key says the same as the attribute, for a library whose header you do not edit; the notes file is",
-    "read for headers included with `-isystem` under `-fapinotes`. A mark written in a library header or its notes is",
-    "trusted, so in checked code the library marks are refused.",
+    "read for headers included with `-isystem` under `-fapinotes`. An annotation written in a library header or its notes is",
+    "trusted, so in checked code the library annotations are refused.",
   ].join("\n");
 }
 

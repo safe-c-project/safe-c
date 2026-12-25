@@ -1,1 +1,3 @@
-int f(int **pp) { return **pp; }
+int f(int **pp) {
+  return **pp;
+}

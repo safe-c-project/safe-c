@@ -114,7 +114,7 @@ SC(42, TypedAccess, FunctionType,
 SC(43, TypedAccess, UncheckedCall,
    "nothing says what this function accesses, keeps or frees")
 SC(44, TypedAccess, UncheckedPointer,
-   "an '_Unchecked' pointer is followed in checked code")
+   "an '_Unchecked' pointer is dereferenced in checked code")
 SC(45, TypedAccess, KindNotChecked,
    "Safe C has no rules for this kind of code")
 SC(46, TypedAccess, NoOwnershipRule,

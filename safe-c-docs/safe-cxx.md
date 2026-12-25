@@ -7,7 +7,7 @@ false positive).
 
 More:
 
-- [Instead of this, write this](write-cxx.md): what is refused, and what to write instead
+- [Errors and fixes](errors.md): every error, and what to write instead
 - [Trusted code](safe-cxx-trusted.md): `__unsafe`, and trusting your own container library
 - [Every annotation](annotations-cxx.md): the attributes and API notes keys Safe C++ reads, with an example each
 - [Adopting Safe C++](adoption-cxx.md)
@@ -43,7 +43,7 @@ root's `package` directory.
 Safe C++ works file by file. A Safe C++ file can include ordinary headers and link with ordinary C++; only the file
 compiled with `-fsafe-cxx` is held to the rules. Code in system headers is not checked, the way Rust trusts the `unsafe` inside its
 standard library, but checked code may call into it only where someone vouched for the API: the standard library
-(hardened libc++), a listed C function at global scope, a class its author marked `[[gsl::Owner]]`, `[[gsl::Pointer]]`
+(hardened libc++), a listed C function at global scope, a class its author annotated `[[gsl::Owner]]`, `[[gsl::Pointer]]`
 (or `SafeCXXKind` in API notes) or `class __unsafe`, or a function or method declared `__unsafe`. Including a header
 through `-isystem` does not by itself make its classes or functions callable.
 A function or variable from another file is checked [when you link](linking.md). Within one file, every declaration of a function must state the same `[[clang::lifetimes]]`, and every
@@ -55,7 +55,7 @@ Ownership uses the syntax C++ already has. The [memory safety rules](memory-safe
 
 - **Owners**: values, `std::unique_ptr`, containers, `std::string`, `std::optional`, `std::variant`, `std::function`,
   `std::any`.
-- **Borrows**: references, raw pointers, `std::string_view`, `std::span`, iterators, and classes marked
+- **Borrows**: references, raw pointers, `std::string_view`, `std::span`, iterators, and classes annotated
   `[[gsl::Pointer]]` (view classes).
 - **Moves**: `std::move`. A moved-from local cannot be used until it is assigned again.
 

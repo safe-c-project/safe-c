@@ -15,7 +15,7 @@ mutable global, a cast it cannot check).
 
 **What a library author promises.** A trusted body does what its declaration says. A method that returns
 a view tied to `this` must not return one into an argument; a `const` method must not move the elements
-it handed out; a class marked `[[gsl::Owner]]` must own what it returns. If the body breaks its
+it handed out; a class annotated `[[gsl::Owner]]` must own what it returns. If the body breaks its
 declaration, that is a bug in that library, the way an unsound `unsafe` block is a bug in a Rust crate,
 and the checker cannot see it.
 

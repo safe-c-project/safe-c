@@ -5,7 +5,7 @@
 | Write | Not checked | Still checked |
 |---|---|---|
 | `__unsafe` on a function | its body | its signature and every caller |
-| `class __unsafe` (experimental) | what its fields may be: raw pointers, views, unions | every member not marked `__unsafe`, and every use of the class |
+| `class __unsafe` (experimental) | what its fields may be: raw pointers, views, unions | every member not annotated `__unsafe`, and every use of the class |
 
 Audit only the `__unsafe` functions and members, plus the destructor, copies and moves of a trusted class.
 

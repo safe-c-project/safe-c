@@ -27,7 +27,7 @@ int peek_trusted(const int *_Unchecked p) {
 
 ## Prefer a block to a function
 
-If a function is marked `__unsafe` but its body would pass the ownership checks, the compiler warns (`-Wunused-unsafe`).
+If a function is annotated `__unsafe` but its body would pass the ownership checks, the compiler warns (`-Wunused-unsafe`).
 Put only the lines that need it in a block, so later edits to the rest stay checked.
 
 Only an `__unsafe` function may:

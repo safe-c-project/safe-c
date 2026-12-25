@@ -17,9 +17,9 @@ GATES=(
   "headers|cmp clang/lib/Headers/safec.h safe-c-std/safec.h && echo 'safec.h: both copies identical' && bun clang/utils/safe-c/libc/apinotes-sync.ts"
   "libc|bash clang/utils/safe-c/libc/check.sh"
   "misuse|bash safe-c-std/misuse/check.sh"
-  "docs|bun clang/utils/safe-c/gen-readme.ts --check && bun clang/utils/safe-cxx/gen-errors.ts --check && bun clang/utils/safe-c/docs-check.ts && bun clang/utils/safe-c/prose-check.ts"
+  "docs|bun clang/utils/safe-c/gen-readme.ts --check && bun clang/utils/safe-c/docs-check.ts && bun clang/utils/safe-c/prose-check.ts"
   # Every Safe C error code (SafeCErrors.def) has a program in errors/ that the compiler refuses with it.
-  "cerrors|bun clang/utils/safe-c/gen-errors.ts --check && bun clang/utils/safe-c/gen-rewrites.ts --check"
+  "cerrors|bun clang/utils/safe-c/gen-error-pages.ts --check"
   "corpus|bun clang/utils/safe-c/corpus/check.ts"
   # Builds the corpus: a crash after the checks pass is invisible to -fsyntax-only.
   "crash|bun clang/utils/safe-c/crash-check.ts --cc=$B/bin/clang"

@@ -1,1 +1,3 @@
-void f(int *restrict a, int *restrict b) { *a = *b; }
+void f(int *restrict a, int *restrict b) {
+  *a = *b;
+}

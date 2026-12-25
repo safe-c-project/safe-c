@@ -38,7 +38,7 @@ build/bin/clang++ -fsafe-cxx -std=c++20 -isysroot $(xcrun --show-sdk-path) examp
 One flag; no other flags are needed:
 
 - `-fbounds-safety` (Apple's bounds checks).
-- Pointers are non-null unless marked `_Nullable`, checked by flow analysis.
+- Pointers are non-null unless annotated `_Nullable`, checked by flow analysis.
 - Safe C's ownership rules, checked on ClangIR.
 - Clang's thread-safety analysis (`-Wthread-safety`), for `_Guarded_by`,
   `_Requires`, `_Acquires` and `_Releases`.

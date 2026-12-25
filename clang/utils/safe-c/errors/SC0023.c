@@ -1,1 +1,3 @@
-int f(int *_Nullable p) { return *p; }
+int f(int *_Nullable p) {
+  return *p;
+}

@@ -30,7 +30,7 @@ numel(r);                 // error: 'r' points into 'v', which a later call may 
 ```
 
 The library's own code is trusted, like the standard library: this checks your code, not the library's. A view
-class's methods are trusted as written, so mark a class `view` or `owner` only if it really behaves like
+class's methods are trusted as written, so annotate a class `view` or `owner` only if it really behaves like
 `std::span` or `std::vector`.
 
 ## The standard library
@@ -38,7 +38,7 @@ class's methods are trusted as written, so mark a class `view` or `owner` only i
 The standard library doesn't follow a single convention. Some iterator pairs must come from one container, a returned
 reference is tied to only some arguments, and `map::insert(hint, value)` needs a hint from that same map. Safe C++
 handles each kind without annotations in your code. Which standard library calls may free or move memory is built into
-the compiler, as Rust's standard library marks it with `&mut self`. Facts about other libraries' types, such as which
+the compiler, as Rust's standard library declares it with `&mut self`. Facts about other libraries' types, such as which
 are views, may cross threads, or which methods may free or move elements (the `SafeCXXEffect` key:
 `reads`, `keeps-elements`, `invalidates`), go in an [API notes](https://clang.llvm.org/docs/APINotes.html) file next to the
 library's headers, written once per library.
@@ -56,7 +56,7 @@ library's headers, written once per library.
 ## Your own containers
 
 A container library of your own is trusted the way libc++ is when it is included as a system header (`-isystem`).
-Mark each container `[[gsl::Owner]]`; nothing else changes in the library. Its own code (raw storage, destructor, copies,
+Annotate each container `[[gsl::Owner]]`; nothing else changes in the library. Its own code (raw storage, destructor, copies,
 `swap`) is not checked, as with `std::vector`. This works with no C++ standard library at all (`-nostdinc++`).
 The code that uses it is:
 
@@ -80,7 +80,7 @@ its bounds.
 
 Which library classes threads may share is not written into the compiler: it comes from `safecxx-std.apinotes`, an
 [API notes](https://clang.llvm.org/docs/APINotes.html) file installed next to the compiler's headers and loaded under
-`-fsafe-cxx`. Its `ThreadAccess` key marks `std::function` and `std::any` as `one_thread` (never moving between threads),
+`-fsafe-cxx`. Its `ThreadAccess` key declares `std::function` and `std::any` as `one_thread` (never moving between threads),
 `std::shared_ptr` and `std::weak_ptr` as `shared_owner` (movable only when what they share is shareable), and
 `std::atomic` as `shareable`. Each entry is
 trusted input, reviewed like an `__unsafe` member. Another library can state the same for its classes in its own API
@@ -144,7 +144,7 @@ call its methods, it doesn't promise anything about elements, and its own fields
 library that already carries Clang's Thread Safety Analysis `capability("...")` attribute counts as one without a
 note. On a free function, `TrustedInterface: true` vouches for it where its parameters do not (one taking a
 `std::vector` of the library's tasks). To keep a function or method from checked code while the library's own
-templates still call it, mark it with Clang's `UnsafeBufferUsage: true` (`[[clang::unsafe_buffer_usage]]`); checked
+templates still call it, annotate it with Clang's `UnsafeBufferUsage: true` (`[[clang::unsafe_buffer_usage]]`); checked
 code that calls it is refused. A library may write the same in its own header as
 `[[clang::trusted_interface]]` on the class or function, or `[[clang::unsafe_buffer_usage]]` on the function;
 `trusted_interface` in checked code is refused.
@@ -272,7 +272,7 @@ For a few things real programs need, the standard library offers only a raw int 
 [safe-cxx-std](../safe-cxx-std) wrap them, so the code that uses them stays checked. They are plain C++17 (they build
 with any clang++ or g++ at C++17, 20 or 23), and `safec++` passes their directory as `-isystem`, so their bodies are trusted like the
 standard library's and need review like an `__unsafe` member. Checked code may call only what they vouch for: a method
-of a `[[gsl::Owner]]` class, and a function marked `__unsafe` where it is declared (an `__unsafe` declaration in a
+of a `[[gsl::Owner]]` class, and a function annotated `__unsafe` where it is declared (an `__unsafe` declaration in a
 system header counts as vouched, as it does in a checked file). Results are `safe::result<T>`: under C++23 an alias of
 `std::expected<T, std::error_code>`, before it a class with the same subset of its API, so the same code builds at
 every standard. `-fsafe-cxx` accepts `-std=c++17` and later.
@@ -315,7 +315,7 @@ descriptors may not be passed to be changed.
 - As for `std::unique_lock`, the guard's destructor counts as a use of its borrow (freeing the guarded while a guard
   lives is refused), and a field holding a guard is refused.
 - A guard cannot be copied or moved, and it holds a pointer, so it never reaches another thread.
-- `safecxx-std.apinotes` marks `guarded` sync, which holds only when `T` may move between threads: share it as
+- `safecxx-std.apinotes` declares `guarded` sync, which holds only when `T` may move between threads: share it as
   `std::shared_ptr<safe::guarded<T>>` (`lock()` is const). `guarded<std::function<...>>` cannot be shared.
 - A thread that locks a guarded it already holds stops (a `std::mutex` locked twice by one thread is undefined).
 
@@ -332,5 +332,5 @@ It has no API notes entry: share it as `std::shared_ptr<const safe::synchronized
 const `T` hands out nothing writable (a `const std::unique_ptr<int>` still gives `int &`, so
 `synchronized<std::unique_ptr<int>>` cannot be shared). A thread that locks one it already holds, in either mode, stops.
 
-A class in a system header is a monitor only if API notes mark it as one: a `std::mutex` field there is not checked
+A class in a system header is a monitor only if API notes annotate it as one: a `std::mutex` field there is not checked
 against the monitor rules.

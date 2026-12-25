@@ -151,7 +151,7 @@ example.cpp:24:18: error: stack memory associated with local variable 'key' is r
 
 [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.vZHBasMwEETv-oohgWJR09zlOrd-RTBBkdeJkSwVSbYJIf9e5JTUrX3udXaYfbO7ba0yfU14VyHWrduz7VMJ0bf2vFSOQ0vjnrEQfa8iDgdlpD0LYdqGYtvR8VN62YVM0zXHIA2vKnzY6K-4MSztyZcsIdZCzDZAF6v278SFfUj2aU_GUaKmRvYm_ojL_HwlhENAZ5rnGLKB43Zn94KxBcXUDiXk1BAlTryq2KNlJzVlytkQ5_l4kTlW1BMv0in_ckjT09E1azlWdsSnW87lB89MyTZabDhekfzPM4BQPgin99iUlYa7HZwWGHBy3rsxoPGum8Y5xkurLogXgpLGkIcbbWCAp9h7C3obCnZfKaHp-s8VyHvnBfTvFoncOCVN2jDn1on7Cw)
 
-**A parameter stored in another.** The annotation marks `s` as stored in `out`, so every call is checked to store only what outlives the vector.
+**A parameter stored in another.** The annotation says that `s` is stored in `out`, so every call is checked to store only what outlives the vector.
 
 ```cpp
 void keep(std::vector<std::string_view> &out,
@@ -337,7 +337,7 @@ value, must be null or point inside a string literal or inside another such tabl
 gets the checks a function body gets, except that braced lists may build view classes. A table of structs is then read
 by row like a table of numbers (`groups[i].n`), and a pointer field is read through a method of the view class. Indexing
 the pointer field (`g.r16[j]`) stays refused: the compiler does not know that the count beside it is the pointee's
-length, so a `std::span` over the pair is built in an `__unsafe` method marked `[[clang::lifetimebound]]`. Refused: a pointer to a mutable, volatile,
+length, so a `std::span` over the pair is built in an `__unsafe` method annotated `[[clang::lifetimebound]]`. Refused: a pointer to a mutable, volatile,
 local, heap or temporary object, one past the end of an array, a non-const pointer field (`const_cast`), and a table
 that is not const or is built at run time.
 
@@ -377,8 +377,8 @@ it); write the iterator form. Any other output (`s.begin() + 1`, another contain
 
 ## View classes
 
-A class marked `[[gsl::Pointer]]` may hold references, views and iterators. A class with a reference or view field
-(`string_view`, `span`, an iterator, another view class) is a view class without the mark, unless it has
+A class annotated `[[gsl::Pointer]]` may hold references, views and iterators. A class with a reference or view field
+(`string_view`, `span`, an iterator, another view class) is a view class without the annotation, unless it has
 `[[clang::lifetime_params]]`; a raw pointer field alone does not make one. The checker tracks it the way it tracks a
 `string_view`: the view may not outlive what it refers to, and changing that object ends the view. A view class has no
 destructor and no assignment operator of its own (so an output iterator that appends, `*it = c`, cannot be a view
@@ -428,7 +428,7 @@ The resource argument must be one the checker can follow:
   program, so the container doesn't borrow anything and may be returned or kept anywhere;
 - `&a` for a local `std::pmr::monotonic_buffer_resource`, `unsynchronized_pool_resource` or `synchronized_pool_resource`
   (an arena's own upstream resource follows the same rule);
-- a `std::pmr::memory_resource *` parameter marked `[[clang::lifetimebound]]`. Callers are held to the same rule, and the
+- a `std::pmr::memory_resource *` parameter annotated `[[clang::lifetimebound]]`. Callers are held to the same rule, and the
   result may borrow what they pass.
 
 ```cpp
@@ -461,9 +461,9 @@ What each operation does to the resource:
 | `a.release()` | invalidates every borrow of `a`: a container still on it may not be used or destroyed after |
 | the arena's end of scope | the same: a container on it must end first |
 
-A field of a class is on the default resource unless it is marked `[[clang::lifetime]]`, so whatever builds it must be too
+A field of a class is on the default resource unless it is annotated `[[clang::lifetime]]`, so whatever builds it must be too
 (SCX0214): a fresh container with no resource, a copy, a move of one on the default resource, or the result of a function
-lent no arena. The same holds for a `std::pmr` container passed by value to a parameter not marked lifetimebound, which may
+lent no arena. The same holds for a `std::pmr` container passed by value to a parameter not annotated lifetimebound, which may
 keep it in such a field. A std::pmr container may hold std::pmr containers but no other borrow (SCX0213): use the `std::`
 container for `std::string_view` elements.
 
