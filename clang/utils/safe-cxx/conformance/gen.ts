@@ -1517,10 +1517,17 @@ if (LIST) {
 const fname = (p: { id: string }, suffix = "") =>
   join(OUT, p.id.replace(/&/g, "R").replace(/\+/g, "P").replace(/</g, "(").replace(/>/g, ")").replace(/[^A-Za-z0-9_.,()-]+/g, "_") + suffix + ".cpp");
 
+// On macOS an ASan report can wait forever on its symbolizer, and a hung child stops the whole gate with
+// no output: reports are printed unsymbolized, and a child past 10 minutes is killed and fails its program.
 async function run(cmd: string[]) {
-  const pr = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe" });
+  const pr = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe", env: { ...process.env, ASAN_OPTIONS: `symbolize=0:${process.env.ASAN_OPTIONS ?? ""}` } });
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; pr.kill(9); }, 600_000);
   const [out, err] = await Promise.all([new Response(pr.stdout).text(), new Response(pr.stderr).text()]);
-  return { code: await pr.exited, out, err };
+  const code = await pr.exited;
+  clearTimeout(timer);
+  if (timedOut) throw new Error(`timed out after 10 minutes: ${cmd.join(" ")}`);
+  return { code, out, err };
 }
 async function pool<A>(items: A[], fn: (a: A) => Promise<void>) {
   let i = 0;

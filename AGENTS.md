@@ -110,6 +110,7 @@ clang/utils/safe-c/check-all.sh --ci     # what the release build runs: all but 
 | `respell` | Safe C++: each `bad/` program rewritten into equivalent spellings (operator by name, derived class, same-type cast, ...) is still refused; no hole, no compiler crash |
 | `cxxlink` | Safe C++ files that disagree about a declaration fail to link or stop at startup |
 | `cxxconform` | Generated Safe C++ programs that pass two borrows get the verdict of the rule proved in `safe-c-lean/SafeCxx` |
+| `cxxdepth` | A borrow taken through a user function or a library member, a change below it, then a use: nothing a user function returns is accepted (the proved rule), and nothing accepted through the library table fails under ASan |
 | `effects` | A std member noted as keeping references valid does so under ASan |
 | `kinds` | Every statement and expression kind of Clang has a decision in `SafeCXXKinds.def` |
 | `cxxbounds` | A `__bounds_proven` Safe C++ function has no bounds trap left at `-O2` |
