@@ -115,41 +115,7 @@ When a body is in another file, or a class holds borrows that die at different t
 | `[[clang::lifetimes(key = a, val = b)]]` on a function | which argument fills which lifetime of the result | a declaration with no body returns a class with lifetime parameters |
 | `[[clang::lifetime_capture_by(out)]]` on a parameter | the parameter is stored in `out`, so it must outlive `out` | a function stores a borrow into a container of views it is passed |
 
-**Lifetimes per field.** Each field carries its own lifetime, so returning `e.v` (from the caller's `name`) is fine and returning `e.k` (from the local `key`) is refused.
-
-```cpp
-struct [[clang::lifetime_params(key, val)]] Entry {
-  [[clang::lifetime(key)]] std::string_view k;
-  [[clang::lifetime(val)]] std::string_view v;
-  Entry() = default;
-  Entry(std::string_view k, std::string_view v) : k(k), v(v) {}
-};
-
-[[clang::lifetimes(key = a, val = b)]]
-Entry make(const std::string &a, const std::string &b);
-
-std::string_view value_of(const std::string &name) {
-  std::string key = std::string("k:") + name;
-  Entry e = make(key, name);
-  // ok: v borrows from name, which the caller owns
-  return e.v;
-}
-
-std::string_view key_of(const std::string &name) {
-  std::string key = std::string("k:") + name;
-  Entry e = make(key, name);
-  // error: k borrows from the local key
-  return e.k;
-}
-```
-
-```text
-example.cpp:24:18: error: stack memory associated with local variable 'key' is returned [SCX0215]
-   23 |   Entry e = make(key, name);
-      |                  ^~~
-```
-
-[Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.vZHBasMwEETv-oohgWJR09zlOrd-RTBBkdeJkSwVSbYJIf9e5JTUrX3udXaYfbO7ba0yfU14VyHWrduz7VMJ0bf2vFSOQ0vjnrEQfa8iDgdlpD0LYdqGYtvR8VN62YVM0zXHIA2vKnzY6K-4MSztyZcsIdZCzDZAF6v278SFfUj2aU_GUaKmRvYm_ojL_HwlhENAZ5rnGLKB43Zn94KxBcXUDiXk1BAlTryq2KNlJzVlytkQ5_l4kTlW1BMv0in_ckjT09E1azlWdsSnW87lB89MyTZabDhekfzPM4BQPgin99iUlYa7HZwWGHBy3rsxoPGum8Y5xkurLogXgpLGkIcbbWCAp9h7C3obCnZfKaHp-s8VyHvnBfTvFoncOCVN2jDn1on7Cw)
+**Lifetimes per field.** Each field carries its own lifetime: see the example under [rule 4](memory-safety.md#cxx-4).
 
 **A parameter stored in another.** The annotation says that `s` is stored in `out`, so every call is checked to store only what outlives the vector.
 
