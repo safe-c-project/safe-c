@@ -1,2 +1,4 @@
 int count;
-void f(void) { count++; }
+void f(void) {
+  count++;
+}

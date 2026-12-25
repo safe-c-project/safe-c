@@ -48,7 +48,7 @@ without changing our shipping builds."*<br>
 
 ## Features
 * ✅ Memory safety checked at compile time
-* ✅ Unsafe code marked with `__unsafe`
+* ✅ Unsafe code annotated with `__unsafe`
 * ✅ AI-friendly: every error comes with a suggested fix
 * ✅ Adopt one file at a time
 * ✅ Check-only mode: keep your existing toolchain
@@ -81,7 +81,6 @@ C++ is more expressive than C with things like `std::unique_ptr`, RAII, and cont
 Safe C++ (`-fsafe-cxx`) accepts only the subset of C++ it can prove safe. It builds on existing clang-specific features such as `[[clang::lifetimebound]]` and `[[gsl::Pointer]]`. It also extends them to express how long a borrow
 lives where needed (like in a struct that stores references or views) with Clang-specific lifetime attributes
 (`[[clang::lifetime_params]]`, `[[clang::lifetime]]`, `[[clang::lifetimes]]`).
-
 
 ### C
 
@@ -141,7 +140,7 @@ Built on:
 - Clang's lifetime analysis from Google ([RFC](https://discourse.llvm.org/t/rfc-intra-procedural-lifetime-analysis-in-clang/86291), [docs](https://clang.llvm.org/docs/LifetimeSafety.html))
 - [`[[clang::lifetimebound]]`](https://clang.llvm.org/docs/AttributeReference.html#lifetimebound), [`[[gsl::Owner]]`](https://clang.llvm.org/docs/AttributeReference.html#owner) and [`[[gsl::Pointer]]`](https://clang.llvm.org/docs/AttributeReference.html#pointer)
 - [`[[clang::lifetime_capture_by]]`](https://clang.llvm.org/docs/AttributeReference.html#lifetime-capture-by-lifetime-capture-by-this-lifetime-capture-by-global-lifetime-capture-by-unknown) ([RFC](https://discourse.llvm.org/t/rfc-introduce-clang-lifetime-capture-by-x/81371))
-- [`noescape`](https://clang.llvm.org/docs/AttributeReference.html#noescape), [`ownership_takes`, `ownership_holds`, `ownership_returns`](https://clang.llvm.org/docs/AttributeReference.html#ownership-holds-ownership-returns-ownership-takes-clang-static-analyzer) and [`unsafe_buffer_usage`](https://clang.llvm.org/docs/AttributeReference.html#unsafe-buffer-usage) (a function marked with it is refused)
+- [`noescape`](https://clang.llvm.org/docs/AttributeReference.html#noescape), [`ownership_takes`, `ownership_holds`, `ownership_returns`](https://clang.llvm.org/docs/AttributeReference.html#ownership-holds-ownership-returns-ownership-takes-clang-static-analyzer) and [`unsafe_buffer_usage`](https://clang.llvm.org/docs/AttributeReference.html#unsafe-buffer-usage) (a function annotated with it is refused)
 - lifetime parameters spelled as in the [lifetime annotations RFC](https://discourse.llvm.org/t/rfc-lifetime-annotations-for-c/61377)
 - libc++ hardening ([RFC](https://discourse.llvm.org/t/rfc-hardening-in-libc/73925), [docs](https://libcxx.llvm.org/Hardening.html))
 - [UBSan](https://clang.llvm.org/docs/UndefinedBehaviorSanitizer.html) in trap mode
@@ -155,34 +154,13 @@ Built on:
   <a href="assets/safe-cxx-pipeline.svg"><img src="assets/safe-cxx-pipeline.svg" alt="Safe C++ compilation flow. 1 parse plain C++ (Clang front end); 2 subset check, only a verifiably safe subset of C++ is allowed (new subset rules and std allowlist); 3 borrow check, use after free and dangling references caught by a borrow checker (Google lifetime analysis plus new strict mode and std library semantics); 4 flow checks: no use after std::move, no null dereference, no read before a write, no unsafe sharing between threads (new dataflow rules). Steps 2 to 4 are where the new compile-time safety guarantees occur. Steps 5 to 7 are optional: check-only mode (-fsyntax-only) stops after step 4 and your own compiler builds the code. 5 hardened build, bounds checks and UB traps compiled in (libc++ hardening and UBSan, which cannot be turned off). Link time: 6 link check, files agree on lifetime contracts (new). Run time: 7 a failed check stops the program at once." width="640"></a>
 </p>
 
+### The rules
 
-### The rules, in short
+Both languages enforce the same [11 memory safety rules](memory-safety.md), and every error code belongs to one of them.
 
 <p align="center">
   <a href="assets/subset-venn.svg"><img src="assets/subset-venn.svg" alt="Venn diagram. Inside ISO C, the green region is Safe C: the checked subset plus annotations like _Owned, _View and __counted_by. The rest of ISO C (pointer casts, unions of pointers, unchecked library calls) is refused. Inside ISO C++, the green region is Safe C++: the checked subset plus a few attributes like lifetimebound and gsl::Pointer. The rest (new, delete, pointer math, unchecked casts, unions) is refused." width="720"></a>
 </p>
-
-Safe C ([all the rules](rules.md)):
-
-- A pointer knows how much memory it points at, and every access is in bounds or checked.
-- Memory is set before it is read.
-- A pointer is only what its type declares. Bytes never become pointers.
-- Every block of memory has one owner (`_Owned`), which frees it or hands it on.
-- A borrow ends before what it borrows is freed or changed.
-- A shared function has the same annotations in every file, or the program doesn't link.
-- Shared data is reached only with its lock, and a thread owns what it is given.
-
-Safe C++ ([all the rules](safe-cxx-rules.md)):
-
-- No raw memory: `new`, `delete`, pointer math, unchecked casts and unions are refused.
-- A reference, view or iterator can't be used after something moves or frees what it points into.
-- Fields and containers hold owning types or checked view classes, not bare references.
-- One writer or many readers: two references to the same object can't be used to write and read at once ([temporal memory safety](memory-safety.md)).
-- No use after move, and no `*p` on a pointer or optional that may be null without a check.
-- Indexing and iterators are bounds checked by hardened libc++, which Google runs across its production servers at
-  an average 0.30% cost ([Google Security Blog](https://security.googleblog.com/2024/11/retrofitting-spatial-safety-to-hundreds.html)).
-- No mutable globals. A thread gets only what it owns, and shares data through a locked class, an atomic or a `std::shared_ptr<const T>`.
-- Anything the compiler can't check goes in `__unsafe`.
 
 ### Verifiable safety means refusing some valid C/C++
 
@@ -196,7 +174,7 @@ The first ten, `gets` through `wcscpy`, are refused even inside `__unsafe`, beca
 
 `gets`, `strcpy`, `stpcpy`, `strncpy`, `stpncpy`, `strcat`, `strncat`, `sprintf`, `vsprintf`, `wcscpy`, `strtok`, `strtok_r`, `strsep`, `realpath`, `getwd`, `tmpnam`, `tempnam`, `mktemp`, `asctime`, `ctime`, `localtime`, `setlocale`, `setlogmask`, `mbtowc`, `mblen`, `wctomb`, `rand`, `srand`, `random`, `srandom`, `sranddev`, `drand48`, `lrand48`, `mrand48`, `srand48`, `lgamma`, `lgammaf`, `lgammal`, `hcreate`, `hsearch`, `hdestroy`, `gmtime`, `asctime_r`, `ctime_r`, `putenv`, `setenv`, `unsetenv`, `strxfrm`, `setbuf`, `setvbuf`, `setbuffer`, `gethostbyname`, `gethostbyaddr`, `inet_ntoa`, `getlogin`, `ttyname`, `ptsname`, `swab`, `valloc`, `memccpy`, `vfork`, `brk`, `sbrk`, `freopen`, `localeconv`, `setjmp`, `longjmp`, `atoi`, `atol`, `atoll`
 
-[Learn more](library.md)
+[Learn more](errors-c.md#refused-c-functions)
 
 **Banned functions and calls in Safe C++**:
 
@@ -258,7 +236,6 @@ safec++ -fsyntax-only -fsafe-c-bounds=proven file.cpp
 
 You can run them in CI and keep building with your existing compiler.
 
-
 ## Comparison
 
 | | Safe C / Safe C++ | Rust | Fil-C | C++ | C |
@@ -292,7 +269,7 @@ new dialect to C++. `-fsafe-cxx` takes the other route: it restricts C++ and doe
 | Approach | extends C++ with new types and semantics | checks a subset of the C++ you already write (any standard from C++11 to C++23), rejects the rest |
 | Borrows | new reference type `T^`, exclusive when mutable | plain `T&`, plus invalidation, overlap and thread rules |
 | Lifetimes | lifetime parameters in the syntax | elided or inferred; attributes only where needed:<br>• `[[clang::lifetimebound]]` on a parameter: the result borrows from this argument<br>• `[[clang::lifetimes(return = x)]]` on a function: the result borrows from `x` only<br>• `[[gsl::Owner]]` on a class (the whole type, not a field): it is a container like `std::vector`. A reference or iterator you get from it points into it, and a non-const call on it ends those<br>• `[[gsl::Pointer]]` on a class: it is a handle like `std::string_view`. A variable of this type is checked like a `T&` into whatever it was made from<br>• `[[clang::lifetime_params(a, b)]]` on a view class: names the lifetimes of what it borrows<br>• `[[clang::lifetime(a)]]` on a field: which of those lifetimes this field borrows with |
-| Unsafe code | mark each function `safe`; `unsafe` blocks and type qualifier | nothing to mark: every function in a `-fsafe-cxx` file is checked; `__unsafe` on a function or block opts out |
+| Unsafe code | annotate each function `safe`; `unsafe` blocks and type qualifier | nothing to annotate: every function in a `-fsafe-cxx` file is checked; `__unsafe` on a function or block opts out |
 | Also adds | relocation, `choice`/`match`, a new standard library (std2) | no new language features: the standard ones fill these roles (`std::variant` + `std::visit` for choice types, `std::expected` and `std::optional` for results, `std::move` for relocation). A few small `safe::` headers add what std lacks (`safe::join` for scoped threads, `safe::synchronized`) |
 | Meaning of accepted code | new semantics (for example `T^`, no implicit mutation); needs Circle | same as ISO C++: it only refuses programs, so what it accepts builds with any compiler |
 
@@ -336,7 +313,7 @@ You can adopt it on your whole codebase, or one file at a time. You can also ado
 | Opt a file in | build it with `safecc` (`clang -fsafe-c`) | build it with `safec++` (`clang++ -fsafe-cxx`) |
 | Check only, keep your compiler | `safecc -fsyntax-only -fsafe-c-bounds=proven file.c` in CI | `safec++ -fsyntax-only -fsafe-c-bounds=proven file.cpp` in CI |
 | Opt out a block or function | `__unsafe { }`, or `__unsafe` on the function | same |
-| Opt out a header not ported yet | `#pragma clang safe_c legacy` at its top | mark its functions `__unsafe`, or call it only from files built without `-fsafe-cxx` |
+| Opt out a header not ported yet | `#pragma clang safe_c legacy` at its top | annotate its functions `__unsafe`, or call it only from files built without `-fsafe-cxx` |
 | Link with other files | same C ABI as plain C | same ABI, when both sides use the same libc++ settings ([details](safe-cxx.md#abi)) |
 | Decide you don't like it | drop the flag; `safec.h` turns Safe C's annotations into nothing for GCC, stock Clang and MSVC (`_Take` needs GNU C) | drop the flag; the file is standard C++, and other compilers ignore the attributes |
 
@@ -375,7 +352,7 @@ checks indexing through raw pointers.
 |---|---|---|
 | No check | `__unsafe _No_bounds_checks` on a function, or code not built with Safe C | nothing |
 | Run-time check | ordinary Safe C code (the default) | a check that stops the program |
-| Compile-time check | mark the function `__bounds_proven`, or build with `-fsafe-c-bounds=proven` for every function (a function marked `__bounds_unproven` keeps run-time checks) | a compile error that shows the check to write |
+| Compile-time check | annotate the function `__bounds_proven`, or build with `-fsafe-c-bounds=proven` for every function (a function annotated `__bounds_unproven` keeps run-time checks) | a compile error that shows the check to write |
 
 How annotations and these levels combine is in [Bounds checks](bounds.md).
 
@@ -517,7 +494,7 @@ The borrow checker is the part of the compiler that rejects unsafe borrows. Life
 from: how long each reference is used and what it points into. Inside a function the compiler works lifetimes out on
 its own. At a call it assumes a returned reference points into every reference argument, and you narrow that with
 `[[clang::lifetimebound]]` on the parameter it really points into, the way Rust uses `'a` (see
-[What needs annotations](#what-needs-annotations-and-what-doesnt) and [Lifetimes](adoption-cxx.md#lifetimes)). The
+[What needs annotations](#what-needs-annotations-and-what-doesnt) and [Lifetimes](safe-cxx-details.md#writing-lifetimes-yourself)). The
 borrow checker rejects two kinds of bug:
 
 - A reference that outlives what it points to. Stock Clang warns about some of these; Safe C++ makes every one an error.
@@ -534,7 +511,6 @@ v.push_back(4);
 r = 5;
 // error: 'r' points into 'v', which a later call may move or free before 'r' is used
 ```
-
 
 #### How does Safe C/C++ enforce exclusivity and catch aliasing bugs?
 Within a function, mutable borrows can coexist as in ordinary C++, and a borrow is invalidated wherever its memory may be
@@ -554,41 +530,12 @@ For any two iterators, yes. So Safe C++ accepts only the forms it can prove safe
 The requirements the types don't carry are written into the compiler as contracts for each standard library function.
 For `std::sort`, both iterators must be `v.begin(), v.end()` of one container (or pass the range,
 `std::ranges::sort(v)`), and a `push_back` between taking them and calling `sort` invalidates them. Your own
-libraries can declare the same contracts in [API notes](adoption-cxx.md#libraries-you-dont-control).
+libraries can declare the same contracts in [API notes](libraries-cxx.md).
 
 #### Does Safe C check code in other files?
 
-Yes, when you link. C compiles each file separately, so normally nothing notices when two files disagree:
-
-```c
-// a.c
-const int table[1] = {7};
-
-// b.c
-#include <stdio.h>
-extern const int table[1000];
-int main(void) { printf("%d\n", table[500]); }
-```
-
-Plain C builds this, and it reads past the end of `table`. With Safe C it doesn't link:
-
-```text
-Undefined symbols:
-  "___safec_type_differs_or_defined_without_safe_c.table.EEB8F037BAB8560B"
-```
-
-Each file adds a hidden symbol for every function and global it shares, with a hash of its type and annotations. If the
-hashes differ, or the other file wasn't built with Safe C, the linker can't find the symbol and stops.
-
-To fix it, put the declaration in one header that both files include. If the other file is plain C, build it with Safe C
-too, or put `#pragma clang safe_c legacy` at the top of its header to say you trust it. System headers are already
-trusted.
-
-Every file must also use the same aliasing setting. If one is built with `-fno-strict-aliasing` and another isn't, the
-symbol's name contains `no_strict_aliasing`; build them all the same way.
-
-To trust a single symbol, such as an assembly function, mark its declaration `__unsafe`. To trust everything one file
-uses, build that file with `-fno-safe-c-link-check`.
+Yes, when you link. If two files declare a function differently, or one was built without Safe C, the program doesn't link. See
+[Linking with other code](linking.md).
 
 #### Why a Clang fork, and not a plugin?
 A few parts have to live in the compiler:
@@ -642,7 +589,7 @@ b += "z";
 
 Without the annotation, both lines are errors.
 
-A class that stores a view is marked `[[gsl::Pointer]]`, and its constructor says what it borrows. The compiler then
+A class that stores a view is annotated `[[gsl::Pointer]]`, and its constructor says what it borrows. The compiler then
 tracks it like a `std::string_view`:
 
 ```cpp
@@ -659,7 +606,7 @@ return c.first();
 ```
 
 A struct with several borrows that can die at different times uses `[[clang::lifetime_params]]` to name each one
-(see [Lifetimes](adoption-cxx.md#lifetimes)). Without either annotation, the field is refused.
+(see [Lifetimes](safe-cxx-details.md#writing-lifetimes-yourself)). Without either annotation, the field is refused.
 
 #### How much of a port is new annotations?
 Most of what a port adds is plain C or C++ that the compiler verifies as safe: no annotations, no trusted code. "Upstream lines" is the size of the library files the port changed, before the port; "Lines changed" counts every new or edited line, and the shares are of those; "Net" is how much the files grew. From a grep over each port's diff from upstream (tests left out).
@@ -682,12 +629,12 @@ Most of what a port adds is plain C or C++ that the compiler verifies as safe: n
 | zstd | 19,834 | 1,475 | +498 | **63%** | 34.0% | 0.3% | 0.3% | 2.2% |
 
 #### Can I write my own vector or other container?
-Yes. Write it in a header included with `-isystem` and mark it `[[gsl::Owner]]` (or `[[gsl::Pointer]]` for a view). The
+Yes. Write it in a header included with `-isystem` and annotate it `[[gsl::Owner]]` (or `[[gsl::Pointer]]` for a view). The
 header is trusted like `std::vector`, so inside it you can use raw pointers and `new`, including the `unique_ptr<T[]>`
 or raw buffer a vector needs. Checked code can't index those, which is why a container lives in a trusted header. All the
 code that uses your container is checked: holding a reference into it across a `push` is still an error. Your own
 `operator[]` has to check bounds. This also works with no C++ standard library at all (`-nostdinc++`). See
-[Your own containers](safe-cxx-rules.md#your-own-containers).
+[Your own containers](libraries-cxx.md#your-own-containers).
 
 ## Report a memory safety bug
 
@@ -697,19 +644,18 @@ Found one? [Report it with the memory safety bug template](https://github.com/sa
 
 Safe C:
 
-- [Rules](rules.md): what Safe C accepts and refuses
+- [Errors and fixes](errors-c.md): every error, and what to write instead
+- [Trusted code](trusted-c.md): `__unsafe`, and code that isn't checked
 - [Annotations](annotations.md): `_Owned`, `_View`, `__counted_by`, `_Nullable` and the rest, and what each one means
 - [Bounds checks](bounds.md): `__counted_by`, `__sized_by` and the rest, and checking at run time or compile time
-- [Library functions](library.md): which libc calls are refused and what to use instead
-- [Library types](types.md): telling the compiler who frees what in a library you don't control
+- [Using C libraries](types.md): telling the compiler who frees what in a library you don't control
 - [Adopting Safe C](adoption.md)
 
 Safe C++:
 
-- [Rules](safe-cxx-rules.md): what Safe C++ refuses and what to write instead
-- [Annotations](adoption-cxx.md#lifetimes): `[[gsl::Pointer]]`, `[[clang::lifetimebound]]`, `[[clang::lifetime_params]]`, and what each one means
-- [Library functions](safe-cxx-rules.md#support-headers-safe-cxx-std): the `safe::` headers to use where a std or C call is refused
-- [Library types](safe-cxx-rules.md#your-own-containers): `[[gsl::Owner]]`, telling the compiler which classes own memory in a library you don't control
+- [Errors and fixes](errors.md): every error, and what to write instead
+- [Annotations](annotations-cxx.md): `[[gsl::Pointer]]`, `[[clang::lifetimebound]]`, `[[clang::lifetime_params]]` and the rest, and what each one means
+- [Using C++ libraries](libraries-cxx.md): telling the compiler which classes own memory in a library you don't control
 - [Adopting Safe C++](adoption-cxx.md)
 
 Both:

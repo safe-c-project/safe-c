@@ -1,4 +1,6 @@
-struct view { int n; };
+struct view {
+  int n;
+};
 int *f(void) {
   int x = 1;
   return &x;

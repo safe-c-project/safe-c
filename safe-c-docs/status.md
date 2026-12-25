@@ -30,7 +30,7 @@ If you have C or C++ that parses untrusted input, try one file:
 
 1. Run `safecc -fsyntax-only -fsafe-c-bounds=runtime` (or `safec++` with the same flags) on it. Nothing else in your
    build changes. If you will keep building with another compiler, use `-fsafe-c-bounds=proven`: it covers indexes too.
-2. Fix or annotate what it reports, or mark the parts you cannot change `__unsafe`.
+2. Fix or annotate what it reports, or annotate the parts you cannot change `__unsafe`.
 3. Tell us how it went: what was hard, what was wrong, how many lines changed.
    [Open an issue](https://github.com/safe-c-project/safe-c/issues/new). A program it accepts that still breaks
    memory is a hole: [report it with the hole template](https://github.com/safe-c-project/safe-c/issues/new?template=hole.md).
@@ -73,4 +73,4 @@ Safe C++ uses standard C++ (`std::unique_ptr`, references, `std::span`) plus two
 Clang attributes, `[[gsl::Pointer]]` and `[[clang::lifetimebound]]`, which stock Clang also reads for its lifetime
 warnings, and `__unsafe`.
 
-Every annotation, with examples: [annotations](annotations.md).
+Every annotation, with examples: [Safe C](annotations.md), [Safe C++](annotations-cxx.md).

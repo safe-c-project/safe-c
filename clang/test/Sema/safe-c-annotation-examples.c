@@ -11,26 +11,34 @@ typedef __builtin_va_list va_list;
 struct conn;
 struct json;
 char *_Nullable getenv(const char *name);
+void clear(int *c) { int *__single p = c; *p = 0; }
 int sum(const int *__counted_by(n) v, size_t n);
 void fill(void *__sized_by(n) dst, size_t n);
 int scan(const char *__ended_by(end) p, const char *end);
 size_t my_strlen(const char *__null_terminated s);
+int head(const int *__terminated_by(-1) p) { return *p; }
+int nth(const int *__bidi_indexable p, int i) { return p[i]; }
+int nth_after(const int *__indexable p, int i) { return p[i]; }
+int second(const int *__unsafe_indexable p) { int v; __unsafe { v = p[1]; } return v; }
+int load(const int *__unsafe_indexable p) { const int *__single q; __unsafe { q = __unsafe_forge_single(const int *, p); } return *q; }
 void json_delete(struct json *_Owned item);
 struct node { int v; struct node *_Owned _Nullable next; };
 void key_free(void *_Owned _Nullable p); struct session { unsigned char *_Owned_by(key_free) _Nullable key; };
+void conn_close(struct conn *_Owned _Nullable *_Empties p);
 struct node *_Owned _Nullable pop(struct node *n) { return _Take(n->next); }
 struct op { const char *_Static name; int code; };
 size_t count_spaces(const char *s _Noescape);
 struct child { struct child *_Unchecked _Nullable up; };
+struct pool; void *_Nullable _In_pool _Zeroed pool_calloc(struct pool *p, size_t n) __attribute__((malloc, alloc_size(2)));
+struct pool; struct sess; struct conn { struct pool *_Owned _Nullable pool; struct sess *_Nullable _In_pool_of(pool) data; }; void add(struct pool *p, struct sess *_In_pool_of(p) s);
+struct job { int *_Owned _Nullable data; }; void spawn(struct job *_Owned _Send j);
 struct _Private handle { struct run *_Owned _Nullable run; };
 struct _View span { const int *__counted_by(n) p; int n; };
 struct shape { int kind; union _Tagged_by(kind) { double radius _When(0); double side _When(1); }; };
 struct _Capability("mutex") mtx { int state; }; struct mtx stats_lock; int hits _Guarded_by(stats_lock);
+struct cache { int *_Owned _Nullable hits _Pt_guarded_by(stats_lock); };
 void bump(void) _Requires(&stats_lock);
 const char *dl_last_error(void) _Until_next_call;
-struct pool; void *_Nullable _In_pool _Zeroed pool_calloc(struct pool *p, size_t n) __attribute__((malloc, alloc_size(2)));
-struct pool; struct sess; struct conn { struct pool *_Owned _Nullable pool; struct sess *_Nullable _In_pool_of(pool) data; }; void add(struct pool *p, struct sess *_In_pool_of(p) s);
-struct job { int *_Owned _Nullable data; }; void spawn(struct job *_Owned _Send j);
 int first(va_list ap) { int v; __unsafe { v = va_arg(ap, int); } return v; }
 void tail(const unsigned char *__counted_by(n) out, size_t n, size_t at) { _Slice(const unsigned char, from, out, at, 4); (void)from; }
 __unsafe _No_bounds_checks static void zero(int *__counted_by(n) p, size_t n) { for (size_t i = 0; i < n; i++) p[i] = 0; }

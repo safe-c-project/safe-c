@@ -1,6 +1,6 @@
-# Library types
+# Using C libraries
 
-> This page is for C. For C++ see the [Safe C++ guide](safe-cxx.md).
+> This page is for C. For C++ see [Using C++ libraries](libraries-cxx.md).
 
 A C library's header declares what its functions take and return, but not who frees what or how much memory a pointer
 reaches. Safe C needs both, so by default it rejects most calls into a library with no types file. A **types
@@ -74,19 +74,13 @@ A project can pass its own with `-I path/to/types`.
 
 ## Writing one
 
-Declare again every function your programs call. Each declaration says:
+Declare again every function your programs call, with the same [annotations](annotations.md) you use in your own code. A few things
+matter only for a library:
 
 | Write | Meaning |
 |---|---|
 | the declaration as it is | doesn't free anything or keep a pointer past the call, returns a borrow of its first pointer argument (or a number) |
-| `T *_Owned` result | the caller owns the result and frees it with `free()` |
-| `T *_Owned` result with `__attribute__((malloc(lib_free, 1)))` | the caller owns the result and frees it with `lib_free`, not `free()` |
-| `T *_Owned _Nullable *_Empties p` parameter | the function frees `*p` and sets it to null, as FFmpeg's `av_frame_free(&f)` does |
-| `T *_Owned` parameter | the function takes ownership (frees it, or keeps it until another call frees it) |
-| `T *_Static` result | the result points at storage that lives as long as the program, such as a version string |
-| `_Until_next_call` after the declaration | the result points into the library's own buffer, which its next call may change (`dlerror`, `inet_ntoa`; the compiler already knows `getenv` and `strerror`). A read-only call (`strcmp`, `strlen`) does not end it |
-| `__counted_by(n)` on a pointer | the function reads or writes `n` elements there; Safe C checks the buffer is that big before the call |
-| `_Nullable` | may be null (otherwise never null) |
+| `__attribute__((malloc(lib_free, 1)))` on a `T *_Owned` result | the caller frees the result with `lib_free`, not `free()` |
 | `__attribute__((unavailable("use f2")))` | calling it is an error that names the replacement (`deprecated` makes it a warning) |
 
 A function the compiler already has a contract for (`malloc`, `fopen`, the rest of the C library) cannot be

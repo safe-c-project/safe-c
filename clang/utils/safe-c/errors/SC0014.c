@@ -1,1 +1,3 @@
-const char *_Static name(const char *s) { return s; }
+const char *_Static name(const char *s) {
+  return s;
+}

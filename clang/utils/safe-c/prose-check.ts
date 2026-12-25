@@ -10,7 +10,7 @@ const files = ["README.md", ...readdirSync(join(root, "safe-c-docs")).filter((f)
 let bad = 0;
 for (const f of files) {
   let inCode = false;
-  readFileSync(join(root, f), "utf8").split("\n").forEach((line, i) => {
+  readFileSync(join(root, f), "utf8").replace(/<pre>[\s\S]*?<\/pre>/g, (m) => m.replace(/[^\n]/g, "")).split("\n").forEach((line, i) => {
     if (/^\s*```/.test(line)) { inCode = !inCode; return; }
     if (inCode) return;
     for (const m of line.replace(/`[^`]*`/g, "``").matchAll(RE))

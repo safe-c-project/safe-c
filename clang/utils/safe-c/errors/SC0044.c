@@ -1,1 +1,3 @@
-int f(int *_Unchecked p) { return *p; }
+int f(int *_Unchecked p) {
+  return *p;
+}

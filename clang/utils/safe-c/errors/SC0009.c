@@ -1,1 +1,3 @@
-int f(int n) { return _Take(n); }
+int f(int n) {
+  return _Take(n);
+}

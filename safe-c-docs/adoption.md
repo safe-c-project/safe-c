@@ -26,7 +26,7 @@ Safe C does not lock you in. Every annotation comes from one header, `safec.h`:
   C, without the checks. `_Take` needs GNU C (a statement expression): it does not build on MSVC.
 - **Stock Clang and `-Wnullability-completeness`.** Once a header has one `_Nullable`, stock Clang warns about
   every other pointer in it that has no nullability. Wrap the header in `#pragma clang assume_nonnull begin` and
-  `#pragma clang assume_nonnull end`: the unmarked pointers become `_Nonnull`, which is what Safe C assumes anyway,
+  `#pragma clang assume_nonnull end`: the pointers without an annotation become `_Nonnull`, which is what Safe C assumes anyway,
   and Safe C accepts the pragma.
 
 `safec.h` is a single file with no dependencies. The Safe C compiler ships it; for other
@@ -73,21 +73,7 @@ builds and ships at every step.
 
 ## What to write instead
 
-| Instead of | Write |
-|---|---|
-| a `*_free` function that might miss a field | `_Empties` on its parameter: the compiler checks it leaves every owning field empty |
-| a pointer per node, freed one by one | one array of nodes (`VEC`) and indexes into it |
-| `char *` with a length somewhere else | `struct str` to look at text, `struct text` to own it |
-| setting a pointer and then its length | `_Set(p, n, new_p, new_n)`, both at once |
-| `p = realloc(p, n)`, which loses the block if it fails | `q = realloc(p, n); if (!q) { free(p); return -1; }`, then use `q` |
-| `sizeof(p)` for the size of a stored pointer | `sizeof(int *)`: a local `p` also holds its bounds |
-| `__counted_by(m->h * m->w)` on a parameter or result | a `_View` struct that holds the pointer and its count together |
-| a union and a comment saying which member | `_Tagged_by(kind)`, and `_When(...)` on each member |
-| a pointer that may be null, and hoping | `_Nullable`: the compiler makes you check |
-| a parameter you only read | `const`: nothing it points to changes in the call |
-| returning `int` and hoping it is checked | the same `int` with `__attribute__((warn_unused_result))`: dropping it is an error |
-
-[Seven programs](../safe-c-std/programs) are written this way.
+See [Errors and fixes](errors-c.md).
 
 ## Callbacks that take a `void *user`
 
@@ -186,7 +172,7 @@ Even where Clang has a feature, a set of flags does not give a guarantee:
 - **The defaults are wrong.** Upstream, an unannotated pointer means "unknown".
   Under `-fsafe-c` it means non-null and exactly one element, so forgetting an
   annotation is a compile error, not a hole. The exception is code you choose to trust:
-  system headers, `-isystem` directories and headers marked legacy.
+  system headers, `-isystem` directories and headers annotated as legacy.
 - **The escape hatch must be visible.** The only way out is `__unsafe { }` in the
   source, where a reviewer can see and search for it.
 
@@ -202,4 +188,4 @@ The code is still C. It compiles with the normal C ABI and links with any C libr
 ## Plain C libraries
 
 A C library nobody checked is not safe to call, and Safe C does not try to make it so. Put its header in a `-isystem` directory and call it from a small
-function marked `__unsafe`, which is responsible for what it passes.
+function annotated `__unsafe`, which is responsible for what it passes.

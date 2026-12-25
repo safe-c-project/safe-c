@@ -13,7 +13,7 @@
 | Type confusion | casts, unions, `memcpy` and format strings may not make a pointer out of something else; files that disagree about a type do not link | this fork |
 | Library calls | a contract for the most used functions; others need an `__unsafe` wrapper if they take pointers | Apple's annotations, this fork |
 | Integer overflow | signed overflow wraps; division by zero and oversized shifts trap | Clang |
-| Data races | only data marked `_Guarded_by` | Clang |
+| Data races | only data annotated `_Guarded_by` | Clang |
 | Turning it off | flags that weaken it are rejected, except `-mllvm -safe-c-ownership=false` for one file | this fork |
 
 **What is proved.** [safe-c-lean](../safe-c-lean/) proves, for a model of the ownership rules with one thread, that a checked

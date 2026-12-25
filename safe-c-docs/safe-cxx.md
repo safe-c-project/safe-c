@@ -7,9 +7,9 @@ false positive).
 
 More:
 
-- [What is refused, and what to write instead](safe-cxx-rules.md), and the `safe::` headers that fill the gaps
+- [Errors and fixes](errors.md): every error, and what to write instead
 - [Trusted code](safe-cxx-trusted.md): `__unsafe`, and trusting your own container library
-- [Every annotation](annotations.md#c-1): the attributes and API notes keys Safe C++ reads, with an example each
+- [Every annotation](annotations-cxx.md): the attributes and API notes keys Safe C++ reads, with an example each
 - [Adopting Safe C++](adoption-cxx.md)
 
 ## Trying it
@@ -43,18 +43,11 @@ root's `package` directory.
 Safe C++ works file by file. A Safe C++ file can include ordinary headers and link with ordinary C++; only the file
 compiled with `-fsafe-cxx` is held to the rules. Code in system headers is not checked, the way Rust trusts the `unsafe` inside its
 standard library, but checked code may call into it only where someone vouched for the API: the standard library
-(hardened libc++), a listed C function at global scope, a class its author marked `[[gsl::Owner]]`, `[[gsl::Pointer]]`
+(hardened libc++), a listed C function at global scope, a class its author annotated `[[gsl::Owner]]`, `[[gsl::Pointer]]`
 (or `SafeCXXKind` in API notes) or `class __unsafe`, or a function or method declared `__unsafe`. Including a header
 through `-isystem` does not by itself make its classes or functions callable.
-A checked file may use a function or variable defined in another file only if that definition was also compiled with
-`-fsafe-cxx` and declared the same way there, or its declaration is `__unsafe` (its author vouches for it). "The same
-way" covers the type (the return type and an array's bound included), the lifetime contract (`[[clang::lifetimebound]]`,
-`[[clang::lifetimes]]`) and the layout of the user classes the type names. Otherwise the link fails with an undefined
-`__safecxx_defined_without_safe_cxx_or_differently.<name>.<hash>` symbol naming it. Inline functions and templates are
-defined in every file that uses them and the linker keeps one body; if two files' bodies differ (a macro), the program
-stops at startup. Within one file, every declaration of a function must state the same `[[clang::lifetimes]]`, and every
-declaration of a class the same `[[clang::lifetime_params]]`. Not yet covered: a virtual call on a class whose methods
-are defined in an unchecked file goes through its vtable and is not checked at link time.
+A function or variable from another file is checked [when you link](linking.md). Within one file, every declaration of a function must state the same `[[clang::lifetimes]]`, and every
+declaration of a class the same `[[clang::lifetime_params]]`.
 
 ## The model
 
@@ -62,7 +55,7 @@ Ownership uses the syntax C++ already has. The [memory safety rules](memory-safe
 
 - **Owners**: values, `std::unique_ptr`, containers, `std::string`, `std::optional`, `std::variant`, `std::function`,
   `std::any`.
-- **Borrows**: references, raw pointers, `std::string_view`, `std::span`, iterators, and classes marked
+- **Borrows**: references, raw pointers, `std::string_view`, `std::span`, iterators, and classes annotated
   `[[gsl::Pointer]]` (view classes).
 - **Moves**: `std::move`. A moved-from local cannot be used until it is assigned again.
 
@@ -72,8 +65,7 @@ The borrow checker follows every borrow to its owner:
 - A borrow into a container ends when anything changes that container. This includes `push_back`, `erase`, assignment,
   and any call that takes the container by non-const reference.
 - Two arguments to one call may not overlap if either can be written. `f(v, v[0])` with `v` taken by non-const reference is
-  refused, and so is `std::swap(v[i], v[j])` (two elements of one vector); swap them with
-  `std::iter_swap(v.begin() + i, v.begin() + j)`, whose iterators are bounds-checked.
+  refused. `std::swap(v[i], v[j])` is accepted, because swapping an element with itself is harmless.
 
 Bounds are checked at run time by hardened libc++, and a failed check stops the program at once. It is the
 production standard library, not a debug mode: Google runs it across its servers at an average 0.30% cost

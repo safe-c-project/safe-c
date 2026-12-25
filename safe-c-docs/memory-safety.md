@@ -6,19 +6,21 @@ rules are [proved sound in Lean](#proof).
 Every example links to the playground. If a rule isn't being enforced, please
 [file an issue](https://github.com/safe-c-project/safe-c/issues/new).
 
-| Rule | What it means | Examples |
+<!-- generated:safety-rules -->
+| Rule | Description | Examples |
 |---|---|---|
-| **1. Typed access** | Memory can't be read as a type it doesn't hold, and calls the checker can't resolve aren't allowed. | [C++](#cxx-1) · [C](#c-1) |
-| **2. Mutable aliasing** | Not allowed between a call's arguments, or with anything else the callee can reach. Allowed inside a function. | [C++](#cxx-2) · [C](#c-2) |
-| **3. Invalidation** | Freeing, moving or reallocating memory invalidates every borrow into it. A borrow is a pointer, reference, iterator or view that doesn't own its memory. | [C++](#cxx-3) · [C](#c-3) |
-| **4. Lifetimes** | A borrow can't outlive its referent, and a returned borrow is tied to specific parameters in the function's signature. | [C++](#cxx-4) · [C](#c-4) |
-| **5. Bounds** | Every access is proven in bounds or checked at run time. | [C++](#cxx-5) · [C](#c-5) |
-| **6. Initialization** | Uninitialized or moved-from memory can't be read, including during construction and static initialization. | [C++](#cxx-6) · [C](#c-6) |
-| **7. Data races** | Threads can share mutable state only through locks or atomics. | [C++](#cxx-7) · [C](#c-7) |
-| **8. Ownership** | Every allocation has one owner and is freed exactly once. | [C++](#cxx-8) · [C](#c-8) |
-| **9. Encapsulation** | Checked code can't change the private state of `__unsafe` or library code, or turn off a check. | [C++](#cxx-9) · [C](#c-9) |
-| **10. Null** | Every dereference of a pointer that may be null is refused or checked at run time. | [C++](#cxx-10) · [C](#c-10) |
-| **11. Other undefined behavior** | Code certain to be undefined isn't allowed, such as dividing by a constant zero or not returning a value. | [C++](#cxx-11) · [C](#c-11) |
+| **1. Every memory access must be strongly typed** | Memory can't be read as a type it doesn't hold, and calls the checker can't resolve aren't allowed. | [C++](#cxx-1) · [C](#c-1) |
+| **2. A call must not be given aliased mutable data** | Two arguments alias when they reach the same memory. That is refused if the call can change it, and so is an argument that aliases anything else the function can reach. Inside a function, aliasing is allowed, and rule 3 catches the bugs. | [C++](#cxx-2) · [C](#c-2) |
+| **3. Memory must not be freed, moved or reallocated while a borrow of it is in use** | For example, `push_back` can move a vector's elements, so a reference taken before it can't be used after it. A borrow is a pointer, reference, iterator or view that doesn't own its memory. | [C++](#cxx-3) · [C](#c-3) |
+| **4. A borrow must not leave the scope of what it points to** | For example, a function can't return a pointer to its own local. A borrow that a function returns is tied to specific parameters in its signature. | [C++](#cxx-4) · [C](#c-4) |
+| **5. Every access must be in bounds** | It is proven when compiled, or checked at run time. | [C++](#cxx-5) · [C](#c-5) |
+| **6. Memory must be set before it is read** | This includes moved-from values, construction and static initialization. | [C++](#cxx-6) · [C](#c-6) |
+| **7. Threads must share mutable data only through locks or atomics** | Anything else is a data race. | [C++](#cxx-7) · [C](#c-7) |
+| **8. Every allocation must have one owner, which frees it exactly once** | Freeing it twice, or with the wrong function, is an error. | [C++](#cxx-8) · [C](#c-8) |
+| **9. Checked code must not break what unchecked code relies on** | It can't change the private state of `__unsafe` or library code, or turn off a check. | [C++](#cxx-9) · [C](#c-9) |
+| **10. A pointer that may be null must be checked before it is used** | Otherwise the access is refused, or checked at run time. | [C++](#cxx-10) · [C](#c-10) |
+| **11. Code that is certain to be undefined must not compile** | For example, dividing by a constant zero, or not returning a value. | [C++](#cxx-11) · [C](#c-11) |
+<!-- end generated:safety-rules -->
 
 <a id="cxx"></a>
 
@@ -26,7 +28,7 @@ Every example links to the playground. If a rule isn't being enforced, please
 
 <a id="cxx-1"></a>
 
-### 1. Typed access
+### 1. Every memory access must be strongly typed
 
 **Rule:** Memory is read only as the type it holds, so a cast that reads it as another type is refused.
 
@@ -55,7 +57,7 @@ float bits(int x) {
 
 <a id="cxx-2"></a>
 
-### 2. Mutable aliasing
+### 2. A call must not be given aliased mutable data
 
 **Rule:** Two arguments can't overlap if the function can write through either. Inside a function, overlap is fine, and rule 3
 catches the bug.
@@ -149,7 +151,7 @@ See also [views that overlap inside a container](safe-cxx-details.md#views-that-
 
 <a id="cxx-3"></a>
 
-### 3. Invalidation
+### 3. Memory must not be freed, moved or reallocated while a borrow of it is in use
 
 **Rule:** Once something may have been freed, moved or reallocated, every reference, pointer, iterator and view into it is dead, and using one is an error.
 
@@ -222,7 +224,7 @@ unordered `rehash`. A reference, pointer, span or string_view into an element st
 
 <a id="cxx-4"></a>
 
-### 4. Lifetimes
+### 4. A borrow must not leave the scope of what it points to
 
 **Rule:** A reference or view can't outlive what it points to, and a function that returns one says in its signature which parameter it comes from.
 
@@ -299,7 +301,7 @@ If the body is in another file, or a class holds borrows, you may need to
 
 <a id="cxx-5"></a>
 
-### 5. Bounds
+### 5. Every access must be in bounds
 
 **Rule:** Every index is proven in bounds at compile time (in a `__bounds_proven` function) or checked at run time by hardened libc++; indexing a raw pointer is refused. If you build with another compiler, only the proven ones are safe.
 
@@ -361,7 +363,7 @@ int get(std::span<const int> a, std::size_t i) {
 
 <a id="cxx-6"></a>
 
-### 6. Initialization
+### 6. Memory must be set before it is read
 
 **Rule:** A variable can't be read before it has a value, or after it was moved from.
 
@@ -392,7 +394,7 @@ int sign(int x) {
 
 <a id="cxx-7"></a>
 
-### 7. Data races
+### 7. Threads must share mutable data only through locks or atomics
 
 **Rule:** Two threads can use the same data only if it is read-only, atomic or guarded by a lock.
 
@@ -423,7 +425,7 @@ void count() { hits++; }
 
 <a id="cxx-8"></a>
 
-### 8. Ownership
+### 8. Every allocation must have one owner, which frees it exactly once
 
 **Rule:** Every allocation has one owner, which frees it exactly once, so `new` and `delete` by hand are refused.
 
@@ -454,7 +456,7 @@ void f() {
 
 <a id="cxx-9"></a>
 
-### 9. Encapsulation
+### 9. Checked code must not break what unchecked code relies on
 
 **Rule:** Data that `__unsafe` or library code relies on can be changed only through that code's own functions.
 
@@ -493,7 +495,7 @@ void f(Samples &s) { s.clear(); }
 
 <a id="cxx-10"></a>
 
-### 10. Null
+### 10. A pointer that may be null must be checked before it is used
 
 **Rule:** A pointer that may be null is tested before it is used; where the compiler can't tell, the program stops instead of using it.
 
@@ -525,7 +527,7 @@ int f(const std::unique_ptr<int> &p) {
 
 <a id="cxx-11"></a>
 
-### 11. Other undefined behavior
+### 11. Code that is certain to be undefined must not compile
 
 **Rule:** Code that is certain to be undefined is an error, and overflow, division by zero and a shift that is too far stop the program when it runs.
 
@@ -555,7 +557,7 @@ In Safe C an owner is an `_Owned` pointer, and every other pointer is a borrow.
 
 <a id="c-1"></a>
 
-### 1. Typed access
+### 1. Every memory access must be strongly typed
 
 **Rule:** Memory is read only as the type it holds, so a pointer can't be converted to a pointer to an unrelated type.
 
@@ -589,7 +591,7 @@ float bits(int x) {
 
 <a id="c-2"></a>
 
-### 2. Mutable aliasing
+### 2. A call must not be given aliased mutable data
 
 **Rule:** Two arguments can't overlap if the function can change what one of them owns. Inside a function, overlap is fine, and rule 3 catches the bug.
 
@@ -620,7 +622,7 @@ void f(struct Buf *b) { grow(b, b->data ? *b->data : 0); }
 
 <a id="c-3"></a>
 
-### 3. Invalidation
+### 3. Memory must not be freed, moved or reallocated while a borrow of it is in use
 
 **Rule:** Once memory may have been freed, moved or reallocated, every pointer into it is dead, and using one is an error.
 
@@ -661,7 +663,7 @@ int f(struct Buf *b) {
 
 <a id="c-4"></a>
 
-### 4. Lifetimes
+### 4. A borrow must not leave the scope of what it points to
 
 **Rule:** A pointer can't outlive what it points to: not a returned address of a local, and not a pointer kept after its owner is gone.
 
@@ -692,7 +694,7 @@ A borrow that crosses a call can be described with `_Noescape`, `_Until_next_cal
 
 <a id="c-5"></a>
 
-### 5. Bounds
+### 5. Every access must be in bounds
 
 **Rule:** Every access is proven in bounds at compile time (in a `__bounds_proven` function) or checked at run time against the pointer's bounds; a pointer parameter or field with no count points to one object. If you build with another compiler, only the proven ones are safe. [How bounds checks work](bounds.md).
 
@@ -747,7 +749,7 @@ int get(const int *__counted_by(n) a, int n, int i) {
 
 <a id="c-6"></a>
 
-### 6. Initialization
+### 6. Memory must be set before it is read
 
 **Rule:** A variable can't be read before every path has given it a value.
 
@@ -778,7 +780,7 @@ int sign(int x) {
 
 <a id="c-7"></a>
 
-### 7. Data races
+### 7. Threads must share mutable data only through locks or atomics
 
 **Rule:** Two threads can use the same data only if it is `const`, `_Atomic` or guarded by a lock.
 
@@ -806,7 +808,7 @@ void count(void) { hits++; }
 
 <a id="c-8"></a>
 
-### 8. Ownership
+### 8. Every allocation must have one owner, which frees it exactly once
 
 **Rule:** Every allocation has one owner, an `_Owned` pointer, which frees it exactly once or gives it away.
 
@@ -837,7 +839,7 @@ void f(void) {
 
 <a id="c-9"></a>
 
-### 9. Encapsulation
+### 9. Checked code must not break what unchecked code relies on
 
 **Rule:** The fields of a `_Private` struct can be used only by `__unsafe` code, so everything else goes through its functions.
 
@@ -866,7 +868,7 @@ void f(struct Samples *s) { samples_clear(s); }
 
 <a id="c-10"></a>
 
-### 10. Null
+### 10. A pointer that may be null must be checked before it is used
 
 **Rule:** A pointer that may be null is annotated `_Nullable`, and must be tested before it is used.
 
@@ -895,7 +897,7 @@ int f(const int *_Nullable p) {
 
 <a id="c-11"></a>
 
-### 11. Other undefined behavior
+### 11. Code that is certain to be undefined must not compile
 
 **Rule:** Code that is certain to be undefined is an error, division by zero and a shift that is too far stop the program when it runs, and signed overflow wraps around.
 
@@ -940,7 +942,7 @@ Everything about bounds, for C and C++, is in [Bounds checking](bounds.md). In s
 |---|---|---|---|
 | **Check only** | run `safecc` or `safec++` with `-fsyntax-only` in CI, and ship with your normal compiler | is a compile error with `-fsafe-c-bounds=proven`, and is left unchecked with `-fsafe-c-bounds=runtime`. You choose one | none |
 | **Default build** | compile with `safecc` or `safec++` | gets a run-time check that stops the program | C: Apple's [`-fbounds-safety`](https://clang.llvm.org/docs/BoundsSafety/BoundsSafety.html), 1% to 49% [in our ports](guide.md#performance). C++: hardened libc++, [0.30% on average at Google](https://security.googleblog.com/2024/11/retrofitting-spatial-safety-to-hundreds.html) ([how that cost came down](https://chandlerc.blog/posts/2024/11/story-time-bounds-checking/)) |
-| **Proven** | mark a function `__bounds_proven` | is a compile error that shows the check to write | no inserted checks |
+| **Proven** | annotate a function `__bounds_proven` | is a compile error that shows the check to write | no inserted checks |
 
 `-fsafe-c-bounds=proven` makes every function proven, in C and C++. Use it with check only and every index is proven at
 compile time, while you still ship with your normal compiler.

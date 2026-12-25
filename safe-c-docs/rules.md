@@ -1,8 +1,8 @@
-# Safe C rules
+# Safe C rules, for contributors
 
 > This page is for C. For C++ see the [Safe C++ guide](safe-cxx.md).
 
-This page says what Safe C accepts. Some of the lists below are generated from the compiler's source, so they always
+To use Safe C, read the [memory safety rules](memory-safety.md) instead. This page is every rule of the checker, with the proof that covers it. Some of the lists below are generated from the compiler's source, so they always
 match it.
 
 The "Lean" column names the proof in [safe-c-lean](../safe-c-lean/) that covers a rule. A dash means that no proof covers it

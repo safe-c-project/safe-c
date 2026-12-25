@@ -61,7 +61,7 @@ Every annotation and rule has to pass four tests:
 New Safe C errors go in the table in `SemaSafeC.cpp` and are issued with `S.SafeCDiag(Loc, "key")`. Do not add Safe C diagnostics to
 `DiagnosticSemaKinds.td` or state to `Sema.h`: an edit there rebuilds most of Clang (10 minutes) where a table entry takes seconds.
 New Safe C++ errors go in `clang/include/clang/Sema/SafeCXXErrors.def` and are issued with `refuse(S, Loc, Rule::Name)`; run
-`bun clang/utils/safe-cxx/gen-errors.ts` afterwards. Each code needs a program in `clang/utils/safe-cxx/spike/bad` that is refused with it.
+`bun clang/utils/safe-c/gen-error-pages.ts` afterwards. Each code needs a program in `clang/utils/safe-cxx/spike/bad` that is refused with it.
 
 ## Build
 

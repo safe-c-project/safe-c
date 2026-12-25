@@ -1,1 +1,2 @@
-__attribute__((constructor)) static void before(void) {}
+__attribute__((constructor)) static void
+before(void) {}

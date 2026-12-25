@@ -12,8 +12,8 @@ From safest to least safe:
 | **2. Checked at run time** | the default when you build with `safecc` or `safec++` | **stops the program** before the access |
 | **3. Neither** | you only check with Safe C, build with another compiler, and the access isn't proven | **undefined behavior**: it may crash, or silently read or overwrite other memory |
 
-1. **Proven** is the safest, because a wrong index never ships. The compiler proves each access from the function's own
-   tests, or from a contract that its callers must prove. In C, use a contract, `_Pre(0 <= i && i < n)`, where the
+1. **Proven** is the safest, because a wrong index never ships. The compiler proves each access statically, from the
+   function's own checks, such as `if (i < n)`, or from a contract that its callers must prove. In C, use a contract, `_Pre(0 <= i && i < n)`, where the
    callers already know that the index is good. It holds with any compiler you build with later.
 2. **Checked** is the easiest, and still memory safe: a bug stops the program instead of corrupting memory. C checks
    against the pointer's count, or the bounds that a local [wide pointer](#say-what-a-pointer-points-to) holds. C++ uses
@@ -57,8 +57,8 @@ every access in it is proven. Without them, assume that an access is checked at 
 
 | In the source | An access in it is |
 |---|---|
-| `__bounds_proven` | proven from the tests in the function |
-| `__bounds_proven` and a contract, `_Pre(...)` (C only) | proven from what every caller had to prove |
+| `__bounds_proven` | statically proven by the function itself, for example by `if (i < n)` |
+| `__bounds_proven` and a contract, `_Pre(...)` (C only) | statically proven at every call site, so the function doesn't have to check it |
 | neither | checked at run time |
 
 Below is the same function each way, built with `-O2`: source on the left, the ARM64 assembly it became on the right.
@@ -246,7 +246,7 @@ An annotation on a function wins over the flag. Two of these annotations on one 
 | Access | Run time | Compile time |
 |---|---|---|
 | one object, `*p` | no check needed | no check needed |
-| `__counted_by(n)`, `__sized_by(n)` | checked | proven from `if (i < n)` |
+| `__counted_by(n)`, `__sized_by(n)` | checked | statically proven by `if (i < n)` |
 | an array, or an array field | checked | proven |
 | a local copy of one of these, `q[i]` | checked | proven |
 | a string, `*s` and `s++` | no bounds check: it stops at the 0 | the same |
@@ -254,7 +254,7 @@ An annotation on a function wins over the flag. Two of these annotations on one 
 | `__ended_by(end)` | checked | **can't be proven**: use a count |
 | `*q++` through a count | checked | **can't be proven**: use `q[i]` |
 | memory from `malloc`, in the same function | checked | **can't be proven**: pass it to a function that takes `__counted_by(n)` |
-| a call `f(p, m)` | checked in the caller | proven from `if (m <= n)` |
+| a call `f(p, m)` | checked in the caller | statically proven by `if (m <= n)` |
 
 ### Where the test goes when you prove it
 

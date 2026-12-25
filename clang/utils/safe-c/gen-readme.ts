@@ -12,24 +12,28 @@ const root = join(import.meta.dir, "../../..");
 // Which file holds each generated part.
 const partFiles: Record<string, string> = {
   annotations: join(root, "safe-c-docs/annotations.md"),
-  "annotations-cxx": join(root, "safe-c-docs/annotations.md"),
+  "annotations-cxx": join(root, "safe-c-docs/annotations-cxx.md"),
   juliet: join(root, "safe-c-docs/results.md"),
   rules: join(root, "safe-c-docs/rules.md"),
-  libc: join(root, "safe-c-docs/library.md"),
+  libc: join(root, "clang/utils/safe-c/rewrites/c-more.md"),
+  "safety-rules": join(root, "safe-c-docs/memory-safety.md"),
 };
 const check = process.argv.includes("--check");
 
 function annotations(): string {
   const h = readFileSync(join(root, "clang/lib/Headers/safec.h"), "utf8");
-  // @annotation SPELLING | FROM | MEANING | RUST EQUIVALENT | EXAMPLE
-  const rows = [...h.matchAll(/^\s*@annotation (.+?) \| (.+?) \| (.+?) \| (.+?) \| (.+)$/gm)].map(
-    (m) => `| ${m[1]} | ${m[3]} | ${m[4]} | ${m[5]} | ${m[2]} |`);
-  if (!rows.length) throw new Error("no @annotation lines in safec.h");
+  // @annotations HEADING starts a table; @annotation SPELLING | FROM | MEANING | RUST EQUIVALENT | EXAMPLE is a row
+  const tables = h.split(/^\s*@annotations (?=\S)/m).slice(1).map((part) => ({
+    heading: part.slice(0, part.indexOf("\n")).trim(),
+    rows: [...part.matchAll(/^\s*@annotation (.+?) \| (.+?) \| (.+?) \| (.+?) \| (.+)$/gm)].map(
+      (m) => `| ${m[1]} | ${m[3]} | ${m[4]} | ${m[5]} | ${m[2]} |`),
+  }));
+  const all = [...h.matchAll(/^\s*@annotation /gm)].length;
+  if (!all || tables.some((t) => !t.rows.length) || tables.reduce((n, t) => n + t.rows.length, 0) !== all)
+    throw new Error("safec.h: an @annotation line is malformed or outside a table");
+  tables[0]!.rows.unshift("| *(nothing)* | non-null, exactly one element | `&T` | `void reset(struct conn *c);` | Safe C default |");
   return [
-    "| Annotation | Meaning | In Rust | Example | From |",
-    "|---|---|---|---|---|",
-    "| *(nothing)* | non-null, exactly one element | `&T` | `void reset(struct conn *c);` | Safe C default |",
-    ...rows,
+    ...tables.flatMap((t, i) => [...(i ? [""] : []), `| ${t.heading} | Meaning | In Rust | Example | From |`, "|---|---|---|---|---|", ...t.rows]),
     "",
     "The Rust column is the closest equivalent, not an exact one. `T *` may free or replace what T owns, which ends",
     "other borrows of it; `const T *` may not. Several `T *` to one object may coexist.",
@@ -175,8 +179,8 @@ function annotationsCxx(): string {
     ...cxxRows().map((r) => `| ${r.spelling} | ${r.meaning} | ${r.rust} | ${r.example} | ${r.notes} | ${r.where} | ${r.from} |`),
     "",
     "An API notes key says the same as the attribute, for a library whose header you do not edit; the notes file is",
-    "read for headers included with `-isystem` under `-fapinotes`. A mark written in a library header or its notes is",
-    "trusted, so in checked code the library marks are refused.",
+    "read for headers included with `-isystem` under `-fapinotes`. An annotation written in a library header or its notes is",
+    "trusted, so in checked code the library annotations are refused.",
   ].join("\n");
 }
 
@@ -270,7 +274,9 @@ function libc(): string {
     ["strncpy, stpncpy", "may leave no terminator", "'strlcpy'"], ["strcat, strncat", "has no size", "'strlcat'"],
     ["sprintf, vsprintf", "has no size", "'snprintf', 'vsnprintf'"], ["wcscpy", "has no size", "'wcslcpy'"],
   ];
-  const all = [...apple, ...rows];
+  // Clang's own list and ours overlap; ours says more.
+  const ours = new Set(rows.flatMap((r) => r[0].split(", ")));
+  const all = [...apple.map(([n, w, i]): [string, string, string] => [n.split(", ").filter((x) => !ours.has(x)).join(", "), w, i]).filter((r) => r[0]), ...rows];
   // Rows with the same reason and replacement go together.
   const merged = new Map<string, string[]>();
   for (const [n, w, i] of all) (merged.get(w + "|" + i) ?? merged.set(w + "|" + i, []).get(w + "|" + i)!).push(n);
@@ -281,7 +287,18 @@ function libc(): string {
   ].join("\n");
 }
 
-const parts: Record<string, () => string> = { annotations, "annotations-cxx": annotationsCxx, juliet, rules, libc };
+// The memory safety rules, from the list the compiler ties every error code to.
+const ruleLit = String.raw`((?:"(?:[^"\\]|\\.)*"\s*)+)`;
+const safetyRules = [...readFileSync(join(root, "clang/include/clang/Sema/SafetyRules.def"), "utf8").matchAll(
+  new RegExp(String.raw`^SAFETY_RULE\((\d+),\s*\w+,\s*${ruleLit},\s*${ruleLit}\)`, "gm"))].map((m) => {
+  const text = (s: string) => [...s.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((x) => x[1]).join("");
+  return { num: m[1]!, title: text(m[2]!), text: text(m[3]!) };
+});
+if (safetyRules.length < 11) throw new Error(`SafetyRules.def: only ${safetyRules.length} rules parsed`);
+const safetyTable = () => ["| Rule | Description | Examples |", "|---|---|---|", ...safetyRules.map((r) =>
+  `| **${r.num}. ${r.title}** | ${r.text} | [C++](#cxx-${r.num}) · [C](#c-${r.num}) |`)].join("\n");
+
+const parts: Record<string, () => string> = { "safety-rules": safetyTable, annotations, "annotations-cxx": annotationsCxx, juliet, rules, libc };
 const files: Record<string, { original: string; text: string }> = {};
 for (const [name, gen] of Object.entries(parts)) {
   const path = partFiles[name];
@@ -291,6 +308,15 @@ for (const [name, gen] of Object.entries(parts)) {
   const re = new RegExp(`(<!-- generated:${name} -->)[\\s\\S]*?(<!-- end generated:${name} -->)`);
   if (!re.test(f.text)) throw new Error(`${path} has no generated:${name} markers`);
   f.text = f.text.replace(re, (_m, a, b) => `${a}\n${gen()}\n${b}`);
+}
+// Each rule's section, one per language, is headed by the rule itself.
+{
+  const f = files[partFiles["safety-rules"]!]!;
+  for (const r of safetyRules) {
+    const heading = new RegExp(`^### ${r.num}\\. .*$`, "gm");
+    if (f.text.match(heading)?.length !== 2) throw new Error(`memory-safety.md: rule ${r.num} needs one C++ and one C section`);
+    f.text = f.text.replace(heading, () => `### ${r.num}. ${r.title}`);
+  }
 }
 const generatedTests: [string, string][] = [[examplesTestPath, examplesTest()], [cxxExamplesTestPath, cxxExamplesTest()]];
 const readOr = (p: string) => { try { return readFileSync(p, "utf8"); } catch { return ""; } };

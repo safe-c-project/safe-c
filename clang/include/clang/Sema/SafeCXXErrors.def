@@ -11,7 +11,7 @@
 //   note: <one line of Notes>      (one note per line, most common fix first)
 // SemaSafeCXX.cpp reports a rule with refuse(S, Loc, Rule::Name, {args}); %0
 // to %9 in either text are those arguments. safe-c-docs/errors.md is
-// generated from this file (clang/utils/safe-cxx/gen-errors.ts), so the
+// generated from this file (clang/utils/safe-c/gen-error-pages.ts), so the
 // format below is parsed: one SCX( per entry, string literals only, and
 // "// doc:" lines just above an entry add to its section of the doc.
 //

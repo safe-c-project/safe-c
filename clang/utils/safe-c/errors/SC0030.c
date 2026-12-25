@@ -1,2 +1,4 @@
-struct job { int id; };
+struct job {
+  int id;
+};
 void send(struct job *_Send j);

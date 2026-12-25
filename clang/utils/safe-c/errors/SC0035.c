@@ -1,2 +1,4 @@
 #include <stdio.h>
-void f(char *p) { printf("%s\n", p); }
+void f(char *p) {
+  printf("%s\n", p);
+}

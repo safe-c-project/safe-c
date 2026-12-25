@@ -1,0 +1,72 @@
+# One rewrite per block, compiled by gen-error-pages.ts: `in` is the code around it (@ is where it goes),
+# `-` must be refused, `+` must be accepted,
+# and `why` says what `+` fixes. `rule` is only for an error that has no code of its own.
+
+in int bits(float f) { @ }
+- return *(int *)&f;
++ int i = 0;
++ memcpy(&i, &f, sizeof i);
++ return i;
+why `memcpy` copies the bytes, so the `float` is never read as an `int`.
+
+in struct val { int kind; @ };
+- union {
+-   int i;
+-   char *_Static s;
+- };
++ int i;
++ const char *_Static _Nullable s;
+why Each field has its own memory, so reading one never gives the bytes of the other.
+
+in struct file { @ };
+- char *path;
++ char *_Owned _Nullable path;
+why `_Owned` says this struct frees `path`, so the compiler knows how long it lives.
+
+in @
+rule 5
+- int at(const int *a, int n, int i) {
+-   return a[i];
+- }
++ int at(const int *__counted_by(n) a, int n,
++        int i) {
++   return a[i];
++ }
+why `__counted_by(n)` says `a` has `n` elements, so `a[i]` is checked against `n`.
+
+in void f(char *__counted_by(n) d, size_t n, const char *s) { @ }
+rule 5
+- strcpy(d, s);
++ snprintf(d, n, "%s", s);
+why `snprintf` is given the size of `d` and never writes past it.
+
+in int roll(void) { @ }
+- return rand() % 6;
++ return (int)arc4random_uniform(6);
+why `arc4random_uniform` is safe to call from several threads at once.
+
+in void drop(struct user *u) { @ }
+- free(u->name);
++ free(_Take(u->name));
+why `_Take` moves the pointer out and leaves null behind, so it can't be freed twice.
+
+in @
+- char *_Nullable make(void) {
+-   return malloc(8);
+- }
++ char *_Owned _Nullable make(void) {
++   return malloc(8);
++ }
+why `_Owned` tells the caller that it must free the result.
+
+in void set(struct ints *b, int n) { int *_Owned _Nullable p = calloc(n, 4); if (!p) return; @ }
+- b->data = p;
+- b->n = n;
++ free(_Take(b->data));
++ _Set(b->data, b->n, p, n);
+why The old block is freed first, and `_Set` changes the pointer and its count together.
+
+in long num(const char *s) { @ }
+- return atoi(s);
++ return strtol(s, NULL, 10);
+why `strtol` has a defined result for a number that is too big: `LONG_MAX`.
