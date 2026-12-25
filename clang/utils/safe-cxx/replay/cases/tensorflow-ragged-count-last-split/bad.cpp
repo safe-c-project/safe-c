@@ -1,0 +1,33 @@
+// project: TensorFlow
+// ref: https://github.com/tensorflow/tensorflow/commit/3cbb917b4714766030b28eba9fb41bb97ce9ee02
+// cause: CVE-2020-15201: the last split is smaller than the number of values, so the search for the batch reads past the splits
+#include <cstdio>
+#include <map>
+#include <stdexcept>
+#include <vector>
+
+using Counts = std::map<long, float>;
+
+std::vector<Counts> ragged_count(const std::vector<long> &splits, const std::vector<long> &values) {
+  const long num_values = static_cast<long>(values.size());
+  if (splits.size() < 2 || splits.front() != 0) throw std::runtime_error("Splits must start with 0");
+  std::vector<Counts> per_batch(splits.size() - 1);
+  std::size_t batch = 0;
+  for (long i = 0; i < num_values; i++) {
+    while (i >= splits[batch]) batch++;
+    per_batch[batch - 1][values[static_cast<std::size_t>(i)]] += 1;
+  }
+  return per_batch;
+}
+
+int main() {
+  std::vector<long> values = {1, 1, 2, 3, 5, 8};
+  std::vector<long> good = {0, 4, 6};
+  std::vector<long> crafted = {0, 2, 3};
+  try {
+    std::printf("%zu\n", ragged_count(good, values).size());
+    std::printf("%zu\n", ragged_count(crafted, values).size());
+  } catch (const std::runtime_error &e) {
+    std::printf("%s\n", e.what());
+  }
+}
