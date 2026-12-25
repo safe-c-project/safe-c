@@ -3337,11 +3337,22 @@ void FactsGenerator::handleSafeCXXOutParamFlow(const FunctionDecl *FD,
       continue;
     // Every level of every other argument (a reference's own loan too: the
     // callee may keep its address) may land anywhere in what Dst holds, at
-    // any depth inside what it borrows. The argument itself is left out:
-    // what it already holds stays (KillDest=false), and a borrow of its own
-    // inside stored into it is refused in the callee.
+    // any depth inside what it borrows. What the argument already holds
+    // stays (KillDest=false).
     for (unsigned J = 0; J < Args.size(); ++J) {
-      if (J == I || !MayFlow(J, I))
+      if (J == I) {
+        // The callee may also re-point it deeper into what it already
+        // borrows (s = span(s[0].children)), where a change to an element
+        // frees its target. The library's own calls do not.
+        if (!Library)
+          for (OriginList *D = Dst; D; D = D->peelOuterOrigin())
+            CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+                D->getOuterOriginID(), D->getOuterOriginID(),
+                /*KillDest=*/false, /*Interior=*/true, nullptr,
+                /*AnyDepth=*/true));
+        continue;
+      }
+      if (!MayFlow(J, I))
         continue;
       // A view or pointer passed by reference lends what it points at, not
       // its own address, as for a returned borrow (checked code cannot take
@@ -4199,6 +4210,32 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
   // begin(), a string_view or span of a container); any depth for every
   // other call that borrows from an argument.
   bool AnyDepthCall = SafeCXX && !isSafeCXXElementStep(FD, IsGslConstruction);
+  // How deep a result points is decided in one place, after the branches
+  // below have said which arguments it borrows from (the loop at the end).
+  // A callee is "listed" when the library vouches for where its result
+  // points: an element step (above), a standard view's or iterator's own
+  // member or operator (sp.first(n), sv.substr(1), it + 1, *it: the
+  // library's views never reach into memory an element owns), or a library
+  // or compiler-written assignment, which returns the object itself. Any
+  // other callee may return something below what its argument names
+  // (span<Node>(s[0].children)), which a change to that element frees.
+  bool StdViewMember = false;
+  if (isInStlNamespace(FD)) {
+    const auto *MD = dyn_cast<CXXMethodDecl>(FD);
+    StdViewMember = MD ? MD->getOverloadedOperator() != OO_Call &&
+                             isGslPointerType(
+                                 MD->getASTContext().getCanonicalTagType(
+                                     MD->getParent()))
+                       : FD->isOverloadedOperator();
+  }
+  // std::next, std::prev and their std::ranges forms move an iterator
+  // within its range.
+  StringRef AlgName = libraryAlgorithmName(FD);
+  bool IteratorMove = AlgName == "next" || AlgName == "prev";
+  bool ListedResult =
+      !AnyDepthCall || StdViewMember || IteratorMove ||
+      (isNormalAssignmentOperator(FD) &&
+       (isInStlNamespace(FD) || FD->isDefaulted()));
   // Through a view or iterator (*it, s[i], sv.substr) the result is in the
   // region the view already names, not one level further in.
   auto InteriorFrom = [&](const Expr *Arg) {
@@ -4303,6 +4340,26 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
                        Args[I]->getType()->isPointerType();
     QualType ArgObjTy = ArrowObject ? Args[I]->getType()->getPointeeType()
                                     : Args[I]->getType();
+    // Safe C++: a callee the library does not vouch for (ListedResult) gets
+    // one assumption, whatever its body: each level of its result may point
+    // at any depth inside each level of each argument its signature ties
+    // the result to. The branches below reason from the types about which
+    // level can reach which; they are for the listed callees. A written
+    // [[clang::lifetimes]] contract says which lifetime takes which
+    // argument, so it keeps its own path.
+    if (SafeCXX && !ListedResult && !IsGslConstruction && !Contract &&
+        !isa<CXXConstructorDecl>(FD)) {
+      if (!ShouldTrackArg)
+        return;
+      for (OriginList *D = CallList; D; D = D->peelOuterOrigin())
+        for (OriginList *Src = ArgList; Src; Src = Src->peelOuterOrigin())
+          CurrentBlockFacts.push_back(FactMgr.createFact<OriginFlowFact>(
+              D->getOuterOriginID(), Src->getOuterOriginID(),
+              KillSrc && Src == ArgList, /*Interior=*/true, nullptr,
+              /*AnyDepth=*/true));
+      KillSrc = false;
+      return;
+    }
     if (IsGslConstruction) {
       // TODO: document with code example.
       // std::string_view(const std::string_view& from)
@@ -4489,6 +4546,22 @@ void FactsGenerator::handleFunctionCall(const Expr *Call,
   for (unsigned I = 0; I < Args.size(); ++I) {
     size_t First = CurrentBlockFacts.size();
     HandleArg(I);
+    // Whatever branch chose the argument, an unlisted callee's result may
+    // point at any depth inside it.
+    if (SafeCXX && !ListedResult)
+      for (size_t K = First, End = CurrentBlockFacts.size(); K < End; ++K) {
+        const auto *OF = CurrentBlockFacts[K]->getAs<OriginFlowFact>();
+        if (!OF || OF->getField() || (OF->isInterior() && OF->isAnyDepth()))
+          continue;
+        bool ToResult = false;
+        for (OriginList *L = CallList; L && !ToResult;
+             L = L->peelOuterOrigin())
+          ToResult = L->getOuterOriginID() == OF->getDestOriginID();
+        if (ToResult)
+          CurrentBlockFacts[K] = FactMgr.createFact<OriginFlowFact>(
+              OF->getDestOriginID(), OF->getSrcOriginID(), OF->getKillDest(),
+              /*Interior=*/true, nullptr, /*AnyDepth=*/true);
+      }
     if (Contract && ResultParams)
       bindContractParams(Call, FD, CallList, I, First);
   }
