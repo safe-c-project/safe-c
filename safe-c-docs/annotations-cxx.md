@@ -1,6 +1,7 @@
 # Safe C++ annotations
 
-Every annotation Safe C++ (`-fsafe-cxx`) reads. For C, see [Safe C annotations](annotations.md).
+Every annotation Safe C++ (`-fsafe-cxx`) reads. For C, see [Safe C annotations](annotations.md). For `__unsafe`, see
+[trusted code](safe-cxx-trusted.md); for how lifetimes are checked, [Safe C++ in detail](safe-cxx-details.md).
 
 [Back to the README](../README.md)
 

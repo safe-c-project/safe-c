@@ -1,4 +1,4 @@
-# Library functions that are errors
+# Refused C functions
 
 > This page is for C. For C++ see the [Safe C++ guide](safe-cxx.md).
 

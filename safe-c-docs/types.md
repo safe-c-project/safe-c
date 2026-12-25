@@ -1,6 +1,6 @@
-# Library types
+# Using C libraries
 
-> This page is for C. For C++ see the [Safe C++ guide](safe-cxx.md).
+> This page is for C. For C++ see [Using C++ libraries](libraries-cxx.md).
 
 A C library's header declares what its functions take and return, but not who frees what or how much memory a pointer
 reaches. Safe C needs both, so by default it rejects most calls into a library with no types file. A **types

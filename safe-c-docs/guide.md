@@ -554,7 +554,7 @@ For any two iterators, yes. So Safe C++ accepts only the forms it can prove safe
 The requirements the types don't carry are written into the compiler as contracts for each standard library function.
 For `std::sort`, both iterators must be `v.begin(), v.end()` of one container (or pass the range,
 `std::ranges::sort(v)`), and a `push_back` between taking them and calling `sort` invalidates them. Your own
-libraries can declare the same contracts in [API notes](adoption-cxx.md#libraries-you-dont-control).
+libraries can declare the same contracts in [API notes](libraries-cxx.md).
 
 #### Does Safe C check code in other files?
 
@@ -700,16 +700,16 @@ Safe C:
 - [Rules](rules.md): what Safe C accepts and refuses
 - [Annotations](annotations.md): `_Owned`, `_View`, `__counted_by`, `_Nullable` and the rest, and what each one means
 - [Bounds checks](bounds.md): `__counted_by`, `__sized_by` and the rest, and checking at run time or compile time
-- [Library functions](library.md): which libc calls are refused and what to use instead
-- [Library types](types.md): telling the compiler who frees what in a library you don't control
+- [Using C libraries](types.md): telling the compiler who frees what in a library you don't control
+- [Refused C functions](library.md): which libc calls are refused, and what to use instead
 - [Adopting Safe C](adoption.md)
 
 Safe C++:
 
 - [Rules](safe-cxx-rules.md): what Safe C++ refuses and what to write instead
-- [Annotations](adoption-cxx.md#lifetimes): `[[gsl::Pointer]]`, `[[clang::lifetimebound]]`, `[[clang::lifetime_params]]`, and what each one means
-- [Library functions](safe-cxx-rules.md#support-headers-safe-cxx-std): the `safe::` headers to use where a std or C call is refused
-- [Library types](safe-cxx-rules.md#your-own-containers): `[[gsl::Owner]]`, telling the compiler which classes own memory in a library you don't control
+- [Annotations](annotations-cxx.md): `[[gsl::Pointer]]`, `[[clang::lifetimebound]]`, `[[clang::lifetime_params]]` and the rest, and what each one means
+- [Using C++ libraries](libraries-cxx.md): telling the compiler which classes own memory in a library you don't control
+- [Error codes](errors.md): every Safe C++ error, with its fix
 - [Adopting Safe C++](adoption-cxx.md)
 
 Both:

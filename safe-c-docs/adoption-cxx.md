@@ -126,33 +126,4 @@ sets of views, containers of containers of views, and saying one lifetime outliv
 
 ## Libraries you don't control
 
-A third-party library's headers don't say which of its classes own memory and which only point into it, so code that
-uses them is refused. PyTorch's `c10::IntArrayRef` is a view like `std::span`, but without telling the compiler,
-`numel(v)` with a `std::vector` fails with "a temporary of a class that holds a borrow is not allowed".
-
-You don't have to change the library. Put an `APINotes.apinotes` file in the directory of its header:
-
-```yaml
-# c10/util/APINotes.apinotes
-Name: c10
-Namespaces:
-  - Name: c10
-    Tags:
-      - Name: ArrayRef
-        SafeCXXKind: view     # like [[gsl::Pointer]]; use owner for a container, like [[gsl::Owner]]
-```
-
-Include the library as a system header (`-isystem`) and add `-fapinotes`. Now code that uses it is checked like code
-that uses `std::span` and `std::vector`:
-
-```cpp
-std::vector<int64_t> v{2, 3};
-numel(v);                 // ok
-c10::IntArrayRef r(v);
-v.push_back(4);
-numel(r);                 // error: 'r' points into 'v', which a later call may move or free before 'r' is used
-```
-
-The library's own code is trusted, like the standard library: this checks your code, not the library's. A view
-class's methods are trusted as written, so mark a class `view` or `owner` only if it really behaves like
-`std::span` or `std::vector`.
+See [Using C++ libraries](libraries-cxx.md).
