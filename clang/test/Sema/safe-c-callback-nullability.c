@@ -48,3 +48,15 @@ takes_null other_ways(int c, needs_value v) {
   (void)a; (void)o; (void)d; (void)list;
   return reads;                   // expected-error {{can't be null}}
 }
+
+// A cast stores the function in the new type as an assignment does. Sema checks
+// it, since a file compiled without the ownership checker has no other rule
+// for the cast.
+int cast_then_call(void) {
+  return ((takes_null)explicit_nonnull)(0); // expected-error {{parameter 1 of this function can't be null}}
+}
+takes_null cast_then_return(void) {
+  needs_value n = explicit_nonnull;
+  return (takes_null)n; // expected-error {{parameter 1 of this function can't be null}}
+}
+int cast_to_same(void) { return ((needs_value)explicit_nonnull)(&zero); }

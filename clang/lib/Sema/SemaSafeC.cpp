@@ -2686,6 +2686,11 @@ public:
             S.SafeCDiag(C->getBeginLoc(), "alloc-align")
                 << To.getUnqualifiedType() << unsigned(Need);
         }
+    // '(T)f' stores f in a T as an assignment does. Only the ownership checker
+    // refuses the cast itself, and a file may be compiled without it.
+    if (isa<ExplicitCastExpr>(C) && C->getType()->isFunctionPointerType())
+      checkSafeCFunctionConversion(S, C->getType(),
+                                   C->getSubExpr()->IgnoreParenImpCasts());
     QualType FromT = C->getSubExpr()->getType(), ToT = C->getType();
     if (FromT->isPointerType() && ToT->isPointerType()) {
       const bool Same = S.Context.hasSameUnqualifiedType(
