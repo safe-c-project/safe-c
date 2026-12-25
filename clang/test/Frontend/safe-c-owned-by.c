@@ -73,10 +73,10 @@ void rename_it(struct named *s) { name_free(_Take(s->n)); s->n = name_new(); }
 void e1(struct keys *s) { free(_Take(s->k)); } // expected-error {{this is declared as freed by 'sec_free', not 'free'}}
 void e2(struct keys *s) { sec_free(_Take(s->b)); } // expected-error {{this is declared as freed by 'free', not 'sec_free'; if 'sec_free' frees it, declare it '_Owned_by(sec_free)'}}
 void e3(struct keys *s) { sec_free(_Take(s->k)); s->k = malloc(8); } // expected-error {{this was made by 'malloc', so 'free' must free it, but the place it is stored in is freed by 'sec_free'}}
-void e4(struct keys *s) { free(_Take(s->b)); s->b = sec_malloc(8); } // expected-error {{but the place it is stored in is freed by 'free'; mark it '_Owned_by(sec_free)'}}
+void e4(struct keys *s) { free(_Take(s->b)); s->b = sec_malloc(8); } // expected-error {{but the place it is stored in is freed by 'free'; annotate it '_Owned_by(sec_free)'}}
 void e5(void) { drop(malloc(8)); } // expected-error {{this was made by 'malloc', so 'free' must free it, but the parameter of 'drop' is freed by 'sec_free'}}
 void e6(KEY p) { free(p); } // expected-error {{this is declared as freed by 'sec_free', not 'free'}}
-BUF e7(void) { return sec_malloc(8); } // expected-error {{but this function's result is freed by 'free'; mark it '_Owned_by(sec_free)'}}
+BUF e7(void) { return sec_malloc(8); } // expected-error {{but this function's result is freed by 'free'; annotate it '_Owned_by(sec_free)'}}
 void e8(void) { free(make()); } // expected-error {{this is declared as freed by 'sec_free', not 'free'}}
 void e9(int c) {
   BUF p = 0;
@@ -120,7 +120,7 @@ void ok_pipe(struct s *s) {
   if (o) pclose(o);
   s->p = popen("ls", "r");
 }
-void f1(struct s *s) { my_close(_Take(s->f)); s->f = popen("ls", "r"); } // expected-error {{only 'pclose' may free this, but the place it is stored in is freed by 'fclose'; mark it '_Owned_by(pclose)'}}
+void f1(struct s *s) { my_close(_Take(s->f)); s->f = popen("ls", "r"); } // expected-error {{only 'pclose' may free this, but the place it is stored in is freed by 'fclose'; annotate it '_Owned_by(pclose)'}}
 void f2(struct s *s) { FILE *_Owned _Nullable o = _Take(s->f); if (o) pclose(o); } // expected-error {{this is declared as freed by 'fclose', not 'pclose'}}
 void f3(struct s *s) { FILE *_Owned _Nullable o = _Take(s->p); if (o) fclose(o); } // expected-error {{this is declared as freed by 'pclose', not 'fclose'}}
 void f4(void) { my_close(popen("ls", "r")); } // expected-error {{only 'pclose' may free this}}

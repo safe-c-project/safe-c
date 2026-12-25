@@ -380,7 +380,7 @@ int main() {
   Cache c(s);
   return c.last.size() == 3 ? 0 : 1;
 }
-</code></pre><p>Keep the borrow as a reference: declare '…' as [[clang::lifetime(src)]] …, mark '…' [[clang::lifetime_params(src)]], and give it a constructor that takes what it borrows.</p></td></tr>
+</code></pre><p>Keep the borrow as a reference: declare '…' as [[clang::lifetime(src)]] …, annotate '…' [[clang::lifetime_params(src)]], and give it a constructor that takes what it borrows.</p></td></tr>
 <tr class="code"><th colspan="2" id="scx0019">SCX0019: … in view class '…'</th></tr>
 <tr><td><pre><code class="language-cpp">#include &lt;string_view&gt;
 class Name {
@@ -576,7 +576,7 @@ safe::generator&lt;std::string&gt; names() {
 | <a id="scx0007"></a>SCX0007 | this view class field points into the object itself; a view class is copied freely, and a copy would point into the old object | store an index instead |
 | <a id="scx0008"></a>SCX0008 | this stores in a [[clang::lifetime(p)]] field a borrow the constructor's [[clang::lifetimes]] does not bind to p; callers would not keep it alive | bind the parameter it comes from to p: [[clang::lifetimes(p = arg)]] |
 | <a id="scx0009"></a>SCX0009 | this returns a borrow the function's [[clang::lifetimes]] does not bind to the result; callers would not keep what it points into alive | name where it comes from: [[clang::lifetimes(return = arg)]], or (p = arg) for a lifetime parameter p of the result |
-| <a id="scx0013"></a>SCX0013 | this re-points the caller's view, reference or iterator at a borrow of something the signature does not name; callers would not keep it alive | mark the parameter it comes from [[clang::lifetime_capture_by(<the parameter it is stored into>)]]<br>or return the new view instead, or store a copy |
+| <a id="scx0013"></a>SCX0013 | this re-points the caller's view, reference or iterator at a borrow of something the signature does not name; callers would not keep it alive | annotate the parameter it comes from [[clang::lifetime_capture_by(<the parameter it is stored into>)]]<br>or return the new view instead, or store a copy |
 | <a id="scx0034"></a>SCX0034 | … is passed to be changed, and it holds a reference, view or iterator; the callee could re-point it at something that dies first | assign the new value where it is declared |
 | <a id="scx0057"></a>SCX0057 | changing or binding a reference to argv[i] is not allowed; argv's strings are raw memory the checker does not track | read it into a std::string or std::string_view |
 | <a id="scx0060"></a>SCX0060 | a non-const reference to an element of main's argv is not allowed; a write through it could point argv[i] at a string that is freed first | take each argument by value or const reference |
@@ -605,7 +605,7 @@ safe::generator&lt;std::string&gt; names() {
 | <a id="scx0109"></a>SCX0109 | building a library class that may keep a borrow of its arguments inside a standard library object is not allowed; nothing would track that borrow | build it as a local variable (its borrows are then tracked)<br>or from owned values |
 | <a id="scx0115"></a>SCX0115 | a method of a view class that takes a reference or view is not allowed; it may re-point the view at the argument, and nothing tracks that borrow | build a new view instead |
 | <a id="scx0116"></a>SCX0116 | a method of a library class that takes a view or pointer is not allowed; the class may keep it, and nothing tracks that borrow | pass an owned value<br>or note the parameter Lifetimebound |
-| <a id="scx0117"></a>SCX0117 | a method of a [[gsl::Owner]] class that takes a view or pointer is not allowed; the class may keep it, and nothing tracks that borrow | pass an owned value<br>or mark the parameter [[clang::lifetimebound]] |
+| <a id="scx0117"></a>SCX0117 | a method of a [[gsl::Owner]] class that takes a view or pointer is not allowed; the class may keep it, and nothing tracks that borrow | pass an owned value<br>or annotate the parameter [[clang::lifetimebound]] |
 | <a id="scx0118"></a>SCX0118 | handing a span or iterator that can write views to a function, other than one made from a container variable or a parameter is not allowed; the checker follows a container of views only through its own variable | pass the container's variable<br>or return the views |
 | <a id="scx0142"></a>SCX0142 | std::ref and std::cref is not allowed; a std::reference_wrapper hides the borrow from the checker | pass the reference itself<br>or capture it in a lambda |
 | <a id="scx0143"></a>SCX0143 | storing a reference, pointer, view or iterator in an exception is not allowed; the exception is caught after the stack unwinds, so it may outlive what it refers to | store a value that owns its data |
@@ -614,15 +614,15 @@ safe::generator&lt;std::string&gt; names() {
 | <a id="scx0158"></a>SCX0158 | a borrow field of a view class set from another field is not allowed; the checker ties each borrow field to its own constructor argument | set each borrow field from its own constructor parameter |
 | <a id="scx0159"></a>SCX0159 | two fields of a view class borrowing one argument is not allowed; the checker ties each borrow field to its own constructor argument | take each borrow as its own parameter |
 | <a id="scx0161"></a>SCX0161 | [[clang::lifetimebound]] on a parameter passed by value is not allowed; a copy dies when the call returns | take it by reference |
-| <a id="scx0162"></a>SCX0162 | declarations that disagree about [[clang::lifetimebound]] is not allowed; a caller between them would believe the earlier one | mark the same parameters on every declaration |
-| <a id="scx0163"></a>SCX0163 | an override that borrows from other parameters than the method it overrides is not allowed; a call through the base believes the base's [[clang::lifetimebound]] | mark the same ones |
+| <a id="scx0162"></a>SCX0162 | declarations that disagree about [[clang::lifetimebound]] is not allowed; a caller between them would believe the earlier one | annotate the same parameters on every declaration |
+| <a id="scx0163"></a>SCX0163 | an override that borrows from other parameters than the method it overrides is not allowed; a call through the base believes the base's [[clang::lifetimebound]] | annotate the same ones |
 | <a id="scx0172"></a>SCX0172 | returning std::back_inserter, std::inserter or a stream iterator is not allowed; it keeps a reference to its container, which the checker does not follow out of the function | pass std::back_inserter(out) straight to the algorithm |
 | <a id="scx0175"></a>SCX0175 | a conversion operator to a reference, pointer or view is not allowed; the borrow checker does not see implicit conversions | write a named method |
 | <a id="scx0176"></a>SCX0176 | a [[clang::lifetime_capture_by]] target that is a parameter taken by value is not allowed; the caller never sees what is stored in its own copy | take it by non-const reference |
-| <a id="scx0177"></a>SCX0177 | parameter type '…' holds a borrow inside a class that doesn't declare lifetime parameters; the checker cannot tell how long that borrow lives | use your own class with [[clang::lifetime_params(a)]], the field marked [[clang::lifetime(a)]] and its constructor marked [[clang::lifetimes(a = arg)]]<br>or take the reference, view or iterator as a parameter of its own, or own the data (std::string instead of std::string_view) |
+| <a id="scx0177"></a>SCX0177 | parameter type '…' holds a borrow inside a class that doesn't declare lifetime parameters; the checker cannot tell how long that borrow lives | use your own class with [[clang::lifetime_params(a)]], the field annotated [[clang::lifetime(a)]] and its constructor annotated [[clang::lifetimes(a = arg)]]<br>or take the reference, view or iterator as a parameter of its own, or own the data (std::string instead of std::string_view) |
 | <a id="scx0178"></a>SCX0178 | returning a non-const reference to a reference, pointer, view or iterator is not allowed; a caller could re-point the view through it at something that dies first | return the view or iterator by value |
 | <a id="scx0179"></a>SCX0179 | a default argument that makes a temporary for a borrow is not allowed; the temporary is gone when the call returns | take an owning value<br>or default to a string literal |
-| <a id="scx0180"></a>SCX0180 | returning a class that holds a reference, pointer, view or iterator and doesn't declare lifetime parameters is not allowed; the checker cannot tell how long that borrow lives | use your own class with [[clang::lifetime_params(a)]], the field marked [[clang::lifetime(a)]] and its constructor marked [[clang::lifetimes(a = arg)]], and the function [[clang::lifetimes(a = arg)]]<br>or return the reference, view or iterator itself, or an owning value |
+| <a id="scx0180"></a>SCX0180 | returning a class that holds a reference, pointer, view or iterator and doesn't declare lifetime parameters is not allowed; the checker cannot tell how long that borrow lives | use your own class with [[clang::lifetime_params(a)]], the field annotated [[clang::lifetime(a)]] and its constructor annotated [[clang::lifetimes(a = arg)]], and the function [[clang::lifetimes(a = arg)]]<br>or return the reference, view or iterator itself, or an owning value |
 | <a id="scx0181"></a>SCX0181 | a view class initializer that makes a temporary is not allowed; the view would outlive it | take what it borrows as a parameter |
 | <a id="scx0187"></a>SCX0187 | a view class with a base that is not a view is not allowed; code in the base could run on a view class unseen by the checker | make the base a view class<br>or hold it as a field |
 | <a id="scx0189"></a>SCX0189 | a view class field that refers to a view is not allowed; a reference to a view can be a reference to a temporary view | hold the view by value |
@@ -694,6 +694,21 @@ return it == m.end() ? 0 : it-&gt;second;
 </code></pre><pre><code class="language-text">example.cpp:2:30: error: using a map, set, list or deque iterator directly is not allowed; its bounds are not checked, so dereferencing end() goes unnoticed [SCX0145]
 </code></pre></td><td><pre><code class="language-cpp">return m.contains(k) ? m.at(k) : 0;
 </code></pre><p><code>at</code> gives the value itself, so no iterator is left that could dangle or point at the end.</p></td></tr>
+<tr class="code"><th colspan="2" id="scx0231">SCX0231: '…' has a '_Pre', which Safe C++ doesn't prove</th></tr>
+<tr><td><pre><code class="language-cpp">#include &lt;vector&gt;
+ 
+#include &lt;safec.h&gt;
+int get(const std::vector&lt;int&gt; &amp;v, unsigned i) _Pre(i &lt; 4) {
+  return v[i];
+}
+</code></pre><pre><code class="language-text">example.cpp:4:48: error: 'get' has a '_Pre', which Safe C++ doesn't prove; the condition could be false when 'get' relies on it [SCX0231]
+</code></pre></td><td><pre><code class="language-cpp">#include &lt;vector&gt;
+int get(const std::vector&lt;int&gt; &amp;v, unsigned i) {
+  if (i &gt;= v.size())
+    return 0;
+  return v[i];
+}
+</code></pre><p>Test the condition inside '…' with an 'if'.</p></td></tr>
 </table>
 
 | Code | Error | Fix |
@@ -971,7 +986,7 @@ int get(const std::vector&lt;int&gt; &amp;v, unsigned i) {
   [[assume(i &lt; 4)]];
   return v[i];
 }
-</code></pre><pre><code class="language-text">example.cpp:3:5: error: 'assume' can switch off Safe C's checks; remove it, or keep it only in code marked '__unsafe' [SCX0225]
+</code></pre><pre><code class="language-text">example.cpp:3:5: error: 'assume' can switch off Safe C's checks; remove it, or keep it only in code annotated '__unsafe' [SCX0225]
 </code></pre></td><td><pre><code class="language-cpp">#include &lt;vector&gt;
 int get(const std::vector&lt;int&gt; &amp;v, unsigned i) {
   if (i &gt;= 4)
@@ -983,7 +998,7 @@ int get(const std::vector&lt;int&gt; &amp;v, unsigned i) {
 
 | Code | Error | Fix |
 |---|---|---|
-| <a id="scx0023"></a>SCX0023 | '…' is __unsafe and returns a borrow without saying from what; its body is not checked, so callers go by its declaration | mark the parameters (or this) it borrows from [[clang::lifetimebound]] |
+| <a id="scx0023"></a>SCX0023 | '…' is __unsafe and returns a borrow without saying from what; its body is not checked, so callers go by its declaration | annotate the parameters (or this) it borrows from [[clang::lifetimebound]] |
 | <a id="scx0040"></a>SCX0040 | a declaration in namespace std is not allowed; the checker would trust it as the library's own | declare it in a namespace of our own |
 | <a id="scx0041"></a>SCX0041 | a declaration in a reserved-name namespace is not allowed; names starting with __ or _ and a capital are the library's, and the checker trusts them unchecked | use a namespace of our own |
 | <a id="scx0042"></a>SCX0042 | a specialization of a library class template is not allowed; it would be trusted as the library's own | write a class of our own (only hash, formatter, tuple_size and other customization templates may be specialized) |
@@ -993,15 +1008,15 @@ int get(const std::vector&lt;int&gt; &amp;v, unsigned i) {
 | <a id="scx0092"></a>SCX0092 | a pointer to a member of a [[gsl::Owner]] class is not allowed; it reaches the class's fields without its methods | add a method to the class |
 | <a id="scx0093"></a>SCX0093 | a std::unique_ptr or std::vector field of __unsafe objects named through an object other than this in a checked member is not allowed; the other object's elements could be freed while this still uses them | call a member on that object |
 | <a id="scx0094"></a>SCX0094 | a field of a [[gsl::Owner]] class reached from outside the class is not allowed; the class relies on its fields changing only through its methods | add a method to the class |
-| <a id="scx0160"></a>SCX0160 | __unsafe on a later declaration only is not allowed; calls checked before here took the function as checked | mark the first declaration too |
+| <a id="scx0160"></a>SCX0160 | __unsafe on a later declaration only is not allowed; calls checked before here took the function as checked | annotate the first declaration too |
 | <a id="scx0167"></a>SCX0167 | an operator new or operator delete of our own is not allowed; the library trusts it for memory | use the standard one |
 | <a id="scx0185"></a>SCX0185 | a char_traits or allocator of our own is not allowed; the library trusts it for lengths and memory | use the standard one |
 | <a id="scx0192"></a>SCX0192 | an aggregate [[gsl::Owner]] class is not allowed; brace initialization would set its fields from outside the class | give it a constructor |
-| <a id="scx0200"></a>SCX0200 | '…' is __unsafe but its base '…' is not; a conversion to '…' would drop what the object borrows, and the base's public members would reach state the class's unchecked code relies on | hold '…' as a field instead of a base<br>or mark '…' __unsafe too |
-| <a id="scx0201"></a>SCX0201 | '…' derives from the __unsafe class '…' and is checked; it would reach the fields that the base's unchecked code relies on | hold '…' as a field instead of a base<br>or mark '…' __unsafe too |
-| <a id="scx0202"></a>SCX0202 | '…' is a raw pointer, view, mutable or union field of an __unsafe class, used in a checked member; the class's __unsafe members are what keep it valid, and the checker does not follow it | move this use into a member marked __unsafe<br>or call a member marked __unsafe that does it |
-| <a id="scx0203"></a>SCX0203 | '…' is the raw storage of a [[gsl::Owner]] class, used in checked code; what is live in it is the class's own invariant, and a checked copy of the pointer could be freed twice | touch it only in methods marked __unsafe<br>or call a method of the class that does |
-| <a id="scx0204"></a>SCX0204 | '…' is an explicit specialization of a member of the [[gsl::Owner]] class '…'; it is not the class's own code, but it would reach the fields that code keeps right | add the case to the class itself<br>or mark the specialization __unsafe |
+| <a id="scx0200"></a>SCX0200 | '…' is __unsafe but its base '…' is not; a conversion to '…' would drop what the object borrows, and the base's public members would reach state the class's unchecked code relies on | hold '…' as a field instead of a base<br>or annotate '…' __unsafe too |
+| <a id="scx0201"></a>SCX0201 | '…' derives from the __unsafe class '…' and is checked; it would reach the fields that the base's unchecked code relies on | hold '…' as a field instead of a base<br>or annotate '…' __unsafe too |
+| <a id="scx0202"></a>SCX0202 | '…' is a raw pointer, view, mutable or union field of an __unsafe class, used in a checked member; the class's __unsafe members are what keep it valid, and the checker does not follow it | move this use into a member annotated __unsafe<br>or call a member annotated __unsafe that does it |
+| <a id="scx0203"></a>SCX0203 | '…' is the raw storage of a [[gsl::Owner]] class, used in checked code; what is live in it is the class's own invariant, and a checked copy of the pointer could be freed twice | touch it only in methods annotated __unsafe<br>or call a method of the class that does |
+| <a id="scx0204"></a>SCX0204 | '…' is an explicit specialization of a member of the [[gsl::Owner]] class '…'; it is not the class's own code, but it would reach the fields that code keeps right | add the case to the class itself<br>or annotate the specialization __unsafe |
 | <a id="scx0205"></a>SCX0205 | the constructor of the view class '…' is __unsafe; the constructor says what the view borrows, so it must be checked | remove __unsafe from the constructor |
 
 ## Rule 10: A pointer that may be null must be checked before it is used

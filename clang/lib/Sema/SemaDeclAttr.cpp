@@ -9999,6 +9999,12 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
     handleExcludeFromExplicitInstantiationAttr(S, D, AL);
     break;
   case ParsedAttr::AT_SafeCPre: {
+    // Only Safe C proves it. A C header may declare it, and checked C++ can't
+    // call that function (SemaSafeCXX.cpp).
+    if (S.getLangOpts().SafeCXX && !cast<FunctionDecl>(D)->isExternC()) {
+      refuseSafeCXXPre(S, cast<FunctionDecl>(D), AL.getLoc());
+      break;
+    }
     Expr *Cond = AL.getArgAsExpr(0);
     std::string Key;
     if (Cond && checkSafeCPre(S, cast<FunctionDecl>(D), Cond, Key))

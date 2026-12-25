@@ -155,7 +155,7 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "'_Nullable'"},
     {"no-bounds-checks-needs-unsafe", SafeCRule::TurnsOffChecks,
      "%0 is '_No_bounds_checks', which compiles it without run-time bounds "
-     "checks; that is a promise only an audited function can make, so mark "
+     "checks; that is a promise only an audited function can make, so annotate "
      "it '__unsafe' too (and say in a comment why every access is in bounds)"},
     // The escapes on a declaration, not an expression: '__unsafe' marks code,
     // and these change what a symbol is or what the optimizer believes about it
@@ -165,12 +165,12 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "'__unsafe' does not allow it; %1"},
     {"register-variable", SafeCRule::TurnsOffChecks,
      "%0 is a CPU register, which compiled code uses for its own purposes, so "
-     "a write to it can corrupt any function; mark its declaration and each "
+     "a write to it can corrupt any function; annotate its declaration and each "
      "use of it '__unsafe'"},
     {"constructor-needs-unsafe", SafeCRule::RunsBeforeMain,
      "a '%0' function runs before or after 'main', in an order the linker "
      "picks, so it can run before the program's startup checks (that every "
-     "struct the files pass between them has one definition); mark it "
+     "struct the files pass between them has one definition); annotate it "
      "'__unsafe', or call it from 'main'"},
     {"outparam-local-type", std::nullopt,
      "the callee stores a pointer without bounds into %0, but a local "
@@ -250,8 +250,15 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "%0 of this function has different ownership or bounds annotations than "
      "in %1, so a call through the pointer would not be checked the same way; "
      "write the function's annotations in the pointer's type"},
+    {"fn-null-param", SafeCRule::FunctionType,
+     "parameter %0 of this function can't be null, but %1 lets a caller pass "
+     "null; declare the function's parameter '_Nullable' and test it, or drop "
+     "'_Nullable' from the pointer's type"},
+    {"fn-null-result", SafeCRule::FunctionType,
+     "this function may return null, but %0 says its result is never null; "
+     "declare the result '_Nullable' in the pointer's type"},
     {"lock-field", SafeCRule::LockUnknown,
-     "a lock's fields are used only by its lock and unlock functions (marked "
+     "a lock's fields are used only by its lock and unlock functions (annotated "
      "'__unsafe'); a write here races with every thread that takes the lock"},
     {"guard-not-shared", SafeCRule::Guarded,
      "%0 is guarded by a lock each thread has its own copy of, or that is not "
@@ -263,7 +270,7 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "%0 can be changed by any thread, so two threads could race on it; "
      "declare it '_Thread_local' (one per thread, the same as now in a program "
      "with one thread), '_Atomic', '_Guarded_by(lock)', 'const' if it never "
-     "changes, or mark it '__unsafe' if one thread sets it before the others "
+     "changes, or annotate it '__unsafe' if one thread sets it before the others "
      "start"},
     {"fn-library-pointer", SafeCRule::UncheckedCall,
      "%0 is checked only when called by name; call it inside a function of "
@@ -302,7 +309,7 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "returns"},
     {"valist", SafeCRule::FormatString,
      "nothing checks these arguments against the format; write one function "
-     "marked 'format(printf, ...)' that passes its own format and '...' on "
+     "annotated 'format(printf, ...)' that passes its own format and '...' on "
      "once, between 'va_start' and 'va_end'"},
     {"tagged-pointers", SafeCRule::UnionDeclaration,
      "a tag is not checked for a union that holds pointers or a '_Bool'; use a "
@@ -412,6 +419,11 @@ const SafeCDiagInfo SafeCDiagTable[] = {
     {"library-function", SafeCRule::TrustedPromise,
      "%0 is the C library's or the C++ runtime's, and code that calls it "
      "relies on what theirs does; use another name, or define it '__unsafe'"},
+    {"system-header-function", SafeCRule::TrustedPromise,
+     "%0 is declared in a system header ('%1'), and code that calls it relies "
+     "on what the library's does; use another name, define it '__unsafe', or, "
+     "if the header is your own, include it with '-I' and put '#pragma clang "
+     "safe_c legacy' at its top until it is ported"},
     {"redeclared", SafeCRule::TrustedPromise,
      "%0 is a library function; include its header, whose declaration says "
      "what it accesses"},
@@ -466,7 +478,7 @@ const SafeCDiagInfo SafeCDiagTable[] = {
     {"library-call-unknown", SafeCRule::UncheckedCall,
      "'%0' may use memory the whole program shares, and nothing says that any "
      "thread may call it; declare it in a types file (types.md), or call it "
-     "from a small function marked '__unsafe'"},
+     "from a small function annotated '__unsafe'"},
     {"open-mode", SafeCRule::UncheckedCall,
      "'%0' may create the file here and reads the mode from an argument that "
      "is not passed; add it ('0600'), or '0' if the file is never created"},
@@ -522,12 +534,12 @@ const SafeCDiagInfo SafeCDiagTable[] = {
     {"counted-by-here", std::nullopt, "declare the length here"},
     {"void-cast-fix", std::nullopt,
      "keep the typed pointer instead of 'void *', or convert in a small "
-     "function marked '__unsafe' that does only the cast (see 'void * "
+     "function annotated '__unsafe' that does only the cast (see 'void * "
      "callbacks' in adoption.md)"},
     {"void-param-holds-pointers", SafeCRule::PointerCast,
      "%0 holds pointers, and passing it as 'void *' lets %1 write any bytes "
      "into it, which can forge a pointer; pass a struct without pointers, "
-     "give the parameter its real type, or convert in a small function marked "
+     "give the parameter its real type, or convert in a small function annotated "
      "'__unsafe' that does only the cast (see 'void * callbacks' in "
      "adoption.md)"},
     {"callback-attr", SafeCRule::FunctionType,
@@ -539,7 +551,7 @@ const SafeCDiagInfo SafeCDiagTable[] = {
     {"callback-promise", SafeCRule::FunctionType,
      "%0 is declared to call %1 with %2, so %2 is only passed to %1, and %1 "
      "is only called with %2 or passed on with it to another function "
-     "declared 'callback(...)'; or mark %0 '__unsafe'"},
+     "declared 'callback(...)'; or annotate %0 '__unsafe'"},
     {"callback-not-static", std::nullopt,
      "a 'void *' parameter is turned back into its type only in a 'static' "
      "callback, whose every use this file shows; make %0 'static'"},
@@ -739,6 +751,44 @@ static const SafeCDiagInfo &safeCDiagInfo(StringRef Key) {
   return *It->second;
 }
 
+// -fbounds-safety's own errors have no warning group to look up, so their names
+// decide. One that fits no other kind is about how a length was declared, so a
+// bounds error added upstream gets a code too.
+static std::optional<SafeCRule> boundsSafetyErrorRule(unsigned ID) {
+  static const llvm::DenseMap<unsigned, SafeCRule> Rules = [] {
+    static constexpr std::pair<unsigned, llvm::StringLiteral> Names[] = {
+#define DIAG(ENUM, ...) {diag::ENUM, #ENUM},
+#include "clang/Basic/DiagnosticSemaKinds.inc"
+#undef DIAG
+    };
+    llvm::DenseMap<unsigned, SafeCRule> M;
+    for (const auto &Entry : Names) {
+      StringRef Name = Entry.second;
+      if (!Name.starts_with("err_") ||
+          !(Name.contains("bounds_safety") || Name.contains("counted_by")))
+        continue;
+      auto Has = [&](std::initializer_list<StringRef> Words) {
+        return llvm::any_of(Words,
+                            [&](StringRef W) { return Name.contains(W); });
+      };
+      M[Entry.first] = Has({"terminated_by"}) ? SafeCRule::Terminator
+              : Has({"single_pointer_arithmetic", "safety_pointer_subscript"})
+                  ? SafeCRule::LengthUnknown
+              : Has({"arithmetic", "subscript", "negative", "bad_size",
+                     "from_null", "wrong_count", "null_base"})
+                  ? SafeCRule::OutOfBounds
+              : Has({"side_effect", "dependent_var", "assignment", "_assign",
+                     "increment", "read_only", "taking_address",
+                     "unsynchronized", "bound_share"})
+                  ? SafeCRule::CountChanged
+                  : SafeCRule::LengthUnknown;
+    }
+    return M;
+  }();
+  auto It = Rules.find(ID);
+  return It == Rules.end() ? std::nullopt : std::optional(It->second);
+}
+
 std::string clang::safeCDiagCode(DiagnosticIDs &IDs, unsigned ID) {
   auto Rule = [&]() -> std::optional<SafeCRule> {
     switch (ID) {
@@ -773,6 +823,8 @@ std::string clang::safeCDiagCode(DiagnosticIDs &IDs, unsigned ID) {
     case diag::err_safe_c_self_declared_system_header:
       return SafeCRule::TurnsOffChecks;
     }
+    if (std::optional<SafeCRule> R = boundsSafetyErrorRule(ID))
+      return R;
     StringRef G = IDs.getWarningOptionForDiag(ID);
     if (G.contains("uninitialized"))
       return SafeCRule::ReadBeforeSet;
@@ -1006,15 +1058,15 @@ static const UnsafeFunction UnsafeFunctions[] = {
     // Allowed with NULL for the address (checkSafeCUnsafeFunction).
     {"accept", "writes an address as long as '*len' says, past the end of a "
                "'struct sockaddr'",
-     "'accept(s, NULL, NULL)', or a small function marked '__unsafe' that "
+     "'accept(s, NULL, NULL)', or a small function annotated '__unsafe' that "
      "passes a 'struct sockaddr_storage' and its size"},
     {"accept4", "writes an address as long as '*len' says, past the end of a "
                 "'struct sockaddr'",
-     "NULL for the address and its length, or a small function marked "
+     "NULL for the address and its length, or a small function annotated "
      "'__unsafe' that passes a 'struct sockaddr_storage' and its size"},
     {"recvfrom", "writes an address as long as '*len' says, past the end of a "
                  "'struct sockaddr'",
-     "'recv', or a small function marked '__unsafe' that passes a 'struct "
+     "'recv', or a small function annotated '__unsafe' that passes a 'struct "
      "sockaddr_storage' and its size"},
     // (blind attack 2026-11-29, g62: ctime returns asctime's buffer. glibc's
     // localtime and gmtime share one struct tm too.)
@@ -1023,10 +1075,10 @@ static const UnsafeFunction UnsafeFunctions[] = {
     {"localtime", "returns one struct the whole program shares", "'localtime_r'"},
     // (round 7: x97-x106; with a NULL locale it only reads, which is allowed.)
     {"setlocale", "changes the locale every thread is using",
-     "a small function marked '__unsafe' that sets it before threads start; "
+     "a small function annotated '__unsafe' that sets it before threads start; "
      "'setlocale(category, NULL)' reads it"},
     {"setlogmask", "changes the log mask every thread uses",
-     "a small function marked '__unsafe' that sets it before threads start"},
+     "a small function annotated '__unsafe' that sets it before threads start"},
     // (round 6: w40-w46, w60, w61: state the whole program shares.)
     {"mbtowc", "keeps a conversion state the whole program shares", "'mbrtowc' with a state of your own"},
     {"mblen", "keeps a conversion state the whole program shares", "'mbrlen' with a state of your own"},
@@ -1051,82 +1103,82 @@ static const UnsafeFunction UnsafeFunctions[] = {
     // (hunt 2026-12-23: two threads calling setusershell and endusershell free
     // one list twice.)
     {"setusershell", "frees and reads the one list of shells the whole program shares",
-     "a small function marked '__unsafe' that only one thread calls"},
+     "a small function annotated '__unsafe' that only one thread calls"},
     {"endusershell", "frees the one list of shells the whole program shares",
-     "a small function marked '__unsafe' that only one thread calls"},
+     "a small function annotated '__unsafe' that only one thread calls"},
     {"setttyent", "changes the one open tty file the whole program shares",
-     "a small function marked '__unsafe' that only one thread calls"},
+     "a small function annotated '__unsafe' that only one thread calls"},
     {"endttyent", "closes the one open tty file the whole program shares",
-     "a small function marked '__unsafe' that only one thread calls"},
+     "a small function annotated '__unsafe' that only one thread calls"},
     {"ttyslot", "reads the one open tty file the whole program shares",
-     "a small function marked '__unsafe' that only one thread calls"},
+     "a small function annotated '__unsafe' that only one thread calls"},
     {"setfsent", "changes the one open fstab file the whole program shares",
-     "a small function marked '__unsafe' that only one thread calls"},
+     "a small function annotated '__unsafe' that only one thread calls"},
     {"endfsent", "closes the one open fstab file the whole program shares",
-     "a small function marked '__unsafe' that only one thread calls"},
+     "a small function annotated '__unsafe' that only one thread calls"},
     {"srandomdev", "seeds one generator the whole program shares", "'arc4random'"},
     {"setpwent", "rewinds the one user list the whole program shares",
-     "a small function marked '__unsafe' that only one thread calls"},
+     "a small function annotated '__unsafe' that only one thread calls"},
     {"endpwent", "closes the one user list the whole program shares",
-     "a small function marked '__unsafe' that only one thread calls"},
+     "a small function annotated '__unsafe' that only one thread calls"},
     {"setgrent", "rewinds the one group list the whole program shares",
-     "a small function marked '__unsafe' that only one thread calls"},
+     "a small function annotated '__unsafe' that only one thread calls"},
     {"endgrent", "closes the one group list the whole program shares",
-     "a small function marked '__unsafe' that only one thread calls"},
+     "a small function annotated '__unsafe' that only one thread calls"},
     {"sethostent", "rewinds the one host list the whole program shares",
-     "a small function marked '__unsafe' that only one thread calls"},
+     "a small function annotated '__unsafe' that only one thread calls"},
     {"endhostent", "closes the one host list the whole program shares",
-     "a small function marked '__unsafe' that only one thread calls"},
+     "a small function annotated '__unsafe' that only one thread calls"},
     {"setnetent", "rewinds the one network list the whole program shares",
-     "a small function marked '__unsafe' that only one thread calls"},
+     "a small function annotated '__unsafe' that only one thread calls"},
     {"endnetent", "closes the one network list the whole program shares",
-     "a small function marked '__unsafe' that only one thread calls"},
+     "a small function annotated '__unsafe' that only one thread calls"},
     {"setprotoent", "rewinds the one protocol list the whole program shares",
-     "a small function marked '__unsafe' that only one thread calls"},
+     "a small function annotated '__unsafe' that only one thread calls"},
     {"endprotoent", "closes the one protocol list the whole program shares",
-     "a small function marked '__unsafe' that only one thread calls"},
+     "a small function annotated '__unsafe' that only one thread calls"},
     {"setservent", "rewinds the one service list the whole program shares",
-     "a small function marked '__unsafe' that only one thread calls"},
+     "a small function annotated '__unsafe' that only one thread calls"},
     {"endservent", "closes the one service list the whole program shares",
-     "a small function marked '__unsafe' that only one thread calls"},
+     "a small function annotated '__unsafe' that only one thread calls"},
     {"setutxent", "rewinds the one login record file the whole program shares",
-     "a small function marked '__unsafe' that only one thread calls"},
+     "a small function annotated '__unsafe' that only one thread calls"},
     {"endutxent", "closes the one login record file the whole program shares",
-     "a small function marked '__unsafe' that only one thread calls"},
+     "a small function annotated '__unsafe' that only one thread calls"},
     {"setnetgrent", "rewinds the one network group list the whole program shares",
-     "a small function marked '__unsafe' that only one thread calls"},
+     "a small function annotated '__unsafe' that only one thread calls"},
     {"endnetgrent", "closes the one network group list the whole program shares",
-     "a small function marked '__unsafe' that only one thread calls"},
+     "a small function annotated '__unsafe' that only one thread calls"},
     {"res_init", "changes the one resolver state the whole program shares",
-     "a small function marked '__unsafe' that calls it before threads start"},
+     "a small function annotated '__unsafe' that calls it before threads start"},
     {"asctime_r", "writes a string of any length", "'strftime'"},
     {"ctime_r", "writes a string of any length", "'localtime_r' and 'strftime'"},
     {"putenv", "keeps the string it is given",
-     "a small function marked '__unsafe' that calls 'setenv', before any "
+     "a small function annotated '__unsafe' that calls 'setenv', before any "
      "'getenv'"},
     {"setenv", "may free what 'getenv' returned",
-     "a small function marked '__unsafe' that calls it, before any 'getenv'"},
+     "a small function annotated '__unsafe' that calls it, before any 'getenv'"},
     {"unsetenv", "may free what 'getenv' returned",
-     "a small function marked '__unsafe' that calls it, before any 'getenv'"},
+     "a small function annotated '__unsafe' that calls it, before any 'getenv'"},
     {"strxfrm", "returns a length that may be more than it wrote", "'strcoll'"},
     {"setbuf", "does not know how big the buffer is", "the buffer the stream has"},
     {"setvbuf", "keeps the buffer it is given", "the buffer the stream has"},
     {"setbuffer", "keeps the buffer it is given", "the buffer the stream has"},
-    {"gethostbyname", "returns memory the next call changes", "a small function marked '__unsafe' that calls 'getaddrinfo'"},
-    {"gethostbyaddr", "returns memory the next call changes", "a small function marked '__unsafe' that calls 'getnameinfo'"},
-    {"inet_ntoa", "returns memory the next call changes", "a small function marked '__unsafe' that calls 'inet_ntop'"},
+    {"gethostbyname", "returns memory the next call changes", "a small function annotated '__unsafe' that calls 'getaddrinfo'"},
+    {"gethostbyaddr", "returns memory the next call changes", "a small function annotated '__unsafe' that calls 'getnameinfo'"},
+    {"inet_ntoa", "returns memory the next call changes", "a small function annotated '__unsafe' that calls 'inet_ntop'"},
     {"getlogin", "returns memory the next call changes", "'getlogin_r'"},
     {"ttyname", "returns memory the next call changes", "'ttyname_r'"},
     {"ptsname", "returns memory the next call changes", "'ptsname_r'"},
     {"swab", "reads and writes a length it cannot check", "a loop"},
     {"valloc", "returns memory that is not zeroed", "'calloc'"},
     {"memccpy", "returns a pointer past what it wrote", "a loop"},
-    {"vfork", "shares the parent's memory", "a small function marked '__unsafe' that calls 'posix_spawn'"},
+    {"vfork", "shares the parent's memory", "a small function annotated '__unsafe' that calls 'posix_spawn'"},
     {"brk", "takes memory away from under 'malloc'", "'malloc'"},
     {"sbrk", "takes memory away from under 'malloc'", "'malloc'"},
     {"freopen", "closes its stream even when it fails", "'fclose' and 'fopen'"},
     {"localeconv", "returns memory the next call changes",
-     "a small function marked '__unsafe' that copies what you need"},
+     "a small function annotated '__unsafe' that copies what you need"},
     {"setjmp", "goes back past frees and checks", "a result that says what failed"},
     {"longjmp", "goes back past frees and checks", "a result that says what failed"},
     {"atoi", "is undefined for a number too big", "'strtol'"},
@@ -1455,8 +1507,31 @@ void clang::checkSafeCFunctionConversion(Sema &S, QualType Dst,
       return;
     }
   if (safec::promise(S.Context, DP->getReturnType()) !=
-      safec::promise(S.Context, SP->getReturnType()))
+      safec::promise(S.Context, SP->getReturnType())) {
     S.SafeCDiag(Src->getExprLoc(), "fn-promise") << "the result" << Dst;
+    return;
+  }
+  // A caller passes null where the pointer's type allows it, and tests a result
+  // only where that type says it may be null.
+  auto MayBeNull = [](QualType T) {
+    return T->getNullability() == NullabilityKind::Nullable;
+  };
+  // The library functions that can be stored ('fn-library-pointer') take null,
+  // and the allocators return it, whatever their header says.
+  const auto *DRE = dyn_cast<DeclRefExpr>(Src->IgnoreParenCasts());
+  const auto *FD = DRE ? dyn_cast<FunctionDecl>(DRE->getDecl()) : nullptr;
+  bool Library =
+      FD && S.getSourceManager().isInSystemHeader(FD->getLocation());
+  for (unsigned I = 0, N = DP->getNumParams(); I != N && !Library; ++I)
+    if (MayBeNull(DP->getParamType(I)) && !MayBeNull(SP->getParamType(I))) {
+      S.SafeCDiag(Src->getExprLoc(), "fn-null-param")
+          << std::to_string(I + 1) << Dst;
+      return;
+    }
+  QualType Result = SP->getReturnType();
+  if (Result->isAnyPointerType() && !MayBeNull(DP->getReturnType()) &&
+      (Library || MayBeNull(Result)))
+    S.SafeCDiag(Src->getExprLoc(), "fn-null-result") << Dst;
 }
 
 /// How the source spells it: 'safec_in_pool_of' is '_In_pool_of'.
@@ -2611,6 +2686,11 @@ public:
             S.SafeCDiag(C->getBeginLoc(), "alloc-align")
                 << To.getUnqualifiedType() << unsigned(Need);
         }
+    // '(T)f' stores f in a T as an assignment does. Only the ownership checker
+    // refuses the cast itself, and a file may be compiled without it.
+    if (isa<ExplicitCastExpr>(C) && C->getType()->isFunctionPointerType())
+      checkSafeCFunctionConversion(S, C->getType(),
+                                   C->getSubExpr()->IgnoreParenImpCasts());
     QualType FromT = C->getSubExpr()->getType(), ToT = C->getType();
     if (FromT->isPointerType() && ToT->isPointerType()) {
       const bool Same = S.Context.hasSameUnqualifiedType(
@@ -3759,13 +3839,7 @@ static void checkDeclAllowed(Sema &S, const Decl *D) {
     // that see only the header rely on what the header says. The names are
     // for a file that does not include it.
     else if (FD->hasExternalFormalLinkage() &&
-             (llvm::any_of(FD->redecls(),
-                           [&](const FunctionDecl *R) {
-                             return R->getLocation().isValid() &&
-                                    S.getSourceManager().isInSystemHeader(
-                                        R->getLocation());
-                           }) ||
-              // Of 'abort' or 'exit', others rely only on it never returning,
+             (// Of 'abort' or 'exit', others rely only on it never returning,
               // which is checked in the body of a noreturn function.
               (FD->isExternC() && safec::isTrustedLibraryName(FD->getName()) &&
                !(FD->isNoReturn() && safec::libraryContract(FD->getName()) ==
@@ -3778,6 +3852,20 @@ static void checkDeclAllowed(Sema &S, const Decl *D) {
                              return FD->getName().starts_with(P);
                            })))
       S.SafeCDiag(FD->getLocation(), "library-function") << FD;
+    else if (FD->hasExternalFormalLinkage())
+      for (const FunctionDecl *R : FD->redecls()) {
+        SourceLocation L = R->getLocation();
+        // (A header marked legacy is the program's own, often while the file
+        // it describes is ported.)
+        if (L.isInvalid() || !S.getSourceManager().isInSystemHeader(L) ||
+            S.getPreprocessor().isSafeCLegacyFile(L))
+          continue;
+        S.SafeCDiag(FD->getLocation(), "system-header-function")
+            << FD
+            << llvm::sys::path::filename(S.getSourceManager().getFilename(
+                   S.getSourceManager().getExpansionLoc(L)));
+        break;
+      }
   }
   if (const auto *FD = dyn_cast<FunctionDecl>(D);
       FD && SafeCRedeclared && FD->getIdentifier() && FD->isExternC() &&

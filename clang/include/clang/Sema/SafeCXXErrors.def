@@ -94,7 +94,7 @@ SCX(12, MutableAliasing, ViewContainerBulkFill,
 SCX(13, Lifetimes, CaptureByUnnamedBorrow,
     "this re-points the caller's view, reference or iterator at a borrow of "
     "something the signature does not name; callers would not keep it alive",
-    "mark the parameter it comes from [[clang::lifetime_capture_by(<the "
+    "annotate the parameter it comes from [[clang::lifetime_capture_by(<the "
     "parameter it is stored into>)]]\n"
     "or return the new view instead, or store a copy")
 
@@ -107,7 +107,7 @@ SCX(14, Lifetimes, FieldBorrow,
     "field '%0' borrows memory the %1 doesn't own; Safe C++ needs to know how "
     "long it lives",
     "?3 keep the borrow as a reference: declare '%0' as "
-    "[[clang::lifetime(src)]] %3, mark '%2' [[clang::lifetime_params(src)]], "
+    "[[clang::lifetime(src)]] %3, annotate '%2' [[clang::lifetime_params(src)]], "
     "and give it a constructor that takes what it borrows\n"
     "or store an owning type: std::string, std::vector, std::unique_ptr\n"
     "or store an index into the container it points into")
@@ -148,11 +148,11 @@ SCX(22, Lifetimes, ParamRepointsCallerView,
     "pointer, view or iterator; it could point it at something that dies "
     "first",
     "return the new view or iterator instead\n"
-    "or mark the parameters it stores [[clang::lifetime_capture_by(%0)]]")
+    "or annotate the parameters it stores [[clang::lifetime_capture_by(%0)]]")
 SCX(23, Encapsulation, UnsafeFunctionReturnsBorrow,
     "'%0' is __unsafe and returns a borrow without saying from what; its "
     "body is not checked, so callers go by its declaration",
-    "mark the parameters (or this) it borrows from [[clang::lifetimebound]]")
+    "annotate the parameters (or this) it borrows from [[clang::lifetimebound]]")
 
 // Variables.
 SCX(24, MutableAliasing, MutableGlobal,
@@ -173,8 +173,8 @@ SCX(26, Lifetimes, BorrowInsideClassVariable,
     "parameters; the checker cannot tell how long that borrow lives",
     "?1 %1\n"
     "!1 keep the reference, view or iterator in a variable of its own\n"
-    "use your own class with [[clang::lifetime_params(a)]], the field marked "
-    "[[clang::lifetime(a)]] and its constructor marked "
+    "use your own class with [[clang::lifetime_params(a)]], the field annotated "
+    "[[clang::lifetime(a)]] and its constructor annotated "
     "[[clang::lifetimes(a = arg)]]")
 SCX(27, Invalidation, ContainerOfUnsafeDestructors,
     "%0 holds several __unsafe objects whose destructors run code; one's "
@@ -617,7 +617,7 @@ SCX(117, Lifetimes, MethodGslOwnerClassTakesView,
     "a method of a [[gsl::Owner]] class that takes a view or pointer is "
     "not allowed; the class may keep it, and nothing tracks that borrow",
     "pass an owned value\n"
-    "or mark the parameter [[clang::lifetimebound]]")
+    "or annotate the parameter [[clang::lifetimebound]]")
 SCX(118, Lifetimes, HandingSpanIteratorCanWriteViews,
     "handing a span or iterator that can write views to a function, "
     "other than one made from a container variable or a parameter is not "
@@ -813,7 +813,7 @@ SCX(159, Lifetimes, TwoFieldsViewClassBorrowingOne,
 SCX(160, Encapsulation, _UnsafeLaterDeclarationOnly,
     "__unsafe on a later declaration only is not allowed; calls checked "
     "before here took the function as checked",
-    "mark the first declaration too")
+    "annotate the first declaration too")
 SCX(161, Lifetimes, ClangLifetimeboundParameterPassedValue,
     "[[clang::lifetimebound]] on a parameter passed by value is not "
     "allowed; a copy dies when the call returns",
@@ -821,12 +821,12 @@ SCX(161, Lifetimes, ClangLifetimeboundParameterPassedValue,
 SCX(162, Lifetimes, DeclarationsDisagreeAboutClangLifetimebound,
     "declarations that disagree about [[clang::lifetimebound]] is not "
     "allowed; a caller between them would believe the earlier one",
-    "mark the same parameters on every declaration")
+    "annotate the same parameters on every declaration")
 SCX(163, Lifetimes, OverrideBorrowsParametersMethodOverrides,
     "an override that borrows from other parameters than the method it "
     "overrides is not allowed; a call through the base believes the "
     "base's [[clang::lifetimebound]]",
-    "mark the same ones")
+    "annotate the same ones")
 SCX(164, DataRaces, UsingMonitorSMutexLock,
     "using a monitor's mutex other than to lock it is not allowed; the "
     "monitor's fields are safe only if every method holds its mutex for "
@@ -888,8 +888,8 @@ SCX(176, Lifetimes, ClangLifetimeCaptureTargetParameterTaken,
 SCX(177, Lifetimes, ParameterWhoseTypeHoldsBorrowInside,
     "parameter type '%0' holds a borrow inside a class that doesn't "
     "declare lifetime parameters; the checker cannot tell how long that borrow lives",
-    "use your own class with [[clang::lifetime_params(a)]], the field marked "
-    "[[clang::lifetime(a)]] and its constructor marked "
+    "use your own class with [[clang::lifetime_params(a)]], the field annotated "
+    "[[clang::lifetime(a)]] and its constructor annotated "
     "[[clang::lifetimes(a = arg)]]\n"
     "or take the reference, view or iterator as a parameter of its own, or "
     "own the data (std::string instead of std::string_view)")
@@ -907,8 +907,8 @@ SCX(180, Lifetimes, ReturningClassHoldsReferencePointerView,
     "returning a class that holds a reference, pointer, view or iterator "
     "and doesn't declare lifetime parameters is not allowed; the checker "
     "cannot tell how long that borrow lives",
-    "use your own class with [[clang::lifetime_params(a)]], the field marked "
-    "[[clang::lifetime(a)]] and its constructor marked "
+    "use your own class with [[clang::lifetime_params(a)]], the field annotated "
+    "[[clang::lifetime(a)]] and its constructor annotated "
     "[[clang::lifetimes(a = arg)]], and the function [[clang::lifetimes(a = arg)]]\n"
     "or return the reference, view or iterator itself, or an owning value")
 SCX(181, Lifetimes, ViewClassInitializerMakesTemporary,
@@ -1006,26 +1006,26 @@ SCX(200, Encapsulation, UnsafeClassCheckedBase,
     "drop what the object borrows, and the base's public members would "
     "reach state the class's unchecked code relies on",
     "hold '%1' as a field instead of a base\n"
-    "?2 or mark '%1' __unsafe too")
+    "?2 or annotate '%1' __unsafe too")
 // unsafe-subject
 SCX(201, Encapsulation, CheckedClassDerivesUnsafe,
     "'%0' derives from the __unsafe class '%1' and is checked; it would "
     "reach the fields that the base's unchecked code relies on",
     "hold '%1' as a field instead of a base\n"
-    "or mark '%0' __unsafe too")
+    "or annotate '%0' __unsafe too")
 // unsafe-subject
 SCX(202, Encapsulation, UnsafeClassRawFieldInCheckedMember,
     "'%0' is a raw pointer, view, mutable or union field of an __unsafe "
     "class, used in a checked member; the class's __unsafe members are "
     "what keep it valid, and the checker does not follow it",
-    "move this use into a member marked __unsafe\n"
-    "or call a member marked __unsafe that does it")
+    "move this use into a member annotated __unsafe\n"
+    "or call a member annotated __unsafe that does it")
 // unsafe-subject
 SCX(203, Encapsulation, OwnerRawStorageInCheckedCode,
     "'%0' is the raw storage of a [[gsl::Owner]] class, used in checked "
     "code; what is live in it is the class's own invariant, and a checked "
     "copy of the pointer could be freed twice",
-    "touch it only in methods marked __unsafe\n"
+    "touch it only in methods annotated __unsafe\n"
     "or call a method of the class that does")
 // unsafe-subject
 SCX(204, Encapsulation, OwnerMemberExplicitSpecialization,
@@ -1033,7 +1033,7 @@ SCX(204, Encapsulation, OwnerMemberExplicitSpecialization,
     "class '%1'; it is not the class's own code, but it would reach the "
     "fields that code keeps right",
     "add the case to the class itself\n"
-    "or mark the specialization __unsafe")
+    "or annotate the specialization __unsafe")
 // unsafe-subject
 SCX(205, Encapsulation, UnsafeViewClassConstructor,
     "the constructor of the view class '%0' is __unsafe; the constructor "
@@ -1069,7 +1069,7 @@ SCX(211, Lifetimes, PmrResourceNotDefault,
     "memory_resource* parameter; the checker cannot see where this resource "
     "comes from, so the container could outlive it",
     "pass &arena for a local std::pmr::monotonic_buffer_resource arena\n"
-    "or mark the memory_resource* parameter [[clang::lifetimebound]]\n"
+    "or annotate the memory_resource* parameter [[clang::lifetimebound]]\n"
     "or leave the resource out (the default resource)")
 // doc: Swapping, splicing or merging two std::pmr containers on different resources is undefined behavior. The checker accepts it only when it sees both built on the same local arena, or both on the default resource; through iterators (iter_swap, swap_ranges) it cannot tell, so that is refused.
 SCX(212, Ownership, PmrResourcesMayDiffer,
@@ -1092,7 +1092,7 @@ SCX(214, Lifetimes, PmrFieldNotDefault,
     "tell that the arena outlives it",
     "copy it (the copy takes the default resource)\n"
     "or keep the container in a local variable declared after the arena\n"
-    "or, for a parameter, mark it [[clang::lifetimebound]]")
+    "or, for a parameter, annotate it [[clang::lifetimebound]]")
 
 // Refusals reported outside refuse(): by the lifetime analysis, by ban(), and by
 // Clang's own warnings (TextDiagnosticPrinter.cpp gives those their code).
@@ -1183,5 +1183,11 @@ SCX(230, Lifetimes, LibraryLifetimeFieldsUnbound,
     "building %0 from this is not allowed; it holds a view, and the checker "
     "knows what each field borrows only when it is given one value per field",
     "pass one value for each field: {a.first, a.second}")
+
+SCX(231, Bounds, PreconditionNotChecked,
+    "'%0' has a '_Pre', which Safe C++ doesn't prove; the condition could be "
+    "false when '%0' relies on it",
+    "test the condition inside '%0' with an 'if'\n"
+    "or, for a C function, call one that tests the condition itself")
 
 #undef SCX

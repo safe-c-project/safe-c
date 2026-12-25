@@ -8,21 +8,21 @@ struct s { const char *_Static name; int v; };
 struct arr { const char *_Static names[2]; };
 struct nullable { const char *_Static _Nullable name; int v; };
 
-static const char *const ended[] = {"a", "b", NULL}; // expected-error {{null in an array of nonnull pointers}} expected-note {{mark the elements '_Nullable'}}
-static const char *const zero[] = {"a", 0};          // expected-error {{null in an array of nonnull pointers}} expected-note {{mark the elements}}
-static const char *_Nonnull const marked[] = {NULL}; // expected-error {{null in an array of nonnull pointers}} expected-note {{mark the elements}}
-static const char *const at[3] = {[2] = NULL, [0] = "a"}; // expected-error {{null in an array of nonnull pointers}} expected-note {{mark the elements}}
-static const char *const two[2][2] = {{"a", "b"}, {"c", NULL}}; // expected-error {{null in an array of nonnull pointers}} expected-note {{mark the elements}}
-static int (*const calls[])(void) = {f, NULL}; // expected-error {{null in an array of nonnull pointers}} expected-note {{mark the elements}}
-static const char *const short_list[3] = {"a", "b"}; // expected-error {{elements left out of this list are null, in an array of nonnull pointers}} expected-note {{mark the elements}}
-static const char *const all_zero[2] = {0}; // expected-error {{null in an array of nonnull pointers}} expected-note {{mark the elements}}
+static const char *const ended[] = {"a", "b", NULL}; // expected-error {{null in an array of nonnull pointers}} expected-note {{annotate the elements '_Nullable'}}
+static const char *const zero[] = {"a", 0};          // expected-error {{null in an array of nonnull pointers}} expected-note {{annotate the elements}}
+static const char *_Nonnull const marked[] = {NULL}; // expected-error {{null in an array of nonnull pointers}} expected-note {{annotate the elements}}
+static const char *const at[3] = {[2] = NULL, [0] = "a"}; // expected-error {{null in an array of nonnull pointers}} expected-note {{annotate the elements}}
+static const char *const two[2][2] = {{"a", "b"}, {"c", NULL}}; // expected-error {{null in an array of nonnull pointers}} expected-note {{annotate the elements}}
+static int (*const calls[])(void) = {f, NULL}; // expected-error {{null in an array of nonnull pointers}} expected-note {{annotate the elements}}
+static const char *const short_list[3] = {"a", "b"}; // expected-error {{elements left out of this list are null, in an array of nonnull pointers}} expected-note {{annotate the elements}}
+static const char *const all_zero[2] = {0}; // expected-error {{null in an array of nonnull pointers}} expected-note {{annotate the elements}}
 
 static const struct s one = {NULL, 1};             // expected-error {{initializing nonnull member 'name' with null}} expected-note {{remove '_Nonnull'}}
 static const struct s named = {.v = 1, .name = 0}; // expected-error {{initializing nonnull member 'name' with null}} expected-note {{remove '_Nonnull'}}
 static const struct s table[] = {{"a", 1}, {NULL, 0}}; // expected-error {{initializing nonnull member 'name' with null}} expected-note {{remove '_Nonnull'}}
-static const struct arr inside = {{"a", NULL}}; // expected-error {{null in an array of nonnull pointers}} expected-note {{mark the elements}}
+static const struct arr inside = {{"a", NULL}}; // expected-error {{null in an array of nonnull pointers}} expected-note {{annotate the elements}}
 
-static const char *const all_zeros[2] = {0, 0}; // expected-error {{null in an array of nonnull pointers}} expected-note {{mark the elements}}
+static const char *const all_zeros[2] = {0, 0}; // expected-error {{null in an array of nonnull pointers}} expected-note {{annotate the elements}}
 static const struct s not_all_zeros = {0, 1}; // expected-error {{initializing nonnull member 'name' with null}} expected-note {{remove '_Nonnull'}}
 
 int use(const struct s *p);

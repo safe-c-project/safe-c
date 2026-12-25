@@ -38,4 +38,4 @@ void put(std::vector<Ref> &v, // expected-error {{parameter 'v' lets the functio
 
 // Safe C++ fix notes.
 // expected-note@18 {{return the new view or iterator instead}}
-// expected-note@18 {{or mark the parameters it stores [[clang::lifetime_capture_by(v)]]}}
+// expected-note@18 {{or annotate the parameters it stores [[clang::lifetime_capture_by(v)]]}}

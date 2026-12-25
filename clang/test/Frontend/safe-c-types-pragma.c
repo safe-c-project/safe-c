@@ -67,6 +67,6 @@ int main(void) {
 }
 
 //--- main.c
-#pragma clang safe_c types // expected-error {{'#pragma clang safe_c types' marks a header}}
+#pragma clang safe_c types // expected-error {{'#pragma clang safe_c types' annotates a header}}
 int main(void) { return 0; }
 // expected-note@* {{above stopped the ownership check}}

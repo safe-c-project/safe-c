@@ -11,7 +11,7 @@ void words(char *s) {
 int number(const char *s) { return atoi(s); } // expected-error {{use 'strtol'}}
 void path(const char *p, char *__counted_by(9) b) { realpath(p, b); } // expected-error {{use 'realpath(path, NULL)'}}
 void when(const struct tm *t) { asctime(t); } // expected-error {{use 'strftime'}}
-void env(void) { putenv(0); } // expected-error {{use a small function marked '__unsafe' that calls 'setenv', before any 'getenv'}}
+void env(void) { putenv(0); } // expected-error {{use a small function annotated '__unsafe' that calls 'setenv', before any 'getenv'}}
 int run(void) { return system("true"); }
 void set(void) { setenv("A", "b", 1); } // expected-error {{'setenv' may free what 'getenv' returned}}
 // What the errors say to use.

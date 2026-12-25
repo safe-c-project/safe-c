@@ -45,7 +45,7 @@ struct [[clang::lifetime_params(a)]] Ctor {
 };
 
 // Safe C++ fix notes.
-// safe-note@23 {{keep the borrow as a reference: declare 'p' as [[clang::lifetime(src)]] int &, mark}}
+// safe-note@23 {{keep the borrow as a reference: declare 'p' as [[clang::lifetime(src)]] int &, annotate}}
 // safe-note@23 {{or store an owning type: std::string, std::vector, std::unique_ptr}}
 // safe-note@23 {{or store an index into the container it points into}}
 

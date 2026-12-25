@@ -190,7 +190,7 @@ union U { // expected-error {{a union is not allowed; nothing records which memb
 // expected-note@104 {{or store indices}}
 // expected-note@110 {{keep 'WithDtor' a plain bundle of references, views, iterators and scalars}}
 // expected-note@115 {{keep 'WithAssign' a plain bundle of references, views, iterators and scalars}}
-// expected-note@127 {{keep the borrow as a reference: declare 'p' as [[clang::lifetime(src)]] int &, mark 'Raw'}}
+// expected-note@127 {{keep the borrow as a reference: declare 'p' as [[clang::lifetime(src)]] int &, annotate 'Raw'}}
 // expected-note@127 {{or store an owning type: std::string, std::vector, std::unique_ptr}}
 // expected-note@127 {{or store an index into the container it points into}}
 

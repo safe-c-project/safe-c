@@ -135,7 +135,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 
 **Type attributes** (24): `PtrBidiIndexable`, `PtrIndexable`, `PtrSingle`, `PtrUnsafeIndexable`, `PtrTerminatedBy`, `PtrEndedBy`, `CountedBy`, `CountedByOrNull`, `SizedBy`, `SizedByOrNull`, `TypeNonNull`, `TypeNullable`, `TypeNullableResult`, `TypeNullUnspecified`, `AnnotateType`, `LifetimeBound`, `NoEscape`, `VectorSize`, `ExtVectorType`, `NoReturn`, `MayAlias`, `Mode`, `CDecl`, `NoThrow`
 
-**Errors** (154; the bounds, null and lifetime errors of Clang itself are not listed):
+**Errors** (157; the bounds, null and lifetime errors of Clang itself are not listed):
 
 | Rule | Message |
 |---|---|
@@ -172,14 +172,14 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `builtin-unchecked` | %0 is a compiler builtin that accesses memory without any check; call the library function it stands for ('memcpy', 'strlcpy', 'snprintf', or '<stdatomic.h>' operations on an '_Atomic' object) |
 | `builtin-unchecked-name` | '%0' is a compiler builtin that accesses memory without any check; use '<stdatomic.h>' operations on an '_Atomic' object |
 | `callback-attr` | Safe C reads 'callback' as 'callback(cb, user)': the function pointer parameter 'cb' is called with the 'void *' parameter 'user' as one of its arguments, where it takes a 'void *', and '__' for each of the others; name exactly one 'void *' parameter, '_Nullable' only if the callback's is |
-| `callback-promise` | %0 is declared to call %1 with %2, so %2 is only passed to %1, and %1 is only called with %2 or passed on with it to another function declared 'callback(...)'; or mark %0 '__unsafe' |
+| `callback-promise` | %0 is declared to call %1 with %2, so %2 is only passed to %1, and %1 is only called with %2 or passed on with it to another function declared 'callback(...)'; or annotate %0 '__unsafe' |
 | `cast-alias` | %0 and %1 pointers to the same memory: the optimizer takes them as never overlapping, so a read could miss a write; 'memcpy' the bytes into a variable of type %1 |
 | `cast-align` | %0 needs stricter alignment than %1 has, and the address may not have it; 'memcpy' the bytes into a variable of type %0 |
 | `cast-incomplete` | %0 is not complete here, so nothing says what the memory holds; move the cast after the struct's definition |
 | `compiler-function` | the compiler calls %0 itself, and a bounds check may depend on what it does; use another name, or in a program with no C library define it '__unsafe' |
 | `compound-literal-store` | this compound literal's storage ends with the block it is written in, and the pointer assigned here may outlive it; declare it as a named variable in the block where the pointer is used (as in 'int vals[] = {1, 2};'), or initialize a new pointer with it |
 | `const-end` | %0 would set a pointer that can write to text that must not change; pass NULL for the end, and use 'str_int' (text.h) to know where a number ends |
-| `constructor-needs-unsafe` | a '%0' function runs before or after 'main', in an order the linker picks, so it can run before the program's startup checks (that every struct the files pass between them has one definition); mark it '__unsafe', or call it from 'main' |
+| `constructor-needs-unsafe` | a '%0' function runs before or after 'main', in an order the linker picks, so it can run before the program's startup checks (that every struct the files pass between them has one definition); annotate it '__unsafe', or call it from 'main' |
 | `count-address` | %0 is the count of another field, and a write through its address would not be checked; use a local variable and assign '%0' from it |
 | `count-behind` | a count behind a pointer can be changed through another name; pass the count by value and return the new one |
 | `count-group-base` | a pointer and its count are set together, through a plain variable ('p->n', 's.n'); make a pointer to the element first |
@@ -197,30 +197,32 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `flex-no-count` | this array has no length, so every access to its elements fails at run time; give it one with '__counted_by(<field>)' on the member or declaration |
 | `flex-no-count-unsafe` | this array has no length, so this access fails at run time, in '__unsafe' too; declare it with its length, or index '__unsafe_forge_bidi_indexable(T *, array, bytes)' |
 | `fn-library-pointer` | %0 is checked only when called by name; call it inside a function of your own and use that one's address |
+| `fn-null-param` | parameter %0 of this function can't be null, but %1 lets a caller pass null; declare the function's parameter '_Nullable' and test it, or drop '_Nullable' from the pointer's type |
+| `fn-null-result` | this function may return null, but %0 says its result is never null; declare the result '_Nullable' in the pointer's type |
 | `fn-promise` | %0 of this function has different ownership or bounds annotations than in %1, so a call through the pointer would not be checked the same way; write the function's annotations in the pointer's type |
 | `format-pointer` | only a function can check its arguments against a format, and this is not one; call the function by name |
 | `free-handle` | a %0 is closed, not freed, and only its own library makes one; use 'fclose', 'pclose' or 'closedir' |
-| `global-shared` | %0 can be changed by any thread, so two threads could race on it; declare it '_Thread_local' (one per thread, the same as now in a program with one thread), '_Atomic', '_Guarded_by(lock)', 'const' if it never changes, or mark it '__unsafe' if one thread sets it before the others start |
+| `global-shared` | %0 can be changed by any thread, so two threads could race on it; declare it '_Thread_local' (one per thread, the same as now in a program with one thread), '_Atomic', '_Guarded_by(lock)', 'const' if it never changes, or annotate it '__unsafe' if one thread sets it before the others start |
 | `guard-not-shared` | %0 is guarded by a lock each thread has its own copy of, or that is not a global, so holding it doesn't keep other threads out; guard it with a global lock |
 | `guarded-address` | %0 is guarded by a lock, and a pointer to it kept here could be used without the lock; pass '&%0' directly to the function that needs it |
 | `guarded-released` | %0 is guarded by a lock that %1 gives back, so %1 could use this pointer after unlocking; pass a copy of the value, or keep the lock in the caller |
 | `guarded-result` | %0 is guarded by a lock, and this call returns a pointer that may be into it, which could be used after the lock is given back; read what you need under the lock, or pass it to a function that returns a number |
 | `init-override` | this replaces part of a value given whole earlier in the same braces, and the rest may depend on it; assign it after the declaration |
-| `library-call-unknown` | '%0' may use memory the whole program shares, and nothing says that any thread may call it; declare it in a types file (types.md), or call it from a small function marked '__unsafe' |
+| `library-call-unknown` | '%0' may use memory the whole program shares, and nothing says that any thread may call it; declare it in a types file (types.md), or call it from a small function annotated '__unsafe' |
 | `library-field` | the fields of %0 belong to the library; use its functions |
 | `library-function` | %0 is the C library's or the C++ runtime's, and code that calls it relies on what theirs does; use another name, or define it '__unsafe' |
 | `library-global` | %0 is a variable of the C library that any thread may change, so two threads could race on it; use it only inside '__unsafe' while one thread runs (as 'getopt' and 'optind' are used before threads start) |
 | `library-unchecked` | nothing says how much memory %0 accesses or keeps, so this call cannot be checked; use a checked function ('snprintf', 'fread', 'strtol'), or write one wrapper for it that checks its sizes, with the call itself in '__unsafe' |
 | `library-unchecked-ncmp` | %0 is checked only with strings ('__null_terminated'), and this argument is a buffer; to compare a prefix of a buffer use 'memcmp', which checks the length against both buffers |
 | `lock-annot-redecl` | %0 gains a lock annotation its earlier declaration does not have; a pointer to it taken before here would skip the lock; put the annotation on the first declaration |
-| `lock-field` | a lock's fields are used only by its lock and unlock functions (marked '__unsafe'); a write here races with every thread that takes the lock |
+| `lock-field` | a lock's fields are used only by its lock and unlock functions (annotated '__unsafe'); a write here races with every thread that takes the lock |
 | `lock-init` | %0 is a lock, and a lock that is not initialized may lock nothing; initialize it, as in '= MUTEX_INIT' |
 | `macro-protected` | %select{redefining\|undefining}0 %1 changes what %select{the system header\|Safe C}2 defined, and nothing checks the new meaning; use a name of your own |
 | `main-args-const` | the strings in %0 are read only, since any thread may be handed one; declare them 'const char', as in 'const char *__null_terminated _Static const *__counted_by(argc) argv', or write 'char **argv' |
 | `main-count` | the only count 'main' is given is 'argc' |
 | `malloc-attr` | 'malloc' promises fresh memory and nothing checks it; use 'alloc_size', whose body Safe C checks returns only fresh memory |
 | `nested-count` | %0 holds the count of another field, so replacing it whole would change that count unseen; assign its fields one by one |
-| `no-bounds-checks-needs-unsafe` | %0 is '_No_bounds_checks', which compiles it without run-time bounds checks; that is a promise only an audited function can make, so mark it '__unsafe' too (and say in a comment why every access is in bounds) |
+| `no-bounds-checks-needs-unsafe` | %0 is '_No_bounds_checks', which compiles it without run-time bounds checks; that is a promise only an audited function can make, so annotate it '__unsafe' too (and say in a comment why every access is in bounds) |
 | `not-in-safe-c` | Safe C has no rules for this ('%0'), so nothing would check it; write it with ordinary statements, expressions and casts |
 | `offsetof-index` | 'offsetof' with an index known only at run time is not supported; use a constant index, or add the element's offset times its size |
 | `open-mode` | '%0' may create the file here and reads the mode from an argument that is not passed; add it ('0600'), or '0' if the file is never created |
@@ -247,7 +249,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `range-designator` | '[a ... b] = x' runs 'x' once and copies the result into every element, so an owner or a call there would be shared by all of them; use a constant, or set the elements in a loop |
 | `realloc-pointers` | %0 holds pointers, and the memory 'realloc' adds is not zeroed, so its pointers would be garbage; 'calloc' the larger array and move the elements over ('_Take' each owned pointer) |
 | `redeclared` | %0 is a library function; include its header, whose declaration says what it accesses |
-| `register-variable` | %0 is a CPU register, which compiled code uses for its own purposes, so a write to it can corrupt any function; mark its declaration and each use of it '__unsafe' |
+| `register-variable` | %0 is a CPU register, which compiled code uses for its own purposes, so a write to it can corrupt any function; annotate its declaration and each use of it '__unsafe' |
 | `restrict` | 'restrict' promises that nothing else reaches this memory, and nothing checks it; leave it out |
 | `returns-one-char` | this returns a pointer into a buffer as a pointer to one %0, so the caller can neither read it as a string nor index past it; return the index instead, or give the result a size ('__counted_by') |
 | `scanf-arg` | scanf stores a whole value here unchecked; pass '&variable' of exactly the conversion's type, with no cast, that cannot be null |
@@ -259,6 +261,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `string-result` | the result is a string inside a buffer that can still be changed; search a string ('__null_terminated'), or use 'str_find' (text.h) |
 | `switch-not-exhaustive` | this switch on '%0' does not handle %1, a tag value of the union it describes; add 'case %1:' (or 'default:') |
 | `sync-copy` | %0 holds an '_Atomic' or a lock, and copying, assigning or clearing it whole touches them without the atomic operations or the lock; use its fields one by one with atomic operations |
+| `system-header-function` | %0 is declared in a system header ('%1'), and code that calls it relies on what the library's does; use another name, define it '__unsafe', or, if the header is your own, include it with '-I' and put '#pragma clang safe_c legacy' at its top until it is ported |
 | `tag-address` | %0 is a tag: changing it through a pointer would leave the union holding another member's bytes; assign it by name, together with the member |
 | `tag-field-missing` | the union is tagged by '%0', but the struct has no field of that name; name the field that holds the tag, as in '_Tagged_by(kind)' |
 | `tag-field-type` | the tag '%0' must be an integer or enum field, so its value can say which member is live |
@@ -281,14 +284,14 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `union-member-untracked` | %0 is reached through something whose tag cannot be followed here (an array element or a call result); take a pointer to the struct first ('struct T *e = &a[i];') and check 'e''s tag before using 'e->...' |
 | `union-member-unwritten` | the tag '%1' now names %0, but %0 has not been written since the tag changed, so the union still holds another member's bytes; write %0 first |
 | `unsafe-function` | '%0' %1; use %2 |
-| `valist` | nothing checks these arguments against the format; write one function marked 'format(printf, ...)' that passes its own format and '...' on once, between 'va_start' and 'va_end' |
+| `valist` | nothing checks these arguments against the format; write one function annotated 'format(printf, ...)' that passes its own format and '...' on once, between 'va_start' and 'va_end' |
 | `vector-index` | the lane index of a vector is not checked; use a constant, or store the vector into an array first |
 | `vla-param` | a parameter whose row length is another parameter is not checked; pass one row at a time, or a flat array with '__counted_by(rows * cols)' |
 | `vla-pointer` | the length in this pointer's type (%0) is not checked against what it points to; use a pointer to the element with '__counted_by(n)' |
 | `vla-pointers` | a variable-length array is not zeroed, and %0 holds pointers, which would be garbage; use a fixed size, or 'calloc' |
 | `vla-type-name` | a run-time array length in a cast or compound literal's type is not checked; give the length to a local variable-length array, or use a pointer to the element |
 | `void-over-pointers` | %0 holds pointers, and as a 'void *' kept here its bytes could be overwritten (memcpy, memset, read), forging them; keep the pointer's own type, use 'const void *' if it is only read, or pass it directly in the call that needs 'void *' |
-| `void-param-holds-pointers` | %0 holds pointers, and passing it as 'void *' lets %1 write any bytes into it, which can forge a pointer; pass a struct without pointers, give the parameter its real type, or convert in a small function marked '__unsafe' that does only the cast (see 'void * callbacks' in adoption.md) |
+| `void-param-holds-pointers` | %0 holds pointers, and passing it as 'void *' lets %1 write any bytes into it, which can forge a pointer; pass a struct without pointers, give the parameter its real type, or convert in a small function annotated '__unsafe' that does only the cast (see 'void * callbacks' in adoption.md) |
 | `when-duplicate` | tag value %0 is claimed by both %1 and %2; each value must name one live member |
 | `when-missing` | member %0 of a tagged union does not say when it is live; add '_When(VALUE)' with the tag values for which it holds data |
 | `wide-copy-unchecked` | %0 can write past the end of its destination, which nothing checks; use the size-bounded form, as in 'wcslcat(dst, src, N)' with N the destination's length in wide characters |

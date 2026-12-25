@@ -13588,7 +13588,7 @@ def warn_safe_c_scanf_unbounded : Warning<
   InGroup<SafeCFormat>, DefaultError;
 def warn_safe_c_escape : Warning<
   "%0 can switch off Safe C's checks; remove it, or keep it only in code "
-  "marked '__unsafe'">,
+  "annotated '__unsafe'">,
   InGroup<SafeCEscape>, DefaultError;
 def err_safe_c_file_scope_asm : Error<
   "inline assembly outside a function is not allowed in Safe C; it can define "
@@ -13606,12 +13606,12 @@ def warn_safe_c_void_pointer_cast : Warning<
 def note_safe_c_void_pointer_cast_fix : Note<
   "keep the typed pointer instead of 'void *' (annotate the callback or API "
   "with '__attribute__((callback(...)))'), or convert in a small function "
-  "marked '__unsafe'">;
+  "annotated '__unsafe'">;
 def warn_safe_c_string_retained : Warning<
   "a buffer passed as a terminated string is checked for its terminator only "
   "for the call, but %0 may keep the pointer, and a later write to the buffer "
   "could erase the terminator; %select{|declare '%2' as a string ('const char "
-  "*__null_terminated %2') if it only ever holds strings, }1mark %0 "
+  "*__null_terminated %2') if it only ever holds strings, }1annotate %0 "
   "'_Noescape' if the function does not keep it, or pass a string the callee "
   "can own (strdup)">,
   InGroup<SafeCConst>, DefaultError;
@@ -13638,7 +13638,7 @@ def warn_safe_c_byte_write : Warning<
   "pointer-free buffer and set the pointers from it}0">,
   InGroup<SafeCByteWrite>, DefaultError;
 def warn_safe_c_alloc_size_body : Warning<
-  "%0 is marked 'alloc_size', so callers take its result as fresh memory of "
+  "%0 is annotated 'alloc_size', so callers take its result as fresh memory of "
   "the size they passed, but this returns something else, or may be smaller; "
   "return 'malloc(n)' of the size parameter itself ('calloc(n, m)' for two), "
   "another 'alloc_size' function given them unchanged, or null, and never "
@@ -13651,8 +13651,8 @@ def warn_safe_c_stack_escape : Warning<
   InGroup<SafeCOwnership>, DefaultError;
 def warn_safe_c_pure_body : Warning<
   "%select{'pure'|'const'}0 function %1 %select{writes memory other than its "
-  "own local variables|calls %3, which is not marked 'pure' or 'const'|calls "
-  "%3, which is not marked 'const'|calls through a function pointer|reads "
+  "own local variables|calls %3, which is not annotated 'pure' or 'const'|calls "
+  "%3, which is not annotated 'const'|calls through a function pointer|reads "
   "memory through a pointer|reads the global variable %3, which can change|"
   "accesses volatile memory}2; callers are compiled as if it %select{only "
   "reads memory|touches no memory}0, so calls may be merged or dropped; "
@@ -13686,7 +13686,7 @@ def warn_nullability_safety_null_element : Warning<
   "nonnull pointers">,
   InGroup<NullabilitySafetyAssignment>;
 def note_nullable_null_element_fix : Note<
-  "mark the elements '_Nullable' (for example 'const char *_Nullable names[]') "
+  "annotate the elements '_Nullable' (for example 'const char *_Nullable names[]') "
   "if a null ends the array or marks an empty entry">;
 def warn_nullability_safety_call : Warning<
   "calling nullable function pointer %0">,

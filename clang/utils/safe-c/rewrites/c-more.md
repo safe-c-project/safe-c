@@ -52,13 +52,13 @@ Each is a compile error that says what to use (98 functions):
 | `getwd` | writes a path of any length | `getcwd(buffer, sizeof buffer)` |
 | `tmpnam`, `tempnam`, `mktemp` | names a file that another program may create first | `mkstemp` |
 | `asctime` | writes into one buffer the whole program shares | `strftime` |
-| `accept` | writes an address as long as '*len' says, past the end of a 'struct sockaddr' | `accept(s, NULL, NULL)`, or a small function marked `__unsafe` that passes a `struct sockaddr_storage` and its size |
-| `accept4` | writes an address as long as '*len' says, past the end of a 'struct sockaddr' | NULL for the address and its length, or a small function marked `__unsafe` that passes a `struct sockaddr_storage` and its size |
-| `recvfrom` | writes an address as long as '*len' says, past the end of a 'struct sockaddr' | `recv`, or a small function marked `__unsafe` that passes a `struct sockaddr_storage` and its size |
+| `accept` | writes an address as long as '*len' says, past the end of a 'struct sockaddr' | `accept(s, NULL, NULL)`, or a small function annotated `__unsafe` that passes a `struct sockaddr_storage` and its size |
+| `accept4` | writes an address as long as '*len' says, past the end of a 'struct sockaddr' | NULL for the address and its length, or a small function annotated `__unsafe` that passes a `struct sockaddr_storage` and its size |
+| `recvfrom` | writes an address as long as '*len' says, past the end of a 'struct sockaddr' | `recv`, or a small function annotated `__unsafe` that passes a `struct sockaddr_storage` and its size |
 | `ctime` | writes into one buffer the whole program shares | `localtime_r` and `strftime` |
 | `localtime` | returns one struct the whole program shares | `localtime_r` |
-| `setlocale` | changes the locale every thread is using | a small function marked `__unsafe` that sets it before threads start; `setlocale(category, NULL)` reads it |
-| `setlogmask` | changes the log mask every thread uses | a small function marked `__unsafe` that sets it before threads start |
+| `setlocale` | changes the locale every thread is using | a small function annotated `__unsafe` that sets it before threads start; `setlocale(category, NULL)` reads it |
+| `setlogmask` | changes the log mask every thread uses | a small function annotated `__unsafe` that sets it before threads start |
 | `mbtowc` | keeps a conversion state the whole program shares | `mbrtowc` with a state of your own |
 | `mblen` | keeps a conversion state the whole program shares | `mbrlen` with a state of your own |
 | `wctomb` | keeps a conversion state the whole program shares | `wcrtomb` with a state of your own |
@@ -77,50 +77,50 @@ Each is a compile error that says what to use (98 functions):
 | `hsearch` | uses the one hash table the whole program shares | a map of your own (map.h) |
 | `hdestroy` | frees the one hash table the whole program shares | a map of your own (map.h) |
 | `gmtime` | returns one struct the whole program shares | `gmtime_r` |
-| `setusershell` | frees and reads the one list of shells the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `endusershell` | frees the one list of shells the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `setttyent` | changes the one open tty file the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `endttyent` | closes the one open tty file the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `ttyslot` | reads the one open tty file the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `setfsent` | changes the one open fstab file the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `endfsent` | closes the one open fstab file the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `setpwent` | rewinds the one user list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `endpwent` | closes the one user list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `setgrent` | rewinds the one group list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `endgrent` | closes the one group list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `sethostent` | rewinds the one host list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `endhostent` | closes the one host list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `setnetent` | rewinds the one network list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `endnetent` | closes the one network list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `setprotoent` | rewinds the one protocol list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `endprotoent` | closes the one protocol list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `setservent` | rewinds the one service list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `endservent` | closes the one service list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `setutxent` | rewinds the one login record file the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `endutxent` | closes the one login record file the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `setnetgrent` | rewinds the one network group list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `endnetgrent` | closes the one network group list the whole program shares | a small function marked `__unsafe` that only one thread calls |
-| `res_init` | changes the one resolver state the whole program shares | a small function marked `__unsafe` that calls it before threads start |
+| `setusershell` | frees and reads the one list of shells the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `endusershell` | frees the one list of shells the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `setttyent` | changes the one open tty file the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `endttyent` | closes the one open tty file the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `ttyslot` | reads the one open tty file the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `setfsent` | changes the one open fstab file the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `endfsent` | closes the one open fstab file the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `setpwent` | rewinds the one user list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `endpwent` | closes the one user list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `setgrent` | rewinds the one group list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `endgrent` | closes the one group list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `sethostent` | rewinds the one host list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `endhostent` | closes the one host list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `setnetent` | rewinds the one network list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `endnetent` | closes the one network list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `setprotoent` | rewinds the one protocol list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `endprotoent` | closes the one protocol list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `setservent` | rewinds the one service list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `endservent` | closes the one service list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `setutxent` | rewinds the one login record file the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `endutxent` | closes the one login record file the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `setnetgrent` | rewinds the one network group list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `endnetgrent` | closes the one network group list the whole program shares | a small function annotated `__unsafe` that only one thread calls |
+| `res_init` | changes the one resolver state the whole program shares | a small function annotated `__unsafe` that calls it before threads start |
 | `asctime_r` | writes a string of any length | `strftime` |
 | `ctime_r` | writes a string of any length | `localtime_r` and `strftime` |
-| `putenv` | keeps the string it is given | a small function marked `__unsafe` that calls `setenv`, before any `getenv` |
-| `setenv`, `unsetenv` | may free what 'getenv' returned | a small function marked `__unsafe` that calls it, before any `getenv` |
+| `putenv` | keeps the string it is given | a small function annotated `__unsafe` that calls `setenv`, before any `getenv` |
+| `setenv`, `unsetenv` | may free what 'getenv' returned | a small function annotated `__unsafe` that calls it, before any `getenv` |
 | `strxfrm` | returns a length that may be more than it wrote | `strcoll` |
 | `setbuf` | does not know how big the buffer is | the buffer the stream has |
 | `setvbuf`, `setbuffer` | keeps the buffer it is given | the buffer the stream has |
-| `gethostbyname` | returns memory the next call changes | a small function marked `__unsafe` that calls `getaddrinfo` |
-| `gethostbyaddr` | returns memory the next call changes | a small function marked `__unsafe` that calls `getnameinfo` |
-| `inet_ntoa` | returns memory the next call changes | a small function marked `__unsafe` that calls `inet_ntop` |
+| `gethostbyname` | returns memory the next call changes | a small function annotated `__unsafe` that calls `getaddrinfo` |
+| `gethostbyaddr` | returns memory the next call changes | a small function annotated `__unsafe` that calls `getnameinfo` |
+| `inet_ntoa` | returns memory the next call changes | a small function annotated `__unsafe` that calls `inet_ntop` |
 | `getlogin` | returns memory the next call changes | `getlogin_r` |
 | `ttyname` | returns memory the next call changes | `ttyname_r` |
 | `ptsname` | returns memory the next call changes | `ptsname_r` |
 | `swab` | reads and writes a length it cannot check | a loop |
 | `valloc` | returns memory that is not zeroed | `calloc` |
 | `memccpy` | returns a pointer past what it wrote | a loop |
-| `vfork` | shares the parent's memory | a small function marked `__unsafe` that calls `posix_spawn` |
+| `vfork` | shares the parent's memory | a small function annotated `__unsafe` that calls `posix_spawn` |
 | `brk`, `sbrk` | takes memory away from under 'malloc' | `malloc` |
 | `freopen` | closes its stream even when it fails | `fclose` and `fopen` |
-| `localeconv` | returns memory the next call changes | a small function marked `__unsafe` that copies what you need |
+| `localeconv` | returns memory the next call changes | a small function annotated `__unsafe` that copies what you need |
 | `setjmp`, `longjmp` | goes back past frees and checks | a result that says what failed |
 | `atoi`, `atol` | is undefined for a number too big | `strtol` |
 | `atoll` | is undefined for a number too big | `strtoll` |

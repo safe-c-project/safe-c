@@ -413,10 +413,10 @@ def pp_pragma_once_in_main_file : Warning<"#pragma once in main file">,
 def err_pp_safe_c_pragma_syntax : Error<
   "expected 'legacy' or 'types' after '#pragma clang safe_c'">;
 def err_pp_safe_c_types_in_main_file : Error<
-  "'#pragma clang safe_c types' marks a header of library declarations Safe C "
+  "'#pragma clang safe_c types' annotates a header of library declarations Safe C "
   "believes; put them in a header the program includes">;
 def err_pp_safe_c_legacy_in_main_file : Error<
-  "'#pragma clang safe_c legacy' marks a header whose code Safe C does not "
+  "'#pragma clang safe_c legacy' annotates a header whose code Safe C does not "
   "check; the file being compiled is always checked: annotate it, and wrap "
   "only the parts that cannot be checked in '__unsafe'">;
 def remark_pp_safe_c_legacy_header : Remark<

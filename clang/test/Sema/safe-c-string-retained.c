@@ -13,7 +13,7 @@ int length(const char *__null_terminated s __attribute__((noescape)));
 
 void f(void) {
   char buf[8] = "abc";
-  retain(buf); // expected-error {{'s' may keep the pointer, and a later write to the buffer could erase the terminator; mark 's' '_Noescape'}}
+  retain(buf); // expected-error {{'s' may keep the pointer, and a later write to the buffer could erase the terminator; annotate 's' '_Noescape'}}
   (void)length(buf);
 }
 
@@ -21,7 +21,7 @@ void f(void) {
 void g(char *_Nullable __single p) {
   char buf[4] = "ab";
   char *q = buf;
-  retain(q); // expected-error {{declare 'q' as a string ('const char *__null_terminated q') if it only ever holds strings, mark 's' '_Noescape'}}
+  retain(q); // expected-error {{declare 'q' as a string ('const char *__null_terminated q') if it only ever holds strings, annotate 's' '_Noescape'}}
   (void)p;
 }
 

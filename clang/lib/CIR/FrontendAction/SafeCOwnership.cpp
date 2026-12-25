@@ -1380,7 +1380,7 @@ private:
         fail(SafeCRule::WrongDeallocator,
              "only '" + M.Family + "' may free this, but " + Where +
                  (Usual == "?" ? " does not say so" : " is freed by '" + Usual + "'") +
-                 "; mark it '_Owned_by(" + M.Family + ")'");
+                 "; annotate it '_Owned_by(" + M.Family + ")'");
         return true;
       }
       fail(SafeCRule::WrongDeallocator,
@@ -1399,7 +1399,7 @@ private:
                                             "' must free it";
     fail(SafeCRule::WrongDeallocator,
          From + ", but " + Where + " is freed by '" + Need + "'" +
-             (M.Family == "free" ? "" : "; mark it '_Owned_by(" + M.Family + ")'"));
+             (M.Family == "free" ? "" : "; annotate it '_Owned_by(" + M.Family + ")'"));
     return true;
   }
   void takeOwner(Value V, const Twine &Why) {
@@ -1834,8 +1834,8 @@ private:
     auto Has = R.marks(Got);
     if (!Has || *Has != *Want)
       fail(SafeCRule::FunctionType,
-           "this function's parameters or result are marked differently from the "
-           "function pointer's; write the same marks in both");
+           "this function's parameters or result are annotated differently from the "
+           "function pointer's; write the same annotations in both");
   }
   /// A constant's pointers are null, or the addresses of functions, globals and
   /// literals, where any of those may be.
@@ -2104,7 +2104,7 @@ private:
         return fail(SafeCRule::Guarded,
                     "'" + D->getNameAsString() +
                         "' is '_Pt_guarded_by', which has no "
-                        "rule yet; keep the data in a global marked '_Guarded_by'");
+                        "rule yet; keep the data in a global annotated '_Guarded_by'");
       for (const auto *G : R->specific_attrs<GuardedByAttr>())
       for (const Expr *GA : G->args()) {
         const VarDecl *L = namedLock(GA);
@@ -2230,7 +2230,7 @@ private:
                     "'" + FD->getNameAsString() + "' requires " + lockName(L) +
                         ", so it keeps it for the whole call: its caller may have passed "
                         "it pointers to what the lock guards; give it back only in a "
-                        "function marked '_Releases'");
+                        "function annotated '_Releases'");
       llvm::erase(S->Held, L);
     }
     for (const VarDecl *L : A->Acquires) {
@@ -2756,7 +2756,7 @@ void FunctionCheck::cast(cir::CastOp Op) {
     if (From.size() > 1 || (From.size() == 1 && !Vouched(From[0])))
       return fail(SafeCRule::NoOwnershipRule,
                   "cannot tell which pointer this number came from; convert it "
-                  "in a small function marked '__unsafe'");
+                  "in a small function annotated '__unsafe'");
     if (From.empty()) {
       setNode(Res, plain(Node::Static));
       Vals[Res] = mk(Val::Pointer, Res);
@@ -2833,7 +2833,7 @@ void FunctionCheck::cast(cir::CastOp Op) {
       if (!R.poolStruct(RT2) && Pointers(RT2, 0))
         return fail(SafeCRule::PoolContents,
                     "a pool block may hold only numbers and '_In_pool' pointers, "
-                    "and this struct holds other pointers; mark its pointer fields "
+                    "and this struct holds other pointers; annotate its pointer fields "
                     "'_In_pool', or allocate it with 'malloc' and keep it in an "
                     "'_Owned' pointer");
     } else if (ownersIn(T)) {
@@ -3665,7 +3665,7 @@ void FunctionCheck::call(cir::CallOp Op) {
     return fail(SafeCRule::NoOwnershipRule,
                 "no ownership rule covers '" + Name + "', whose parameters or "
                 "result are pointers to pointers or a function that takes one; "
-                "call it from a function marked '__unsafe'");
+                "call it from a function annotated '__unsafe'");
   if (Callee) {
     lockCall(Callee, Name, Op.getArgOperands());
     if (Failed())
@@ -3844,7 +3844,7 @@ void FunctionCheck::call(cir::CallOp Op) {
     if (K == Lib::None)
       return fail(SafeCRule::UncheckedCall, "'" + Name +
                                                 "' has no ownership contract; call it from a small "
-                                                "function marked '__unsafe' whose parameters say "
+                                                "function annotated '__unsafe' whose parameters say "
                                                 "what it frees");
     if (K == Lib::Static) {
       Vals[Res] = mk(Val::Static);
@@ -4429,7 +4429,7 @@ void FunctionCheck::call(cir::CallOp Op) {
       return fail(SafeCRule::ReturnedBorrow,
                   "'" + Name +
                       "' returns a borrow of nothing; if the caller frees "
-                      "the result, mark it '_Owned'; if it is a literal or a "
+                      "the result, annotate it '_Owned'; if it is a literal or a "
                       "global, '_Static'");
     // A borrow of a thread's own storage is that thread's, not the
     // program's: a borrow of nothing this function can free, never static,
@@ -4471,7 +4471,7 @@ void FunctionCheck::ret(cir::ReturnOp Op) {
                                                 "'mutex_unlock(&" +
                                                 L->getNameAsString() +
                                                 ")' first on every "
-                                                "path, or mark " +
+                                                "path, or annotate " +
                                                 F + " '_Acquires(&" + L->getNameAsString() + ")'");
       return fail(SafeCRule::LockNotHeld,
                   lockName(L) + " is not held when " + F + " returns, and " + F +
@@ -4600,7 +4600,7 @@ void FunctionCheck::ret(cir::ReturnOp Op) {
                       "a borrow may only be returned from inside the first "
                       "parameter that is not '_Owned'; put the parameter it "
                       "borrows from first, or return an index into it; if "
-                      "the caller frees it, mark the result '_Owned'; if it "
+                      "the caller frees it, annotate the result '_Owned'; if it "
                       "is a literal or a global, '_Static'");
       }
     }
@@ -4978,7 +4978,7 @@ void FunctionCheck::operation(mlir::Operation *Op) {
           ownersIn(pointee(X.getType())))
         return fail(SafeCRule::NoOwnershipRule,
                     "inline assembly that is given memory which holds pointers "
-                    "has no ownership rule; put it in a function marked "
+                    "has no ownership rule; put it in a function annotated "
                     "'__unsafe'");
       if (!Failed() && isPtr(X.getType()) &&
           !(val(X) && val(X)->K == Val::Raw))

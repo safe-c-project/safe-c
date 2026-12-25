@@ -832,7 +832,7 @@ public:
       if (hasOwners(T) && !Plain)
         error(F->getLocation(), SafeCRule::ViewUse,
               "a '_View' holds borrows and numbers; a pointer here "
-              "has no mark and does not point to a pointer");
+              "has no annotation and does not point to a pointer");
       return;
     }
     if (!E->isPointerType()) {
@@ -893,7 +893,7 @@ public:
       error(F->getLocation(), SafeCRule::OutlivesReferent,
             "'" + F->getNameAsString() +
                 "' stores a borrow, which nothing can end when its owner does; "
-                "mark the struct '_View' if it only lives in locals and "
+                "annotate the struct '_View' if it only lives in locals and "
                 "parameters, declare the field '_Owned' if it frees what it "
                 "points to, '_Static' if it points to a literal or a global, "
                 "or keep an index");
@@ -907,7 +907,7 @@ public:
                 "' can be changed by any thread, so two threads could race on "
                 "it; declare it '_Thread_local' (one per thread, the same as "
                 "now in a program with one thread), '_Atomic', "
-                "'_Guarded_by(lock)', 'const' if it never changes, or mark it "
+                "'_Guarded_by(lock)', 'const' if it never changes, or annotate it "
                 "'__unsafe' if one thread sets it before the others start");
     // (Code that uses an '__unsafe' one is '__unsafe' too: SafeCOwnership.cpp,
     // GetGlobalOp.)
@@ -1044,7 +1044,7 @@ public:
       // checks that it does not; only a trusted body makes the promise.
       else if (FD->isThisDeclarationADefinition() && !trusted(FD))
         Bad(FD->getLocation(), SafeCRule::PoolLifetime,
-            "nothing checks that a pool allocator returns a new block; mark "
+            "nothing checks that a pool allocator returns a new block; annotate "
             "it '__unsafe', or declare it without a body");
     } else if (annotated(FD, "safec_zeroed")) {
       Bad(FD->getLocation(), SafeCRule::PoolLifetime,
@@ -1118,7 +1118,7 @@ public:
           !trusted(FD))
         Bad(P->getLocation(), SafeCRule::OwnerOutArgument,
             "an '_Empties' owner out parameter is not checked in a "
-            "function body; mark the function '__unsafe', or free '*" +
+            "function body; annotate the function '__unsafe', or free '*" +
                 P->getName() + "' and set it to NULL in the caller");
       if (T->isFunctionPointerType() ||
           (T->isPointerType() && T->getPointeeType()->isPointerType()))
@@ -1160,14 +1160,14 @@ public:
     if (const FunctionDecl *Prev = FD->getPreviousDecl())
       if (safec::pointerMark(Prev->getReturnType()) != safec::pointerMark(R))
         Bad(FD->getLocation(), SafeCRule::FunctionType,
-            "an earlier declaration marks the result differently");
+            "an earlier declaration annotates the result differently");
     if (const FunctionDecl *Prev = FD->getPreviousDecl())
       for (unsigned I = 0; I < FD->getNumParams() && I < Prev->getNumParams();
            ++I)
         if (safec::pointerMark(FD->getParamDecl(I)->getType()) !=
             safec::pointerMark(Prev->getParamDecl(I)->getType()))
           Bad(FD->getParamDecl(I)->getLocation(), SafeCRule::FunctionType,
-              "an earlier declaration marks this parameter differently");
+              "an earlier declaration annotates this parameter differently");
   }
 
   /// Whether the compiler's own table gives library function N a contract.

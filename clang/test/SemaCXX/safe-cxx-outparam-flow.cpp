@@ -191,7 +191,7 @@ unsigned long span_var() {
 
 // Safe C++ fix notes.
 // expected-error@97 {{this re-points the caller's view, reference or iterator at a borrow of something the signature}}
-// expected-note@97 {{mark the parameter it comes from [[clang::lifetime_capture_by(<the parameter it is stored into>)]]}}
+// expected-note@97 {{annotate the parameter it comes from [[clang::lifetime_capture_by(<the parameter it is stored into>)]]}}
 // expected-note@97 {{or return the new view instead, or store a copy}}
 
 // Safe C++ fix notes.

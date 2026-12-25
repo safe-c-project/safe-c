@@ -178,10 +178,10 @@ int use(lib::mutex &m) {
     m.unlock();
   auto op = m.lock();
   (void)op.await_ready();
-  (void)m.native_handle(); // expected-error {{'native_handle', marked [[clang::unsafe_buffer_usage]], is not allowed in Safe C++}}
+  (void)m.native_handle(); // expected-error {{'native_handle', annotated [[clang::unsafe_buffer_usage]], is not allowed in Safe C++}}
   lib::drive(work);        // calls task::resume inside the library: fine
   lib::task t = work();
-  t.resume(); // expected-error {{'resume', marked [[clang::unsafe_buffer_usage]], is not allowed in Safe C++}}
+  t.resume(); // expected-error {{'resume', annotated [[clang::unsafe_buffer_usage]], is not allowed in Safe C++}}
   (void)t.done();
   (void)lib::other(lib::status::ok); // expected-error {{'other' is not on the Safe C++ library list; the checker does not know what it keeps,}}
   return lib::code(lib::status::ok);
@@ -199,7 +199,7 @@ lib::lock_op escape() {
 // Without the notes the mutex is an unknown class whose raw pointer fields
 // may borrow, and nothing of the library is callable.
 #include <lib.h>
-void use(lib::mutex &m) { // nonotes-error {{parameter 'm' lets the function re-point the caller's reference}} nonotes-note {{return the new view}} nonotes-note {{or mark the parameters it stores [[clang::lifetime_capture_by(m)]]}} nonotes-error {{parameter type 'lib::mutex' holds a borrow inside a class that doesn't declare lifetime parameters}} nonotes-note {{use your own class with [[clang::lifetime_params(a)]]}}
+void use(lib::mutex &m) { // nonotes-error {{parameter 'm' lets the function re-point the caller's reference}} nonotes-note {{return the new view}} nonotes-note {{or annotate the parameters it stores [[clang::lifetime_capture_by(m)]]}} nonotes-error {{parameter type 'lib::mutex' holds a borrow inside a class that doesn't declare lifetime parameters}} nonotes-note {{use your own class with [[clang::lifetime_params(a)]]}}
   m.unlock(); // nonotes-error {{'unlock' is not on the Safe C++ library list}} nonotes-note {{use a standard container}}
   (void)lib::code(lib::status::ok); // nonotes-error {{'code' is not on the Safe C++ library list}} nonotes-note {{use a standard container}}
 }
