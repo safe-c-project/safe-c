@@ -16,6 +16,7 @@
 #ifndef LLVM_CLANG_LIB_SEMA_SEMASAFECBOUNDS_H
 #define LLVM_CLANG_LIB_SEMA_SEMASAFECBOUNDS_H
 
+#include "clang/Basic/SourceLocation.h"
 #include <string>
 
 namespace clang {
