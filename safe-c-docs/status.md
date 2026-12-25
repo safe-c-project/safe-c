@@ -70,7 +70,7 @@ the Safe C checker; elsewhere they compile to nothing and serve as documentation
 | `_Owned`, `_Owned_by`, `_Take`, `_Static`, `_Unchecked`, `_Empties`, `struct _View`, `struct _Private`, `_Tagged_by`, `_When`, `_Send`, `_Until_next_call`, `_Slice`, `__unsafe`, `_No_bounds_checks` | Safe C | nothing: only the Safe C checker reads them. `_Take` still moves the value and leaves null, and `_Slice` still declares its pointer and count |
 
 Safe C++ uses standard C++ (`std::unique_ptr`, references, `std::span`) plus two
-Clang attributes, `[[gsl::Pointer]]` and `[[clang::lifetimebound]]`, which stock Clang also reads for its lifetime
+Clang attributes, `[[gsl::Owner]]` and `[[clang::lifetimebound]]`, which stock Clang also reads for its lifetime
 warnings, and `__unsafe`.
 
 Every annotation, with examples: [Safe C](annotations.md), [Safe C++](annotations-cxx.md).

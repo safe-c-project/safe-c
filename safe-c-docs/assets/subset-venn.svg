@@ -34,6 +34,6 @@
   <circle cx="682" cy="203" r="56" class="div" clip-path="url(#in-cxx)"/>
   <text x="580" y="211" class="t">checked</text>
   <text x="580" y="228" class="t">subset</text>
-  <text x="690" y="204" class="a">attributes</text><text x="690" y="221" class="s">lifetimebound,</text><text x="690" y="235" class="s">gsl::Pointer</text>
+  <text x="690" y="204" class="a">attributes</text><text x="690" y="221" class="s">lifetimebound,</text><text x="690" y="235" class="s">lifetime_params</text>
   <text x="626" y="323" class="big">Safe C++</text>
 </svg>

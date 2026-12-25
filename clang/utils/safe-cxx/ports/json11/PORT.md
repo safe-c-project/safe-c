@@ -18,7 +18,7 @@ What changed, by rule:
 | Rule | Change |
 |---|---|
 | A raw pointer into a C library function | `snprintf` into a buffer became `ostringstream` and `to_string`; `strtol`/`atoi`/`strtod` read a `substr` copy |
-| A field holding a reference | the parser is a view class (`[[gsl::Pointer]]`) with a constructor, so it keeps its references and the checker tracks it like a `string_view` |
+| A field holding a reference | the parser is a view class with a constructor, so it keeps its references and the checker tracks it like a `string_view` |
 | Changing an object shared through `shared_ptr` | the value pointer became `shared_ptr<const JsonValue>` |
 | A `static_cast` down a class hierarchy | `dynamic_cast` |
 | A map iterator used directly | `contains` and `at` |

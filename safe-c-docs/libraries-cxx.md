@@ -15,7 +15,7 @@ Namespaces:
   - Name: c10
     Tags:
       - Name: ArrayRef
-        SafeCXXKind: view     # like [[gsl::Pointer]]; use owner for a container, like [[gsl::Owner]]
+        SafeCXXKind: view     # it borrows, like std::string_view; use owner for a container
 ```
 
 Include the library as a system header (`-isystem`) and add `-fapinotes`. Now code that uses it is checked like code
@@ -65,7 +65,7 @@ The code that uses it is:
 - A non-const call invalidates borrows into the container, except a method with a const twin of the same name and parameters
   (`operator[]`, `front`, `begin`), which only hands out what is inside. `begin()` and `end()` count as such
   methods without a twin: a range-for loop already relies on them not moving the elements. Two references from `v[0]` and `v[1]` are fine.
-- A raw pointer from any of its methods (or a `[[gsl::Pointer]]` class's) is refused (`*v.end()`, `v.find(x)`, `v.data()`): it may point one past the last
+- A raw pointer from any of its methods (or a view class's) is refused (`*v.end()`, `v.find(x)`, `v.data()`): it may point one past the last
   element. A range-for loop over the container is allowed even when `begin()` returns `T*`, since the loop stops at
   `end()` and the container cannot change during it. Use range-for, an index, or a method that returns a reference.
 - Fields, private bases and member pointers stay out of reach, and an explicit specialization of a member is refused.
@@ -87,7 +87,7 @@ trusted input, reviewed like an `__unsafe` member. Another library can state the
 notes; writing `[[clang::thread_access]]` in checked code is refused. A `shareable` entry claims that every non-const member is safe while other threads, or the caller, hold borrows of the object (no assignment or move that replaces or empties what a guard points into, no member that frees what another member handed out). That is what lets a coroutine take `T&` to such a class: the caller cannot see the writes the coroutine makes at a later resume, and the claim says none of them ends a borrow it holds. Only an API notes entry on the class itself counts, not one on a base, not an attribute in source, not a class inferred to be a monitor.
 
 The same file can say what a library class is, with the `SafeCXXKind` key: `owner` (it owns what it holds, like
-`std::vector`) or `view` (it borrows, like `std::string_view`), as if `[[gsl::Owner]]` or `[[gsl::Pointer]]` were
+`std::vector`) or `view` (it borrows, like `std::string_view`), as if `[[gsl::Owner]]` or `[[clang::lifetime_params(a)]]` were
 written in the library's header. Checked code may then hold the class and call its methods, and the borrow checker
 tracks references into it as it does for std containers. An `owner` entry is a promise that the class checks its
 bounds (as hardened libc++ does), so an entry is reviewed like an `__unsafe` member.
@@ -152,7 +152,7 @@ code that calls it is refused. A library may write the same in its own header as
 | API notes | Attribute in the header | Meaning |
 |---|---|---|
 | `SafeCXXKind: owner` | `[[gsl::Owner]]` | a container |
-| `SafeCXXKind: view` | `[[gsl::Pointer]]` | a view |
+| `SafeCXXKind: view` | `[[clang::lifetime_params(a)]]` | a view |
 | `TrustedInterface: true` on a class | `[[clang::trusted_interface]]`, or `capability("...")` on a lock | a plain library class |
 | `TrustedInterface: true` on a function | `[[clang::trusted_interface]]` | vouched for checked code |
 | `UnsafeBufferUsage: true` | `[[clang::unsafe_buffer_usage]]` | refused in checked code |

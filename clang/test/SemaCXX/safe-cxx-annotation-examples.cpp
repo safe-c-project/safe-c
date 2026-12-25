@@ -8,7 +8,6 @@
 #pragma clang system_header
 #pragma once
 template <class T> struct [[gsl::Owner]] small_vec { T &operator[](int i); int size() const; };
-struct [[gsl::Pointer]] text_ref { const char *data() const; int size() const; };
 template <class T> struct [[gsl::Owner]] stack { [[clang::safe_cxx_effect(reads)]] const T &top() const; [[clang::safe_cxx_effect(invalidates)]] void push(T v); };
 class [[clang::trusted_interface]] event { public: void set(); bool is_set() const; }; [[clang::trusted_interface]] int event_count();
 class __attribute__((capability("mutex"))) spin_lock { public: void lock(); void unlock(); };
@@ -17,9 +16,9 @@ struct [[clang::thread_access(shareable)]] hit_counter { int hits_; };
 //--- use.cpp
 // expected-no-diagnostics
 #include <lib.h>
+struct [[clang::lifetime_params(a)]] cursor { [[clang::lifetime(a)]] const int &at; };
 struct ring { [[clang::unsafe_buffer_usage]] void *raw(); };
 const int &larger(const int &a [[clang::lifetimebound]], const int &b [[clang::lifetimebound]]) { return a > b ? a : b; }
 struct ref_list; void keep_in(ref_list &out, const int &v [[clang::lifetime_capture_by(out)]]); struct int_refs { void add(const int &v [[clang::lifetime_capture_by_this]]); };
-struct [[clang::lifetime_params(a)]] cursor { [[clang::lifetime(a)]] const int &at; };
 [[clang::lifetimes(return = a)]] const int &first_of(const int &a, const int &b) { return a; }
 __unsafe int low_byte(int x) { return x & 0xff; }

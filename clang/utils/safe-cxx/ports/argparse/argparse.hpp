@@ -1817,7 +1817,7 @@ public:
   // arguments, returned by reference from a vector that the next group
   // reallocates. Now it is a view class returned by value: it borrows the
   // parser, and the checker keeps it from outliving the parser.
-  class [[gsl::Pointer]] MutuallyExclusiveGroup {
+  class MutuallyExclusiveGroup {
     friend class ArgumentParser;
 
   public:

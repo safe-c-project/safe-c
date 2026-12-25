@@ -78,7 +78,7 @@ This fork prohibits unsafe standard library functions, adds Clang-specific owner
 ### C++
 C++ is more expressive than C with things like `std::unique_ptr`, RAII, and containers. However it's still possible to have dangling references, use after free, and other memory safety issues. Avoiding these sharp edges relies on careful code authoring.
 
-Safe C++ (`-fsafe-cxx`) accepts only the subset of C++ it can prove safe. It builds on existing clang-specific features such as `[[clang::lifetimebound]]` and `[[gsl::Pointer]]`. It also extends them to express how long a borrow
+Safe C++ (`-fsafe-cxx`) accepts only the subset of C++ it can prove safe. It builds on existing clang-specific features such as `[[clang::lifetimebound]]` and `[[gsl::Owner]]`. It also adds its own to express how long a borrow
 lives where needed (like in a struct that stores references or views) with Clang-specific lifetime attributes
 (`[[clang::lifetime_params]]`, `[[clang::lifetime]]`, `[[clang::lifetimes]]`).
 
@@ -138,7 +138,7 @@ The core borrow rules are proven in Lean ([safe-c-lean/SafeCxx](../safe-c-lean/S
 Built on:
 
 - Clang's lifetime analysis from Google ([RFC](https://discourse.llvm.org/t/rfc-intra-procedural-lifetime-analysis-in-clang/86291), [docs](https://clang.llvm.org/docs/LifetimeSafety.html))
-- [`[[clang::lifetimebound]]`](https://clang.llvm.org/docs/AttributeReference.html#lifetimebound), [`[[gsl::Owner]]`](https://clang.llvm.org/docs/AttributeReference.html#owner) and [`[[gsl::Pointer]]`](https://clang.llvm.org/docs/AttributeReference.html#pointer)
+- [`[[clang::lifetimebound]]`](https://clang.llvm.org/docs/AttributeReference.html#lifetimebound) and [`[[gsl::Owner]]`](https://clang.llvm.org/docs/AttributeReference.html#owner)
 - [`[[clang::lifetime_capture_by]]`](https://clang.llvm.org/docs/AttributeReference.html#lifetime-capture-by-lifetime-capture-by-this-lifetime-capture-by-global-lifetime-capture-by-unknown) ([RFC](https://discourse.llvm.org/t/rfc-introduce-clang-lifetime-capture-by-x/81371))
 - [`noescape`](https://clang.llvm.org/docs/AttributeReference.html#noescape), [`ownership_takes`, `ownership_holds`, `ownership_returns`](https://clang.llvm.org/docs/AttributeReference.html#ownership-holds-ownership-returns-ownership-takes-clang-static-analyzer) and [`unsafe_buffer_usage`](https://clang.llvm.org/docs/AttributeReference.html#unsafe-buffer-usage) (a function annotated with it is refused)
 - lifetime parameters spelled as in the [lifetime annotations RFC](https://discourse.llvm.org/t/rfc-lifetime-annotations-for-c/61377)
@@ -159,7 +159,7 @@ Built on:
 Both languages enforce the same [11 memory safety rules](memory-safety.md), and every error code belongs to one of them.
 
 <p align="center">
-  <a href="assets/subset-venn.svg"><img src="assets/subset-venn.svg" alt="Venn diagram. Inside ISO C, the green region is Safe C: the checked subset plus annotations like _Owned, _View and __counted_by. The rest of ISO C (pointer casts, unions of pointers, unchecked library calls) is refused. Inside ISO C++, the green region is Safe C++: the checked subset plus a few attributes like lifetimebound and gsl::Pointer. The rest (new, delete, pointer math, unchecked casts, unions) is refused." width="720"></a>
+  <a href="assets/subset-venn.svg"><img src="assets/subset-venn.svg" alt="Venn diagram. Inside ISO C, the green region is Safe C: the checked subset plus annotations like _Owned, _View and __counted_by. The rest of ISO C (pointer casts, unions of pointers, unchecked library calls) is refused. Inside ISO C++, the green region is Safe C++: the checked subset plus a few attributes like lifetimebound and lifetime_params. The rest (new, delete, pointer math, unchecked casts, unions) is refused." width="720"></a>
 </p>
 
 ### Verifiable safety means refusing some valid C/C++
@@ -268,7 +268,7 @@ new dialect to C++. `-fsafe-cxx` takes the other route: it restricts C++ and doe
 |---|---|---|
 | Approach | extends C++ with new types and semantics | checks a subset of the C++ you already write (any standard from C++11 to C++23), rejects the rest |
 | Borrows | new reference type `T^`, exclusive when mutable | plain `T&`, plus invalidation, overlap and thread rules |
-| Lifetimes | lifetime parameters in the syntax | elided or inferred; attributes only where needed:<br>• `[[clang::lifetimebound]]` on a parameter: the result borrows from this argument<br>• `[[clang::lifetimes(return = x)]]` on a function: the result borrows from `x` only<br>• `[[gsl::Owner]]` on a class (the whole type, not a field): it is a container like `std::vector`. A reference or iterator you get from it points into it, and a non-const call on it ends those<br>• `[[gsl::Pointer]]` on a class: it is a handle like `std::string_view`. A variable of this type is checked like a `T&` into whatever it was made from<br>• `[[clang::lifetime_params(a, b)]]` on a view class: names the lifetimes of what it borrows<br>• `[[clang::lifetime(a)]]` on a field: which of those lifetimes this field borrows with |
+| Lifetimes | lifetime parameters in the syntax | elided or inferred; attributes only where needed:<br>• `[[clang::lifetimebound]]` on a parameter: the result borrows from this argument<br>• `[[clang::lifetimes(return = x)]]` on a function: the result borrows from `x` only<br>• `[[gsl::Owner]]` on a class (the whole type, not a field): it is a container like `std::vector`. A reference or iterator you get from it points into it, and a non-const call on it ends those<br>• `[[clang::lifetime_params(a, b)]]` on a view class: names the lifetimes of what it borrows<br>• `[[clang::lifetime(a)]]` on a field: which of those lifetimes this field borrows with |
 | Unsafe code | annotate each function `safe`; `unsafe` blocks and type qualifier | nothing to annotate: every function in a `-fsafe-cxx` file is checked; `__unsafe` on a function or block opts out |
 | Also adds | relocation, `choice`/`match`, a new standard library (std2) | no new language features: the standard ones fill these roles (`std::variant` + `std::visit` for choice types, `std::expected` and `std::optional` for results, `std::move` for relocation). A few small `safe::` headers add what std lacks (`safe::join` for scoped threads, `safe::synchronized`) |
 | Meaning of accepted code | new semantics (for example `T^`, no implicit mutation); needs Circle | same as ISO C++: it only refuses programs, so what it accepts builds with any compiler |
@@ -615,8 +615,8 @@ return c.first();
 ```
 
 A struct with several borrows that can die at different times uses `[[clang::lifetime_params]]` to name each one
-(see [Lifetimes](safe-cxx-details.md#writing-lifetimes-yourself)). `[[gsl::Pointer]]` is only for a class whose fields
-don't show that it borrows, such as a library class that holds a raw pointer.
+(see [Lifetimes](safe-cxx-details.md#writing-lifetimes-yourself)). A library class that borrows through a raw
+pointer needs it too, because its fields don't show the borrow.
 
 #### How much of a port is new annotations?
 Most of what a port adds is plain C or C++ that the compiler verifies as safe: no annotations, no trusted code. "Upstream lines" is the size of the library files the port changed, before the port; "Lines changed" counts every new or edited line, and the shares are of those; "Net" is how much the files grew. From a grep over each port's diff from upstream (tests left out).
@@ -639,7 +639,7 @@ Most of what a port adds is plain C or C++ that the compiler verifies as safe: n
 | zstd | 19,834 | 1,475 | +498 | **63%** | 34.0% | 0.3% | 0.3% | 2.2% |
 
 #### Can I write my own vector or other container?
-Yes. Write it in a header included with `-isystem` and annotate it `[[gsl::Owner]]` (or `[[gsl::Pointer]]` for a view). The
+Yes. Write it in a header included with `-isystem` and annotate it `[[gsl::Owner]]` (or `[[clang::lifetime_params(a)]]` for a view). The
 header is trusted like `std::vector`, so inside it you can use raw pointers and `new`, including the `unique_ptr<T[]>`
 or raw buffer a vector needs. Checked code can't index those, which is why a container lives in a trusted header. All the
 code that uses your container is checked: holding a reference into it across a `push` is still an error. Your own
@@ -664,7 +664,7 @@ Safe C:
 Safe C++:
 
 - [Errors and fixes](errors.md): every error, and what to write instead
-- [Annotations](annotations-cxx.md): `[[gsl::Pointer]]`, `[[clang::lifetimebound]]`, `[[clang::lifetime_params]]` and the rest, and what each one means
+- [Annotations](annotations-cxx.md): `[[clang::lifetimebound]]`, `[[clang::lifetime_params]]` and the rest, and what each one means
 - [Using C++ libraries](libraries-cxx.md): telling the compiler which classes own memory in a library you don't control
 - [Adopting Safe C++](adoption-cxx.md)
 

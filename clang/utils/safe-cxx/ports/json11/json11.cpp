@@ -359,7 +359,7 @@ namespace {
  */
 // A view class: it borrows the input and the error string, which the Safe C++
 // checker tracks like a string_view (it cannot outlive either).
-struct [[gsl::Pointer]] JsonParser final {
+struct JsonParser final {
 
   /* State
    */
