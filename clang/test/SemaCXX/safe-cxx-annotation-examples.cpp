@@ -17,9 +17,9 @@ struct [[clang::thread_access(shareable)]] hit_counter { int hits_; };
 //--- use.cpp
 // expected-no-diagnostics
 #include <lib.h>
+struct [[clang::lifetime_params(a)]] cursor { [[clang::lifetime(a)]] const int &at; };
 struct ring { [[clang::unsafe_buffer_usage]] void *raw(); };
 const int &larger(const int &a [[clang::lifetimebound]], const int &b [[clang::lifetimebound]]) { return a > b ? a : b; }
 struct ref_list; void keep_in(ref_list &out, const int &v [[clang::lifetime_capture_by(out)]]); struct int_refs { void add(const int &v [[clang::lifetime_capture_by_this]]); };
-struct [[clang::lifetime_params(a)]] cursor { [[clang::lifetime(a)]] const int &at; };
 [[clang::lifetimes(return = a)]] const int &first_of(const int &a, const int &b) { return a; }
 __unsafe int low_byte(int x) { return x & 0xff; }

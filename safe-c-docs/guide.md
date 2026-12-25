@@ -615,8 +615,8 @@ return c.first();
 ```
 
 A struct with several borrows that can die at different times uses `[[clang::lifetime_params]]` to name each one
-(see [Lifetimes](safe-cxx-details.md#writing-lifetimes-yourself)). `[[gsl::Pointer]]` is only for a class whose fields
-don't show that it borrows, such as a library class that holds a raw pointer.
+(see [Lifetimes](safe-cxx-details.md#writing-lifetimes-yourself)). A library class that borrows through a raw
+pointer needs it too, because its fields don't show the borrow.
 
 #### How much of a port is new annotations?
 Most of what a port adds is plain C or C++ that the compiler verifies as safe: no annotations, no trusted code. "Upstream lines" is the size of the library files the port changed, before the port; "Lines changed" counts every new or edited line, and the shares are of those; "Net" is how much the files grew. From a grep over each port's diff from upstream (tests left out).
