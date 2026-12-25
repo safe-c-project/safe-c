@@ -24,7 +24,6 @@ in struct file { @ };
 why `_Owned` says this struct frees `path`, so the compiler knows how long it lives.
 
 in @
-rule 5
 - int at(const int *a, int n, int i) {
 -   return a[i];
 - }

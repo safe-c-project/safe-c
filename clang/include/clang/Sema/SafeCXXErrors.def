@@ -1189,7 +1189,6 @@ SCX(231, Bounds, PreconditionNotChecked,
     "'%0' has a '_Pre', which Safe C++ doesn't prove; the condition could be "
     "false when '%0' relies on it",
     "test the condition inside '%0' with an 'if'\n"
-    "or, for a C function, call it from an __unsafe function that tests the "
-    "condition first")
+    "or, for a C function, call one that tests the condition itself")
 
 #undef SCX
