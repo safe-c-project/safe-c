@@ -5,6 +5,9 @@
 // body-less function returning a view does. Before, the tie was made only for
 // a view result, so a task borrowing a local passed through wrap() unseen and
 // the result outlived the local (libcoro's when_all, a stack-use-after-scope).
+// A function that states no lifetimes may also keep a reference to an
+// argument it takes by reference, a temporary included (wrap_all's T &&), so
+// its result may not outlive that temporary.
 // Explicit lifetimes (Lifetimebound, [[clang::lifetimes]]) still say exactly
 // what it borrows. A library class passed by rvalue reference is moved in.
 // RUN: rm -rf %t && split-file %s %t
@@ -146,7 +149,7 @@ lib::awaitable by_constructor() {
 
 lib::awaitable by_pack() {
   int e = 1;
-  return lib::wrap_all(wait(e)); // expected-error {{stack memory associated with local variable 'e' is returned}} expected-note {{returned here}}
+  return lib::wrap_all(wait(e)); // expected-error {{stack memory associated with local variable 'e' is returned}} expected-note {{returned here}} expected-error {{stack memory associated with temporary object is returned}} expected-note {{returned here}}
 }
 
 // libcoro's when_all, reduced: the lambda's local is gone when w is run.
@@ -159,9 +162,9 @@ void h2() {
 void fine(const int &outer) {
   lib::run(lib::wrap(wait(outer)));
   lib::awaitable a = lib::wrap(wait(outer));
-  lib::awaitable b = lib::wrap_all(wait(outer), wait(outer));
+  lib::awaitable b = lib::wrap_all(wait(outer), wait(outer)); // expected-error 2 {{temporary object does not live long enough}} expected-note 2 {{temporary object is destroyed here}}
   lib::run(static_cast<lib::awaitable &&>(a));
-  lib::run(static_cast<lib::awaitable &&>(b));
+  lib::run(static_cast<lib::awaitable &&>(b)); // expected-note 2 {{later used here}}
 }
 
 // A library constructor that states no lifetimes keeps a borrow of its
