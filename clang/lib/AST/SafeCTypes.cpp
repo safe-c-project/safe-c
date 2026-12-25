@@ -721,6 +721,27 @@ Lib libraryContract(StringRef N) {
       .Default(Lib::None);
 }
 
+bool compilerCalls(StringRef N) {
+  return llvm::is_contained(
+      {"memcpy", "memmove", "memset", "memcmp", "bcmp", "bzero", "memchr",
+       "strlen", "strcpy", "stpcpy", "strncpy", "strcat", "strchr", "strcmp",
+       "strncmp", "fflush", "dprintf"},
+      N);
+}
+
+bool isTrustedLibraryName(StringRef N) {
+  return libraryContract(N) != Lib::None ||
+         llvm::StringSwitch<bool>(N)
+             .Cases({"aligned_alloc", "abs", "labs", "llabs", "getchar",
+                     "getc_unlocked", "getchar_unlocked"},
+                    true)
+             .Cases({"isalnum", "isalpha", "isblank", "iscntrl", "isdigit",
+                     "isgraph", "islower", "isprint", "ispunct", "isspace",
+                     "isupper", "isxdigit", "tolower", "toupper"},
+                    true)
+             .Default(false);
+}
+
 bool returnsOwner(const FunctionDecl *F) {
   if (!F)
     return false;

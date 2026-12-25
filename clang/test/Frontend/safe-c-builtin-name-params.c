@@ -6,7 +6,7 @@
 struct pool;
 struct node { int v; struct node *_In_pool _Nullable next; };
 
-int labs(int a, int b, int c) { return a + b + c; } // expected-warning {{incompatible redeclaration of library function 'labs'}} expected-note {{'labs' is a builtin}}
+__unsafe int labs(int a, int b, int c) { return a + b + c; } // expected-warning {{incompatible redeclaration of library function 'labs'}} expected-note {{'labs' is a builtin}}
 
 int index(const int *__counted_by(n) p, int n, int i) { return p[i]; } // expected-warning {{incompatible redeclaration of library function 'index'}} expected-note {{'index' is a builtin}}
 

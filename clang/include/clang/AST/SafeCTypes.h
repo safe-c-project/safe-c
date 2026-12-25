@@ -136,6 +136,14 @@ bool errnoFunction(llvm::StringRef N);
 /// table); Lib::None for one Safe C has no rule for.
 Lib libraryContract(llvm::StringRef N);
 
+/// A C library function whose behavior some check relies on, so a program may
+/// not replace it: the table above, and those the bounds proofs know results or
+/// writes of (libcWrites and libraryPost in SemaSafeCBounds.cpp).
+bool isTrustedLibraryName(llvm::StringRef N);
+
+/// A C library function that checks or struct initializers call by symbol name.
+bool compilerCalls(llvm::StringRef N);
+
 /// A call to F returns memory the caller owns: F's result is '_Owned' in some
 /// declaration (the program's, or a types file's), F is a C library function
 /// the table says allocates, or a declaration names its free function

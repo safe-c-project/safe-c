@@ -5653,7 +5653,11 @@ void Consumer::HandleTranslationUnit(ASTContext &Ctx) {
   }
   // (This also stands in for Sema's unused-'__unsafe' warning on functions.)
   for (auto [Def, Clean] : Passed) {
-    if (!Clean || FileRules::signatureNeedsUnsafe(Def) ||
+    // A definition of a library function has to be '__unsafe' (SC0047).
+    bool IsLibrary = Def->isExternC() && Def->getIdentifier() &&
+                     (safec::isTrustedLibraryName(Def->getName()) ||
+                      safec::compilerCalls(Def->getName()));
+    if (!Clean || IsLibrary || FileRules::signatureNeedsUnsafe(Def) ||
         !R.noRuleIn(Def).empty() || R.ReliesOnUnsafe.contains(Def))
       continue;
     R.S.Diag(Def->getLocation(), diag::warn_safe_c_unneeded_unsafe_function)
