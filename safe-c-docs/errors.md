@@ -974,9 +974,11 @@ int get(const std::vector&lt;int&gt; &amp;v, unsigned i) {
 </code></pre><pre><code class="language-text">example.cpp:3:5: error: 'assume' can switch off Safe C's checks; remove it, or keep it only in code marked '__unsafe' [SCX0225]
 </code></pre></td><td><pre><code class="language-cpp">#include &lt;vector&gt;
 int get(const std::vector&lt;int&gt; &amp;v, unsigned i) {
+  if (i &gt;= 4)
+    return 0;
   return v[i];
 }
-</code></pre><p>State it in the library's header or API notes.</p></td></tr>
+</code></pre><p>Test the condition with an 'if'.</p></td></tr>
 </table>
 
 | Code | Error | Fix |

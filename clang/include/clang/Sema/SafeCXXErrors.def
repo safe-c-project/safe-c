@@ -1154,7 +1154,8 @@ SCX(224, DataRaces, HeldAcrossAwait,
 SCX(225, Encapsulation, TrustAttribute,
     "an attribute that states what the checker trusts, or a pragma that "
     "turns a check off, is used in checked code; nothing verifies it there",
-    "state it in the library's header or API notes")
+    "test the condition with an 'if'\n"
+    "or, for a library, state it in the library's header or API notes")
 // doc: The message is written for the code at hand; this is its general form.
 SCX(226, UndefinedBehavior, UndefinedArithmetic,
     "a division by a constant zero, a shift by a constant wider than the "
