@@ -12,7 +12,7 @@ Every example links to the playground. If a rule isn't being enforced, please
 | **1. Every memory access must be strongly typed** | Memory can't be read as a type it doesn't hold, and calls the checker can't resolve aren't allowed. | [C++](#cxx-1) · [C](#c-1) |
 | **2. A call must not be given aliased mutable data** | Two arguments alias when they reach the same memory. That is refused if the call can change it, and so is an argument that aliases anything else the function can reach. Inside a function, aliasing is allowed, and rule 3 catches the bugs. | [C++](#cxx-2) · [C](#c-2) |
 | **3. Memory must not be freed, moved or reallocated while a borrow of it is in use** | For example, `push_back` can move a vector's elements, so a reference taken before it can't be used after it. A borrow is a pointer, reference, iterator or view that doesn't own its memory. | [C++](#cxx-3) · [C](#c-3) |
-| **4. A borrow must not leave the scope of what it points to** | For example, a function can't return a pointer to its own local. A borrow that a function returns is tied to specific parameters in its signature. | [C++](#cxx-4) · [C](#c-4) |
+| **4. Lifetimes are enforced: a borrow must not outlive what it points to** | For example, a function can't return a pointer to its own local. A borrow that a function returns is tied to specific parameters in its signature. | [C++](#cxx-4) · [C](#c-4) |
 | **5. Every access must be in bounds** | It is proven when compiled, or checked at run time. | [C++](#cxx-5) · [C](#c-5) |
 | **6. Memory must be set before it is read** | This includes moved-from values, construction and static initialization. | [C++](#cxx-6) · [C](#c-6) |
 | **7. Threads must share mutable data only through locks or atomics** | Anything else is a data race. | [C++](#cxx-7) · [C](#c-7) |
@@ -226,7 +226,7 @@ unordered `rehash`. A reference, pointer, span or string_view into an element st
 
 <a id="cxx-4"></a>
 
-### 4. A borrow must not leave the scope of what it points to
+### 4. Lifetimes are enforced: a borrow must not outlive what it points to
 
 **Rule:** A reference or view can't outlive what it points to, and a function that returns one says in its signature which parameter it comes from.
 
@@ -686,7 +686,7 @@ int f(struct Buf *b) {
 
 <a id="c-4"></a>
 
-### 4. A borrow must not leave the scope of what it points to
+### 4. Lifetimes are enforced: a borrow must not outlive what it points to
 
 **Rule:** A pointer can't outlive what it points to: not a returned address of a local, and not a pointer kept after its owner is gone.
 

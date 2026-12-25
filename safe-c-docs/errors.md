@@ -289,7 +289,7 @@ int main() {
 | <a id="scx0137"></a>SCX0137 | a mutable callable holding a view or iterator handed to a library function is not allowed; the library calls it again after changing or freeing what an earlier call borrowed | keep an index or an owned copy |
 | <a id="scx0154"></a>SCX0154 | std::getenv other than as an if condition variable used only in the first branch is not allowed; the result may be null, and a later setenv may free it | write if (const char *v = std::getenv("NAME")) { std::string s = v; } |
 
-## Rule 4: A borrow must not leave the scope of what it points to
+## Rule 4: Lifetimes are enforced: a borrow must not outlive what it points to
 
 For example, a function can't return a pointer to its own local. A borrow that a function returns is tied to specific parameters in its signature.
 

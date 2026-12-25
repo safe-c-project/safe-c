@@ -31,7 +31,8 @@ SAFETY_RULE(3, Invalidation,
             "is a pointer, reference, iterator or view that doesn't own "
             "its memory.")
 SAFETY_RULE(4, Lifetimes,
-            "A borrow must not leave the scope of what it points to",
+            "Lifetimes are enforced: a borrow must not outlive what it "
+            "points to",
             "For example, a function can't return a pointer to its own "
             "local. A borrow that a function returns is tied to specific "
             "parameters in its signature.")
