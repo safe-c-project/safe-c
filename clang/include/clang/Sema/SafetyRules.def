@@ -18,11 +18,11 @@ SAFETY_RULE(1, TypedAccess,
             "Memory can't be read as a type it doesn't hold, and calls "
             "the checker can't resolve aren't allowed.")
 SAFETY_RULE(2, MutableAliasing,
-            "A call must not be given aliased mutable data",
-            "Two arguments alias when they reach the same memory. That is"
-            " refused if the call can change it, and so is an argument "
-            "that aliases anything else the function can reach. Inside a "
-            "function, aliasing is allowed, and rule 3 catches the bugs.")
+            "A function must have exclusive access to any data it changes",
+            "The caller guarantees that nothing else passed to the function "
+            "aliases that data, so the function can safely change its "
+            "arguments. For example, `add(v, v[0])` is refused: `add` changes "
+            "`v`, but `v[0]` is an alias into it.")
 SAFETY_RULE(3, Invalidation,
             "Memory must not be freed, moved or reallocated while a "
             "borrow of it is in use",

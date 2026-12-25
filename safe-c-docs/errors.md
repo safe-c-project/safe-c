@@ -113,9 +113,9 @@ size_t length() {
 | <a id="scx0152"></a>SCX0152 | a call through a function pointer that passes or returns a borrow is not allowed; the checker cannot see which function it calls, so it cannot check what the result borrows | call it by name<br>or pass a lambda to a template |
 | <a id="scx0173"></a>SCX0173 | a C variadic function is not allowed; nothing checks the type or number of its arguments | use a variadic template |
 
-## Rule 2: A call must not be given aliased mutable data
+## Rule 2: A function must have exclusive access to any data it changes
 
-Two arguments alias when they reach the same memory. That is refused if the call can change it, and so is an argument that aliases anything else the function can reach. Inside a function, aliasing is allowed, and rule 3 catches the bugs.
+The caller guarantees that nothing else passed to the function aliases that data, so the function can safely change its arguments. For example, `add(v, v[0])` is refused: `add` changes `v`, but `v[0]` is an alias into it.
 
 <table class="instead">
 <tr><th>Instead of</th><th>Write</th></tr>

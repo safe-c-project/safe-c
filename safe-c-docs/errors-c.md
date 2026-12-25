@@ -198,9 +198,9 @@ size_t f(const char *s) {
 </code></pre><p>The ownership check follows one pointer at a time, and can't tell what the inner pointer of an <code>int **</code> borrows from. Pass the inner pointer itself.</p></td></tr>
 </table>
 
-## Rule 2: A call must not be given aliased mutable data
+## Rule 2: A function must have exclusive access to any data it changes
 
-Two arguments alias when they reach the same memory. That is refused if the call can change it, and so is an argument that aliases anything else the function can reach. Inside a function, aliasing is allowed, and rule 3 catches the bugs.
+The caller guarantees that nothing else passed to the function aliases that data, so the function can safely change its arguments. For example, `add(v, v[0])` is refused: `add` changes `v`, but `v[0]` is an alias into it.
 
 <table class="instead">
 <tr><th>Instead of</th><th>Write</th></tr>
