@@ -1,0 +1,77 @@
+# What each case of magma.txt must do (checked by run.sh).
+# ID  rejected CODE | stopped FUNCTION  [CODE that refuses the library's own fix, where the case's fixed version had to differ]
+PNG005 stopped combine_row
+SND001 stopped paf24_init
+SND002 stopped read_short
+SND005 stopped read_chanmap
+SND010 stopped write_s
+SND012 stopped write_S
+SND014 stopped d2alaw
+SND015 stopped i2alaw
+SND016 stopped double64_init
+SND022 stopped d2ulaw
+SND023 stopped i2ulaw
+SND024 stopped buffer_copy
+SND025 stopped write_smpl
+TIF001 stopped horAcc8
+TIF002 stopped decode
+TIF003 stopped strip_rows
+TIF005 stopped write_transferfunction
+TIF006 stopped write_transferfunction
+TIF007 stopped read_scanlines
+TIF009 rejected SC0023
+TIF011 rejected SC0023 SC0023
+TIF012 rejected SC0033
+TIF013 stopped jbig_decode
+XML001 stopped cat
+XML005 stopped malloc_loc
+XML006 stopped cat
+XML007 stopped parse_rest
+XML009 stopped raw
+XML011 stopped str_cat
+XML016 stopped char_class
+XML017 stopped document
+LUA001 stopped getlocal
+LUA002 rejected SC0023
+LUA004 stopped changedline
+SQL001 stopped matches
+SQL004 stopped add_slash
+SQL005 rejected SC0023 SC0023
+SQL007 rejected SC0023 SC0023
+SQL008 rejected SC0023
+SQL009 stopped text_sum
+SQL010 rejected SC0001
+SQL016 rejected SC0011 SC0011
+SQL017 rejected SC0023
+SQL018 stopped dequote
+SQL020 rejected SC0036 SC0036
+SSL001 stopped i2c_ibuf
+SSL004 stopped oneline
+SSL006 stopped update
+SSL007 stopped update
+SSL008 rejected SC0023
+SSL009 stopped get_afi
+SSL010 stopped set_top_bit
+SSL011 rejected SC0023 SC0023
+SSL012 rejected SC0023
+SSL013 rejected SC0023 SC0023
+SSL014 rejected SC0036 SC0036
+SSL014b rejected SC0023
+SSL015 rejected SC0023
+SSL017 rejected SC0023
+SSL020 stopped decrypt_ticket
+PHP001 stopped detect_ext SC0038
+PHP003 stopped scan
+PHP004 stopped maker_note
+PHP005 stopped mime_decode
+PHP006 stopped scan_thumbnail
+PHP007 stopped get32
+PHP008 stopped parse_caa
+PHP009 stopped maker_note
+PHP010 stopped scan_thumbnail
+PHP011 stopped first_byte
+PHP012 stopped trim
+PHP013 stopped icu_open
+PHP014 stopped get_display_name
+PHP015 stopped parse_entry
+PHP016 stopped verify_signature
