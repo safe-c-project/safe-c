@@ -101,9 +101,8 @@ SCX(13, Lifetimes, CaptureByUnnamedBorrow,
 // Classes.
 // doc: The borrow can be kept when the field is a raw pointer and the class
 // doc: holds only borrows and plain values: the class then has a
-// doc: lifetime parameter, and callers keep what it borrows alive. An older form
-// doc: marks the whole class [[gsl::Pointer]]; code outside the class can then
-// doc: not read the field. A container of views as a field cannot be kept.
+// doc: lifetime parameter, and callers keep what it borrows alive.
+// doc: A container of views as a field cannot be kept.
 SCX(14, Lifetimes, FieldBorrow,
     "field '%0' borrows memory the %1 doesn't own; Safe C++ needs to know how "
     "long it lives",
@@ -605,7 +604,7 @@ SCX(114, DataRaces, LibraryFunctionReturnsReferenceViewTied,
     "mark what it borrows from [[clang::lifetimebound]]\n"
     "or return a value")
 SCX(115, Lifetimes, MethodGslPointerClassTakesReference,
-    "a method of a [[gsl::Pointer]] class that takes a reference or view "
+    "a method of a view class that takes a reference or view "
     "is not allowed; it may re-point the view at the argument, and "
     "nothing tracks that borrow",
     "build a new view instead")
@@ -646,7 +645,7 @@ SCX(123, Bounds, RawPointerGslOwnerClassS,
     "it may point one past the last element",
     "use a range-for loop, an index or a method that returns a reference")
 SCX(124, Bounds, RawPointerGslPointerClassS,
-    "a raw pointer from a [[gsl::Pointer]] class's method is not "
+    "a raw pointer from a view class's method is not "
     "allowed; it may point one past the last element",
     "use a range-for loop, an index or a method that returns a reference")
 SCX(125, Bounds, RawPointerLibraryFunction,

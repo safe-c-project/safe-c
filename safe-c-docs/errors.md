@@ -603,7 +603,7 @@ safe::generator&lt;std::string&gt; names() {
 | <a id="scx0102"></a>SCX0102 | assigning a reference, pointer, view or iterator through ?: is not allowed; the checker cannot tell which variable is re-pointed | assign each variable in its own if branch |
 | <a id="scx0103"></a>SCX0103 | changing what a view class borrows is not allowed; the checker checks its borrows only where its constructor sets them | build a new one; its borrows are set in its constructor's member initializers |
 | <a id="scx0109"></a>SCX0109 | building a library class that may keep a borrow of its arguments inside a standard library object is not allowed; nothing would track that borrow | build it as a local variable (its borrows are then tracked)<br>or from owned values |
-| <a id="scx0115"></a>SCX0115 | a method of a [[gsl::Pointer]] class that takes a reference or view is not allowed; it may re-point the view at the argument, and nothing tracks that borrow | build a new view instead |
+| <a id="scx0115"></a>SCX0115 | a method of a view class that takes a reference or view is not allowed; it may re-point the view at the argument, and nothing tracks that borrow | build a new view instead |
 | <a id="scx0116"></a>SCX0116 | a method of a library class that takes a view or pointer is not allowed; the class may keep it, and nothing tracks that borrow | pass an owned value<br>or note the parameter Lifetimebound |
 | <a id="scx0117"></a>SCX0117 | a method of a [[gsl::Owner]] class that takes a view or pointer is not allowed; the class may keep it, and nothing tracks that borrow | pass an owned value<br>or mark the parameter [[clang::lifetimebound]] |
 | <a id="scx0118"></a>SCX0118 | handing a span or iterator that can write views to a function, other than one made from a container variable or a parameter is not allowed; the checker follows a container of views only through its own variable | pass the container's variable<br>or return the views |
@@ -710,7 +710,7 @@ return it == m.end() ? 0 : it-&gt;second;
 | <a id="scx0107"></a>SCX0107 | ios_base::iword and pword is not allowed; their index is not range checked | keep the state in your own object |
 | <a id="scx0113"></a>SCX0113 | std::inserter is not allowed; its position is not checked | use std::back_inserter<br>or insert in a loop |
 | <a id="scx0123"></a>SCX0123 | a raw pointer from a [[gsl::Owner]] class's method is not allowed; it may point one past the last element | use a range-for loop, an index or a method that returns a reference |
-| <a id="scx0124"></a>SCX0124 | a raw pointer from a [[gsl::Pointer]] class's method is not allowed; it may point one past the last element | use a range-for loop, an index or a method that returns a reference |
+| <a id="scx0124"></a>SCX0124 | a raw pointer from a view class's method is not allowed; it may point one past the last element | use a range-for loop, an index or a method that returns a reference |
 | <a id="scx0125"></a>SCX0125 | a raw pointer from a library function is not allowed; nothing bounds it | use a function that returns a reference, a view or an index |
 | <a id="scx0126"></a>SCX0126 | a raw pointer from data(), begin() or end() is not allowed; nothing bounds the pointer | index the container<br>or use std::span |
 | <a id="scx0128"></a>SCX0128 | building a view from iterators or an initializer_list is not allowed; nothing checks that the ends are a range of one container | view a container, then take subspan() or substr() |

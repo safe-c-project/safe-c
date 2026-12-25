@@ -8,7 +8,6 @@
 #pragma clang system_header
 #pragma once
 template <class T> struct [[gsl::Owner]] small_vec { T &operator[](int i); int size() const; };
-struct [[gsl::Pointer]] text_ref { const char *data() const; int size() const; };
 template <class T> struct [[gsl::Owner]] stack { [[clang::safe_cxx_effect(reads)]] const T &top() const; [[clang::safe_cxx_effect(invalidates)]] void push(T v); };
 class [[clang::trusted_interface]] event { public: void set(); bool is_set() const; }; [[clang::trusted_interface]] int event_count();
 class __attribute__((capability("mutex"))) spin_lock { public: void lock(); void unlock(); };
