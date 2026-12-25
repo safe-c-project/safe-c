@@ -39,7 +39,7 @@ class __unsafe [[gsl::Owner]] Wrapper {
   size_t KeySize() const { return it_->Key().size(); }
   void Set(int n) { it_ = std::make_unique<Counter>(n); }
   void Clear() { it_ = nullptr; }
-  std::unique_ptr<Iter> Release() { return std::move(it_); }
+  std::unique_ptr<Iter> _Nullable Release() { return std::move(it_); }
 
  private:
   std::unique_ptr<Iter> it_;

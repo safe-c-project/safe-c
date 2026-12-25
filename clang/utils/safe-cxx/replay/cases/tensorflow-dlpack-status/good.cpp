@@ -19,7 +19,7 @@ struct PyValue {
   std::optional<TensorHandle> tensor;
 };
 
-std::unique_ptr<const TensorHandle> tensor_from_handle(const PyValue &value, Status &status) {
+std::unique_ptr<const TensorHandle> _Nullable tensor_from_handle(const PyValue &value, Status &status) {
   if (!value.tensor) {
     status.message = std::string("not a tensor");
     return nullptr;

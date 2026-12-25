@@ -13,7 +13,7 @@ struct Derived : Base {
 
 struct Other : Base {};
 
-std::shared_ptr<const Derived> try_downcast(std::shared_ptr<const Base> base) {
+std::shared_ptr<const Derived> _Nullable try_downcast(std::shared_ptr<const Base> base) {
   return std::dynamic_pointer_cast<const Derived>(base);
 }
 

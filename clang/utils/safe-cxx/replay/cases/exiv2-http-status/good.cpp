@@ -6,7 +6,7 @@
 #include <string>
 
 // The text after the first space, or null when there is no space.
-std::unique_ptr<const std::string> after_space(const std::string &response) {
+std::unique_ptr<const std::string> _Nullable after_space(const std::string &response) {
   const std::size_t at = response.find(' ');
   if (at == std::string::npos) return nullptr;
   return std::make_unique<const std::string>(response.substr(at + 1));

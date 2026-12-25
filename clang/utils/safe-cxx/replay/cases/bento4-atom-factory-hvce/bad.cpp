@@ -15,7 +15,7 @@ struct Atom {
 constexpr std::uint32_t kHvcC = 0x68766343;
 constexpr std::uint32_t kHvcE = 0x68766345;
 
-std::unique_ptr<Atom> create_hvcc(const std::vector<std::uint8_t> &payload) {
+std::unique_ptr<Atom> _Nullable create_hvcc(const std::vector<std::uint8_t> &payload) {
   if (payload.size() < 23) return nullptr;
   auto atom = std::make_unique<Atom>();
   atom->type = kHvcC;
@@ -23,7 +23,7 @@ std::unique_ptr<Atom> create_hvcc(const std::vector<std::uint8_t> &payload) {
   return atom;
 }
 
-std::unique_ptr<Atom> create_atom(std::uint32_t type, const std::vector<std::uint8_t> &payload) {
+std::unique_ptr<Atom> _Nullable create_atom(std::uint32_t type, const std::vector<std::uint8_t> &payload) {
   std::unique_ptr<Atom> atom;
   switch (type) {
   case kHvcC: atom = create_hvcc(payload); break;

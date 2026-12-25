@@ -55,4 +55,4 @@ int chars(std::istream &in, std::ostream &out) {
 // deriving from it owns its data and a shared_ptr to it can be passed.
 class Node : public std::enable_shared_from_this<Node> { public: int v = 0; };
 std::shared_ptr<const Node> self(std::shared_ptr<const Node> n) { return n->shared_from_this(); }
-std::shared_ptr<const Node> keep(std::shared_ptr<const Node> n) { return n; }
+std::shared_ptr<const Node> _Nullable keep(std::shared_ptr<const Node> n) { return n; }

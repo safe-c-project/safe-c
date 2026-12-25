@@ -22,7 +22,7 @@ public:
     host.name = name;
     hosts[name] = std::make_shared<const Checkable>(host);
   }
-  std::shared_ptr<const Checkable> find(const std::string &name) const {
+  std::shared_ptr<const Checkable> _Nullable find(const std::string &name) const {
     if (!hosts.contains(name)) return nullptr;
     return hosts.at(name);
   }

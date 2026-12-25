@@ -18,7 +18,7 @@ class Document {
 public:
   int page_count = 0; // from the page tree, not from the pages that exist
   void add(const Page &page) { pages.push_back(std::make_unique<const Page>(page)); }
-  std::unique_ptr<const Page> get_page(std::size_t n) const {
+  std::unique_ptr<const Page> _Nullable get_page(std::size_t n) const {
     if (n >= pages.size()) return nullptr;
     return std::make_unique<const Page>(*pages[n]);
   }

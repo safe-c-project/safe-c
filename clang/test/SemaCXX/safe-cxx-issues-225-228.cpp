@@ -41,7 +41,7 @@ Permissions copy_of(const Permissions &p) { return p; }
 Permissions make_default() { return std::make_optional(Permissions{}); }
 
 bool is_empty(const std::unique_ptr<int> &p) { return p == __null; }
-std::unique_ptr<int> make_empty() { return __null; }
+std::unique_ptr<int> _Nullable make_empty() { return __null; }
 int bad_deref() {
   std::unique_ptr<int> p = __null;
   return *p; // expected-error {{dereferencing 'p', which may be null here}}
