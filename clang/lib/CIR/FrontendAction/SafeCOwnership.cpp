@@ -4655,8 +4655,9 @@ void FunctionCheck::operation(mlir::Operation *Op) {
       if (!isPtr(P.getType()) || intoLocal(P))
         return false;
       Value Q = P;
+      // (A pointer made from an integer has no earlier pointer type to look at.)
       for (unsigned I = 0; I < 8; ++I)
-        if (auto C = Q.getDefiningOp<cir::CastOp>())
+        if (auto C = Q.getDefiningOp<cir::CastOp>(); C && isPtr(C.getSrc().getType()))
           Q = C.getSrc();
       return syncType(pointee(Q.getType())) || syncType(pointee(P.getType()));
     };
