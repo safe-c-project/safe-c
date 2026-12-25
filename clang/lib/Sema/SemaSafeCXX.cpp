@@ -7538,12 +7538,25 @@ class NullChecker {
     }
     return false;
   }
+  // A smart pointer parameter taken by value starts non-null unless it is
+  // declared _Nullable (those have their own rule), and reset(), release() or
+  // assigning nullptr empties it like a local.
+  static bool trackedParam(const VarDecl *VD) {
+    QualType T = VD->getType();
+    if (!isa<ParmVarDecl>(VD) || T->isReferenceType())
+      return false;
+    StringRef N = stdRecordName(T);
+    if (N != "unique_ptr" && N != "shared_ptr")
+      return false;
+    auto K = T->getNullability();
+    return !K || *K == NullabilityKind::NonNull;
+  }
   std::optional<unsigned> var(const Expr *E) {
     const auto *DRE =
         dyn_cast_or_null<DeclRefExpr>(E ? E->IgnoreParenImpCasts() : nullptr);
     const auto *VD = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
-    if (!VD || !VD->isLocalVarDecl() || VD->getType()->isReferenceType() ||
-        !isNullableType(VD->getType()))
+    if (!VD || !(VD->isLocalVarDecl() || trackedParam(VD)) ||
+        VD->getType()->isReferenceType() || !isNullableType(VD->getType()))
       return std::nullopt;
     auto [It, New] = Index.try_emplace(VD, Vars.size());
     if (New)
@@ -7773,6 +7786,10 @@ public:
                   VD && VD->isLocalVarDecl() && isNullableType(VD->getType()))
                 Index.try_emplace(VD, Vars.size()).second ? Vars.push_back(VD)
                                                           : void();
+    if (const auto *FD = dyn_cast_or_null<FunctionDecl>(AC.getDecl()))
+      for (const ParmVarDecl *P : FD->parameters())
+        if (trackedParam(P) && Index.try_emplace(P, Vars.size()).second)
+          Vars.push_back(P);
     if (Vars.empty())
       return;
     unsigned N = Vars.size();
@@ -8137,6 +8154,12 @@ static bool isElementPlace(const Expr *E) {
   if (const auto *ME = dyn_cast<MemberExpr>(E))
     if (const auto *F = dyn_cast<FieldDecl>(ME->getMemberDecl()))
       return !stdRecordName(dyn_cast<CXXRecordDecl>(F->getParent())).empty();
+  // A local reference names an object something else still reaches: the
+  // element a range-for visits, or v[i] bound to a name.
+  if (const auto *DRE = dyn_cast<DeclRefExpr>(E))
+    if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl()))
+      return VD->getType()->isLValueReferenceType() && !isa<ParmVarDecl>(VD) &&
+             !isDeclaredNullable(VD->getType().getNonReferenceType());
   return false;
 }
 

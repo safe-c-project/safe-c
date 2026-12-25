@@ -54,7 +54,7 @@ lldb-filecollector-root	refused	SCX0215	accepted	-
 lldb-filespec-filename	refused	SCX0215	accepted	-
 lldb-scripted-process-buffer	refused	SCX0215	accepted	-
 llvm-cgdata-options	banned	SCX0103	accepted	-
-llvm-globalisel-matcher-moved	stopped	-	accepted	-
+llvm-globalisel-matcher-moved	refused	SCX0216	accepted	-
 llvm-lcssa-densemap-ref	refused	SCX0004	accepted	-
 llvm-matrix-fused-insts	stopped	-	accepted	-
 llvm-pgo-loop-candidates	refused	SCX0004	accepted	-
@@ -93,7 +93,7 @@ terminal-alt-buffer	refused	SCX0004	accepted	-
 tf-access-info-erase	refused	SCX0001	accepted	-
 tf-boosted-trees-double-owner	banned	SCX0030	accepted	-
 tf-constraint-propagator	refused	SCX0001	accepted	-
-tf-decode-png	stopped	-	accepted	-
+tf-decode-png	refused	SCX0216	accepted	-
 tf-fused-batch-norm	stopped	-	accepted	-
 tf-gather-nd	stopped	-	accepted	-
 tf-gemm-users	refused	SCX0004	accepted	-
