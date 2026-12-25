@@ -1,10 +1,12 @@
 # Memory safety rules
 
-The compiler keeps memory safe by enforcing these 11 rules. Each error code traces back to one of them, and the core
-rules are [proved sound in Lean](#proof).
+The compiler keeps memory safe by enforcing these 11 rules. Any time the checker raises an error, it traces to one of them. The
+core rules are also [proven sound in Lean](#proof).
 
-Every example links to the playground. If a rule isn't being enforced, please
-[file an issue](https://github.com/safe-c-project/safe-c/issues/new).
+If you find that one of these rules is violated in practice, that's a bug in our implementation. Please
+[file an issue](https://github.com/safe-c-project/safe-c/issues) so we can fix it.
+
+Every example links to the playground.
 
 <!-- generated:safety-rules -->
 | Rule | Description | Examples |
