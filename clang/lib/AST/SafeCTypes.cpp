@@ -357,6 +357,114 @@ std::vector<ReachedTag> reachedTags(const ValueDecl *VD) {
   return Out;
 }
 
+static std::string linkName(const TagDecl *TD) {
+  if (!TD->getName().empty())
+    return TD->getNameAsString();
+  if (const TypedefNameDecl *Typedef = TD->getTypedefNameForAnonDecl())
+    return "typedef:" + Typedef->getNameAsString();
+  return "";
+}
+
+/// Collects the tags one type names.
+struct LinkTags::Walk {
+  LinkTags &All;
+  llvm::SmallVector<unsigned, 4> Out = {};
+  llvm::SmallPtrSet<const TagDecl *, 8> Entered = {};
+
+  void addFields(const TagDecl *TD) {
+    const auto *RD = dyn_cast_or_null<RecordDecl>(TD->getDefinition());
+    if (!RD || All.Ctx.getSourceManager().isInSystemHeader(RD->getLocation()) ||
+        !Entered.insert(RD).second)
+      return;
+    for (const FieldDecl *F : RD->fields())
+      add(F->getType(), /*Field=*/true);
+  }
+
+  void add(QualType T, bool Field = false) {
+    bool ByValue = true;
+    while (true) {
+      if (const auto *AT = T->getAs<AtomicType>()) {
+        T = AT->getValueType();
+      } else if (const ArrayType *AT = T->getAsArrayTypeUnsafe()) {
+        T = AT->getElementType();
+      } else if (QualType P = T->getPointeeType(); !P.isNull()) {
+        T = P;
+        ByValue = false;
+      } else {
+        break;
+      }
+    }
+    if (const auto *FT = T->getAs<FunctionType>()) {
+      add(FT->getReturnType());
+      if (const auto *Proto = dyn_cast<FunctionProtoType>(FT))
+        for (QualType A : Proto->param_types())
+          add(A);
+      return;
+    }
+    const TagDecl *TD = T->getAsTagDecl();
+    if (!TD)
+      return;
+    // No other file can name it, so whatever names it describes it, and passes
+    // on what its fields name.
+    if (linkName(TD).empty())
+      return addFields(TD);
+    unsigned I = All.intern(TD);
+    if (!llvm::is_contained(Out, I))
+      Out.push_back(I);
+    if (Field && ByValue)
+      addFields(TD);
+  }
+};
+
+unsigned LinkTags::intern(const TagDecl *TD) {
+  auto [It, New] = Index.try_emplace(TD->getCanonicalDecl(), Tags.size());
+  if (New) {
+    std::string Name = linkName(TD);
+    if (unsigned N = ++SameName[Name]; N > 1)
+      Name += "#" + std::to_string(N);
+    Tags.push_back({std::move(Name), "", {}});
+    Decls.push_back(TD);
+  }
+  return It->second;
+}
+
+void LinkTags::describe(unsigned I) {
+  const TagDecl *Def = Decls[I]->getDefinition();
+  if (!Def)
+    return;
+  // As in pointedStructs: only the size of a system struct can differ.
+  if (Ctx.getSourceManager().isInSystemHeader(Def->getLocation())) {
+    if (const auto *RD = dyn_cast<RecordDecl>(Def);
+        RD && !RD->isInvalidDecl() && !RD->hasFlexibleArrayMember())
+      Tags[I].Contents =
+          "size" +
+          std::to_string(Ctx.getASTRecordLayout(RD).getSize().getQuantity());
+    return;
+  }
+  Signature Sig{Ctx};
+  Sig.addRecord(Ctx.getCanonicalTagType(Def));
+  Tags[I].Contents = std::move(Sig.Out);
+  Walk W{*this};
+  W.addFields(Def);
+  Tags[I].Fields = std::move(W.Out);
+}
+
+llvm::SmallVector<unsigned, 4> LinkTags::namedBy(const ValueDecl *VD) {
+  Walk W{*this};
+  unsigned Described = Tags.size();
+  if (const auto *FD = dyn_cast<FunctionDecl>(VD)) {
+    W.add(FD->getReturnType());
+    for (const ParmVarDecl *P : FD->parameters())
+      W.add(P->getType());
+  } else {
+    W.add(VD->getType());
+  }
+  // Describing one can add more.
+  for (; Described < Tags.size(); ++Described)
+    describe(Described);
+  return std::move(W.Out);
+}
+
 std::string signature(const ValueDecl *VD, bool Opaque) {
   const ASTContext &Ctx = VD->getASTContext();
   Signature Sig{Ctx, Opaque};

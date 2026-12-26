@@ -8843,6 +8843,8 @@ void Clang::ConstructJob(Compilation &C, const JobAction &Job,
                      options::OPT_fno_nullability_libc_nonnull_params);
   Args.addOptOutFlag(CmdArgs, options::OPT_fsafe_c_link_check,
                      options::OPT_fno_safe_c_link_check);
+  Args.addOptInFlag(CmdArgs, options::OPT_fsafe_c_link_records,
+                    options::OPT_fno_safe_c_link_records);
   if (Arg *A = Args.getLastArg(options::OPT_fsafe_c_bounds_EQ))
     A->render(Args, CmdArgs);
   if (Arg *A = Args.getLastArg(options::OPT_fnullability_default_EQ))

@@ -9,6 +9,9 @@
 #define LLVM_CLANG_AST_SAFECTYPES_H
 
 #include "clang/AST/Type.h"
+#include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/StringMap.h"
 #include <optional>
 #include <string>
 #include <utility>
@@ -83,6 +86,41 @@ struct ReachedTag {
   bool System;
 };
 std::vector<ReachedTag> reachedTags(const ValueDecl *VD);
+
+/// The structs, unions and enums that the symbols of one file name, directly or
+/// through fields, each described once (-fsafe-c-link-records).
+class LinkTags {
+public:
+  struct Tag {
+    /// "X", or "typedef:X" for a struct whose only name is a typedef's: a file
+    /// can have both, as different types. Another type of the same name in this
+    /// file (C scopes tags, a parameter list included) is "X#2", "X#3"...
+    std::string Name;
+    /// What two files compare, as pointedStructs gives it. Empty if this file
+    /// sees only a declaration, or if a system header defines it with no size
+    /// worth comparing.
+    std::string Contents;
+    /// The tags its fields name, as indices into tags().
+    llvm::SmallVector<unsigned, 4> Fields;
+  };
+
+  explicit LinkTags(const ASTContext &Ctx) : Ctx(Ctx) {}
+  /// The tags that VD's own type names, as indices into tags(). Adds them and
+  /// all they reach.
+  llvm::SmallVector<unsigned, 4> namedBy(const ValueDecl *VD);
+  llvm::ArrayRef<Tag> tags() const { return Tags; }
+
+private:
+  struct Walk;
+  unsigned intern(const TagDecl *TD);
+  void describe(unsigned I);
+
+  const ASTContext &Ctx;
+  std::vector<Tag> Tags;
+  std::vector<const TagDecl *> Decls;
+  llvm::DenseMap<const TagDecl *, unsigned> Index;
+  llvm::StringMap<unsigned> SameName;
+};
 
 /// E without parentheses, implicit casts and the opaque values bounds safety
 /// wraps call arguments in.
