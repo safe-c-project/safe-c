@@ -118,6 +118,7 @@ list(APPEND CLANG_TEST_DEPS
   clang-sycl-linker
   diagtool
   hmaptool
+  safe-c-link-check
   )
 
 if(CLANG_ENABLE_CIR)
