@@ -16,6 +16,9 @@ GATES=(
   "lit|T=\$(bash clang/utils/safe-c/lit-tests.sh) && $B/bin/llvm-lit -s \$T clang/test/Sema/LifetimeSafety clang/test/BoundsSafety"
   "headers|cmp clang/lib/Headers/safec.h safe-c-std/safec.h && echo 'safec.h: both copies identical' && bun clang/utils/safe-c/libc/apinotes-sync.ts"
   "libc|bash clang/utils/safe-c/libc/check.sh"
+  # The C library functions whose result must be used (MustUseResult in the notes) are the ones glibc annotates,
+  # read from its pinned headers, plus the short list in must-use.ts; both notes files carry them.
+  "mustuse|bun clang/utils/safe-c/libc/must-use.ts --clang $B/bin/clang"
   "misuse|bash safe-c-std/misuse/check.sh"
   "docs|bun clang/utils/safe-c/gen-readme.ts --check && bun clang/utils/safe-c/docs-check.ts && bun clang/utils/safe-c/prose-check.ts"
   # Every Safe C error code (SafeCErrors.def) has a program in errors/ that the compiler refuses with it.

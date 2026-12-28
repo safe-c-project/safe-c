@@ -313,7 +313,7 @@ __bounds_proven int remove_tmp(const char *__null_terminated path, FILE *f) {
   int n = snprintf(tmp, sizeof tmp, "%s.tmp", path);
   if (n < 0)
     return -1;
-  fclose(f);
+  (void)fclose(f);
   return remove(tmp);
 }
 

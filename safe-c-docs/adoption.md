@@ -226,3 +226,21 @@ The code is still C. It compiles with the normal C ABI and links with any C libr
 
 A C library nobody checked is not safe to call, and Safe C does not try to make it so. Put its header in a `-isystem` directory and call it from a small
 function annotated `__unsafe`, which is responsible for what it passes.
+
+## Results of C library calls
+
+`fclose(f);` on a full disk loses the end of the file, and the only report is the result nobody read. Safe C warns when
+a call drops the result of `fclose`, `fflush`, `fsync`, `rename`, `write`, `read`, `setuid` and about 150 more:
+
+```text
+save.c:8:3: warning: the result of this C library call is not used, so a failure would go unnoticed; check it, or write '(void)' before the call to drop it on purpose [-Wunused-result]
+```
+
+The list is the one glibc annotates under `_FORTIFY_SOURCE`, plus eight it leaves out (`fclose`, `fflush`, `fsync`,
+`fdatasync`, `rename`, `renameat`, `setgroups`, `initgroups`). It is the same with every C library and on macOS.
+`-Werror=unused-result` makes it an error; use that for a program that drops privileges, where an unchecked `setuid`
+leaves it running as root. A function your own header annotates `warn_unused_result` is already an error
+([SC0021](errors-c.md#sc0021)).
+
+This is about correct programs, not memory safety: a dropped result cannot make checked code read or write out of
+bounds.

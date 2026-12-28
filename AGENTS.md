@@ -96,6 +96,7 @@ clang/utils/safe-c/check-all.sh --ci     # what the release build runs: all but 
 | `blind` | The first blind attack, about 1,300 programs: none accepted with a memory error or a race, no compiler crash |
 | `cve` | 21 real bugs from the Magma benchmark (23 programs) stay blocked, and 10 nginx CVEs of 2026 do what `cve/nginx/expect.txt` says; the fixed versions still compile and run; fails if fewer programs ran |
 | `libc` | What each C99 library function is allowed to do |
+| `mustuse` | The C library functions whose dropped result warns are glibc's own list plus eight listed in `clang/utils/safe-c/libc/must-use.ts`, in both notes files |
 | `misuse` | Wrong uses of the `safe-c-std` headers are rejected |
 | `docs` | Every example in the docs gives the error it shows, word for word, the generated tables are current, and every Safe C++ error code has a refused program |
 | `cerrors` | Every Safe C error code has a program that gets it (`clang/utils/safe-c/errors`) |

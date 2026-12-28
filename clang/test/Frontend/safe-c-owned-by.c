@@ -111,7 +111,7 @@ void e14(void) {
 #include <stdio.h>
 #include <two.h>
 struct s { FILE *_Owned _Nullable f; FILE *_Owned_by(pclose) _Nullable p; };
-void my_close(FILE *_Owned _Nullable f) { if (f) fclose(f); }
+void my_close(FILE *_Owned _Nullable f) { if (f) (void)fclose(f); }
 FILE *_Owned _Nullable my_open(void) __attribute__((malloc(my_close, 1)));
 FILE *_Owned _Nullable my_open(void) { return fopen("x", "r"); }
 void ok(struct s *s) { my_close(_Take(s->f)); s->f = my_open(); }
@@ -122,7 +122,7 @@ void ok_pipe(struct s *s) {
 }
 void f1(struct s *s) { my_close(_Take(s->f)); s->f = popen("ls", "r"); } // expected-error {{only 'pclose' may free this, but the place it is stored in is freed by 'fclose'; annotate it '_Owned_by(pclose)'}}
 void f2(struct s *s) { FILE *_Owned _Nullable o = _Take(s->f); if (o) pclose(o); } // expected-error {{this is declared as freed by 'fclose', not 'pclose'}}
-void f3(struct s *s) { FILE *_Owned _Nullable o = _Take(s->p); if (o) fclose(o); } // expected-error {{this is declared as freed by 'pclose', not 'fclose'}}
+void f3(struct s *s) { FILE *_Owned _Nullable o = _Take(s->p); if (o) (void)fclose(o); } // expected-error {{this is declared as freed by 'pclose', not 'fclose'}}
 void f4(void) { my_close(popen("ls", "r")); } // expected-error {{only 'pclose' may free this}}
 // Two functions free a 'struct two', so a place that keeps one says which.
 struct k { struct two *_Owned _Nullable t; struct two *_Owned_by(two_b_free) _Nullable b; };

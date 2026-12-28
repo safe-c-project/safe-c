@@ -122,6 +122,8 @@ LLVM_DUMP_METHOD void FunctionInfo::dump(llvm::raw_ostream &OS) const {
      << "RawRetainCountConvention: " << RawRetainCountConvention << ' ';
   if (TrustedInterface)
     OS << "[TrustedInterface] ";
+  if (MustUseResult)
+    OS << "[MustUseResult] ";
   if (!ResultType.empty())
     OS << "Result Type: " << ResultType << ' ';
   if (!SwiftReturnOwnership.empty())

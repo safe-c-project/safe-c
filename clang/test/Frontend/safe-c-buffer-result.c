@@ -19,7 +19,7 @@ int tested(void) {
   if (getcwd(b, 300) == NULL) return 1;
   if (!fgets(b, 9, stdin)) return 0;
   (void)fgets(b, 9, stdin);
-  fgets(b, 9, stdin);
+  (void)fgets(b, 9, stdin);
   while (fgets(b, 9, stdin) != NULL) {}
   for (; fgets(b, 9, stdin);) {}
   return fgets(b, 9, stdin) && b[0];
