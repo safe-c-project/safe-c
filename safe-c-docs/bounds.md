@@ -339,9 +339,11 @@ There is nothing to annotate. Use a type that knows its size:
 
 [libc++ has four hardening modes](https://libcxx.llvm.org/Hardening.html): none, fast, extensive and debug. `safec++`
 sets the fast mode and turns on bounded iterators for `span`, `string_view`, `string`, `vector`, `array` and
-`optional`. You can't change the mode, up or down: defining `_LIBCPP_HARDENING_MODE` yourself is error SCX0225.
+`optional`. You can raise the mode and can't lower it. `-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE`
+(or `_DEBUG`) on the command line turns on the checks in that column, and costs more at run time. Any other
+definition of `_LIBCPP_HARDENING_MODE`, in a file or on the command line, is error SCX0225.
 
-| libc++ check | What it checks | fast | extensive | In Safe C++ |
+| libc++ check | What it checks | fast | extensive | In Safe C++ by default |
 |---|---|---|---|---|
 | valid-element-access | an index or iterator is inside the container | yes | yes | on |
 | valid-input-range | a range given to the library is valid | yes | yes | on |
