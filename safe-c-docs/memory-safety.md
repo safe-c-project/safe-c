@@ -169,6 +169,10 @@ See also [views that overlap inside a container](safe-cxx-details.md#views-that-
 
 **Rule:** Once something may have been freed, moved or reallocated, every reference, pointer, iterator and view into it is dead, and using one is an error.
 
+This is where the rules depart from Rust. Two names may point at the same object, and both may change it, as long as
+neither frees, moves or reallocates it while the other is in use. Rust refuses the two names;
+[these rules refuse only the invalidation](#compared-with-rust-and-carbon).
+
 **Example (unsafe): a reference kept after the vector grows.** `push_back` may move the elements to a bigger buffer, so `r` points at freed memory. Writing `v[1]` first is fine: it doesn't move anything. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.XY7bCsIwEETf8xUDghcQr4hQrT8iIrHdatBuZLOJiPjvEiw--DpzDjM9x9Ut1oRtokq97IxxrGit4-EILwMErYviW24d6w4JJV7zMRbvjQEy3ReUSPvZIQfTKfy1wEOcOj7DMuhGLbGisjxQtD4R9EI4xaYhMUDazw8ose7s1j7_IQju3rGGPOezMrnHcDmebHUdLkedSCJeCghcQAxUwzZKgh9pgHx0lXEhjcLd6bf5AA)
 
 ```cpp
@@ -732,6 +736,10 @@ void f(struct Buf *b) {
 ### 3. An object shall not be freed, moved or reallocated while a borrow of it is in use
 
 **Rule:** Once memory may have been freed, moved or reallocated, every pointer into it is dead, and using one is an error.
+
+This is where the rules depart from Rust. Two names may point at the same object, and both may change it, as long as
+neither frees, moves or reallocates it while the other is in use. Rust refuses the two names;
+[these rules refuse only the invalidation](#compared-with-rust-and-carbon).
 
 **Example (unsafe):** `p` is read after the `free`. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.TY_LDsIgFET3fMUkbtomPtbWR-IH6MZ9A3IbiUgbuOjC-O9SWo1bZs5h7sy4i42asAmsrVGL604sl2hOT0d6jUNs0XqiAC1ZisA-Xji_vgRgHKMaq2iO0VqpLOVmLd61GOK2-GMqVWYufdBDdd53z0n8df0kPbZQ893oysQ4wzCk0wjE4ZuDO7jEpdrQKZqzvFExhWU54J44epeke1Q91ljVgzEGgmyZfObEW-TFd2lc8eiMHrdO6CpdJD4)
 
