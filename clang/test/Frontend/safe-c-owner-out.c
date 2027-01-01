@@ -132,7 +132,7 @@ int relay_untested(int *_Owned _Nullable *p) {
   return 0;
 }
 int tests_p_not_star_p(int *_Owned _Nullable *p) {
-  if (p && *p) {
+  if (*p) {
     relay(p);
     if (p)
       return **p; // expected-error-re {{'*p' may be null after the call to 'relay' on line {{[0-9]+}}, which may free it; test it ('if (*p)') before using it}}

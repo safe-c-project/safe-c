@@ -4043,8 +4043,8 @@ public:
     Warnings.emplace_back(std::move(Warning), OptionalNotes(1, Note));
   }
 
-  void handleNullableArgument(const Expr *ArgExpr,
-                              const ParmVarDecl *Param) override {
+  void handleNullableArgument(const Expr *ArgExpr, const ParmVarDecl *Param,
+                              SourceLocation UnguardedUse) override {
     SourceLocation Loc = ArgExpr->getExprLoc();
     if (!isFirst(diag::warn_nullability_safety_argument, Loc, Param))
       return;
@@ -4053,7 +4053,11 @@ public:
                                     << Param->getDeclName().isEmpty() << Param
                                     << Param->getFunctionScopeIndex() + 1);
     PartialDiagnosticAt Note(Loc, S.PDiag(diag::note_nullable_argument_fix));
-    Warnings.emplace_back(std::move(Warning), OptionalNotes(1, Note));
+    OptionalNotes Notes(1, Note);
+    if (UnguardedUse.isValid())
+      Notes.emplace_back(UnguardedUse,
+                         S.PDiag(diag::note_nullable_argument_unguarded_use));
+    Warnings.emplace_back(std::move(Warning), std::move(Notes));
   }
 
   void handleNullableArgumentByIndex(const Expr *ArgExpr,
