@@ -259,62 +259,6 @@ These are commonly called *lifetimes*, and the reference, pointer or view is a *
 | A class with one borrow | inferred from its constructor |
 | A class with several borrows that end at different times | written: `[[clang::lifetime_params(...)]]` |
 
-**Example (written): a function says what its result borrows.** There is no body here to infer it from. `return = text` means that the result borrows from `text` and never from `key`. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.dY_BasMwEETv-opBoUUG09zdNj-S5iDL61jYlowkkyal_96NkhQXXIFAzM7MW22sM8PcEN5MTI31O7H5VWIK1h13Quz3ZtDuWFWDbSnZkaIKlObg8I5En6k4HITxLiZwR1XdcnierOnVin6NlAL_nJVAT-fiVQjrEkZtnSrwxfGl5VrJyywkJaMfKQ8kh4HtFr6vkDpCoDgPCbUPwZ8i2uDHbCwRPRgGox1qgmZ1nHzQ4SxWF9PMzL-8p5d47pHFg0xMCjd4XtXGZXmJU2dNB3JNREeB1mn1g_aH47k0yKKEzrA8m3iUWiWfLjP4fjjJ45doL6TYWN9f7P8WPw)
-
-```cpp
-[[clang::lifetimes(return = text)]]
-const std::string &pick(const std::string &text,
-                        const std::string &key);
-
-std::string text = std::string("some text");
-// ok: the result borrows from text, so key can be a temporary
-const std::string &a = pick(text, std::string("key"));
-// error: the text is a temporary, which ends here
-const std::string &b = pick(std::string("other"), a);
-```
-
-```text
-example.cpp:13:31: error: temporary object does not live long enough [SCX0215]
-   13 |   const std::string &b = pick(std::string("other"), a);
-      |                               ^~~~~~~~~~~~~~~~~~~~
-```
-
-**Example (written): a class names a lifetime for each borrow it holds.** `Entry` borrows from two strings, and each field has its own lifetime. Returning `e.v` (from the caller's `name`) is fine; returning `e.k` (from the local `key`) is refused. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.vZHBasMwEETv-oohgWJR09zlOrd-RTBBkdeJkSwVSbYJIf9e5JTUrX3udXaYfbO7ba0yfU14VyHWrduz7VMJ0bf2vFSOQ0vjnrEQfa8iDgdlpD0LYdqGYtvR8VN62YVM0zXHIA2vKnzY6K-4MSztyZcsIdZCzDZAF6v278SFfUj2aU_GUaKmRvYm_ojL_HwlhENAZ5rnGLKB43Zn94KxBcXUDiXk1BAlTryq2KNlJzVlytkQ5_l4kTlW1BMv0in_ckjT09E1azlWdsSnW87lB89MyTZabDhekfzPM4BQPgin99iUlYa7HZwWGHBy3rsxoPGum8Y5xkurLogXgpLGkIcbbWCAp9h7C3obCnZfKaHp-s8VyHvnBfTvFoncOCVN2jDn1on7Cw)
-
-```cpp
-struct [[clang::lifetime_params(key, val)]] Entry {
-  [[clang::lifetime(key)]] std::string_view k;
-  [[clang::lifetime(val)]] std::string_view v;
-  Entry() = default;
-  Entry(std::string_view k, std::string_view v) : k(k), v(v) {}
-};
-
-[[clang::lifetimes(key = a, val = b)]]
-Entry make(const std::string &a, const std::string &b);
-
-std::string_view value_of(const std::string &name) {
-  std::string key = std::string("k:") + name;
-  Entry e = make(key, name);
-  // ok: v borrows from name, which the caller owns
-  return e.v;
-}
-
-std::string_view key_of(const std::string &name) {
-  std::string key = std::string("k:") + name;
-  Entry e = make(key, name);
-  // error: k borrows from the local key
-  return e.k;
-}
-```
-
-```text
-example.cpp:24:18: error: stack memory associated with local variable 'key' is returned [SCX0215]
-   23 |   Entry e = make(key, name);
-      |                  ^~~
-```
-
-[All the lifetime annotations](safe-cxx-details.md#writing-lifetimes-yourself).
-
 **Example (inferred, unsafe): returning a borrow of a local.** `before` returns the part of `s` before `sep`. The compiler infers from its body that the result borrows from `s`, so `before(trimmed, "=")` returns a view of `trimmed`, which is destroyed when `dangles` returns. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.fZBRbsJADET_9xQjkKpEjZL2FxqO0CtUm8SBFYk3sjcgWvXu1UJoKdD-WWN55nnmjutubAgvGsTxemXmV8rbztF-ZUxR4NXDMvtgg_O8QNgQhHTsApzCYnBUE3wLXUJpiKLn7gAlK_WGGrRecqOhWSwurFFR64WS2rMGXGzxoBnuqTSk-DCAUBiFcW2YaJrrWGmQ5CmD5q3jJolH6dJ8mtv8LR3uhXeO6ZRzKce_SszK2dIARYHWMf1qovIifj993orvEY1-aKdvo5hFtz-gGsvrjvR_sKKARedr2-G0vIIN4vqeGpRHhnMpz-nETiJe7sIfuafrG_RJz2ILJ3rHAb11nNz2ZWNb23I3y1DFEXGO-ZNnLN-mubp3SlI8fv9dnbUY8AU)
 
 ```cpp
@@ -382,6 +326,64 @@ std::string_view w = first_word(s);
 // s still alive
 std::printf("%zu\n", w.size());
 ```
+
+**Where a lifetime can't be inferred, you write it.** The next two examples do.
+
+**Example (written): a function says what its result borrows.** There is no body here to infer it from. `return = text` means that the result borrows from `text` and never from `key`. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.dY_BasMwEETv-opBoUUG09zdNj-S5iDL61jYlowkkyal_96NkhQXXIFAzM7MW22sM8PcEN5MTI31O7H5VWIK1h13Quz3ZtDuWFWDbSnZkaIKlObg8I5En6k4HITxLiZwR1XdcnierOnVin6NlAL_nJVAT-fiVQjrEkZtnSrwxfGl5VrJyywkJaMfKQ8kh4HtFr6vkDpCoDgPCbUPwZ8i2uDHbCwRPRgGox1qgmZ1nHzQ4SxWF9PMzL-8p5d47pHFg0xMCjd4XtXGZXmJU2dNB3JNREeB1mn1g_aH47k0yKKEzrA8m3iUWiWfLjP4fjjJ45doL6TYWN9f7P8WPw)
+
+```cpp
+[[clang::lifetimes(return = text)]]
+const std::string &pick(const std::string &text,
+                        const std::string &key);
+
+std::string text = std::string("some text");
+// ok: the result borrows from text, so key can be a temporary
+const std::string &a = pick(text, std::string("key"));
+// error: the text is a temporary, which ends here
+const std::string &b = pick(std::string("other"), a);
+```
+
+```text
+example.cpp:13:31: error: temporary object does not live long enough [SCX0215]
+   13 |   const std::string &b = pick(std::string("other"), a);
+      |                               ^~~~~~~~~~~~~~~~~~~~
+```
+
+**Example (written): a class names a lifetime for each borrow it holds.** `Entry` borrows from two strings, and each field has its own lifetime. Returning `e.v` (from the caller's `name`) is fine; returning `e.k` (from the local `key`) is refused. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.vZHBasMwEETv-oohgWJR09zlOrd-RTBBkdeJkSwVSbYJIf9e5JTUrX3udXaYfbO7ba0yfU14VyHWrduz7VMJ0bf2vFSOQ0vjnrEQfa8iDgdlpD0LYdqGYtvR8VN62YVM0zXHIA2vKnzY6K-4MSztyZcsIdZCzDZAF6v278SFfUj2aU_GUaKmRvYm_ojL_HwlhENAZ5rnGLKB43Zn94KxBcXUDiXk1BAlTryq2KNlJzVlytkQ5_l4kTlW1BMv0in_ckjT09E1azlWdsSnW87lB89MyTZabDhekfzPM4BQPgin99iUlYa7HZwWGHBy3rsxoPGum8Y5xkurLogXgpLGkIcbbWCAp9h7C3obCnZfKaHp-s8VyHvnBfTvFoncOCVN2jDn1on7Cw)
+
+```cpp
+struct [[clang::lifetime_params(key, val)]] Entry {
+  [[clang::lifetime(key)]] std::string_view k;
+  [[clang::lifetime(val)]] std::string_view v;
+  Entry() = default;
+  Entry(std::string_view k, std::string_view v) : k(k), v(v) {}
+};
+
+[[clang::lifetimes(key = a, val = b)]]
+Entry make(const std::string &a, const std::string &b);
+
+std::string_view value_of(const std::string &name) {
+  std::string key = std::string("k:") + name;
+  Entry e = make(key, name);
+  // ok: v borrows from name, which the caller owns
+  return e.v;
+}
+
+std::string_view key_of(const std::string &name) {
+  std::string key = std::string("k:") + name;
+  Entry e = make(key, name);
+  // error: k borrows from the local key
+  return e.k;
+}
+```
+
+```text
+example.cpp:24:18: error: stack memory associated with local variable 'key' is returned [SCX0215]
+   23 |   Entry e = make(key, name);
+      |                  ^~~
+```
+
+[All the lifetime annotations](safe-cxx-details.md#writing-lifetimes-yourself).
 
 <a id="cxx-5"></a>
 
