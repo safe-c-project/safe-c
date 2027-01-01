@@ -1077,7 +1077,7 @@ Otherwise the access is refused, or checked at run time, where a null one is sto
 
 ## Rule 11: Undefined behavior shall not occur
 
-Code that is certain to be undefined is refused. A division or shift that might be undefined is proven or checked at run time. For example, `1 / 0` doesn't compile, and `a / b` stops the program if `b` is 0.
+Safety depends on knowing for certain what code will do. Undefined behavior is a black box: once it happens the compiler may do anything, so nothing about the program can be proven. Code that is certain to be undefined is refused. A division or shift that might be undefined is proven or checked at run time. For example, `1 / 0` doesn't compile, and `a / b` stops the program if `b` is 0.
 
 <table class="instead">
 <tr><th>Instead of</th><th>Write</th></tr>

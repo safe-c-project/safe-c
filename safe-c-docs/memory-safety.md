@@ -33,7 +33,7 @@ Every example links to the playground.
 | **8. Every allocation shall have one owner, which frees it exactly once** | Freeing it twice, or with the wrong function, is an error. | [C++ examples](#cxx-8)<br>[C++ errors](errors.md#rule-8)<br>[C examples](#c-8)<br>[C errors](errors-c.md#rule-8) |
 | **9. Checked code shall not break an invariant that unsafe or library code relies on** | Code inside `__unsafe` and inside the library isn't checked, so it is only safe while its private data is what it expects. Checked code changing that private data is refused, and so is turning off a check. | [C++ examples](#cxx-9)<br>[C++ errors](errors.md#rule-9)<br>[C examples](#c-9)<br>[C errors](errors-c.md#rule-9) |
 | **10. A pointer that may be null shall be checked before it is used** | Otherwise the access is refused, or checked at run time, where a null one is stopped. | [C++ examples](#cxx-10)<br>[C++ errors](errors.md#rule-10)<br>[C examples](#c-10)<br>[C errors](errors-c.md#rule-10) |
-| **11. Undefined behavior shall not occur** | Code that is certain to be undefined is refused. A division or shift that might be undefined is proven or checked at run time. For example, `1 / 0` doesn't compile, and `a / b` stops the program if `b` is 0. | [C++ examples](#cxx-11)<br>[C++ errors](errors.md#rule-11)<br>[C examples](#c-11)<br>[C errors](errors-c.md#rule-11) |
+| **11. Undefined behavior shall not occur** | Safety depends on knowing for certain what code will do. Undefined behavior is a black box: once it happens the compiler may do anything, so nothing about the program can be proven. Code that is certain to be undefined is refused. A division or shift that might be undefined is proven or checked at run time. For example, `1 / 0` doesn't compile, and `a / b` stops the program if `b` is 0. | [C++ examples](#cxx-11)<br>[C++ errors](errors.md#rule-11)<br>[C examples](#c-11)<br>[C errors](errors-c.md#rule-11) |
 <!-- end generated:safety-rules -->
 
 <a id="cxx"></a>
@@ -618,6 +618,9 @@ int f(const std::unique_ptr<int> &p) {
 
 ### 11. Undefined behavior shall not occur
 
+**Why:** Safety depends on knowing for certain what code will do. Undefined behavior is a black box: the standard
+lets the compiler do anything once it happens, so nothing about the program can be proven after it.
+
 **Rule:** Code that is certain to be undefined is an error, and overflow, division by zero and a shift that is too far stop the program when it runs.
 
 **Example (unsafe):** a division by zero. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.09dXKM1LSU3LzEtNUUhKzUgsy8wv4srMK1FI0wCRFZoK1VwKCkWpJaVFeQoVCvoKBtZctVxgFbmJmXkaKPJgOQA)
@@ -1011,6 +1014,9 @@ int f(const int *_Nullable p) {
 <a id="c-11"></a>
 
 ### 11. Undefined behavior shall not occur
+
+**Why:** Safety depends on knowing for certain what code will do. Undefined behavior is a black box: the standard
+lets the compiler do anything once it happens, so nothing about the program can be proven after it.
 
 **Rule:** Code that is certain to be undefined is an error, division by zero and a shift that is too far stop the program when it runs, and signed overflow wraps around.
 

@@ -67,6 +67,9 @@ SAFETY_RULE(10, Null,
             "a null one is stopped.")
 SAFETY_RULE(11, UndefinedBehavior,
             "Undefined behavior shall not occur",
+            "Safety depends on knowing for certain what code will do. "
+            "Undefined behavior is a black box: once it happens the compiler "
+            "may do anything, so nothing about the program can be proven. "
             "Code that is certain to be undefined is refused. A division or "
             "shift that might be undefined is proven or checked at run time. "
             "For example, `1 / 0` doesn't compile, and `a / b` stops the "

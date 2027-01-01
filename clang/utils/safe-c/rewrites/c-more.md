@@ -18,7 +18,7 @@
 
 ## Refused C functions
 
-Safe C keeps the C library. The compiler has a contract for what each function frees, keeps and returns; of 118 C99 functions, 85 are checked as
+Safe C keeps the C standard library: you call `malloc`, `printf` and the rest as before. The compiler has a contract for what each function frees, keeps and returns; of 118 C99 functions, 85 are checked as
 they are (`clang/utils/safe-c/libc/check.sh`). These are errors that say what to use instead. The table is made from the compiler's
 own list.
 
