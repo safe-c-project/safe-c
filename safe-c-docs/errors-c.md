@@ -5,6 +5,18 @@
 An error ends in a code, and each code enforces one of the 11 [memory safety rules](memory-safety.md). Every example is compiled
 when this page is built: the left side is refused with the error shown, and the right side is accepted.
 
+1. [Every memory access shall be strongly typed](#rule-1)
+2. [A function shall have exclusive access to any data it changes](#rule-2)
+3. [An object shall not be freed, moved or reallocated while a borrow of it is in use](#rule-3)
+4. [A borrow shall not outlive the object it points to](#rule-4)
+5. [Every access shall be in bounds](#rule-5)
+6. [Memory shall be set before it is read](#rule-6)
+7. [Threads shall share mutable data only through locks or atomics](#rule-7)
+8. [Every allocation shall have one owner, which frees it exactly once](#rule-8)
+9. [Checked code shall not break an invariant that unsafe or library code relies on](#rule-9)
+10. [A pointer that may be null shall be checked before it is used](#rule-10)
+11. [Undefined behavior shall not occur](#rule-11)
+
 <a id="rule-1"></a><a id="rule-1-every-memory-access-must-be-strongly-typed"></a>
 
 ## Rule 1: Every memory access shall be strongly typed

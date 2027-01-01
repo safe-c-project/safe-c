@@ -5,6 +5,18 @@
 An error ends in a code, and each code enforces one of the 11 [memory safety rules](memory-safety.md). Every example is compiled
 when this page is built: the left side is refused with the error shown, and the right side is accepted.
 
+1. [Every memory access shall be strongly typed](#rule-1)
+2. [A function shall have exclusive access to any data it changes](#rule-2)
+3. [An object shall not be freed, moved or reallocated while a borrow of it is in use](#rule-3)
+4. [A borrow shall not outlive the object it points to](#rule-4)
+5. [Every access shall be in bounds](#rule-5)
+6. [Memory shall be set before it is read](#rule-6)
+7. [Threads shall share mutable data only through locks or atomics](#rule-7)
+8. [Every allocation shall have one owner, which frees it exactly once](#rule-8)
+9. [Checked code shall not break an invariant that unsafe or library code relies on](#rule-9)
+10. [A pointer that may be null shall be checked before it is used](#rule-10)
+11. [Undefined behavior shall not occur](#rule-11)
+
 <a id="rule-1"></a><a id="rule-1-every-memory-access-must-be-strongly-typed"></a>
 
 ## Rule 1: Every memory access shall be strongly typed
@@ -1102,60 +1114,72 @@ Safe C++ allows only the library functions and classes it has rules for, so anyt
 
 <table class="instead">
 <tr><th>Instead of</th><th>Write</th></tr>
-<tr><td><p><code>malloc</code>, <code>calloc</code>, <code>realloc</code>, <code>free</code></p><pre><code class="language-cpp">void *p = std::malloc(16);
+<tr class="fn"><td colspan="2"><p><code>malloc</code>, <code>calloc</code>, <code>realloc</code>, <code>free</code></p></td></tr>
+<tr><td><pre><code class="language-cpp">void *p = std::malloc(16);
 std::free(p);
 </code></pre><pre><code class="language-text">example.cpp:1:11: error: 'malloc' is not on the Safe C++ library list; the checker does not know what it keeps, changes or frees [SCX0028]
 </code></pre></td><td><pre><code class="language-cpp">auto p = std::make_unique&lt;int[]&gt;(4);
 </code></pre><p>The <code>unique_ptr</code> frees the array exactly once.</p></td></tr>
-<tr><td><p><code>memcpy</code>, <code>memmove</code></p><pre><code class="language-cpp">std::memcpy(a.data(), b.data(), b.size());
+<tr class="fn"><td colspan="2"><p><code>memcpy</code>, <code>memmove</code></p></td></tr>
+<tr><td><pre><code class="language-cpp">std::memcpy(a.data(), b.data(), b.size());
 </code></pre><pre><code class="language-text">example.cpp:1:1: error: 'memcpy' is not on the Safe C++ library list; the checker does not know what it keeps, changes or frees [SCX0028]
 </code></pre></td><td><pre><code class="language-cpp">a = b;
 </code></pre><p>The assignment resizes <code>a</code> to fit, so nothing is written past its end.</p></td></tr>
-<tr><td><p><code>memset</code></p><pre><code class="language-cpp">std::memset(a.data(), 0, a.size());
+<tr class="fn"><td colspan="2"><p><code>memset</code></p></td></tr>
+<tr><td><pre><code class="language-cpp">std::memset(a.data(), 0, a.size());
 </code></pre><pre><code class="language-text">example.cpp:1:1: error: 'memset' is not on the Safe C++ library list; the checker does not know what it keeps, changes or frees [SCX0028]
 </code></pre></td><td><pre><code class="language-cpp">std::ranges::fill(a, 0);
 </code></pre><p><code>fill</code> covers exactly the elements <code>a</code> has.</p></td></tr>
-<tr><td><p><code>strcpy</code>, <code>strncpy</code></p><pre><code class="language-cpp">std::strcpy(a.data(), b.c_str());
+<tr class="fn"><td colspan="2"><p><code>strcpy</code>, <code>strncpy</code></p></td></tr>
+<tr><td><pre><code class="language-cpp">std::strcpy(a.data(), b.c_str());
 </code></pre><pre><code class="language-text">example.cpp:1:1: error: 'strcpy' is not on the Safe C++ library list; the checker does not know what it keeps, changes or frees [SCX0028]
 </code></pre></td><td><pre><code class="language-cpp">a = b;
 </code></pre><p>The string grows to fit.</p></td></tr>
-<tr><td><p><code>strtok</code></p><pre><code class="language-cpp">std::strtok(s.data(), ",");
+<tr class="fn"><td colspan="2"><p><code>strtok</code></p></td></tr>
+<tr><td><pre><code class="language-cpp">std::strtok(s.data(), ",");
 </code></pre><pre><code class="language-text">example.cpp:1:1: error: 'strtok' is not on the Safe C++ library list; the checker does not know what it keeps, changes or frees [SCX0028]
 </code></pre></td><td><pre><code class="language-cpp">auto word =
     std::string_view(s).substr(0, s.find(','));
 </code></pre><p><code>s</code> isn't changed, and nothing is remembered between calls.</p></td></tr>
-<tr><td><p><code>sprintf</code>, <code>snprintf</code></p><pre><code class="language-cpp">std::array&lt;char, 16&gt; b{};
+<tr class="fn"><td colspan="2"><p><code>sprintf</code>, <code>snprintf</code></p></td></tr>
+<tr><td><pre><code class="language-cpp">std::array&lt;char, 16&gt; b{};
 std::snprintf(b.data(), b.size(), "%d", n);
 </code></pre><pre><code class="language-text">example.cpp:2:1: error: 'snprintf' is not on the Safe C++ library list; the checker does not know what it keeps, changes or frees [SCX0028]
 </code></pre></td><td><pre><code class="language-cpp">out = std::to_string(n);
 </code></pre><p>The string is always the right size, so nothing is cut off.</p></td></tr>
-<tr><td><p><code>fopen</code>, <code>fclose</code></p><pre><code class="language-cpp">std::FILE *p = std::fopen("x", "r");
+<tr class="fn"><td colspan="2"><p><code>fopen</code>, <code>fclose</code></p></td></tr>
+<tr><td><pre><code class="language-cpp">std::FILE *p = std::fopen("x", "r");
 return p;
 </code></pre><pre><code class="language-text">example.cpp:1:16: error: 'fopen' is not on the Safe C++ library list; the checker does not know what it keeps, changes or frees [SCX0028]
 </code></pre></td><td><pre><code class="language-cpp">std::ifstream in("x");
 return in.good();
 </code></pre><p>The file closes itself, exactly once.</p></td></tr>
-<tr><td><p><code>qsort</code></p><pre><code class="language-cpp">std::qsort(v.data(), v.size(), sizeof(int),
+<tr class="fn"><td colspan="2"><p><code>qsort</code></p></td></tr>
+<tr><td><pre><code class="language-cpp">std::qsort(v.data(), v.size(), sizeof(int),
            cmp);
 </code></pre><pre><code class="language-text">example.cpp:1:1: error: 'qsort' is not on the Safe C++ library list; the checker does not know what it keeps, changes or frees [SCX0028]
 </code></pre></td><td><pre><code class="language-cpp">std::ranges::sort(v);
 </code></pre><p><code>sort</code> knows the element type and the length, so there are no <code>void *</code> casts to get wrong.</p></td></tr>
-<tr><td><p><code>rand</code>, <code>srand</code></p><pre><code class="language-cpp">return std::rand() % 6;
+<tr class="fn"><td colspan="2"><p><code>rand</code>, <code>srand</code></p></td></tr>
+<tr><td><pre><code class="language-cpp">return std::rand() % 6;
 </code></pre><pre><code class="language-text">example.cpp:1:8: error: 'rand' is not on the Safe C++ library list; the checker does not know what it keeps, changes or frees [SCX0028]
 </code></pre></td><td><pre><code class="language-cpp">std::random_device r;
 return std::uniform_int_distribution&lt;int&gt;(
     0, 5)(r);
 </code></pre><p>The generator is a local, so threads don't share it.</p></td></tr>
-<tr><td><p><code>exit</code></p><pre><code class="language-cpp">std::exit(1);
+<tr class="fn"><td colspan="2"><p><code>exit</code></p></td></tr>
+<tr><td><pre><code class="language-cpp">std::exit(1);
 </code></pre><pre><code class="language-text">example.cpp:1:1: error: 'exit' is not on the Safe C++ library list; the checker does not know what it keeps, changes or frees [SCX0028]
 </code></pre></td><td><pre><code class="language-cpp">std::_Exit(1);
 </code></pre><p><code>_Exit</code> ends the program without destroying globals that other threads may still use.</p></td></tr>
-<tr><td><p><code>std::thread</code></p><pre><code class="language-cpp">std::thread t([] {});
+<tr class="fn"><td colspan="2"><p><code>std::thread</code></p></td></tr>
+<tr><td><pre><code class="language-cpp">std::thread t([] {});
 t.join();
 </code></pre><pre><code class="language-text">example.cpp:1:13: error: 'std::thread' is not on the Safe C++ library list; the checker does not know what it keeps, changes or frees [SCX0028]
 </code></pre></td><td><pre><code class="language-cpp">std::jthread t([] {});
 </code></pre><p>A <code>std::jthread</code> joins itself, so it can't be forgotten.</p></td></tr>
-<tr><td><p><code>std::shared_mutex</code></p><pre><code class="language-cpp">std::shared_mutex m;
+<tr class="fn"><td colspan="2"><p><code>std::shared_mutex</code></p></td></tr>
+<tr><td><pre><code class="language-cpp">std::shared_mutex m;
 int x = 0;
 int get() {
   std::shared_lock l(m);
