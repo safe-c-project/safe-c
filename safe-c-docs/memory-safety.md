@@ -702,7 +702,7 @@ float bits(int x) {
 
 ### 2. A function shall have exclusive access to any data it changes
 
-**Rule:** Two arguments can't overlap if the function can change what one of them owns. Inside a function, overlap is safe because of rule 3: a use of one name after the other invalidates it is refused.
+**Rule:** Two arguments can't refer to overlapping memory if the function can change what one of them owns. Inside a function, two names for the same memory are safe because of rule 3: a use of one name after the other invalidates it is refused.
 
 **Example (unsafe):** `grow` may free `b->data` while it still has `x`, which points to the same memory. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.lY5BDoIwEEX3PcVfUqKpa0lceAA9AmmlGBJoTWkFY7i77ZQQXbqbzH__zQiB-joZ3RxxDi1ap_WIRnrJRu_CzdP2zYDOeJQZRX0JfS9Vr4ms2FIxITDIF_Wh9icyPG3X4O7sVHy5SrVbXZtk5tSf8bAxGVNsoXK9_e1y-oWc0bMeivWF_XGNHEXiuaq2cSZLggfZmbwj0mkfnMEh5R8)
 
