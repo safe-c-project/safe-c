@@ -5396,8 +5396,24 @@ llvm::Function *CodeGenModule::getSafeCPanicAt() {
   llvm::Value *Line = Field(2, CGM.Int32Ty), *Col = Field(3, CGM.Int32Ty);
   llvm::FunctionCallee Flush = M.getOrInsertFunction(
       "fflush", llvm::FunctionType::get(CGM.IntTy, {CGM.Int8PtrTy}, false));
-  llvm::FunctionCallee Print = M.getOrInsertFunction(
-      "dprintf", llvm::FunctionType::get(CGM.IntTy, {CGM.IntTy, CGM.Int8PtrTy}, true));
+  const bool IsMinGW = CGM.getTriple().isOSCygMing();
+  llvm::FunctionCallee Print;
+  llvm::Value *Stderr = nullptr;
+  if (IsMinGW) {
+    // MinGW's CRT does not provide POSIX dprintf. Use fprintf with the
+    // CRT's stderr stream; printf would write to stdout instead.
+    llvm::FunctionCallee GetStderr = M.getOrInsertFunction(
+        "__acrt_iob_func",
+        llvm::FunctionType::get(CGM.Int8PtrTy, {CGM.Int32Ty}, false));
+    Stderr = B.CreateCall(GetStderr, {B.getInt32(2)});
+    Print = M.getOrInsertFunction(
+        "fprintf",
+        llvm::FunctionType::get(CGM.IntTy, {CGM.Int8PtrTy, CGM.Int8PtrTy},
+                                true));
+  } else {
+    Print = M.getOrInsertFunction(
+        "dprintf", llvm::FunctionType::get(CGM.IntTy, {CGM.IntTy, CGM.Int8PtrTy}, true));
+  }
   B.CreateCall(Flush, {llvm::ConstantPointerNull::get(CGM.Int8PtrTy)});
   auto *At = llvm::BasicBlock::Create(Ctx, "at", F);
   auto *In = llvm::BasicBlock::Create(Ctx, "in", F);
@@ -5405,15 +5421,30 @@ llvm::Function *CodeGenModule::getSafeCPanicAt() {
   B.CreateCondBr(B.CreateICmpNE(Line, B.getInt32(0)), At, In);
   llvm::Value *Two = llvm::ConstantInt::get(CGM.IntTy, 2);
   B.SetInsertPoint(At);
-  B.CreateCall(Print, {Two, B.CreateGlobalString("panicked at %s:%u:%u:\n%s\n"),
-                       Where, Line, Col, Why});
+  if (IsMinGW)
+    B.CreateCall(Print,
+                 {Stderr, B.CreateGlobalString("panicked at %s:%u:%u:\n%s\n"),
+                  Where, Line, Col, Why});
+  else
+    B.CreateCall(Print, {Two, B.CreateGlobalString("panicked at %s:%u:%u:\n%s\n"),
+                         Where, Line, Col, Why});
   B.CreateBr(Stop);
   B.SetInsertPoint(In);
-  B.CreateCall(Print, {Two, B.CreateGlobalString(
-                                "panicked in '%s' (build with -g for the line):\n%s\n"),
-                       Where, Why});
+  if (IsMinGW)
+    B.CreateCall(Print,
+                 {Stderr,
+                  B.CreateGlobalString(
+                      "panicked in '%s' (build with -g for the line):\n%s\n"),
+                  Where, Why});
+  else
+    B.CreateCall(Print, {Two, B.CreateGlobalString(
+                                   "panicked in '%s' (build with -g for the line):\n%s\n"),
+                               Where, Why});
+
   B.CreateBr(Stop);
   B.SetInsertPoint(Stop);
+  if (IsMinGW)
+    B.CreateCall(Flush, {llvm::ConstantPointerNull::get(CGM.Int8PtrTy)});
   B.CreateCall(CGM.getIntrinsic(llvm::Intrinsic::trap))->setDoesNotReturn();
   B.CreateUnreachable();
   return F;

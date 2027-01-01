@@ -1,0 +1,25 @@
+//===----------------------------------------------------------------------===//
+//
+// Safe C: print a libc++ hardening diagnostic, flush output, and trap.
+//
+// This is installed as __assertion_handler by libc++'s
+// LIBCXX_ASSERTION_HANDLER_FILE option. fputs avoids varargs, which is
+// important for the MinGW CIR implementation, and fflush(NULL) preserves
+// output that was already buffered on stdout or stderr.
+//
+//===----------------------------------------------------------------------===//
+
+#ifndef _LIBCPP___ASSERTION_HANDLER
+#define _LIBCPP___ASSERTION_HANDLER
+
+#if !defined(_LIBCPP_HAS_NO_PRAGMA_SYSTEM_HEADER)
+#  pragma GCC system_header
+#endif
+
+#include <stdio.h>
+
+#undef _LIBCPP_ASSERTION_HANDLER
+#define _LIBCPP_ASSERTION_HANDLER(message) \
+  ((void)fputs((message), stderr), (void)fflush(NULL), __builtin_trap())
+
+#endif // _LIBCPP___ASSERTION_HANDLER

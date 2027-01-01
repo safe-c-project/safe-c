@@ -1,0 +1,140 @@
+name: Safe C MinGW
+
+# The full build is intentionally not run for every pull request. Use the
+# full-ci label for PR testing, or run this workflow manually for a release.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['safe-c-v*']
+  pull_request:
+    branches: [main, safe-c]
+    types: [opened, synchronize, reopened, labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  mingw:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: windows-2022
+            sha256: 3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797
+          - arch: aarch64
+            runner: windows-11-arm
+            sha256: 229e7ee3a76c1a8a1814691508bbd1671976262f7b63b9c260aeac3bad047bc6
+    runs-on: ${{ matrix.runner }}
+    env:
+      SAFEC_ARCH: ${{ matrix.arch }}
+      # Pin the bootstrap toolchain so CI is reproducible. The script uses
+      # this only for the initial compiler, host DLLs, and compiler-rt builtins.
+      LLVM_MINGW_VERSION: '20261215'
+      LLVM_MINGW_SHA256: ${{ matrix.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install CMake and Ninja
+        shell: powershell
+        run: |
+          choco install cmake ninja -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install CMake and Ninja' }
+          cmake --version
+          if ($LASTEXITCODE -ne 0) { throw 'CMake is unavailable' }
+          ninja --version
+          if ($LASTEXITCODE -ne 0) { throw 'Ninja is unavailable' }
+
+      - name: Download llvm-mingw bootstrap
+        shell: powershell
+        run: |
+          $version = $env:LLVM_MINGW_VERSION
+          $arch = $env:SAFEC_ARCH
+          $archive = "llvm-mingw-$version-ucrt-$arch.zip"
+          $url = "https://github.com/mstorsjo/llvm-mingw/releases/download/$version/$archive"
+          curl.exe -fL $url -o $archive
+          if ($LASTEXITCODE -ne 0) { throw "Could not download $url" }
+          $actualSha256 = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
+          if ($actualSha256 -ne $env:LLVM_MINGW_SHA256) {
+            throw "SHA-256 mismatch for $archive`: expected $env:LLVM_MINGW_SHA256, got $actualSha256"
+          }
+
+          $destination = Join-Path $env:RUNNER_TEMP 'llvm-mingw-bootstrap'
+          New-Item -ItemType Directory -Force -Path $destination | Out-Null
+          7z x $archive -o$destination -y
+          if ($LASTEXITCODE -ne 0) { throw "Could not extract $archive" }
+          $directories = Get-ChildItem -Path $destination -Directory
+          if ($directories.Count -eq 1) {
+            $bootstrap = $directories[0].FullName
+          } else {
+            $bootstrap = $destination
+          }
+          [System.IO.File]::AppendAllText($env:GITHUB_ENV, "BOOTSTRAP_PREFIX=$bootstrap`n")
+
+      - name: Build and smoke-test Safe C MinGW
+        shell: powershell
+        run: |
+          $buildRoot = Join-Path $env:RUNNER_TEMP 'safe-c-mingw-build'
+          powershell -NoProfile -ExecutionPolicy Bypass -File clang/utils/safe-c/build-mingw.ps1 `
+            -BootstrapPrefix $env:BOOTSTRAP_PREFIX `
+            -BuildRoot $buildRoot `
+            -Arch $env:SAFEC_ARCH `
+            -Clean
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          [System.IO.File]::AppendAllText($env:GITHUB_ENV, "SAFEC_PACKAGE=$buildRoot/package`n")
+
+      - name: Test packaged diagnostics and runtime traps
+        shell: powershell
+        run: |
+          $package = $env:SAFEC_PACKAGE
+          $safecc = Join-Path $package 'bin/safecc.cmd'
+          $safecxx = Join-Path $package 'bin/safec++.cmd'
+
+          & $safecc -fsyntax-only -fsafe-c-bounds=runtime clang/utils/safe-c/smoke/move.c
+          if ($LASTEXITCODE -eq 0) { throw 'safecc accepted move.c' }
+
+          & $safecxx -fsyntax-only -fsafe-c-bounds=runtime clang/utils/safe-cxx/spike/bad/b01-push-back.cpp
+          if ($LASTEXITCODE -eq 0) { throw 'safec++ accepted b01-push-back.cpp' }
+
+          $trapExe = Join-Path $env:RUNNER_TEMP 'safe-cxx-trap.exe'
+          & $safecxx clang/utils/safe-cxx/spike/trap/t01-index.cpp -o $trapExe
+          if ($LASTEXITCODE -ne 0) { throw 'Could not build the Safe C++ trap test' }
+          $previousErrorActionPreference = $ErrorActionPreference
+          try {
+            $ErrorActionPreference = 'Continue'
+            $trapOutput = & $trapExe 2>&1
+            $trapStatus = $LASTEXITCODE
+          } finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+          }
+          if ($trapStatus -eq 0) { throw 'The Safe C++ bounds test did not trap' }
+          $trapText = ($trapOutput | ForEach-Object {
+            if ($_ -is [System.Management.Automation.ErrorRecord]) {
+              $_.Exception.Message
+            } else {
+              [string]$_
+            }
+          }) -join "`n"
+          if ($trapText -notmatch 'Hardening assertion') {
+            throw "The Safe C++ bounds test did not print its assertion diagnostic: $trapText"
+          }
+
+      - name: Create package archive
+        shell: powershell
+        run: |
+          $archive = Join-Path $env:GITHUB_WORKSPACE "safe-c-mingw-$env:SAFEC_ARCH.zip"
+          Push-Location $env:SAFEC_PACKAGE
+          try {
+            7z a -tzip $archive .
+            if ($LASTEXITCODE -ne 0) { throw 'Could not create the package archive' }
+          } finally {
+            Pop-Location
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: safe-c-mingw-${{ matrix.arch }}
+          path: safe-c-mingw-${{ matrix.arch }}.zip
+          if-no-files-found: error

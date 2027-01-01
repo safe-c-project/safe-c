@@ -41,6 +41,9 @@ build/bin/clang++ -fsafe-cxx -std=c++20 -isysroot $(xcrun --show-sdk-path) examp
 The second line is for Apple's Clang, where CMake leaves this flag off. It cuts compile work by about a third. Leave it out
 when building with GCC.
 
+For a self-contained x86_64 or AArch64 Windows build using an llvm-mingw bootstrap compiler, see
+[Building Safe C for Windows with MinGW](building-mingw.md).
+
 ## What `-fsafe-c` turns on
 
 One flag; no other flags are needed:
