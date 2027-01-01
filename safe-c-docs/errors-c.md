@@ -21,7 +21,7 @@ when this page is built: the left side is refused with the error shown, and the 
 
 ## Rule 1: Every memory access shall be strongly typed
 
-Reading memory as a type it doesn't hold is refused, and so is a call the checker can't resolve.
+Reading memory as a type it doesn't hold is refused, and so is a call the checker can't resolve. [The rule, with examples](memory-safety.md#c-1).
 
 <table class="instead">
 <tr><th>Instead of</th><th>Write</th></tr>
@@ -216,7 +216,7 @@ size_t f(const char *s) {
 
 ## Rule 2: A function shall have exclusive access to any data it changes
 
-The caller guarantees that nothing else passed to the function aliases that data, so the function can safely change its arguments. For example, `add(v, v[0])` is refused: `add` changes `v`, but `v[0]` is an alias into it.
+The caller guarantees that nothing else passed to the function aliases that data, so the function can safely change its arguments. For example, `add(v, v[0])` is refused: `add` changes `v`, but `v[0]` is an alias into it. [The rule, with examples](memory-safety.md#c-2).
 
 <table class="instead">
 <tr><th>Instead of</th><th>Write</th></tr>
@@ -260,7 +260,7 @@ void f(struct list *l, struct list *other) {
 
 ## Rule 3: An object shall not be freed, moved or reallocated while a borrow of it is in use
 
-This is invalidation: an operation on a live object breaks a borrow of it, and using that borrow afterwards is refused. For example, `push_back` can move a vector's elements, so a reference taken before it can't be used after it.
+This is invalidation: an operation on a live object breaks a borrow of it, and using that borrow afterwards is refused. For example, `push_back` can move a vector's elements, so a reference taken before it can't be used after it. [The rule, with examples](memory-safety.md#c-3).
 
 <table class="instead">
 <tr><th>Instead of</th><th>Write</th></tr>
@@ -312,7 +312,7 @@ void work(void) {
 
 ## Rule 4: A borrow shall not outlive the object it points to
 
-These are lifetimes: a borrow that would reach somewhere its object doesn't is refused. For example, a function can't return a pointer to its own local. A borrow that a function returns is tied to specific parameters in its signature.
+These are lifetimes: a borrow that would reach somewhere its object doesn't is refused. For example, a function can't return a pointer to its own local. A borrow that a function returns is tied to specific parameters in its signature. [The rule, with examples](memory-safety.md#c-4).
 
 <table class="instead">
 <tr><th>Instead of</th><th>Write</th></tr>
@@ -393,7 +393,7 @@ struct keep {
 
 ## Rule 5: Every access shall be in bounds
 
-An index is proven when compiled, or checked at run time, where one out of bounds is stopped.
+An index is proven when compiled, or checked at run time, where one out of bounds is stopped. [The rule, with examples](memory-safety.md#c-5).
 
 <table class="instead">
 <tr><th>Instead of</th><th>Write</th></tr>
@@ -491,7 +491,7 @@ void f(const char *p) {
 
 ## Rule 6: Memory shall be set before it is read
 
-This includes moved-from values, construction and static initialization.
+This includes moved-from values, construction and static initialization. [The rule, with examples](memory-safety.md#c-6).
 
 <table class="instead">
 <tr><th>Instead of</th><th>Write</th></tr>
@@ -571,7 +571,7 @@ int main(void) {
 
 ## Rule 7: Threads shall share mutable data only through locks or atomics
 
-Anything else is a data race.
+Anything else is a data race. [The rule, with examples](memory-safety.md#c-7).
 
 <table class="instead">
 <tr><th>Instead of</th><th>Write</th></tr>
@@ -709,7 +709,7 @@ int main(void) { transfer(); return 0; }
 
 ## Rule 8: Every allocation shall have one owner, which frees it exactly once
 
-Freeing it twice, or with the wrong function, is an error.
+Freeing it twice, or with the wrong function, is an error. [The rule, with examples](memory-safety.md#c-8).
 
 <table class="instead">
 <tr><th>Instead of</th><th>Write</th></tr>
@@ -839,7 +839,7 @@ void f(struct box *b) {
 
 ## Rule 9: Checked code shall not break an invariant that unsafe or library code relies on
 
-Code inside `__unsafe` and inside the library isn't checked, so it is only safe while its private data is what it expects. Checked code changing that private data is refused, and so is turning off a check.
+Code inside `__unsafe` and inside the library isn't checked, so it is only safe while its private data is what it expects. Checked code changing that private data is refused, and so is turning off a check. [The rule, with examples](memory-safety.md#c-9).
 
 <table class="instead">
 <tr><th>Instead of</th><th>Write</th></tr>
@@ -889,7 +889,7 @@ int f(struct account *a) {
 
 ## Rule 10: A pointer that may be null shall be checked before it is used
 
-Otherwise the access is refused, or checked at run time, where a null one is stopped.
+Otherwise the access is refused, or checked at run time, where a null one is stopped. [The rule, with examples](memory-safety.md#c-10).
 
 <table class="instead">
 <tr><th>Instead of</th><th>Write</th></tr>
@@ -908,7 +908,7 @@ Otherwise the access is refused, or checked at run time, where a null one is sto
 
 ## Rule 11: Undefined behavior shall not occur
 
-Safety depends on knowing for certain what code will do. Undefined behavior is a black box: once it happens the compiler may do anything, so nothing about the program can be proven. Code that is certain to be undefined is refused. A division or shift that might be undefined is proven or checked at run time. For example, `1 / 0` doesn't compile, and `a / b` stops the program if `b` is 0.
+Safety depends on knowing for certain what code will do. Undefined behavior is a black box: once it happens the compiler may do anything, so nothing about the program can be proven. Code that is certain to be undefined is refused. A division or shift that might be undefined is proven or checked at run time. For example, `1 / 0` doesn't compile, and `a / b` stops the program if `b` is 0. [The rule, with examples](memory-safety.md#c-11).
 
 <table class="instead">
 <tr><th>Instead of</th><th>Write</th></tr>
@@ -1081,7 +1081,7 @@ Each is a compile error that says what to use (103 functions):
 | `atoll` | is undefined for a number too big | `strtoll` |
 <!-- end generated:libc -->
 
-### Headers for what C has no safe way to do
+### Headers for what C can't do safely
 
 They are in [safe-c-std](../safe-c-std). Four have unsafe code inside: `arena.h`, `mutex.h`, `net.h`
 and `thread.h`.

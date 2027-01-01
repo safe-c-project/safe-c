@@ -128,7 +128,7 @@ Each is a compile error that says what to use (103 functions):
 | `atoll` | is undefined for a number too big | `strtoll` |
 <!-- end generated:libc -->
 
-### Headers for what C has no safe way to do
+### Headers for what C can't do safely
 
 They are in [safe-c-std](../safe-c-std). Four have unsafe code inside: `arena.h`, `mutex.h`, `net.h`
 and `thread.h`.
