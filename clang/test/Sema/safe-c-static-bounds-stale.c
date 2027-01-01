@@ -78,7 +78,7 @@ __bounds_proven int bits_fit(struct Bits *s, int v) {
 // Which operand runs first is not fixed, so neither value is known.
 __bounds_proven int sibling(struct S *s) {
   int a[10] = {0};
-  int k = s->i + (s->i = 0, 0);
+  int k = s->i + (s->i = 0, 0); // expected-error {{unsequenced modification and access}}
   return a[k]; // expected-error {{cannot prove}} expected-note 0+{{}}
 }
 __bounds_proven int argument(struct S *s) {

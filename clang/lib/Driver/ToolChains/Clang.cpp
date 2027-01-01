@@ -8850,8 +8850,11 @@ void Clang::ConstructJob(Compilation &C, const JobAction &Job,
   else if (SafeC)
     CmdArgs.push_back("-fnullability-default=nonnull");
   // In safe code a possibly-null dereference is a hard error, as in Rust.
+  // So is what Clang only warns about and the C standard leaves undefined.
   if (SafeC)
-    CmdArgs.push_back("-Werror=nullability-safety");
+    for (const char *Group : {"nullability-safety", "expansion-to-defined",
+                              "embedded-directive", "main-return-type"})
+      CmdArgs.push_back(Args.MakeArgString(Twine("-Werror=") + Group));
 
   // Remarks can be enabled with any of the `-f.*optimization-record.*` flags.
   if (willEmitRemarks(Args) && checkRemarksOptions(D, Args, Triple))

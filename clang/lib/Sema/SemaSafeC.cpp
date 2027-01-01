@@ -459,6 +459,9 @@ const SafeCDiagInfo SafeCDiagTable[] = {
     {"vector-index", SafeCRule::LengthUnknown,
      "the lane index of a vector is not checked; use a constant, or store the "
      "vector into an array first"},
+    {"unrelated-pointers", SafeCRule::UndefinedArithmetic,
+     "%0 and %1 are two arrays, and the order of and distance between two "
+     "arrays is undefined; compare or subtract pointers into the same one"},
     {"restrict", SafeCRule::Restrict,
      "'restrict' promises that nothing else reaches this memory, and nothing "
      "checks it; leave it out"},
@@ -1187,6 +1190,11 @@ static const UnsafeFunction UnsafeFunctions[] = {
      "a small function annotated '__unsafe' that copies what you need"},
     {"setjmp", "goes back past frees and checks", "a result that says what failed"},
     {"longjmp", "goes back past frees and checks", "a result that says what failed"},
+    {"div", "is undefined when the divisor is 0", "'/' and '%'"},
+    {"ldiv", "is undefined when the divisor is 0", "'/' and '%'"},
+    {"lldiv", "is undefined when the divisor is 0", "'/' and '%'"},
+    {"imaxdiv", "is undefined when the divisor is 0", "'/' and '%'"},
+    {"wmemcpy", "is undefined when the two blocks overlap", "'wmemmove'"},
     {"atoi", "is undefined for a number too big", "'strtol'"},
     {"atol", "is undefined for a number too big", "'strtol'"},
     {"atoll", "is undefined for a number too big", "'strtoll'"},
@@ -1968,6 +1976,14 @@ public:
       S.SafeCDiag(Loc, "count-group-base");
   }
   bool VisitBinaryOperator(BinaryOperator *BO) {
+    if ((BO->getOpcode() == BO_Sub || BO->isRelationalOp()) &&
+        BO->getLHS()->getType()->isPointerType() &&
+        BO->getRHS()->getType()->isPointerType()) {
+      const VarDecl *L = namedBase(BO->getLHS()), *R = namedBase(BO->getRHS());
+      if (L && R && L != R && L->getType()->isArrayType() &&
+          R->getType()->isArrayType())
+        S.SafeCDiag(BO->getOperatorLoc(), "unrelated-pointers") << L << R;
+    }
     if (BO->isAssignmentOp())
       markWritten(BO->getLHS());
     if (BO->getOpcode() == BO_Assign && safec::holdsSync(S.Context, BO->getLHS()->getType()))
@@ -2072,14 +2088,19 @@ public:
     if (!Ok || Sc.Changed || Sc.Loop || Sc.Ended || Sc.Uses != 1)
       S.SafeCDiag(Call->getExprLoc(), "valist");
   }
-  bool checkParam(const ParmVarDecl *P) {
-    QualType T = P->getType();
+  /// Refuses 'restrict' at any level of \p D's type, and gives the type all its
+  /// pointers lead to.
+  QualType checkRestrict(const ValueDecl *D) {
+    QualType T = D->getType();
     while (T->isPointerType()) {
       if (T.isRestrictQualified())
-        S.SafeCDiag(P->getLocation(), "restrict");
+        S.SafeCDiag(D->getLocation(), "restrict");
       T = T->getPointeeType();
     }
-    if (T->isVariablyModifiedType())
+    return T;
+  }
+  bool checkParam(const ParmVarDecl *P) {
+    if (checkRestrict(P)->isVariablyModifiedType())
       S.SafeCDiag(P->getLocation(), "vla-param");
     return true;
   }
@@ -2800,6 +2821,8 @@ public:
   }
 
   bool VisitVarDecl(VarDecl *VD) {
+    if (!isa<ParmVarDecl>(VD))
+      checkRestrict(VD);
     if (VD->hasAttr<FormatAttr>())
       S.SafeCDiag(VD->getLocation(), "format-pointer");
     if (VD->isLocalVarDecl() && S.Context.getAsVariableArrayType(VD->getType())) {

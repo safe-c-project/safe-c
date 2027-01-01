@@ -3917,8 +3917,8 @@ ExprResult Sema::BuildCStyleCastExpr(SourceLocation LPLoc,
         << Op.SrcExpr.get()->getType() << Op.DestType
         << SourceRange(LPLoc, Op.SrcExpr.get()->getEndLoc());
 
-  // Safe C: a cast may add const at any pointer level but never remove it
-  // (like turning &T into &mut T in Rust).
+  // Safe C: a cast may add const or volatile at any pointer level but never
+  // remove it (like turning &T into &mut T in Rust).
   if (getLangOpts().SafeC && LPLoc != RPLoc &&
       !SourceMgr.isInSystemHeader(LPLoc) && !SourceMgr.isInSystemMacro(LPLoc) &&
       Op.SrcExpr.isUsable()) {
@@ -3931,6 +3931,12 @@ ExprResult Sema::BuildCStyleCastExpr(SourceLocation LPLoc,
       QualType SPee = SP->getPointeeType(), DPee = DP->getPointeeType();
       if (SPee.isConstQualified() && !DPee.isConstQualified()) {
         Diag(LPLoc, diag::warn_safe_c_cast_away_const)
+            << Op.SrcExpr.get()->getType() << Op.DestType
+            << SourceRange(LPLoc, Op.SrcExpr.get()->getEndLoc());
+        break;
+      }
+      if (SPee.isVolatileQualified() && !DPee.isVolatileQualified()) {
+        Diag(LPLoc, diag::warn_safe_c_cast_away_volatile)
             << Op.SrcExpr.get()->getType() << Op.DestType
             << SourceRange(LPLoc, Op.SrcExpr.get()->getEndLoc());
         break;
