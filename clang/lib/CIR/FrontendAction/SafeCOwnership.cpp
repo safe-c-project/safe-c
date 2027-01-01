@@ -13,6 +13,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "clang/CIR/FrontendAction/SafeCOwnership.h"
+#include "SafeCLockOrder.h"
 #include "SafeCOwnershipRules.h"
 #include "mlir/IR/Dominance.h"
 #include "mlir/IR/IRMapping.h"
@@ -2155,18 +2156,6 @@ private:
     }
     return false;
   }
-  static bool isLockVar(const VarDecl *V) {
-    return V && V->hasGlobalStorage() && !V->getTLSKind();
-  }
-  /// The global lock an attribute's argument names ('lock' or '&lock').
-  static const VarDecl *namedLock(const Expr *E) {
-    E = E->IgnoreParenImpCasts();
-    if (const auto *U = dyn_cast<UnaryOperator>(E); U && U->getOpcode() == UO_AddrOf)
-      E = U->getSubExpr()->IgnoreParenImpCasts();
-    const auto *DRE = dyn_cast<DeclRefExpr>(E);
-    const auto *V = DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
-    return isLockVar(V) && !isa<ParmVarDecl>(V) ? V->getCanonicalDecl() : nullptr;
-  }
   static const ParmVarDecl *namedParam(const Expr *E) {
     const auto *DRE = dyn_cast<DeclRefExpr>(E->IgnoreParenImpCasts());
     return DRE ? dyn_cast<ParmVarDecl>(DRE->getDecl()) : nullptr;
@@ -2315,6 +2304,42 @@ private:
     }
     return Out;
   }
+  /// L is taken here, by this function or (By) one that it calls: after every
+  /// lock held (LockOrder.lean, 'order' and 'calls').
+  bool takenInOrder(const VarDecl *L, StringRef By) {
+    std::string Who = By.empty() ? lockName(L) + " is taken" :
+                                   ("'" + By + "' takes " + lockName(L)).str();
+    for (const VarDecl *H : S->Held) {
+      if (H == L)
+        fail(SafeCRule::LockNotHeld,
+             By.empty() ? lockName(L) + " is already held here, so taking it again would "
+                                        "wait forever; give it back first"
+                        : Who + ", which is already held here, so the call would wait "
+                                "forever; give it back first");
+      else if (R.Locks->comesBefore(L, H))
+        fail(SafeCRule::LockOrder, Who + " while " + lockName(H) + " is held, and " +
+                                       lockName(L) + " is declared to come first; take " +
+                                       lockName(L) + " before " + lockName(H));
+      else if (!R.Locks->comesBefore(H, L))
+        fail(SafeCRule::LockOrder,
+             Who + " while " + lockName(H) +
+                 " is held, and no order is declared for the two, so two threads could "
+                 "wait for each other forever; declare " + lockName(L) +
+                 " '_Acquired_after(" + H->getNameAsString() + ")'");
+      if (Failed())
+        return false;
+    }
+    return true;
+  }
+  /// The functions a call is passed, which it may call at once.
+  const FunctionDecl *functionArg(Value A) const {
+    while (auto C = A.getDefiningOp<cir::CastOp>())
+      A = C.getSrc();
+    auto G = A.getDefiningOp<cir::GetGlobalOp>();
+    return G ? dyn_cast_or_null<FunctionDecl>(Gen.getDeclForMangledName(G.getName()))
+             : nullptr;
+  }
+
   /// A call: the locks it needs are held, and it takes and gives back the
   /// ones it says.
   void lockCall(const FunctionDecl *Callee, StringRef Name, mlir::OperandRange Args) {
@@ -2343,11 +2368,18 @@ private:
                         "function annotated '_Releases'");
       llvm::erase(S->Held, L);
     }
+    // What it takes inside comes before what it returns holding.
+    for (const VarDecl *L : R.Locks->takes(Callee))
+      if (!isHeld(A->Acquires, L) && !takenInOrder(L, Name))
+        return;
+    for (Value V : Args)
+      if (const FunctionDecl *F = functionArg(V))
+        for (const VarDecl *L : R.Locks->takes(F))
+          if (!takenInOrder(L, F->getName()))
+            return;
     for (const VarDecl *L : A->Acquires) {
-      if (isHeld(S->Held, L))
-        return fail(SafeCRule::LockNotHeld, lockName(L) +
-                                                " is already held here, so taking it again would "
-                                                "wait forever; give it back first");
+      if (!takenInOrder(L, ""))
+        return;
       addLock(S->Held, L);
     }
   }
@@ -5772,6 +5804,15 @@ void Consumer::HandleTranslationUnit(ASTContext &Ctx) {
     if (R.mine(RD))
       for (const FieldDecl *F : RD->fields())
         R.field(F);
+
+  LockOrder Locks(R);
+  R.Locks = &Locks;
+  for (const FunctionDecl *FD : llvm::concat<const FunctionDecl *const>(Functions, UnsafeFunctions))
+    Locks.checkDefinition(FD);
+  for (DeclGroupRef G : Groups)
+    for (Decl *D : G)
+      if (auto *VD = dyn_cast<VarDecl>(D); VD && R.mine(VD))
+        Locks.checkInitializer(VD);
 
   // Unoptimized, whatever the program is compiled with: lifetime markers merge
   // the paths that leave a block.

@@ -23,7 +23,7 @@
 struct job { int n; };
 #include "thread.h"
 struct mutex lock = MUTEX_INIT;
-struct mutex other = MUTEX_INIT;
+struct mutex other _Acquired_after(lock) = MUTEX_INIT;
 long hits _Guarded_by(lock);
 static void bump(void) _Requires(&lock) { hits++; }
 static void set(long *p) { *p = 1; }
@@ -36,18 +36,18 @@ long no_lock(void) {
 void address_no_lock(void) {
   set(&hits); // expected-error {{'hits' is guarded by 'lock', which is not held here}}
 }
-void other_lock(void) {
+void other_lock(void) _Excludes(&other) {
   mutex_lock(&other);
   hits = 1; // expected-error {{'hits' is guarded by 'lock', which is not held here}}
   mutex_unlock(&other);
 }
-void one_branch(int c) {
+void one_branch(int c) _Excludes(&lock) {
   if (c)
     mutex_lock(&lock); // expected-error {{'lock' is held on some paths into here and not on others; lock and unlock it on every path}}
   if (c)
     mutex_unlock(&lock);
 }
-void twice(void) {
+void twice(void) _Excludes(&lock) {
   mutex_lock(&lock);
   mutex_lock(&lock); // expected-error {{'lock' is already held here, so taking it again would wait forever; give it back first}}
   mutex_unlock(&lock);
@@ -55,11 +55,11 @@ void twice(void) {
 void unlock_not_held(void) {
   mutex_unlock(&lock); // expected-error {{'mutex_unlock' gives back 'lock', which is not held here}}
 }
-void return_holding(void) {
+void return_holding(void) _Excludes(&lock) {
   mutex_lock(&lock);
   hits++;
 } // expected-error {{'lock' is still held when 'return_holding' returns; call 'mutex_unlock(&lock)' first on every path, or annotate 'return_holding' '_Acquires(&lock)'}}
-void return_early(int c) {
+void return_early(int c) _Excludes(&lock) {
   mutex_lock(&lock);
   if (c)
     return; // expected-error {{'lock' is still held when 'return_early' returns}}
@@ -72,7 +72,7 @@ void lock_parameter(struct mutex *m) {
   mutex_lock(m); // expected-error {{a lock is taken or given back only as '&lock' of a global lock}}
   mutex_unlock(m);
 }
-void unlock_in_loop(int n) {
+void unlock_in_loop(int n) _Excludes(&lock) {
   mutex_lock(&lock);
   for (int i = 0; i < n; i++) { // expected-error {{'lock' is held on some paths into here and not on others}}
     hits++;
@@ -100,7 +100,7 @@ long static_local(void) {
 //--- ok.c
 // expected-no-diagnostics
 #include "locks.h"
-long count(void) {
+long count(void) _Excludes(&lock) {
   mutex_lock(&lock);
   hits++;
   set(&hits);
@@ -118,7 +118,7 @@ void under(void) _Requires(&lock) {
   bump();
   hits--;
 }
-long both(int n) {
+long both(int n) _Excludes(&lock, &other) {
   long h = 0;
   for (int i = 0; i < n; i++) {
     take();
@@ -138,7 +138,7 @@ long both(int n) {
 }
 // A guarded static local's address is taken where it is declared, before the
 // lock: it is checked where it is used.
-long counted(void) {
+long counted(void) _Excludes(&lock) {
   static long calls _Guarded_by(lock) = 0;
   mutex_lock(&lock);
   long r = ++calls;

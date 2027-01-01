@@ -578,14 +578,14 @@ void f(void) {
 <tr><td><pre><code class="language-c">#include &lt;mutex.h&gt;
 static struct mutex lock = MUTEX_INIT;
 static int count _Guarded_by(&amp;lock);
-void f(void) {
+static void f(void) {
   count++;
 }
 </code></pre><pre><code class="language-text">example.c:5:3: error: writing variable 'count' requires holding mutex 'lock' exclusively [SC0025]
 </code></pre></td><td><pre><code class="language-c">#include &lt;mutex.h&gt;
 static struct mutex lock = MUTEX_INIT;
 static int count _Guarded_by(&amp;lock);
-void f(void) {
+static void f(void) {
   mutex_lock(&amp;lock);
   count++;
   mutex_unlock(&amp;lock);
@@ -594,13 +594,13 @@ void f(void) {
 <tr class="code"><th colspan="2" id="sc0026">SC0026: a lock isn't held, or is still held, where it must not be</th></tr>
 <tr><td><pre><code class="language-c">#include &lt;mutex.h&gt;
 static struct mutex lock = MUTEX_INIT;
-void f(void) {
+static void f(void) {
   mutex_unlock(&amp;lock);
 }
 </code></pre><pre><code class="language-text">example.c:4:3: error: releasing mutex 'lock' that was not held [SC0026]
 </code></pre></td><td><pre><code class="language-c">#include &lt;mutex.h&gt;
 static struct mutex lock = MUTEX_INIT;
-void f(void) {
+static void f(void) {
   mutex_lock(&amp;lock);
   mutex_unlock(&amp;lock);
 }
@@ -668,6 +668,29 @@ void send(struct job *_Send j);
 };
 void send(struct job *_Owned _Send j);
 </code></pre><p>If you kept a pointer to the job, two threads could change it at once. <code>_Owned</code> hands the whole job to the other thread.</p></td></tr>
+<tr class="code"><th colspan="2" id="sc0053">SC0053: a lock is taken in an order that could make threads wait forever</th></tr>
+<tr><td><pre><code class="language-c">#include &lt;mutex.h&gt;
+static struct mutex accounts = MUTEX_INIT;
+static struct mutex log_lock = MUTEX_INIT;
+static void transfer(void) {
+  mutex_lock(&amp;accounts);
+  mutex_lock(&amp;log_lock);
+  mutex_unlock(&amp;log_lock);
+  mutex_unlock(&amp;accounts);
+}
+int main(void) { transfer(); return 0; }
+</code></pre><pre><code class="language-text">example.c:6:3: error: 'log_lock' is taken while 'accounts' is held, and no order is declared for the two, so two threads could wait for each other forever; declare 'log_lock' '_Acquired_after(accounts)' [SC0053]
+</code></pre></td><td><pre><code class="language-c">#include &lt;mutex.h&gt;
+static struct mutex accounts = MUTEX_INIT;
+static struct mutex log_lock _Acquired_after(accounts) = MUTEX_INIT;
+static void transfer(void) {
+  mutex_lock(&amp;accounts);
+  mutex_lock(&amp;log_lock);
+  mutex_unlock(&amp;log_lock);
+  mutex_unlock(&amp;accounts);
+}
+int main(void) { transfer(); return 0; }
+</code></pre><p>If another thread takes the two locks in the other order, each waits for the lock the other holds, forever. This is a deadlock.</p></td></tr>
 </table>
 
 <a id="rule-8"></a>
