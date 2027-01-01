@@ -8013,7 +8013,7 @@ class NullChecker {
            (!isa<ParmVarDecl>(VD) && VD->getType()->isReferenceType());
   }
   bool mayBeSame(const State &St, unsigned I, unsigned J) const {
-    if (!mayLackValue(typeOf(I)) ||
+    if (!isNullableType(typeOf(I)) ||
         !S.Context.hasSameUnqualifiedType(typeOf(I), typeOf(J)))
       return false;
     if (Vars[I].size() > 1 && Vars[J].size() > 1)
@@ -8202,17 +8202,20 @@ class NullChecker {
   // A local, or a reference to something whose type may lack a value.
   static bool trackedLocal(const VarDecl *VD) {
     QualType T = VD->getType();
-    return VD->isLocalVarDecl() &&
-           (T->isLValueReferenceType() ? mayLackValue(T.getNonReferenceType())
-                                       : isNullableType(T.getNonReferenceType()));
+    return VD->isLocalVarDecl() && isNullableType(T.getNonReferenceType());
   }
+  // What this lambda's body captured: it holds whatever it does when the
+  // lambda runs, which nothing here can see.
+  llvm::SmallPtrSet<const VarDecl *, 4> CapturedSmart;
+  // Whether each std::exchange call's first argument could be null before it.
+  llvm::DenseMap<const CallExpr *, bool> ExchangeGaveNull;
   std::optional<unsigned> var(const Expr *E) {
     std::optional<PlaceKey> K =
         E ? placeKey(E, /*ThroughOwners=*/true) : std::nullopt;
     if (!K)
       return std::nullopt;
     if (const VarDecl *VD = variable(*K)) {
-      if (!trackedLocal(VD) && !trackedParam(VD))
+      if (!trackedLocal(VD) && !trackedParam(VD) && !CapturedSmart.contains(VD))
         return std::nullopt;
     } else if (const auto *F = dyn_cast<FieldDecl>(K->back());
                !F || !mayLackValue(F->getType())) {
@@ -8266,6 +8269,13 @@ class NullChecker {
     if (const auto *CE = dyn_cast<CXXConstructExpr>(E)) {
       if (CE->getNumArgs() == 0)
         return true;
+      // shared_ptr(owner, pointer) holds the pointer, whatever the owner has.
+      if (CE->getNumArgs() == 2 && CE->getArg(1)->getType()->isPointerType() &&
+          isSmartPtrValueType(CE->getArg(0)->getType().getUnqualifiedType())) {
+        const auto *UO =
+            dyn_cast<UnaryOperator>(CE->getArg(1)->IgnoreParenImpCasts());
+        return !(UO && UO->getOpcode() == UO_AddrOf);
+      }
       return classify(CE->getArg(0), St);
     }
     // std::move(p) gives what p holds.
@@ -8288,7 +8298,81 @@ class NullChecker {
       if (auto I = var(DRE))
         return *I;
     }
+    E = E->IgnoreParens()->IgnoreImplicit();
+    if (const auto *CO = dyn_cast<AbstractConditionalOperator>(E))
+      return mayBeMissing(CO->getTrueExpr(), St) ||
+             mayBeMissing(CO->getFalseExpr(), St);
+    if (const auto *BO = dyn_cast<BinaryOperator>(E); BO && BO->isCommaOp())
+      return classify(BO->getRHS(), St);
+    if (const auto *Cast = dyn_cast<ExplicitCastExpr>(E))
+      return classify(Cast->getSubExpr(), St);
+    if (const auto *IL = dyn_cast<InitListExpr>(E);
+        IL && IL->getNumInits() <= 1 &&
+        isSmartPtrValueType(IL->getType().getUnqualifiedType()))
+      return IL->getNumInits() == 0 ? std::variant<bool, unsigned>(true)
+                                    : classify(IL->getInit(0), St);
+    if (isSmartPtrValueType(E->getType().getUnqualifiedType()))
+      return smartMayBeNull(E, St);
     return false;
+  }
+  // Whether the lambda's body reads this capture as const (see Captures in
+  // run): then nothing changes it after the lambda is made.
+  static bool provenWhereMade(const LambdaExpr *LE, const LambdaCapture &Cap,
+                              const VarDecl *VD) {
+    QualType T = VD->getType().getNonReferenceType();
+    if (!isSmartPtrValueType(T.getUnqualifiedType()))
+      return false;
+    if (T.isConstQualified())
+      return true;
+    if (VD->isInitCapture())
+      return !VD->getType()->isReferenceType();
+    return Cap.getCaptureKind() == LCK_ByCopy &&
+           !VD->getType()->isReferenceType() && !LE->isMutable();
+  }
+  // std functions whose smart pointer result always holds an object.
+  static bool isSmartMaker(StringRef N) {
+    return llvm::StringSwitch<bool>(N)
+        .Cases({"make_unique", "make_unique_for_overwrite", "make_shared",
+                "make_shared_for_overwrite", "allocate_shared",
+                "allocate_shared_for_overwrite"},
+               true)
+        .Default(false);
+  }
+  // A smart pointer value that classify has no more exact answer for. A
+  // function's result, a member and an element hold an object unless the type
+  // says _Nullable: the function, the constructor and whoever stores the
+  // element prove that. Anything else is not known to.
+  std::variant<bool, unsigned> smartMayBeNull(const Expr *E,
+                                              const llvm::BitVector &St) {
+    if (const auto *CE = dyn_cast<CallExpr>(E)) {
+      const FunctionDecl *FD = CE->getDirectCallee();
+      if (isDeclaredNullable(FD ? FD->getReturnType()
+                                : CE->getCallReturnType(S.Context)))
+        return true;
+      if (!FD || !isInStd(FD) || isa<CXXMethodDecl>(FD) ||
+          isa<CXXOperatorCallExpr>(CE))
+        return false;
+      StringRef N = calledName(FD);
+      // std::get names an element of a tuple or pair.
+      if (isSmartMaker(N) || N == "get")
+        return false;
+      if (CE->getNumArgs() == 1 &&
+          (N == "static_pointer_cast" || N == "const_pointer_cast" ||
+           N == "reinterpret_pointer_cast"))
+        return classify(CE->getArg(0), St);
+      // std::exchange gives the old value, as its transfer found it.
+      if (N == "exchange")
+        if (auto It = ExchangeGaveNull.find(CE); It != ExchangeGaveNull.end())
+          return It->second;
+      // dynamic_pointer_cast may fail; nothing is known of any other.
+      return true;
+    }
+    if (isa<DeclRefExpr, MemberExpr, ArraySubscriptExpr>(E))
+      return false;
+    if (const auto *UO = dyn_cast<UnaryOperator>(E);
+        UO && UO->getOpcode() == UO_Deref)
+      return false;
+    return true;
   }
   void set(State &St, unsigned I, std::variant<bool, unsigned> V) {
     // Classifying V may have been the first look at a variable.
@@ -8410,14 +8494,62 @@ class NullChecker {
     if (const auto *CE = dyn_cast<CallExpr>(St0);
         CE && CE->getNumArgs() == 2 && CE->getDirectCallee() &&
         isInStd(CE->getDirectCallee()) &&
-        calledName(CE->getDirectCallee()) == "exchange")
+        calledName(CE->getDirectCallee()) == "exchange") {
+      // Its result is what the object held before.
+      ExchangeGaveNull[CE] = mayBeMissing(CE->getArg(0), St);
       assign(St, CE->getArg(0), classify(CE->getArg(1), St));
+    }
     if (const auto *CE = dyn_cast<CallExpr>(St0);
         CE && CE->getNumArgs() == 2 && CE->getDirectCallee() &&
         isInStd(CE->getDirectCallee()) &&
         calledName(CE->getDirectCallee()) == "swap" &&
-        mayLackValue(CE->getArg(0)->getType()))
+        isNullableType(CE->getArg(0)->getType()))
       swapStates(CE->getArg(0), CE->getArg(1), St);
+    // A lambda's copy of a smart pointer holds an object in its body, as a
+    // parameter does: proven here, where the copy is made.
+    if (const auto *LE = dyn_cast<LambdaExpr>(St0); LE && Report) {
+      auto Init = LE->capture_init_begin();
+      for (const LambdaCapture &Cap : LE->captures()) {
+        const Expr *From = *Init++;
+        const auto *VD = Cap.capturesVariable()
+                             ? dyn_cast<VarDecl>(Cap.getCapturedVar())
+                             : nullptr;
+        if (!VD || !From || !provenWhereMade(LE, Cap, VD))
+          continue;
+        if (VD->isInitCapture() && VD->getInit())
+          From = VD->getInit();
+        if (mayBeMissing(From, St))
+          ban(S, Rule::MayBeNull, Cap.getLocation(),
+              ("capturing '" + VD->getName() +
+               "', which may be null here")
+                  .str(),
+              "check it first, or capture it by reference and check it in the "
+              "lambda");
+      }
+    }
+    // *p.get() and p.get()->m read what *p does.
+    if (Report) {
+      const Expr *Ptr = nullptr;
+      if (const auto *UO = dyn_cast<UnaryOperator>(St0);
+          UO && UO->getOpcode() == UO_Deref)
+        Ptr = UO->getSubExpr();
+      else if (const auto *ME = dyn_cast<MemberExpr>(St0); ME && ME->isArrow())
+        Ptr = ME->getBase();
+      else if (const auto *AS = dyn_cast<ArraySubscriptExpr>(St0))
+        Ptr = AS->getBase();
+      const auto *Get = Ptr ? dyn_cast<CXXMemberCallExpr>(
+                                  Ptr->IgnoreParenImpCasts())
+                            : nullptr;
+      if (Get && isStdMethod(Get->getMethodDecl(), "get") &&
+          isSmartPtrValueType(objectType(Get->getImplicitObjectArgument())
+                                  .getNonReferenceType()
+                                  .getUnqualifiedType()) &&
+          mayBeMissing(Get->getImplicitObjectArgument(), St))
+        ban(S, Rule::MayBeNull, cast<Expr>(St0)->getExprLoc(),
+            "dereferencing what 'get()' gives for a smart pointer that may be "
+            "null here",
+            "check the smart pointer first (if (p))");
+    }
     if (auto OC = lifetimes::getSafeCXXCall(St0); OC && OC->getNumArgs() > 0) {
       if (OC->getOperator() == OO_Equal && OC->getNumArgs() == 2) {
         assign(St, OC->getArg(0), classify(OC->getArg(1), St));
@@ -8483,11 +8615,8 @@ class NullChecker {
           isSmartPtrValueType(objectType(Obj).getUnqualifiedType())) {
         const CXXMethodDecl *MD = MC->getMethodDecl();
         StringRef N = MD && MD->getIdentifier() ? MD->getName() : StringRef();
-        if (N == "swap" && MC->getNumArgs() == 1 &&
-            mayLackValue(objectType(Obj)))
+        if (N == "swap" && MC->getNumArgs() == 1)
           swapStates(Obj, MC->getArg(0), St);
-        else if (N == "swap")
-          changeObject(St, Obj, false);
         else if (N == "release" ||
                  (N == "reset" && (MC->getNumArgs() == 0 ||
                                    classify(MC->getArg(0), St) ==
@@ -8836,6 +8965,41 @@ public:
     SmallVector<const VarDecl *, 2> Emptied = emptiedCaptures();
     for (const VarDecl *VD : Emptied)
       indexOf(PlaceKey{VD});
+    // The lambda's class has no capture list yet while its body is checked,
+    // so the captures are read from the names the body uses.
+    if (const auto *MD = dyn_cast_or_null<CXXMethodDecl>(AC.getDecl());
+        MD && MD->getParent()->isLambda()) {
+      struct Captures : RecursiveASTVisitor<Captures> {
+        llvm::SmallPtrSet<const VarDecl *, 4> &Out;
+        explicit Captures(llvm::SmallPtrSet<const VarDecl *, 4> &Out)
+            : Out(Out) {}
+        // A capture only the lambda's own body can change was proven to hold
+        // an object where the lambda was made (provenWhereMade), and the body
+        // is checked for emptying it (emptiedCaptures). That is a capture with
+        // an initializer that is not a reference, and any other whose name is
+        // const here (the capture list isn't there to ask): a copy in a lambda
+        // that is not mutable, or a const variable. Any other holds whatever
+        // it does when the lambda runs.
+        bool VisitDeclRefExpr(DeclRefExpr *DRE) {
+          if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl());
+              VD &&
+              (DRE->refersToEnclosingVariableOrCapture() ||
+               VD->isInitCapture()) &&
+              isSmartPtrValueType(
+                  VD->getType().getNonReferenceType().getUnqualifiedType()) &&
+              !DRE->getType().isConstQualified() &&
+              !(VD->isInitCapture() && !VD->getType()->isReferenceType()))
+            Out.insert(VD);
+          return true;
+        }
+      } V(CapturedSmart);
+      V.TraverseStmt(const_cast<Stmt *>(AC.getBody()));
+      for (const VarDecl *VD : CapturedSmart)
+        if (!llvm::is_contained(Emptied, VD)) {
+          Emptied.push_back(VD);
+          indexOf(PlaceKey{VD});
+        }
+    }
     if (Vars.empty() && !Unnamed)
       return;
     unsigned N = Vars.size();
