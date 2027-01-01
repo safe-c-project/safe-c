@@ -71,8 +71,8 @@ float bits(int x) {
 
 ### 2. A function shall have exclusive access to any data it changes
 
-**Rule:** Two arguments can't overlap if the function can write through either. Inside a function, overlap is fine, and rule 3
-catches the bug.
+**Rule:** Two arguments can't overlap if the function can write through either. Inside a function, overlap is safe
+because of rule 3: a use of one name after the other invalidates it is refused.
 
 **Example (unsafe): two arguments alias.** `out` and `in` are the same string, so `push_back` may move the buffer the loop is reading: a use after free. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.VY7NDoJADITv-xQTTMyaEPGMP69ClgVho3TJtmtijO9ulQve2pl-M90E8vfc9TixpEDDxZhHDB18nJ9NIImWpavrxcQ2ZinVIxb86YF2eBngGhOsH12CRw1VVQOU2s-Zx6Z1_mb97mjexmg4JhfILuQ6jnFe77ZwrS-UAqoKbZQRLg156klYpx6szurhEvw7Tr3kRDh86z4)
 
