@@ -210,7 +210,7 @@ void install(void) {
 ```
 ```
 error: a signal may arrive in the middle of 'malloc' or 'printf', so a handler calls nothing but
-'write' and '_exit'; set a 'volatile sig_atomic_t' and act on it later
+'write' and '_exit'; set an '_Atomic int' and act on it later
 ```
 
 ## Text

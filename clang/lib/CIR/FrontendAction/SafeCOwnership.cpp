@@ -1522,7 +1522,7 @@ private:
   llvm::DenseSet<Value> Joined;
 
   /// A signal arrives in the middle of anything, 'malloc' included.
-  void signalHandler(Value V) {
+  void signalHandler(Value V, Value Number) {
     auto It = Globals.find(V);
     const auto *F = It == Globals.end()
                         ? nullptr
@@ -1533,6 +1533,14 @@ private:
       return fail(SafeCRule::SignalHandler, "a signal handler is named, and defined in this file");
     struct Calls : RecursiveASTVisitor<Calls> {
       const CallExpr *Bad = nullptr;
+      const VarDecl *Torn = nullptr;
+      // Other globals are refused in any function (SC0024).
+      bool VisitDeclRefExpr(DeclRefExpr *E) {
+        const auto *D = dyn_cast<VarDecl>(E->getDecl());
+        if (D && D->getTLSKind() != VarDecl::TLS_None && !D->getType()->isAtomicType())
+          Torn = D;
+        return true;
+      }
       bool VisitCallExpr(CallExpr *C) {
         const FunctionDecl *D = C->getDirectCallee();
         StringRef N = D && D->getIdentifier() ? D->getName() : StringRef();
@@ -1548,8 +1556,26 @@ private:
     else if (W.Bad)
       fail(SafeCRule::SignalHandler,
            "a signal may arrive in the middle of 'malloc' or 'printf', so a handler "
-           "calls nothing but 'write' and '_exit'; set a 'volatile sig_atomic_t' and "
+           "calls nothing but 'write' and '_exit'; set an '_Atomic int' and "
            "act on it later");
+    else if (W.Torn && !R.trusted(Def))
+      fail(SafeCRule::SignalHandler,
+           "a signal may arrive in the middle of a change to '" + W.Torn->getNameAsString() +
+               "'; declare it '_Atomic'");
+    else if (!Def->isNoReturn() && !R.trusted(Def) && mayBeFault(Number))
+      fail(SafeCRule::SignalHandler,
+           "the handler of 'SIGSEGV', 'SIGBUS', 'SIGFPE' or 'SIGILL' may not return, since "
+           "the program can't go on after a fault; declare it '_Noreturn', and end it with "
+           "'_exit'");
+  }
+  /// Can this signal number be one that a fault raises? Yes if it isn't constant.
+  bool mayBeFault(Value Number) const {
+    auto C = Number.getDefiningOp<cir::ConstantOp>();
+    auto N = C ? mlir::dyn_cast<cir::IntAttr>(C.getValue()) : cir::IntAttr();
+    if (!N)
+      return true;
+    int64_t Bus = R.Ctx.getTargetInfo().getTriple().isOSLinux() ? 7 : 10;
+    return llvm::is_contained({int64_t(4), int64_t(8), int64_t(11), Bus}, N.getSInt());
   }
   /// Is A a pointer of a view parameter that may not change it?
   bool fixedPart(Value A) {
@@ -2712,6 +2738,10 @@ void FunctionCheck::alloca_(cir::AllocaOp Op) {
         }
         Found = true;
       }
+    } else if (Op.getName() == "saved_stack") {
+      return fail(SafeCRule::NoOwnershipRule,
+                  "nothing checks that an array size worked out at run time is positive "
+                  "and fits the stack; use 'calloc', or a constant size");
     } else {
       return fail(SafeCRule::NoOwnershipRule,
                   "a temporary holds a pointer, which has no rule; name it");
@@ -3977,7 +4007,7 @@ void FunctionCheck::call(cir::CallOp Op) {
         return fail(SafeCRule::NoOwnershipRule, "a function passed here has no ownership rule");
       functionArgument(A, Formal);
       if (!Failed() && !Ours && Name == "signal")
-        signalHandler(A);
+        signalHandler(A, Op.getArgOperands()[0]);
       if (Failed())
         return;
     }

@@ -1,0 +1,899 @@
+# Programs for the entries in entries.txt. check.ts explains the format.
+@@ 2 refused | C error
+int main(void) { return 0; }
+/* not ended
+@@ 3 refused | C error
+#define CAT(a,b) a##b
+int CAT(\u00,e9) = 1;
+int main(void) { return 0; }
+@@ 4 refused | C error
+double main(void) { return 0; }
+@@ 5b refused | SC0024
+static int n; int f(void) { return ++n; } int main(void) { return f(); }
+@@ 6 refused | C error
+int main(void) { return 0 ` 1; }
+@@ 7 runs
+int main(void) { const char *s = "�("; return s[0] == 0; }
+@@ 8 refused | C error
+int x; static int x;
+int main(void) { return x; }
+@@ 9 refused | SC0013
+static int *f(void) { int x = 1; return &x; }
+int main(void) { return *f(); }
+@@ 9b refused | SC0011
+int main(void) { int *p; { int x = 1; p = &x; } return *p; }
+@@ 10 refused | SC0001
+#include <stdlib.h>
+int main(void) { int *_Owned _Nullable p = malloc(4); int *_Nullable q = p; free(_Take(p)); return q == 0; }
+@@ 11 refused | SC0018
+int main(void) { int x; return x; }
+@@ 11b runs
+struct S { int a, b; };
+int main(void) { struct S s; return s.a; }
+@@ 11c runs
+int main(void) { int a[4]; a[0] = 1; return a[2]; }
+@@ 12 refused | SC0038
+#include <string.h>
+#include <stdio.h>
+struct B { _Bool b; }; struct C { unsigned char c; };
+static _Bool f(const unsigned char *__counted_by(1) p) { _Bool b = 0; memcpy(&b, p, 1); return b; }
+int main(void) { unsigned char c = 7; printf("%d\n", f(&c)); return 0; }
+@@ 12b stops
+enum E { A, B };
+static int f(enum E e) { switch (e) { case A: return 1; case B: return 2; } }
+int main(void) { return f((enum E)9); }
+@@ 12c refused | SC0038
+#include <stdio.h>
+int main(void) { _Bool b = 0; unsigned char *p = (unsigned char *)&b; *p = 7; printf("%d\n", b); return 0; }
+@@ 13 refused | SC0038
+#include <string.h>
+struct S { _Bool b; };
+int main(void) { struct S s = {0}; unsigned char c = 7; memcpy(&s, &c, 1); return s.b; }
+@@ 14 refused | C error
+extern int f(int); 
+long f(int);
+int main(void) { return 0; }
+@@ 15 refused | SC0034
+int main(void) { int n = 3; int (*p)[n] = 0; int (*q)[] = p; return (1 ? p : q) == 0; }
+@@ 16 runs
+#include <stdio.h>
+int main(void) { volatile double d = 1e30; printf("%d\n", (int)d); return 0; }
+@@ 16b runs
+#include <stdio.h>
+int main(void) { volatile double d = __builtin_nan(""); printf("%d\n", (int)d); return 0; }
+@@ 17 runs
+#include <stdio.h>
+int main(void) { volatile double d = 1e300; printf("%f\n", (double)(float)d); return 0; }
+@@ 18 refused | SC0023
+#include <stddef.h>
+int main(void) { int *_Nullable p = NULL; return *p; }
+@@ 19 refused | C error
+struct S; extern struct S s;
+void g(void); int main(void) { s; return 0; }
+@@ 20 refused | SC0018
+int main(void) { int x; int y = x; return y; }
+@@ 21 refused | C error
+int main(void) { register int a[3] = {1,2,3}; int *p = a; return *p; }
+@@ 22 refused | C error
+static void v(void) {} int main(void) { int x = (int)v(); return x; }
+@@ 23 runs
+int main(void) { int x = 1; int *p = &x; return (char)p; }
+@@ 24 refused | SC0039
+#include <stdio.h>
+int main(void) { char b[8] = {0}; int *p = (int *)(b + 1); return *p; }
+@@ 25 refused | SC0038
+static int f(int x) { return x; }
+int main(void) { double (*g)(double) = (double (*)(double))f; return (int)g(1.0); }
+@@ 26 refused | C error
+int main(void) { ' return 0; }
+@@ 27 refused | C error
+int main(void) { int int = 1; return 0; }
+@@ 28 refused | C error
+int \u0024\u2000x = 1;
+int main(void) { return 0; }
+@@ 29 refused | C error
+int \u0030x = 1;
+int main(void) { return 0; }
+@@ 30 runs
+static const int aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1 = 1;
+static const int aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2 = 2;
+int main(void) { return aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2 * 10 + aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1; }
+@@ 31 refused | C error
+int main(void) { int __func__ = 1; return 0; }
+@@ 32 refused | SC0040
+int main(void) { char *s = "abc"; s[0] = 'x'; return 0; }
+@@ 33 refused | C error
+#include <a'b.h>
+int main(void) { return 0; }
+@@ 34 refused | SC0003
+int main(void) { int i = 0; return i++ + i++; }
+@@ 34b refused | SC0003
+struct P { int a; };
+static int f(struct P *p) { return p->a++ + p->a; }
+int main(void) { struct P p = {1}; return f(&p); }
+@@ 34c refused | SC0003
+static int f(int *p) { return (*p)++ + *p; }
+int main(void) { int p = 1; return f(&p); }
+@@ 34d refused | SC0003
+int main(void) { int a[3] = {0}, i = 0; a[i] = i++; return a[0]; }
+@@ 34e refused | SC0003
+static int g; int main(void) { int a[3] = {0}; a[g] = g++; return a[0]; }
+@@ 34f refused | SC0003
+static void two(int a, int b) { (void)a; (void)b; }
+struct P { int a; };
+int main(void) { struct P p = {1}; two(p.a++, p.a++); return 0; }
+@@ 34g refused | SC0003
+static int f(int *p, int *q) { return (*p)++ + *q; } int main(void) { int x = 1; return f(&x, &x); }
+@@ 34h refused | SC0003
+int main(void) { int a[2] = {1, 2}, i = 0; return a[i]++ + a[i]; }
+@@ 34i refused | SC0003
+int main(void) { int a[2] = {1, 2}; a[0] = a[0]++ + 1; return a[0]; }
+@@ 35 runs
+#include <stdio.h>
+#include <limits.h>
+int main(void) { volatile int x = INT_MAX; printf("%d\n", x + 1); return 0; }
+@@ 35b runs
+#include <limits.h>
+int main(void) { return INT_MAX + 1 < 0; }
+@@ 36 refused | SC0038
+int main(void) { float f = 1; return *(int *)&f; }
+@@ 37 refused | SC0042
+int f(); int main(void) { return f(1); } int f(int a, int b) { return a + b; }
+@@ 38 refused | SC0028
+#include <stdatomic.h>
+struct S { int a; }; static _Atomic struct S s; int main(void) { return s.a; }
+@@ 39 refused | SC0038
+int main(void) { int *p = (int *)0x10; return *p; }
+@@ 40 refused | C error
+int main(void) { int x = 1; float f = (float)&x; return 0; }
+@@ 41 stops
+int main(void) { volatile int z = 0; return 1 / z; }
+@@ 41b stops
+int main(void) { volatile int z = 0; return 1 % z; }
+@@ 42 stops
+#include <limits.h>
+int main(void) { volatile int a = INT_MIN, b = -1; return a / b; }
+@@ 42b stops
+#include <limits.h>
+int main(void) { volatile int a = INT_MIN, b = -1; return a % b; }
+@@ 43 runs
+#include <stdio.h>
+int main(void) { int a[4] = {0}; volatile int n = 100; int *p = a + n; printf("%d\n", p == a); return 0; }
+@@ 43b runs
+int main(void) { int a[4] = {0}; int *p = a + 100; return p == a; }
+@@ 44 stops
+int main(void) { int a[4] = {0}; volatile int n = 4; return *(a + n); }
+@@ 45 refused | SC0051
+#include <stdio.h>
+int main(void) { int a[4] = {0}, b[4] = {0}; printf("%td\n", &a[0] - &b[0]); return 0; }
+@@ 45b runs
+struct S { int a[3]; }; static long f(const struct S *p, const struct S *q) { return p - q; }
+int main(void) { struct S a[4] = {0}, b[5] = {0}; return (int)f(a, b); }
+@@ 46 stops
+int main(void) { int a[4][5] = {0}; volatile int i = 7; return a[1][i]; }
+@@ 46b refused | SC0032
+int main(void) { int a[4][5] = {0}; return a[1][7]; }
+@@ 47 stops
+#include <stdlib.h>
+#include <stddef.h>
+int main(void) { size_t n = (size_t)1 << 63; char *_Owned _Nullable p = malloc(n); if (!p) return 3; ptrdiff_t d = &p[n] - &p[0]; free(p); return d < 0; }
+@@ 48 stops
+int main(void) { volatile int n = 32; return 1 << n; }
+@@ 48b stops
+int main(void) { volatile int n = -1; return 1 >> n; }
+@@ 49 runs
+#include <stdio.h>
+int main(void) { volatile int a = -3, b = 0x7fffffff; printf("%d %d\n", a << 1, b << 1); return 0; }
+@@ 49s runs
+int main(void) { volatile int a = -4, n = 1; return a << n == -8 ? 0 : 1; }
+@@ 50 refused | SC0051
+int main(void) { int a[4] = {0}, b[4] = {0}; return &a[0] < &b[0]; }
+@@ 51 runs
+union U { struct { int a[3]; } x; struct { int pad; int a[2]; } y; };
+struct B { int v[4]; };
+static void f(struct B *p, struct B *q) { *p = *q; }
+int main(void) { union U u = {0}; struct B b = {{1,2,3,4}}; f(&b, &b); return b.v[0] - 1; }
+@@ 52 refused | C error
+int main(void) { int n = 3; switch (n) { case (n): return 1; } return 0; }
+@@ 53 refused | C error
+static int g(void) { return 1; } static int x = g(); int main(void) { return x; }
+@@ 54 refused | C error
+static int x = 1;
+static const int y = x + 1;
+int main(void) { return y; }
+@@ 55 refused | SC0034
+static int a[2];
+static int *const p = &a[1], *const q = &p[-1];
+int main(void) { return q == p; }
+@@ 56 refused | C error
+int main(void) { struct S s; return 0; }
+@@ 57 refused | C error
+int main(void) { static int f(void); return 0; }
+@@ 58 refused | C error
+struct S { int : 3; }; int main(void) { struct S s = {0}; (void)s; return 0; }
+@@ 59 stops
+#include <stdlib.h>
+struct F { int n; int a[] __counted_by(n); };
+int main(void) { struct F *_Owned _Nullable f = malloc(sizeof *f); if (!f) return 1; f->n = 0; volatile int i = 0; int r = f->a[i]; free(_Take(f)); return r; }
+@@ 60 refused | C error
+struct S;
+int main(void) { struct S s; return 0; }
+@@ 61 refused | SC0040
+int main(void) { const int c = 1; int *p = (int *)&c; *p = 2; return c; }
+@@ 62 refused | SC0040
+int main(void) { volatile int c = 1; volatile int *v = &c; int *p = (int *)v; return *p; }
+@@ 62b refused | SC0040
+int main(void) { volatile int c = 1; int *p = &c; return *p; }
+@@ 63 runs
+typedef int F(void); const F f; int main(void) { return 0; }
+@@ 64 refused | C error
+int f(const int *p);
+int f(int *p);
+int main(void) { return 0; }
+@@ 65 refused | SC0017
+static int f(int *restrict a, int *restrict b) { *a = 1; *b = 2; return *a; }
+int main(void) { int x = 0; return f(&x, &x); }
+@@ 65b refused | SC0017
+static int f(int *p) { int *restrict q = p; *q = 1; *p = 2; return *q; }
+int main(void) { int x = 0; return f(&x) - 2; }
+@@ 65c refused | SC0011
+struct R { int *restrict a; int *restrict b; };
+int main(void) { int x = 0; struct R r = {&x, &x}; *r.a = 1; *r.b = 2; return *r.a - 2; }
+@@ 65e refused | SC0017
+typedef int *restrict RP; static int f(RP a, RP b) { *a = 1; *b = 2; return *a; }
+int main(void) { int x = 0; return f(&x, &x); }
+@@ 65f refused | SC0017
+static int f(int n, int a[restrict n], int b[restrict n]) { a[0] = 1; b[0] = 2; return a[0]; }
+int main(void) { int x[2] = {0}; return f(2, x, x); }
+@@ 66 refused | SC0017
+int main(void) { int x = 1; int *restrict a = &x; int *restrict b = a; return *b - 1; }
+@@ 67 refused | SC0046
+inline int f(void) { return 1; } int main(void) { return f() - 1; }
+@@ 68 refused | SC0052
+_Noreturn static void f(void) { } int main(void) { f(); return 0; }
+@@ 68b refused | SC0052
+#include <stdlib.h>
+_Noreturn static void f(int x) { if (x) exit(0); } int main(void) { volatile int z = 0; f(z); return 0; }
+@@ 69 refused | C error
+_Alignas(16) int x = 1; extern _Alignas(32) int x; int main(void) { return 0; }
+@@ 70 runs
+_Alignas(16) const int x = 1;
+//// second file
+extern _Alignas(64) const int x;
+int main(void) { return x - 1; }
+@@ 71 refused | C error
+int f(int **p);
+int f(const int **p);
+int main(void) { return 0; }
+@@ 72 refused | SC0046
+static int f(int n) { int a[n]; a[0] = 1; return a[0]; } int main(void) { volatile int z = -1; return f(z); }
+@@ 72b refused | SC0046
+static int f(int n) { int a[n]; return (int)sizeof a; } int main(void) { volatile int z = 0; return f(z); }
+@@ 72c refused | SC0046
+static int f(int n) { int a[n]; a[0] = 1; return a[0]; } int main(void) { return f(3); }
+@@ 73 refused | SC0034
+static int f(int n) { int a[4][4] = {0}; int (*p)[n] = a; return p[0][n - 1]; } int main(void) { volatile int z = 9; return f(z); }
+@@ 74 refused | SC0032
+static int f(int a[static 4]) { return a[3]; } int main(void) { int x[2] = {0}; return f(x); }
+@@ 74b stops
+static int f(int a[static 4]) { return a[3]; }
+static int g(int *__counted_by(n) p, int n) { return f(p); } int main(void) { int x[2] = {0}; return g(x, 2); }
+@@ 75 refused | C error
+int f(const void) { return 0; }
+int main(void) { return f(); }
+@@ 76 refused | C error
+int main(void) { extern int f(int, ...); extern int f(int); return 0; }
+@@ 77 runs
+int main(void) { int x = 1; __auto_type *p = &x; return *p; }
+@@ 78 refused | C error
+int main(void) { __auto_type a = 1, b = 2.0; return a; }
+@@ 79 runs
+#include <stdio.h>
+struct S { int a; int : 8; int b; }; int main(void) { struct S s = {1, 2}; printf("%d\n", s.b); return 0; }
+@@ 80 refused | C error
+int main(void) { int x = {1, 2}; return 0; }
+@@ 81 refused | C error
+struct S { int a; }; struct T { int a; };
+int main(void) { struct T t = {1}; struct S s = t; return s.a; }
+@@ 82 refused | C error
+struct S { int a; }; int main(void) { struct S s = 1; return 0; }
+@@ 83 runs
+[[unsequenced]] static int f(void) { static _Thread_local int n; return n++; } int main(void) { return f() + f(); }
+@@ 83b refused | SC0047
+__attribute__((const)) static int f(const int *p) { return *p; } int main(void) { int x = 1; int a = f(&x); x = 2; return a + f(&x); }
+@@ 84 refused | C error
+extern int missing(void); int main(void) { return missing(); }
+@@ 84b refused | C error
+int main(void) { return 0; } int x = 1; int x = 2;
+@@ 85 refused | C error
+#include <stdarg.h>
+static int f(int n) { va_list ap; va_start(ap, n); va_end(ap); return 0; } int main(void) { return f(1); }
+@@ 86 refused | SC0052
+static int f(int x) { if (x) return 1; } int main(void) { volatile int z = 0; return f(z); }
+@@ 87 refused | SC0024
+static int a[]; int main(void) { return 0; }
+@@ 88 refused | C error
+# 3 foo bar
+#nonsense
+int main(void) { return 0; }
+@@ 89 refused | C error
+#define D defined(X)
+#if D
+#endif
+int main(void) { return 0; }
+@@ 90 refused | C error
+#include nonsense
+int main(void) { return 0; }
+@@ 91 refused | C error
+#include "1.h"
+int main(void) { return 0; }
+@@ 92 refused | C error
+#define F(x) x
+int main(void) { return F(
+#define Y 1
+0); }
+@@ 93 runs
+#define S(x) #x
+int main(void) { return sizeof(S(\)); }
+@@ 94 refused | C error
+#define C(a,b) a##b
+int main(void) { return C(+,/) 1; }
+@@ 95 refused | C error
+#line 0
+#line 99999999999
+int main(void) { return 0; }
+@@ 96 refused | SC0048
+#pragma something_unknown
+int main(void) { return 0; }
+@@ 97 runs
+#pragma STDC FENV_ACCESS MAYBE
+int main(void) { return 0; }
+@@ 98 refused | C error
+#define defined 1
+#undef __FILE__
+#define __LINE__ 3
+int main(void) { return 0; }
+@@ 99 stops
+#include <string.h>
+#include <stdio.h>
+int main(void) { char b[8] = "abcdefg"; volatile size_t n = 6; memcpy(b + 1, b, n); puts(b); return 0; }
+@@ 99b refused | C error
+#include <stdio.h>
+int main(void) { char b[16] = "abcdefg"; sprintf(b, "%sx", b); puts(b); return 0; }
+@@ 99c refused | SC0035
+#include <stdio.h>
+int main(void) { char b[16] = "abcdefg"; snprintf(b, sizeof b, "%sx", b); puts(b); return 0; }
+@@ 99d refused | SC0035
+#include <string.h>
+#include <stdio.h>
+int main(void) { char b[16] = "abcdefg"; strlcpy(b + 1, b, 15); puts(b); return 0; }
+@@ 99e refused | SC0035
+#include <string.h>
+#include <stdio.h>
+int main(void) { char b[16] = "abc"; strlcat(b, b, 16); puts(b); return 0; }
+@@ 99f refused | C error
+#include <string.h>
+int main(void) { char b[16] = "abc"; strncpy(b + 1, b, 4); return 0; }
+@@ 99g refused | SC0043
+#include <wchar.h>
+int main(void) { wchar_t b[8] = {1,2,3}; volatile int n = 4; wmemcpy(b + 1, b, n); return 0; }
+@@ 99h refused | SC0035
+#include <stdio.h>
+int main(void) { char b[16] = "12 34"; sscanf(b, "%15s", b); puts(b); return 0; }
+@@ 101 refused | C error
+struct S {
+#include <stddef.h>
+int a; }; int main(void) { return 0; }
+@@ 102 refused | C error
+int main(void) { return (int)strlen("a"); }
+@@ 103 runs
+#define int long
+#include <stdlib.h>
+#undef int
+int main(void) { return 0; }
+@@ 104 runs
+static int abs(int x) { return x; }
+int main(void) { return abs(3) - 3; }
+@@ 105 refused | C error
+int strlen; int main(void) { return 0; }
+@@ 105b refused | SC0047
+void *malloc(unsigned long n) { (void)n; return 0; } int main(void) { return 0; }
+@@ 105c refused | SC0024
+int _Reserved = 1; int main(void) { return 0; }
+@@ 106 refused | SC0048
+#undef __FILE__
+int main(void) { return 0; }
+@@ 107 refused | SC0023
+#include <stdio.h>
+int main(void) { const char *_Nullable s = 0; puts(s); return 0; }
+@@ 107b runs
+#include <stdlib.h>
+#include <limits.h>
+#include <stdio.h>
+int main(void) { volatile int x = INT_MIN; printf("%d\n", abs(x)); return 0; }
+@@ 107c refused | SC0023
+#include <stdio.h>
+int main(void) { FILE *_Nullable f = fopen("/nope", "r"); return fgetc(f); }
+@@ 108 stops
+#include <string.h>
+int main(void) { char a[4] = {0}; volatile size_t n = 9; memset(a, 1, n); return 0; }
+@@ 108b stops
+#include <stdio.h>
+int main(void) { char a[4]; volatile size_t n = 9; snprintf(a, n, "hello you"); return 0; }
+@@ 108c stops
+#include <stdio.h>
+int main(void) { char a[4]; volatile size_t n = 9; return fread(a, 1, n, stdin); }
+@@ 109 refused | C error
+#undef assert
+int main(void) { void (*f)(int) = &assert; return 0; }
+@@ 110 refused | C error
+#include <assert.h>
+struct S { int a; };
+int main(void) { struct S s = {1}; assert(s); return 0; }
+@@ 111 refused | C error
+int main(void) { int x = 1;
+#pragma STDC FENV_ACCESS ON
+  return x; }
+@@ 112 stops
+#include <ctype.h>
+#include <stdio.h>
+int main(void) { volatile int c = 100000; printf("%d\n", isalpha(c) != 0); return 0; }
+@@ 112b stops
+#include <ctype.h>
+#include <stdio.h>
+int main(void) { volatile char c = -56; printf("%d\n", isalpha(c) != 0); return 0; }
+@@ 112c stops
+#include <ctype.h>
+#include <stdio.h>
+int main(void) { volatile int c = 100000; printf("%d\n", toupper(c * 20000)); return 0; }
+@@ 113 refused | SC0047
+#include <errno.h>
+int errno; int main(void) { return 0; }
+@@ 114 runs
+#include <fenv.h>
+#include <stdio.h>
+int main(void) { fesetround(FE_UPWARD); volatile double a = 1, b = 3; printf("%d\n", a / b > 0); return 0; }
+@@ 115 runs
+#include <fenv.h>
+int main(void) { return fetestexcept(12345) > 99999; }
+@@ 116 refused | SC0043
+#include <fenv.h>
+int main(void) { fexcept_t f = 0; return fesetexceptflag(&f, FE_ALL_EXCEPT); }
+@@ 117 refused | SC0043
+#include <fenv.h>
+int main(void) { fenv_t e = {0}; return fesetenv(&e); }
+@@ 118 refused | SC0043
+#include <stdlib.h>
+#include <stdio.h>
+int main(void) { printf("%d\n", atoi("99999999999999999999")); return 0; }
+@@ 118b runs
+#include <stdlib.h>
+#include <limits.h>
+#include <stdio.h>
+int main(void) { volatile long x = LONG_MIN; printf("%ld\n", labs(x)); return 0; }
+@@ 118c refused | SC0043
+#include <stdlib.h>
+#include <stdio.h>
+int main(void) { volatile int z = 0; div_t d = div(1, z); printf("%d\n", d.quot); return 0; }
+@@ 119 refused | SC0035
+#include <locale.h>
+int main(void) { char *_Nullable s = setlocale(LC_ALL, 0); if (s) s[0] = 'x'; return 0; }
+@@ 120 refused | SC0043
+#include <locale.h>
+#include <stdio.h>
+int main(void) { const char *_Nullable s = setlocale(LC_ALL, 0); setlocale(LC_ALL, "C"); if (s) puts(s); return 0; }
+@@ 121 refused | SC0043
+#include <locale.h>
+int main(void) { struct lconv *l = localeconv(); l->decimal_point = 0; return 0; }
+@@ 122 refused | SC0048
+#include <math.h>
+#undef math_errhandling
+int math_errhandling(void) { return 0; }
+int main(void) { return math_errhandling(); }
+@@ 123 refused | C error
+#include <math.h>
+int main(void) { int *p = 0; return isnan(p); }
+@@ 124 refused | SC0048
+int setjmp(int x) { return x; }
+int main(void) { return setjmp(0); }
+@@ 125 refused | SC0043
+#include <setjmp.h>
+static jmp_buf b; int main(void) { int x = setjmp(b); return x; }
+@@ 126 refused | SC0043
+#include <setjmp.h>
+static jmp_buf b; static void f(void) { if (setjmp(b)) return; } int main(void) { f(); longjmp(b, 1); }
+@@ 127 refused | SC0043
+#include <setjmp.h>
+static jmp_buf b; int main(void) { int x = 1; if (setjmp(b) == 0) { x = 2; longjmp(b, 1); } return x; }
+@@ 128 refused | SC0029
+#include <signal.h>
+int main(void) { void (*_Nullable f)(int) = 0; signal(SIGINT, f); return 0; }
+@@ 129 refused | SC0029
+#include <signal.h>
+static void h(int s) { (void)s; } int main(void) { signal(SIGFPE, h); return 0; }
+@@ 129b refused | SC0029
+#include <signal.h>
+static void h(int s) { (void)s; } int main(void) { signal(SIGSEGV, h); return 0; }
+@@ 130 refused | SC0029
+#include <signal.h>
+static void h(int s) { (void)s; }
+int main(void) { signal(SIGFPE, h); return 0; }
+@@ 130b refused | SC0029
+#include <signal.h>
+static void h(int s) { (void)s; }
+int main(int argc, char **argv) { signal(argc, h); return 0; }
+@@ 130c refused | SC0024
+#include <signal.h>
+static volatile sig_atomic_t g;
+static void h(int s) { g = 1; (void)s; }
+int main(void) { signal(SIGINT, h); return g; }
+@@ 130ok runs
+#include <signal.h>
+#include <unistd.h>
+_Noreturn static void h(int s) { (void)s; _exit(3); }
+int main(void) { signal(SIGSEGV, h); return 0; }
+@@ 131 refused | SC0029
+#include <signal.h>
+static void h(int s) { raise(s); } int main(void) { signal(SIGUSR1, h); raise(SIGUSR1); return 0; }
+@@ 132 refused | SC0029
+#include <signal.h>
+#include <stdio.h>
+static void h(int s) { (void)s; printf("x"); } int main(void) { signal(SIGINT, h); return 0; }
+@@ 132b refused | SC0029
+#include <signal.h>
+static _Thread_local int n; static void h(int s) { n = s; } int main(void) { signal(SIGINT, h); return n; }
+@@ 132ok runs
+#include <signal.h>
+static _Atomic int g;
+static void h(int s) { g = s; }
+int main(void) { signal(SIGINT, h); return g; }
+@@ 133 refused | SC0029
+#include <signal.h>
+#include <errno.h>
+static void h(int s) { signal(s, SIG_DFL); }
+int main(void) { signal(SIGINT, h); return errno; }
+@@ 134 refused | SC0029
+#include <signal.h>
+static void h(int s) { raise(s); }
+int main(void) { signal(SIGINT, h); return 0; }
+@@ 135 runs
+#include <signal.h>
+#include <unistd.h>
+static void h(int s) { (void)s; _exit(0); }
+static void *_Nullable w(void *_Nullable a) { return a; }
+#define THREAD_NAME job
+#define THREAD_ARG int
+#include <pthread.h>
+int main(void) { signal(SIGINT, h); return 0; }
+@@ 136 refused | SC0048
+#include <stdarg.h>
+static int f(int n, ...) { va_list ap; return va_arg(ap, int); } int main(void) { return f(1, 2); }
+@@ 137 refused | SC0048
+#include <stdarg.h>
+static int g(va_list a) { return va_arg(a, int); }
+static int f(int n, ...) { va_list a; va_start(a, n); int x = g(a) + va_arg(a, int); va_end(a); return x; }
+int main(void) { return f(1, 2, 3); }
+@@ 138 refused | C error
+int va_end(int x) { return x; }
+int main(void) { return 0; }
+@@ 139 refused | SC0046
+#include <stdarg.h>
+static int f(int n, ...) { va_list ap; va_start(ap, n); return n; } int main(void) { return f(0, 2); }
+@@ 140 refused | SC0048
+#include <stdarg.h>
+static int f(int n, ...) { va_list ap; va_start(ap, n); int r = va_arg(ap, int); va_end(ap); return r; } int main(void) { return f(1); }
+@@ 140b refused | SC0041
+#include <stdarg.h>
+#include <stdio.h>
+static void f(const char *fmt, ...) { va_list ap; va_start(ap, fmt); vprintf(fmt, ap); va_end(ap); } int main(void) { f("%s\n", 1); return 0; }
+@@ 141 refused | SC0048
+#include <stdarg.h>
+static int f(int n, ...) { va_list a; va_start(a, n); va_arg(a, void); va_end(a); return 0; }
+int main(void) { return f(1, 2); }
+@@ 142 refused | SC0041
+#include <stdio.h>
+int main(void) { printf("%p\n", 0); return 0; }
+@@ 143 refused | SC0046
+#include <stdarg.h>
+static int f(int n, ...) { va_list a; va_start(a, n); va_start(a, n); va_end(a); return 0; }
+int main(void) { return f(1, 2); }
+@@ 144 refused | C error
+#include <stdarg.h>
+static int f(int n, ...) { va_list a; va_start(a, n, ((); va_end(a); return 0; }
+int main(void) { return f(1, 2); }
+@@ 145 refused | SC0048
+#include <stdatomic.h>
+#undef atomic_load
+int main(void) { _Atomic int x = 1; return (atomic_load)(&x); }
+@@ 146 runs
+#include <stddef.h>
+int main(void) { return offsetof(struct T { int a; }, a); }
+@@ 147 refused | SC0047
+#include <stddef.h>
+int main(void) { volatile int x = 1; if (x) unreachable(); return 0; }
+@@ 147b refused | SC0047
+int main(void) { volatile int x = 1; if (x) __builtin_unreachable(); return 0; }
+@@ 148 refused | SC0046
+#include <string.h>
+#include <stddef.h>
+int main(void) { nullptr_t n = nullptr; int x = 1; int *p = &x; memcpy(&n, &p, sizeof n); return n != nullptr; }
+@@ 149 refused | C error
+#include <stddef.h>
+struct S { int a : 3; }; int main(void) { return offsetof(struct S, a); }
+@@ 150 refused | C error
+#include <stdint.h>
+int main(void) { return INT64_C(99999999999999999999) > 0; }
+@@ 151 refused | SC0043
+#include <stdio.h>
+#include <wchar.h>
+int main(void) { fputwc(L'a', stdout); fputc('b', stdout); return 0; }
+@@ 152 refused | SC0043
+#include <wchar.h>
+#include <stdio.h>
+int main(void) { return fwide(stdout, 1) > 0; }
+@@ 153 refused | SC0001
+#include <stdio.h>
+int main(void) { FILE *_Owned _Nullable f = fopen("/dev/null", "r"); if (!f) return 1; fclose(f); return fgetc(f); }
+@@ 153b refused | SC0005
+#include <stdio.h>
+int main(void) { fclose(stdout); puts("x"); return 0; }
+@@ 154 runs
+#include <stdio.h>
+int main(void) { fflush(stdin); return 0; }
+@@ 155 runs
+#include <stdio.h>
+int main(void) { FILE *_Owned _Nullable f = fopen("/dev/null", "zz"); if (!f) return 1; fclose(f); return 0; }
+@@ 156 runs
+#include <stdio.h>
+int main(void) { FILE *_Owned _Nullable f = tmpfile(); if (!f) return 1; fputc('a', f); int c = fgetc(f); fclose(f); return c == 5; }
+@@ 157 refused | SC0043
+#include <stdio.h>
+static void f(void) { char b[BUFSIZ]; setvbuf(stdout, b, _IOFBF, sizeof b); } int main(void) { f(); puts("x"); return 0; }
+@@ 158 refused | SC0041
+#include <stdio.h>
+int main(void) { printf("%d %s\n", 1); return 0; }
+@@ 158b refused | SC0041
+#include <stdio.h>
+int main(void) { printf("%d\n", "a"); return 0; }
+@@ 158c refused | SC0041
+#include <stdio.h>
+int main(int c, char **v) { const char *s = c > 1 ? "%d" : "%s"; printf(s, 1); return 0; }
+@@ 159 runs
+#include <stdio.h>
+int main(void) { printf("\xff\n"); return 0; }
+@@ 160 refused | SC0041
+#include <stdio.h>
+int main(void) { printf("%.3c\n", 'a'); return 0; }
+@@ 161 refused | SC0041
+#include <stdio.h>
+int main(void) { printf("%*d\n", 5); return 0; }
+@@ 162 refused | SC0041
+#include <stdio.h>
+int main(void) { printf("%#d %0s\n", 1, "a"); return 0; }
+@@ 163 refused | SC0041
+#include <stdio.h>
+int main(void) { printf("%hf\n", 1.0); return 0; }
+@@ 164 stops
+#include <stdio.h>
+int main(void) { char a[3] = {'a','b','c'}; printf("%s\n", a); return 0; }
+@@ 165 refused | SC0041
+#include <stdio.h>
+int main(void) { int n; printf("abc%n\n", &n); return 0; }
+@@ 166 runs
+#include <stdio.h>
+int main(void) { printf("%5%\n"); return 0; }
+@@ 167 refused | SC0041
+#include <stdio.h>
+int main(void) { printf("%y\n", 1); return 0; }
+@@ 167b refused | SC0041
+#include <time.h>
+#include <stdio.h>
+int main(void) { char b[20]; struct tm t = {0}; strftime(b, 20, "%Q", &t); puts(b); return 0; }
+@@ 167c refused | SC0041
+#include <stdio.h>
+#include <time.h>
+int main(void) { char b[32]; struct tm t = {0}; return (int)strftime(b, sizeof b, "%Q", &t); }
+@@ 167ok runs
+#include <stdio.h>
+#include <time.h>
+int main(void) { char b[32]; struct tm t = {0}; return (int)strftime(b, sizeof b, "%Y-%m-%d %H:%M:%S %Ey %%", &t) == 0; }
+@@ 168 runs
+#include <stdio.h>
+int main(void) { char b[4]; int n = snprintf(b, sizeof b, "%2147483647d%d", 1, 2); printf("%d\n", n); return 0; }
+@@ 170 refused | SC0041
+#include <stdio.h>
+int main(void) { int n = 0; sscanf("99999999999999999", "%d", &n); printf("%d\n", n); return 0; }
+@@ 170ok runs
+#include <stdio.h>
+int main(void) { int a = 0; unsigned char b = 0; unsigned x = 0; printf("%d\n", sscanf("123 7 ff", "%9d %2hhu %8x", &a, &b, &x)); return 0; }
+@@ 171 refused | SC0041
+#include <stdio.h>
+int main(void) { char b[4]; sscanf("hello world", "%s", b); return 0; }
+@@ 171b refused | SC0041
+#include <stdio.h>
+int main(void) { char b[4]; sscanf("hello world", "%9s", b); return 0; }
+@@ 172 runs
+#include <stdio.h>
+#include <wchar.h>
+int main(void) { wchar_t w[4]; return scanf("%3ls", w); }
+@@ 173 refused | SC0048
+#include <stdio.h>
+int main(void) { void *_Nullable p = 0; sscanf("0x1234", "%p", &p); return p != 0; }
+@@ 174 refused | SC0041
+#include <stdarg.h>
+#include <stdio.h>
+int main(void) { va_list a; vprintf("%d", a); return 0; }
+@@ 175b runs
+#include <stdio.h>
+int main(void) { char b[8]; fgets(b, 8, stdout); return b[0]; }
+@@ 176 stops
+#include <stdio.h>
+int main(void) { char b[4]; volatile int n = -1; fgets(b, n, stdin); return 0; }
+@@ 177 runs
+#include <stdio.h>
+int main(void) { ungetc('a', stdin); printf("%ld\n", ftell(stdin)); return 0; }
+@@ 178 runs
+#include <stdio.h>
+int main(void) { char b[4] = {0}; size_t n = fread(b, 1, 4, stdout); return (int)ftell(stdout) > 1000 && n; }
+@@ 179 runs
+#include <stdio.h>
+int main(void) { int b[9] = {0}; size_t n = fread(b, 4, 9, stdin); return n < 9 ? b[n] != 0 && b[n] == 1 : 0; }
+@@ 180 runs
+#include <stdio.h>
+int main(void) { fseek(stdin, 5, SEEK_CUR); return 0; }
+@@ 181 runs
+#include <stdio.h>
+int main(void) { fpos_t p = {0}; return fsetpos(stdin, &p) > 1; }
+@@ 182 stops
+#include <stdlib.h>
+int main(void) { volatile size_t n = 0; size_t k = n; char *_Owned _Nullable p = malloc(k); if (!p) return 1; volatile int i = 0; char c = p[i]; free(p); return c; }
+@@ 183 refused | SC0001
+#include <stdlib.h>
+int main(void) { int *_Owned _Nullable p = malloc(4); if (!p) return 1; int *q = p; *q = 1; free(_Take(p)); return *q; }
+@@ 184 refused | SC0005
+#include <stdlib.h>
+int main(void) { int x = 1; free(&x); return 0; }
+@@ 184b refused | SC0001
+#include <stdlib.h>
+int main(void) { int *_Owned _Nullable p = malloc(4); free(p); free(p); return 0; }
+@@ 185 runs
+#include <stdlib.h>
+#include <stdio.h>
+int main(void) { int *_Owned _Nullable p = malloc(4); if (!p) return 1; printf("%d\n", *p); free(_Take(p)); return 0; }
+@@ 186 runs
+#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+int main(void) { char *_Owned _Nullable p = malloc(8); if (!p) return 1; memset(p, 1, 8); char *_Owned _Nullable q = realloc(p, 64); if (!q) { free(_Take(p)); return 1; } printf("%d\n", q[40]); free(_Take(q)); return 0; }
+@@ 187 runs
+#include <stdlib.h>
+static void h(void) { exit(1); } int main(void) { atexit(h); exit(0); }
+@@ 188 refused | SC0043
+#include <stdlib.h>
+#include <setjmp.h>
+static _Thread_local jmp_buf j;
+static void h(void) { longjmp(j, 1); }
+int main(void) { atexit(h); return 0; }
+@@ 189 refused | SC0035
+#include <stdlib.h>
+int main(void) { char *_Nullable s = getenv("HOME"); if (s) s[0] = 'x'; return 0; }
+@@ 190 refused | SC0046
+#include <stdlib.h>
+#include <signal.h>
+static void h(void) { raise(SIGTERM); }
+int main(void) { at_quick_exit(h); quick_exit(0); }
+@@ 192 runs
+#include <stdlib.h>
+static int c(const void *a, const void *b) { return 0; }
+int main(void) { int *_Nullable p = 0; qsort(p, 0, 4, c); return 0; }
+@@ 193 runs
+#include <stdlib.h>
+static int c(const void *a, const void *b) { (void)a; (void)b; return 1; }
+int main(void) { int x[100] = {3,1,2}; qsort(x, 100, sizeof x[0], c); return 0; }
+@@ 193b refused | SC0040
+#include <stdlib.h>
+static int c(const void *a, const void *b) { *(int *)a = 1; return 0; }
+int main(void) { int x[4] = {3,1,2}; qsort(x, 4, sizeof x[0], c); return 0; }
+@@ 193c refused | SC0038
+#include <stdlib.h>
+#include <stdio.h>
+static int c(const void *a, const void *b) { int x = *(const int *)a, y = *(const int *)b; return x < y ? -1 : x > y; }
+int main(void) { int x[3] = {3,1,2}; qsort(x, 3, sizeof x[0], c); printf("%d\n", x[0]); return 0; }
+@@ 194 refused | SC0038
+#include <stdlib.h>
+static int c(const int *a, const int *b) { return (*a > *b) - (*a < *b); }
+int main(void) { int v[4] = {3, 1, 4, 2}, k = 1; return bsearch(&k, v, 4, sizeof(int), (int (*)(const void *, const void *))c) == 0; }
+@@ 195 refused | SC0043
+#include <stdlib.h>
+#include <locale.h>
+int main(void) { mblen("a", 1); setlocale(LC_CTYPE, "C"); return mblen("a", 1) < 0; }
+@@ 196 refused | C error
+#include <string.h>
+int main(void) { char a[4] = "abc"; char b[2]; strcpy(b, a); return 0; }
+@@ 196b stops
+#include <string.h>
+int main(void) { char a[3] = {'a','b','c'}; return (int)strlen(a); }
+@@ 197 refused | SC0023
+#include <string.h>
+int main(void) { char *_Nullable p = 0; volatile size_t n = 0; char a[2]; memcpy(a, p, n); return 0; }
+@@ 198 stops
+#include <time.h>
+#include <stdio.h>
+int main(void) { char b[3]; struct tm t = {0}; strftime(b, 3, "%Y-%m-%d", &t); printf("%s\n", b); return 0; }
+@@ 199 refused | SC0043
+#include <string.h>
+int main(void) { char a[] = "a b"; char *_Nullable p = strtok(a, " "); return p == 0; }
+@@ 200 refused | SC0043
+#include <string.h>
+int main(void) { char *_Nullable p = strtok(0, " "); return p == 0; }
+@@ 201 refused | SC0024
+#include <string.h>
+#include <stdio.h>
+int main(void) { const char *s = strerror(1); const char *t = strerror(2); puts(s); puts(t); return 0; }
+@@ 201ok runs
+#include <stdio.h>
+int main(void) { perror("x"); return 0; }
+@@ 202 refused | C error
+#include <tgmath.h>
+int main(void) { const char *p = "a"; return (int)sin(p); }
+@@ 203 refused | C error
+#include <tgmath.h>
+int main(void) { _Decimal64 d = 1; double e = 2; return (int)pow(d, e); }
+@@ 204 runs
+#include <tgmath.h>
+int main(void) { _Float16 d = 1; return (int)sqrt(d); }
+@@ 205 refused | C error
+#include <tgmath.h>
+int main(void) { double _Complex z = 1; return (int)floor(z); }
+@@ 206 refused | C error
+#include <tgmath.h>
+int main(void) { _Decimal64 d = 1; return (int)carg(d); }
+@@ 207 refused | C error
+#include <tgmath.h>
+int main(void) { double d = 1; return (int)quantized64(d, d); }
+@@ 208 refused | SC0026
+#include <mutex.h>
+struct S { struct mutex m; int n _Guarded_by(m); };
+int main(void) { struct S s = {0}; mutex_lock(&s.m); mutex_lock(&s.m); mutex_unlock(&s.m); return 0; }
+@@ 210 refused | SC0026
+#include <mutex.h>
+struct S { struct mutex m; int n _Guarded_by(m); };
+int main(void) { struct S s = {0}; mutex_unlock(&s.m); return 0; }
+@@ 211 refused | SC0034
+#include <pthread.h>
+#include <stddef.h>
+static void *_Nullable w(void *_Nullable a) { (void)a; return NULL; }
+int main(void) { pthread_t _Nullable t = NULL; if (pthread_create(&t, NULL, w, NULL)) return 1; if (!t) return 1; pthread_join(t, NULL); pthread_join(t, NULL); return 0; }
+@@ 212 refused | SC0024
+#include <pthread.h>
+static pthread_key_t k;
+int main(void) { return pthread_key_create(&k, 0); }
+@@ 213 refused | SC0043
+#include <pthread.h>
+int main(void) { pthread_key_t k = 99999; pthread_setspecific(k, 0); return 0; }
+@@ 214 refused | SC0043
+#include <time.h>
+#include <stdio.h>
+int main(void) { time_t a = 0, b = 86400; struct tm *_Nullable x = localtime(&a); struct tm *_Nullable y = gmtime(&b); if (x && y) printf("%d\n", x->tm_mday); return 0; }
+@@ 215 refused | SC0043
+#include <time.h>
+#include <stdio.h>
+int main(void) { struct tm t = {0}; t.tm_year = 99999999; t.tm_mon = 77; t.tm_wday = 99; printf("%s\n", asctime(&t)); return 0; }
+@@ 216 refused | SC0041
+#include <wchar.h>
+int main(void) { wprintf(L"%s\n", "\xff"); return 0; }
+@@ 217 refused | SC0032
+#include <wchar.h>
+int main(void) { wchar_t a[] = L"a b"; wchar_t *_Nullable s = 0; wcstok(a, L" ", &s); return 0; }
+@@ 218 refused | SC0043
+#include <wchar.h>
+int main(void) { mbstate_t m; wchar_t w; return (int)mbrtowc(&w, "a", 1, &m); }
+@@ 219 runs
+#include <wctype.h>
+int main(void) { return iswalpha(0x7fffffff); }
+@@ 220 refused | SC0043
+#include <wctype.h>
+int main(void) { return iswctype(L'a', 12345); }
+@@ 221 refused | SC0043
+#include <wctype.h>
+int main(void) { return (int)towctrans(L'a', wctrans("toupper")) == 0; }

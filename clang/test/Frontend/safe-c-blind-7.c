@@ -64,10 +64,10 @@ void take(struct two *h, struct same *s) {
 void scans(int *__counted_by(4) p, struct h *h) {
   int x, a[4];
   char b[8];
-  sscanf("7", "%d", &p[1]); // expected-error {{scanf writes whatever the address is}}
+  sscanf("7", "%9d", &p[1]); // expected-error {{scanf writes whatever the address is}}
   sscanf("7", "%d", &h->n); // expected-error 1+ {{}}
-  sscanf("7 a", "%d %7s", &x, b);
-  sscanf("7", "%d", &a[1]); // expected-error {{scanf writes whatever the address is}}
+  sscanf("7 a", "%9d %7s", &x, b);
+  sscanf("7", "%9d", &a[1]); // expected-error {{scanf writes whatever the address is}}
 }
 void prints(int c) {
   static const char fmt[] = "%n"; // expected-note 0+ {{}}

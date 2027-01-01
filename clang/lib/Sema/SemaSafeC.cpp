@@ -236,6 +236,11 @@ const SafeCDiagInfo SafeCDiagTable[] = {
     {"scanf-size", SafeCRule::FormatString,
      "this conversion can store %0 characters here, so the argument must be an "
      "array of at least that size; lower the width, or enlarge the array"},
+    {"scanf-range", SafeCRule::FormatString,
+     "a number too big for %0 is undefined here; read at most %1 characters, by "
+     "writing that width after the '%%', or read a line and use 'strtol'"},
+    {"strftime-format", SafeCRule::FormatString,
+     "'%0' is not a conversion that C defines for 'strftime'"},
     {"scanf-arg", SafeCRule::FormatString,
      "scanf stores a whole value here unchecked; pass '&variable' of exactly "
      "the conversion's type, with no cast, that cannot be null"},
@@ -459,6 +464,9 @@ const SafeCDiagInfo SafeCDiagTable[] = {
     {"vector-index", SafeCRule::LengthUnknown,
      "the lane index of a vector is not checked; use a constant, or store the "
      "vector into an array first"},
+    {"unrelated-pointers", SafeCRule::UndefinedArithmetic,
+     "%0 and %1 are two arrays, and the order of and distance between two "
+     "arrays is undefined; compare or subtract pointers into the same one"},
     {"restrict", SafeCRule::Restrict,
      "'restrict' promises that nothing else reaches this memory, and nothing "
      "checks it; leave it out"},
@@ -1187,6 +1195,11 @@ static const UnsafeFunction UnsafeFunctions[] = {
      "a small function annotated '__unsafe' that copies what you need"},
     {"setjmp", "goes back past frees and checks", "a result that says what failed"},
     {"longjmp", "goes back past frees and checks", "a result that says what failed"},
+    {"div", "is undefined when the divisor is 0", "'/' and '%'"},
+    {"ldiv", "is undefined when the divisor is 0", "'/' and '%'"},
+    {"lldiv", "is undefined when the divisor is 0", "'/' and '%'"},
+    {"imaxdiv", "is undefined when the divisor is 0", "'/' and '%'"},
+    {"wmemcpy", "is undefined when the two blocks overlap", "'wmemmove'"},
     {"atoi", "is undefined for a number too big", "'strtol'"},
     {"atol", "is undefined for a number too big", "'strtol'"},
     {"atoll", "is undefined for a number too big", "'strtoll'"},
@@ -1968,6 +1981,14 @@ public:
       S.SafeCDiag(Loc, "count-group-base");
   }
   bool VisitBinaryOperator(BinaryOperator *BO) {
+    if ((BO->getOpcode() == BO_Sub || BO->isRelationalOp()) &&
+        BO->getLHS()->getType()->isPointerType() &&
+        BO->getRHS()->getType()->isPointerType()) {
+      const VarDecl *L = namedBase(BO->getLHS()), *R = namedBase(BO->getRHS());
+      if (L && R && L != R && L->getType()->isArrayType() &&
+          R->getType()->isArrayType())
+        S.SafeCDiag(BO->getOperatorLoc(), "unrelated-pointers") << L << R;
+    }
     if (BO->isAssignmentOp())
       markWritten(BO->getLHS());
     if (BO->getOpcode() == BO_Assign && safec::holdsSync(S.Context, BO->getLHS()->getType()))
@@ -2072,14 +2093,19 @@ public:
     if (!Ok || Sc.Changed || Sc.Loop || Sc.Ended || Sc.Uses != 1)
       S.SafeCDiag(Call->getExprLoc(), "valist");
   }
-  bool checkParam(const ParmVarDecl *P) {
-    QualType T = P->getType();
+  /// Refuses 'restrict' at any level of \p D's type, and gives the type all its
+  /// pointers lead to.
+  QualType checkRestrict(const ValueDecl *D) {
+    QualType T = D->getType();
     while (T->isPointerType()) {
       if (T.isRestrictQualified())
-        S.SafeCDiag(P->getLocation(), "restrict");
+        S.SafeCDiag(D->getLocation(), "restrict");
       T = T->getPointeeType();
     }
-    if (T->isVariablyModifiedType())
+    return T;
+  }
+  bool checkParam(const ParmVarDecl *P) {
+    if (checkRestrict(P)->isVariablyModifiedType())
       S.SafeCDiag(P->getLocation(), "vla-param");
     return true;
   }
@@ -2800,6 +2826,8 @@ public:
   }
 
   bool VisitVarDecl(VarDecl *VD) {
+    if (!isa<ParmVarDecl>(VD))
+      checkRestrict(VD);
     if (VD->hasAttr<FormatAttr>())
       S.SafeCDiag(VD->getLocation(), "format-pointer");
     if (VD->isLocalVarDecl() && S.Context.getAsVariableArrayType(VD->getType())) {
@@ -3233,10 +3261,38 @@ public:
         S.SafeCDiag(T->getExprLoc(), "string-alias") << "the function";
     }
   }
+  /// C23 7.29.3.5: the letters, and which of them 'E' and 'O' may come before.
+  /// '%s' is from POSIX.
+  void checkTimeFormat(const StringLiteral *SL) {
+    StringRef Fmt = SL->getString();
+    for (size_t I = Fmt.find('%'); I != StringRef::npos; I = Fmt.find('%', I)) {
+      size_t From = I++;
+      StringRef Letters = "aAbBcCdDeFgGhHIjmMnprRsStTuUVwWxXyYzZ%";
+      if (I < Fmt.size() && (Fmt[I] == 'E' || Fmt[I] == 'O'))
+        Letters = Fmt[I++] == 'E' ? "cCxXyY" : "bBdeHImMSuUVwWy";
+      if (I >= Fmt.size() || !Letters.contains(Fmt[I])) {
+        S.SafeCDiag(SL->getBeginLoc(), "strftime-format")
+            << Fmt.slice(From, I + 1);
+        return;
+      }
+      ++I;
+    }
+  }
   /// printf's format is written in the call; scanf writes plain variables.
   void checkFormats(const CallExpr *Call) {
     const FunctionDecl *F = Call->getDirectCallee();
     const auto *FA = F ? F->getAttr<FormatAttr>() : nullptr;
+    // Not every libc's header says that strftime takes a format.
+    if (F && F->getIdentifier() && F->getName() == "strftime" &&
+        F->isExternC() && Call->getNumArgs() == 4) {
+      const auto *SL = dyn_cast<StringLiteral>(
+          plain(Call->getArg(2))->IgnoreParenImpCasts());
+      if (SL && SL->isOrdinary())
+        checkTimeFormat(SL);
+      else
+        S.SafeCDiag(Call->getArg(2)->getExprLoc(), "printf-format");
+      return;
+    }
     if (!FA || FA->getFirstArg() == 0 || !FA->getFormatIdx() ||
         FA->getFormatIdx() > int(Call->getNumArgs()))
       return;

@@ -1,0 +1,226 @@
+# Every entry of the C23 standard's list of undefined behavior (Annex J.2, draft N3220), described in our own words.
+#   number | description | note
+# The answer for an entry comes from its programs in programs.txt, which check.ts runs. An entry needs a program, or a
+# note that starts with "no program:" and says why. A program that runs needs a note that says what it is defined to do.
+# A note that starts with "open:" is a gap: some program for it is accepted and its result isn't defined.
+1|A "shall" of the standard outside a constraint is broken|no program: this entry stands for all the others
+2|The file doesn't end in a newline, or ends inside a comment|A missing last newline is read as if it were there
+3|`##` pastes together a universal character name|
+4|`main` has some other type|
+5|Data race|
+6|A stray character in the source|
+7|An invalid multibyte character in the source|The bytes are kept as they are
+8|One name is both `static` and external in a file|
+9|An object is used after its lifetime|
+10|A pointer to an object that is gone is used|
+11|An uninitialized local variable is read|What the compiler can't see was never set, such as one field of a struct, reads as zero
+12|A byte pattern that isn't a value of the type is read|A `_Bool` or an enum is stopped where it is used
+13|A store makes such a byte pattern|
+14|Two declarations of one thing disagree|
+15|A composite type needs the size of an array whose size was never evaluated|
+16|A float is converted to an integer it doesn't fit|It becomes the nearest value the type has, and NaN becomes 0
+17|A float is converted to a smaller float type it doesn't fit|It becomes infinity
+18|An lvalue that isn't an object is used|
+19|The value of an incomplete type is used|
+20|An uninitialized `register` variable is read|
+21|The address of a `register` array is taken|
+22|The value of a `void` expression is used|
+23|A pointer is converted to an integer type that is too small|The high bits are dropped
+24|A pointer is converted to a type that needs stricter alignment|
+25|A function is called through a pointer of another type|
+26|A quote with no partner|
+27|A keyword is used as a name|
+28|A name has a universal character that isn't allowed in names|
+29|A name starts with a universal character for a digit|
+30|Two names differ only after the characters that count|Every character of a name counts
+31|`__func__` is declared|
+32|A string literal is changed|
+33|A header name has a quote, a backslash or a comment in it|It is the name of a file, like any other
+34|One expression changes an object twice, or changes and reads it, in no fixed order|
+35|The result of arithmetic doesn't fit its type|Signed arithmetic wraps around
+36|Memory is read as another type|
+37|A function is called as another type than it was defined with|
+38|A member of an atomic struct is accessed|
+39|`*` of an invalid pointer|
+40|A pointer is converted to a float|
+41|Division or remainder by zero|
+42|`INT_MIN / -1` or `INT_MIN % -1`|
+43|Pointer arithmetic leaves the array|The pointer keeps its bounds, so using it while it is outside stops the program
+44|The element just past the array is read|
+45|Two pointers into different arrays are subtracted|open: two named arrays are refused, but two pointer parameters aren't
+46|An index is out of range, even if it lands in the same object|
+47|The difference of two pointers doesn't fit in `ptrdiff_t`|No object is that big
+48|A shift by a negative amount, or by the width or more|
+49|A left shift of a negative number, or one that loses bits|The bits are shifted, as for an unsigned number
+50|Two pointers into different arrays are compared with `<`|Two named arrays are refused. Otherwise it compares the addresses
+51|An object is assigned to one that partly overlaps it|open: only a `union` or a cast can do this, and a `union` of two structs is accepted
+52|An integer constant expression isn't one|
+53|An initializer that must be constant isn't|
+54|An arithmetic constant expression isn't one|
+55|An address constant reads an object|
+56|A local variable has an incomplete type|
+57|A function declared in a block has a storage class other than `extern`|
+58|A struct without named members|It has size 0
+59|A flexible array member is used when there is no room for it|
+60|A struct is used that is never completed|
+61|A `const` object is changed|
+62|A `volatile` object is accessed as if it weren't|
+63|A function type has a qualifier|The qualifier does nothing
+64|Two types that must be compatible are qualified differently|
+65|`restrict` is broken: two pointers reach one changed object|
+66|A `restrict` pointer is assigned from another one|
+67|An `inline` function isn't defined in the file|
+68|A `_Noreturn` function returns|
+69|Two declarations give one object different alignments|
+70|Two files give one object different alignments|open: the link check doesn't compare alignments
+71|Two pointer types that must be compatible aren't|
+72|An array size worked out at run time isn't positive|
+73|Two array types that must be compatible have different sizes|
+74|An argument has fewer elements than `[static n]` asks for|
+75|`void` parameter list with a qualifier|
+76|Two function types that must be compatible aren't|
+77|An inferred type is declared with `*`, `[]` or `()`|Clang gives it the type it looks like
+78|One inferred declaration has several variables|
+79|The value of an unnamed member is used|It can't be named, so nothing depends on it. A copy copies it
+80|A scalar has more than one initializer|
+81|A struct is initialized from something of another type|
+82|A struct's initializer has no braces|
+83|A function marked `unsequenced` or `reproducible` isn't|Clang doesn't know those two and ignores them, so nothing is assumed. `const` and `pure`, which are the same idea, are checked
+84|An external name is used and isn't defined exactly once|
+85|A variadic function is defined without `...`|
+86|A function ends without returning a value, and the value is used|
+87|A `static` object is declared with an incomplete type|
+88|A `#` line that isn't a directive|
+89|`defined` comes out of a macro in `#if`|
+90|`#include` of something that isn't a header name|
+91|`#include` of a name that doesn't start with a letter|Any file name is allowed
+92|A directive inside the arguments of a macro|
+93|`#` makes an invalid string literal|The last backslash is dropped, with a warning
+94|`##` makes an invalid token|
+95|`#line` with a bad number|
+96|A `#pragma` documented as undefined|No `#pragma` is. An unknown one does nothing
+97|`#pragma STDC` in a wrong form|It does nothing
+98|`defined` or a predefined macro is redefined|
+99|A library function copies between objects that overlap|
+100|A file with a standard header's name is put in the system's header folders|no program: it is about the machine, not the program
+101|A standard header is included inside a declaration|
+102|A library function is used without its header|
+103|A standard header is included while a macro has a keyword's name|The header is read with the macro replaced, like any other text
+104|A library function is declared `static`|It is the program's own function
+105|A reserved name is declared|A name the library doesn't define is the program's own. One that it does define is refused
+106|A reserved macro is undefined|Nothing in the checker depends on it
+107|A library function is given an invalid value|`abs(INT_MIN)` is `INT_MIN`
+108|A library function is given an array that is too short|
+109|The `assert` macro is removed to call a function|
+110|`assert` of a struct|
+111|`#pragma STDC FENV_ACCESS` in a wrong place|
+112|`isalpha` and the like are given something that isn't a character|
+113|`errno` is declared|
+114|The rounding mode is changed without `FENV_ACCESS`|The result is rounded one way or the other
+115|A floating-point exception mask has other bits|The other bits do nothing
+116|`fesetexceptflag` with flags that weren't saved|
+117|`fesetenv` with an environment that wasn't saved|
+118|The result of `strtol`, `div` and the like doesn't fit|`labs(LONG_MIN)` is `LONG_MIN`
+119|The string from `setlocale` is changed|
+120|The string from `setlocale` is used after the next call|
+121|The struct from `localeconv` is changed|
+122|`math_errhandling` is declared|It is the program's own name
+123|`isnan` and the like of something that isn't a float|
+124|`setjmp` is declared|
+125|`setjmp` is called in the middle of an expression|
+126|`longjmp` to a function that has returned|
+127|A local variable is read after `longjmp`|
+128|`signal` is given something that isn't a handler|
+129|The handler of a fault returns|
+130|The handler of `SIGFPE`, `SIGILL` or `SIGSEGV` returns|
+131|A handler calls `raise`|
+132|A handler uses a global that isn't atomic|
+133|`errno` is read after a handler's `signal` failed|
+134|A handler raises a signal|
+135|`signal` in a program with threads|POSIX defines it
+136|Variable arguments are read without `va_start`|
+137|A `va_list` is used after a function it was given to read it|
+138|`va_arg` or `va_end` is declared|
+139|`va_start` without `va_end`|
+140|`va_arg` when there are no more arguments, or as another type|
+141|`va_arg` of something that isn't an object type|
+142|`0` is passed for `%p` or `%s`|
+143|`va_start` twice|
+144|`va_start` with bad tokens|
+145|The macro of an atomic function is removed|It is a compiler builtin either way
+146|`offsetof` defines a new type|The type is defined there
+147|`unreachable()` is reached|
+148|A `nullptr_t` object is given other bytes|
+149|`offsetof` of a bit-field, or of something that isn't a member|
+150|`INT64_C` of a number that is too big|
+151|A stream is used for both bytes and wide characters|
+152|A file is read past the last wide character written|
+153|A `FILE *` is used after `fclose`|
+154|`fflush` of an input stream|POSIX defines it
+155|`fopen` with a mode that doesn't exist|open: `fopen` returns null on the systems we test, but nothing checks the mode
+156|A file opened for update is written and then read with nothing between|open: nothing checks the order
+157|The buffer given to `setvbuf` is used|
+158|`printf` has too few arguments, or one of the wrong type|
+159|A format isn't valid text in the current locale|`printf` returns an error, or prints the bytes
+160|A precision on a conversion that has none|
+161|`*` in a format without its argument|
+162|`#` or `0` on a conversion that has none|
+163|A length on a conversion that has none|
+164|`%s` of text with no terminator|
+165|`%n` with a flag or a width|
+166|`%5%` instead of `%%`|It prints a `%`
+167|A conversion that doesn't exist|
+168|`printf` prints more than `INT_MAX` characters|It returns an error
+169|`scanf` stores more than `INT_MAX` items|no program: a call can't have that many arguments
+170|`scanf` reads a number that is too big|
+171|`scanf` reads text that is too long for the array|
+172|`scanf` with `%ls` reads invalid text|`scanf` returns an error
+173|`scanf` with `%p`|
+174|`vprintf` and the like with a bad `va_list`|
+175|The array given to `fgets` is used after an error|The array keeps what it held, and it was set before the call
+176|`fgets` with a size of 0|
+177|`ftell` after `ungetc` at the start of a file|open: the position `ftell` returns isn't fixed
+178|`ftell` after `fread` failed|open: the position `ftell` returns isn't fixed
+179|An element that `fread` read only a part of is used|The array was set before the call, and any bytes are a valid number
+180|`fseek` to a place that `ftell` didn't return, in a text file|POSIX defines it
+181|`fsetpos` to a place that `fgetpos` didn't return|open: the position isn't checked
+182|The result of `malloc(0)` is used|
+183|Memory is used after `free`|
+184|`free` of something that didn't come from `malloc`, or twice|
+185|Memory from `malloc` is read before it is set|It is zero
+186|The new part of a block from `realloc` is read before it is set|It is zero
+187|`exit` is called twice|open: a function given to `atexit` can call `exit`
+188|`longjmp` out of a function given to `atexit`|
+189|The string from `getenv` is changed|
+190|A signal is raised during `quick_exit`|
+191|`system` runs a command that does something undefined|no program: it depends on the command
+192|`qsort` or `bsearch` with an invalid pointer and no elements|With no elements they do nothing
+193|The comparison given to `qsort` contradicts itself|open: the checker can't prove that a comparison is consistent
+194|`bsearch` of an array that isn't sorted|It finds an element or returns null
+195|A multibyte conversion goes on after the locale changed|
+196|A string function goes past the end of an array|
+197|A string function gets an invalid pointer and length 0|
+198|The array is used after `strftime` or `strxfrm` had too little room|
+199|`strtok` in several threads|
+200|The first `strtok` has no string|
+201|The text from `strerror` is used after the next call|
+202|A `<tgmath.h>` macro gets an argument that doesn't fit the function|
+203|A `<tgmath.h>` macro gets both a decimal and a standard float|Clang has no decimal floats on these systems
+204|A `<tgmath.h>` macro gets a type that no function takes|The argument is converted to a type that one does
+205|A `<tgmath.h>` macro gets a complex number for a real function|
+206|A `<tgmath.h>` macro gets a decimal float for a complex function|As above
+207|A `<tgmath.h>` macro gets a standard float for a decimal function|
+208|A mutex is locked twice by one thread|
+209|`mtx_timedlock` of a mutex without timeouts|no program: macOS has no `<threads.h>`, and Safe C has no contract for it
+210|A mutex is unlocked by a thread that doesn't hold it|
+211|A thread is joined twice|
+212|`tss_create` inside a destructor|
+213|A thread-specific key that wasn't created is used|
+214|The struct from `localtime` is used after its thread ended|
+215|`asctime` of a date out of range|
+216|`wprintf` with `%s` of invalid text|
+217|`wcstok` is called with the wrong saved pointer|
+218|An `mbstate_t` is used for the wrong text|
+219|`iswalpha` and the like are given something that isn't a wide character|open: the value isn't checked
+220|`iswctype` after the locale changed|
+221|`towctrans` after the locale changed|

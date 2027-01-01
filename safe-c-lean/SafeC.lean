@@ -46,4 +46,6 @@ import SafeC.Pool
 import SafeC.PoolSound
 import SafeC.PoolHoles
 import SafeC.Family
+import SafeC.EvalOrder
+import SafeC.EvalOrderHoles
 import SafeC.CoreSplit

@@ -11040,6 +11040,29 @@ bool CheckScanfHandler::HandleScanfSpecifier(
         getLocationOfByte(CS.getStart()), /*IsStringLocation*/ true,
         getSpecifierRange(startSpecifier, specifierLen));
 
+  // Safe C: what a number too big for its type becomes is undefined, and only
+  // a width bounds it. N digits of base B are below B^N.
+  if (S.getLangOpts().SafeC && FS.consumesDataArgument() &&
+      (CS.isIntArg() || CS.isUIntArg())) {
+    analyze_format_string::ArgType To = FS.getArgType(S.Context);
+    QualType T = To.isValid() ? To.getRepresentativeType(S.Context) : QualType();
+    if (const auto *PT = T.isNull() ? nullptr : T->getAs<PointerType>())
+      T = PT->getPointeeType();
+    if (!T.isNull() && T->isIntegerType()) {
+      unsigned Bits = S.Context.getIntWidth(T) - T->isSignedIntegerType();
+      bool Hex = CS.getKind() == ConversionSpecifier::xArg ||
+                 CS.getKind() == ConversionSpecifier::XArg ||
+                 CS.getKind() == ConversionSpecifier::iArg;
+      bool Octal = CS.getKind() == ConversionSpecifier::oArg;
+      // log2(10) < 3.33.
+      unsigned Most = Hex ? Bits / 4 : Octal ? Bits / 3 : Bits * 100 / 333;
+      if (Amt.getHowSpecified() != OptionalAmount::Constant ||
+          Amt.getConstantAmount() > Most)
+        S.SafeCDiag(getLocationOfByte(CS.getStart()), "scanf-range")
+            << T << Most;
+    }
+  }
+
   // Safe C: %p reads an address from text, which forges a pointer.
   if (S.getLangOpts().SafeC && FS.consumesDataArgument() &&
       CS.getKind() == ConversionSpecifier::pArg)
@@ -15849,8 +15872,10 @@ class SequenceChecker : public ConstEvaluatedExprVisitor<SequenceChecker> {
     }
   };
 
-  /// An object for which we can track unsequenced uses.
-  using Object = const ValueDecl *;
+  /// An object for which we can track unsequenced uses: a variable or a member
+  /// of 'this', or in Safe C the lvalue that reaches it through a field, a
+  /// pointer or an array.
+  using Object = llvm::PointerUnion<const ValueDecl *, const Expr *>;
 
   /// Different flavors of object usage which we track. We only track the
   /// least-sequenced usage of each kind.
@@ -15979,9 +16004,119 @@ class SequenceChecker : public ConstEvaluatedExprVisitor<SequenceChecker> {
     bool EvalOK = true;
   } *EvalTracker = nullptr;
 
+  /// The Safe C places seen so far, one for each way of writing one.
+  SmallVector<const Expr *, 4> Places;
+
+  /// Can two lvalues name the same object? No if their types differ, or if one
+  /// is a field and the other a different field, or if each is in a variable or
+  /// an array that is named, and those differ. Otherwise a pointer may lead to
+  /// the other one (Lean: EvalOrder, 'may').
+  bool mayBeSame(const Expr *A, const Expr *B) const {
+    A = A->IgnoreParenImpCasts();
+    B = B->IgnoreParenImpCasts();
+    if (!SemaRef.Context.hasSameUnqualifiedType(A->getType(), B->getType()))
+      return false;
+    const auto *MA = dyn_cast<MemberExpr>(A), *MB = dyn_cast<MemberExpr>(B);
+    if (MA && MB)
+      return MA->getMemberDecl()->getCanonicalDecl() ==
+                 MB->getMemberDecl()->getCanonicalDecl() &&
+             (MA->isArrow() || MB->isArrow() ||
+              mayBeSame(MA->getBase(), MB->getBase()));
+    const auto *DA = dyn_cast<DeclRefExpr>(A), *DB = dyn_cast<DeclRefExpr>(B);
+    if (DA && DB)
+      return DA->getDecl()->getCanonicalDecl() ==
+             DB->getDecl()->getCanonicalDecl();
+    const Expr *InA = arrayOf(A), *InB = arrayOf(B);
+    if (InA && InB) {
+      if (!mayBeSame(InA, InB))
+        return false;
+    } else if ((InA && (MB || DB)) || (InB && (MA || DA))) {
+      // An element of an array that is itself a field or a variable.
+      return false;
+    } else if ((inOwnedBlock(A) && (MB || DB || InB)) ||
+               (inOwnedBlock(B) && (MA || DA || InA))) {
+      // 'v->d[v->len++]': an owner holds a whole block of these elements, which
+      // has no variable and no struct with such a field in it.
+      return false;
+    }
+    const auto *SA = dyn_cast<ArraySubscriptExpr>(A);
+    const auto *SB = dyn_cast<ArraySubscriptExpr>(B);
+    if (!SA || !SB || !samePlace(SA->getBase(), SB->getBase()))
+      return true;
+    auto IA = SA->getIdx()->getIntegerConstantExpr(SemaRef.Context);
+    auto IB = SB->getIdx()->getIntegerConstantExpr(SemaRef.Context);
+    return !IA || !IB || llvm::APSInt::isSameValue(*IA, *IB);
+  }
+
+  /// The array \p E is an element of, if it isn't reached through a pointer.
+  static const Expr *arrayOf(const Expr *E) {
+    const auto *S = dyn_cast<ArraySubscriptExpr>(E);
+    const Expr *Base = S ? S->getBase()->IgnoreParenImpCasts() : nullptr;
+    return Base && Base->getType()->isArrayType() ? Base : nullptr;
+  }
+
+  /// Is \p E an element of a block that an '_Owned' pointer holds? Not for
+  /// characters, since a block of them can be memory for anything.
+  static bool inOwnedBlock(const Expr *E) {
+    const auto *S = dyn_cast<ArraySubscriptExpr>(E);
+    return S && !E->getType()->isAnyCharacterType() &&
+           safec::pointerKind(
+               safec::peelBounds(S->getBase())->IgnoreParenImpCasts()->getType()) ==
+               "owned";
+  }
+
+  bool samePlace(const Expr *A, const Expr *B) const {
+    llvm::FoldingSetNodeID IA, IB;
+    A->Profile(IA, SemaRef.Context, /*Canonical=*/true);
+    B->Profile(IB, SemaRef.Context, /*Canonical=*/true);
+    return IA == IB;
+  }
+
+  /// In 'p->next = q->next = v' both stores write the same value, so their
+  /// order does not matter even if p is q.
+  bool storesSameValue(const Expr *Outer, const Expr *Inner) const {
+    while (const auto *BO = dyn_cast<BinaryOperator>(Outer)) {
+      if (BO->getOpcode() != BO_Assign)
+        return false;
+      if (BO == Inner)
+        return true;
+      Outer = BO->getRHS()->IgnoreParenImpCasts();
+      if (!SemaRef.Context.hasSameUnqualifiedType(BO->getType(),
+                                                  Outer->getType()))
+        return false;
+    }
+    return false;
+  }
+
+  /// The Safe C place \p E names, if it is a scalar in memory.
+  Object getPlace(const Expr *E) {
+    if (!SemaRef.getLangOpts().SafeC || !E->isLValue() ||
+        !E->getType()->isScalarType())
+      return nullptr;
+    const auto *UO = dyn_cast<UnaryOperator>(E);
+    if (!isa<MemberExpr, ArraySubscriptExpr>(E) &&
+        !(UO && UO->getOpcode() == UO_Deref))
+      return nullptr;
+    for (const Expr *P : Places)
+      if (samePlace(P, E))
+        return P;
+    Places.push_back(E);
+    return E;
+  }
+
+  /// Every object that may be \p O, which comes first.
+  SmallVector<Object, 4> sameAs(Object O) const {
+    SmallVector<Object, 4> Same{O};
+    if (const auto *E = dyn_cast<const Expr *>(O))
+      for (const Expr *P : Places)
+        if (P != E && mayBeSame(P, E))
+          Same.push_back(P);
+    return Same;
+  }
+
   /// Find the object which is produced by the specified expression,
   /// if any.
-  Object getObject(const Expr *E, bool Mod) const {
+  Object getObject(const Expr *E, bool Mod) {
     E = E->IgnoreParenCasts();
     if (const UnaryOperator *UO = dyn_cast<UnaryOperator>(E)) {
       if (Mod && (UO->getOpcode() == UO_PreInc || UO->getOpcode() == UO_PreDec))
@@ -15998,7 +16133,7 @@ class SequenceChecker : public ConstEvaluatedExprVisitor<SequenceChecker> {
     } else if (const DeclRefExpr *DRE = dyn_cast<DeclRefExpr>(E))
       // FIXME: If this is a reference, map through to its value.
       return DRE->getDecl();
-    return nullptr;
+    return getPlace(E);
   }
 
   /// Note that an object \p O was modified or used by an expression
@@ -16032,6 +16167,10 @@ class SequenceChecker : public ConstEvaluatedExprVisitor<SequenceChecker> {
     if (!U.UsageExpr || !Tree.isUnsequenced(Region, U.Seq))
       return;
 
+    if (WarnKind == WK_ModAndMod && isa<const Expr *>(O) &&
+        storesSameValue(UsageExpr, U.UsageExpr))
+      return;
+
     const Expr *Mod = U.UsageExpr;
     const Expr *ModOrUse = UsageExpr;
     if (OtherKind == UK_Use)
@@ -16050,9 +16189,20 @@ class SequenceChecker : public ConstEvaluatedExprVisitor<SequenceChecker> {
       break;
     }
 
-    SemaRef.DiagRuntimeBehavior(
-        Mod->getExprLoc(), {Mod, ModOrUse},
-        SemaRef.PDiag(DiagID) << O << SourceRange(ModOrUse->getExprLoc()));
+    PartialDiagnostic PD = SemaRef.PDiag(DiagID);
+    if (const auto *D = dyn_cast<const ValueDecl *>(O)) {
+      PD << D;
+    } else {
+      std::string Text;
+      llvm::raw_string_ostream OS(Text);
+      OS << "'";
+      cast<const Expr *>(O)->printPretty(OS, nullptr,
+                                         SemaRef.getPrintingPolicy());
+      OS << "'";
+      PD << Text;
+    }
+    SemaRef.DiagRuntimeBehavior(Mod->getExprLoc(), {Mod, ModOrUse},
+                                PD << SourceRange(ModOrUse->getExprLoc()));
     UI.Diagnosed = true;
   }
 
@@ -16083,31 +16233,39 @@ class SequenceChecker : public ConstEvaluatedExprVisitor<SequenceChecker> {
   // subexpression.
 
   void notePreUse(Object O, const Expr *UseExpr) {
-    UsageInfo &UI = UsageMap[O];
     // Uses conflict with other modifications.
-    checkUsage(O, UI, UseExpr, /*OtherKind=*/UK_ModAsValue, WK_UseAndMod);
+    for (Object Same : sameAs(O))
+      checkUsage(Same, UsageMap[Same], UseExpr, /*OtherKind=*/UK_ModAsValue,
+                 WK_UseAndMod);
     // Volatile uses conflict with other uses.
-    if (O->getType().isVolatileQualified())
-      checkUsage(O, UI, UseExpr, /*OtherKind=*/UK_Use, WK_Volatile_UseAndUse);
+    const auto *D = dyn_cast<const ValueDecl *>(O);
+    if ((D ? D->getType() : cast<const Expr *>(O)->getType())
+            .isVolatileQualified())
+      checkUsage(O, UsageMap[O], UseExpr, /*OtherKind=*/UK_Use,
+                 WK_Volatile_UseAndUse);
   }
 
   void notePostUse(Object O, const Expr *UseExpr) {
-    UsageInfo &UI = UsageMap[O];
-    checkUsage(O, UI, UseExpr, /*OtherKind=*/UK_ModAsSideEffect, WK_UseAndMod);
-    addUsage(O, UI, UseExpr, /*UsageKind=*/UK_Use);
+    for (Object Same : sameAs(O))
+      checkUsage(Same, UsageMap[Same], UseExpr,
+                 /*OtherKind=*/UK_ModAsSideEffect, WK_UseAndMod);
+    addUsage(O, UsageMap[O], UseExpr, /*UsageKind=*/UK_Use);
   }
 
   void notePreMod(Object O, const Expr *ModExpr) {
-    UsageInfo &UI = UsageMap[O];
     // Modifications conflict with other modifications and with uses.
-    checkUsage(O, UI, ModExpr, /*OtherKind=*/UK_ModAsValue, WK_ModAndMod);
-    checkUsage(O, UI, ModExpr, /*OtherKind=*/UK_Use, WK_UseAndMod);
+    for (Object Same : sameAs(O)) {
+      UsageInfo &UI = UsageMap[Same];
+      checkUsage(Same, UI, ModExpr, /*OtherKind=*/UK_ModAsValue, WK_ModAndMod);
+      checkUsage(Same, UI, ModExpr, /*OtherKind=*/UK_Use, WK_UseAndMod);
+    }
   }
 
   void notePostMod(Object O, const Expr *ModExpr, UsageKind UK) {
-    UsageInfo &UI = UsageMap[O];
-    checkUsage(O, UI, ModExpr, /*OtherKind=*/UK_ModAsSideEffect, WK_ModAndMod);
-    addUsage(O, UI, ModExpr, /*UsageKind=*/UK);
+    for (Object Same : sameAs(O))
+      checkUsage(Same, UsageMap[Same], ModExpr,
+                 /*OtherKind=*/UK_ModAsSideEffect, WK_ModAndMod);
+    addUsage(O, UsageMap[O], ModExpr, /*UsageKind=*/UK);
   }
 
 public:
@@ -16449,6 +16607,17 @@ public:
 
     if (CE->isUnevaluatedBuiltinCall(Context))
       return;
+
+    // '_Take(p)' reads p and sets it to null, as 'p++' reads and sets it.
+    if (CE->getBuiltinCallee() == Builtin::BI__builtin_safec_take &&
+        CE->getNumArgs() == 1)
+      if (Object O = getObject(CE->getArg(0), /*Mod=*/true)) {
+        notePreMod(O, CE);
+        Visit(CE->getArg(0));
+        // Like a call, it is done storing before its value is used.
+        notePostMod(O, CE, UK_ModAsValue);
+        return;
+      }
 
     // C++11 [intro.execution]p15:
     //   When calling a function [...], every value computation and side effect

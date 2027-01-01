@@ -1032,7 +1032,7 @@ int f(int x, int y) {
 | Iterator or reference used after the container changes | compile time | compile time |
 | Data race | compile time | compile time |
 | Null dereference | compile time: a `_Nullable` pointer is checked before use | compile time when the checker can see that a smart pointer or `std::optional` may be empty, otherwise run time |
-| Read of uninitialized memory | compile time for a local variable; other unset memory reads as zero when built with `safecc` | compile time |
+| Read of uninitialized memory | compile time for a local variable; its unset fields and elements, and other memory, read as zero when built with `safecc` | compile time |
 | Out of bounds | run time, or compile time in a `__bounds_proven` function | run time, or compile time in a `__bounds_proven` function; pointer arithmetic and indexing a raw pointer are refused |
 | Signed overflow | not an error: it wraps around, and is defined | run time |
 | Division by zero, shift too far | run time, or compile time if it's certain | run time, or compile time if it's certain |

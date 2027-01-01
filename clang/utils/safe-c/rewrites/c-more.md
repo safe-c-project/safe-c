@@ -18,7 +18,7 @@
 
 ## Refused C functions
 
-Safe C keeps the C library. The compiler has a contract for what each function frees, keeps and returns; of 118 C99 functions, 88 are checked as
+Safe C keeps the C library. The compiler has a contract for what each function frees, keeps and returns; of 118 C99 functions, 85 are checked as
 they are (`clang/utils/safe-c/libc/check.sh`). These are errors that say what to use instead. The table is made from the compiler's
 own list.
 
@@ -34,7 +34,7 @@ What `conn_open` returns is an owner, and only `conn_close` may free it. Freeing
 `pclose` on what `fopen` returned.
 
 <!-- generated:libc -->
-Each is a compile error that says what to use (98 functions):
+Each is a compile error that says what to use (103 functions):
 
 | Function | Why | Use instead |
 |---|---|---|
@@ -122,6 +122,8 @@ Each is a compile error that says what to use (98 functions):
 | `freopen` | closes its stream even when it fails | `fclose` and `fopen` |
 | `localeconv` | returns memory the next call changes | a small function annotated `__unsafe` that copies what you need |
 | `setjmp`, `longjmp` | goes back past frees and checks | a result that says what failed |
+| `div`, `ldiv`, `lldiv`, `imaxdiv` | is undefined when the divisor is 0 | `/` and `%` |
+| `wmemcpy` | is undefined when the two blocks overlap | `wmemmove` |
 | `atoi`, `atol` | is undefined for a number too big | `strtol` |
 | `atoll` | is undefined for a number too big | `strtoll` |
 <!-- end generated:libc -->

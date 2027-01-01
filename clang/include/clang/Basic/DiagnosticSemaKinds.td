@@ -13620,6 +13620,10 @@ def warn_safe_c_cast_away_const : Warning<
   "global, a string literal) could be written; keep 'const' on the result, or "
   "copy the data into a writable buffer">,
   InGroup<SafeCConst>, DefaultError;
+def warn_safe_c_cast_away_volatile : Warning<
+  "casting %0 to %1 removes 'volatile', so the optimizer may drop or merge "
+  "accesses that must all happen; keep 'volatile' on the result">,
+  InGroup<SafeCConst>, DefaultError;
 def warn_safe_c_int_to_pointer : Warning<
   "converting %0 to %1 makes up an address that no bounds or lifetime check "
   "can follow; keep the pointer instead of the integer (or an index into the "
