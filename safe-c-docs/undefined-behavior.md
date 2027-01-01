@@ -11,7 +11,7 @@ give each one of three answers:
 The last two hold in a program built with `safecc`. If you only check with `-fsyntax-only` and ship with another
 compiler, you get the compile errors, and the other entries stay undefined.
 
-Some entries have no answer yet. The table says so, and the notes say what is missing.
+Some entries don't have an answer yet. The table says so, and the notes say what is missing.
 
 Code annotated `__unsafe` is not checked. Its author answers for it.
 
@@ -54,7 +54,7 @@ handles those cases. They don't prove that it handles every case.
 | 23 | A pointer is converted to an integer type that is too small | Defined | The high bits are dropped |
 | 24 | A pointer is converted to a type that needs stricter alignment | Compile error ([SC0039](errors-c.md#sc0039)) |  |
 | 25 | A function is called through a pointer of another type | Compile error ([SC0038](errors-c.md#sc0038)) |  |
-| 26 | A quote with no partner | Compile error (C rule) |  |
+| 26 | A quote without a partner | Compile error (C rule) |  |
 | 27 | A keyword is used as a name | Compile error (C rule) |  |
 | 28 | A name has a universal character that isn't allowed in names | Compile error (C rule) |  |
 | 29 | A name starts with a universal character for a digit | Compile error (C rule) |  |
@@ -91,7 +91,7 @@ handles those cases. They don't prove that it handles every case.
 | 60 | A struct is used that is never completed | Compile error (C rule) |  |
 | 61 | A `const` object is changed | Compile error ([SC0040](errors-c.md#sc0040)) |  |
 | 62 | A `volatile` object is accessed as if it weren't | Compile error ([SC0040](errors-c.md#sc0040)) |  |
-| 63 | A function type has a qualifier | Defined | The qualifier does nothing |
+| 63 | A function type has a qualifier | Defined | The qualifier doesn't do anything |
 | 64 | Two types that must be compatible are qualified differently | Compile error (C rule) |  |
 | 65 | `restrict` is broken: two pointers reach one changed object | Compile error ([SC0011](errors-c.md#sc0011), [SC0017](errors-c.md#sc0017)) |  |
 | 66 | A `restrict` pointer is assigned from another one | Compile error ([SC0017](errors-c.md#sc0017)) |  |
@@ -110,7 +110,7 @@ handles those cases. They don't prove that it handles every case.
 | 79 | The value of an unnamed member is used | Defined | It can't be named, so nothing depends on it. A copy copies it |
 | 80 | A scalar has more than one initializer | Compile error (C rule) |  |
 | 81 | A struct is initialized from something of another type | Compile error (C rule) |  |
-| 82 | A struct's initializer has no braces | Compile error (C rule) |  |
+| 82 | A struct's initializer doesn't have braces | Compile error (C rule) |  |
 | 83 | A function marked `unsequenced` or `reproducible` isn't | Compile error ([SC0047](errors-c.md#sc0047)), defined | Clang doesn't know those two and ignores them, so nothing is assumed. `const` and `pure`, which are the same idea, are checked |
 | 84 | An external name is used and isn't defined exactly once | Compile error (C rule) |  |
 | 85 | A variadic function is defined without `...` | Compile error (C rule) |  |
@@ -124,8 +124,8 @@ handles those cases. They don't prove that it handles every case.
 | 93 | `#` makes an invalid string literal | Defined | The last backslash is dropped, with a warning |
 | 94 | `##` makes an invalid token | Compile error (C rule) |  |
 | 95 | `#line` with a bad number | Compile error (C rule) |  |
-| 96 | A `#pragma` documented as undefined | Compile error ([SC0048](errors-c.md#sc0048)) | No `#pragma` is. An unknown one does nothing |
-| 97 | `#pragma STDC` in a wrong form | Defined | It does nothing |
+| 96 | A `#pragma` documented as undefined | Compile error ([SC0048](errors-c.md#sc0048)) | No `#pragma` is. An unknown one doesn't do anything |
+| 97 | `#pragma STDC` in a wrong form | Defined | It doesn't do anything |
 | 98 | `defined` or a predefined macro is redefined | Compile error (C rule) |  |
 | 99 | A library function copies between objects that overlap | Compile error ([SC0035](errors-c.md#sc0035), [SC0043](errors-c.md#sc0043), C rule), stops at run time |  |
 | 100 | A file with a standard header's name is put in the system's header folders | No program | It is about the machine, not the program |
@@ -143,7 +143,7 @@ handles those cases. They don't prove that it handles every case.
 | 112 | `isalpha` and the like are given something that isn't a character | Stops at run time |  |
 | 113 | `errno` is declared | Compile error ([SC0047](errors-c.md#sc0047)) |  |
 | 114 | The rounding mode is changed without `FENV_ACCESS` | Defined | The result is rounded one way or the other |
-| 115 | A floating-point exception mask has other bits | Defined | The other bits do nothing |
+| 115 | A floating-point exception mask has other bits | Defined | The other bits don't do anything |
 | 116 | `fesetexceptflag` with flags that weren't saved | Compile error ([SC0043](errors-c.md#sc0043)) |  |
 | 117 | `fesetenv` with an environment that wasn't saved | Compile error ([SC0043](errors-c.md#sc0043)) |  |
 | 118 | The result of `strtol`, `div` and the like doesn't fit | Compile error ([SC0043](errors-c.md#sc0043)), defined | `labs(LONG_MIN)` is `LONG_MIN` |
@@ -184,7 +184,7 @@ handles those cases. They don't prove that it handles every case.
 | 153 | A `FILE *` is used after `fclose` | Compile error ([SC0001](errors-c.md#sc0001), [SC0005](errors-c.md#sc0005)) |  |
 | 154 | `fflush` of an input stream | Defined | POSIX defines it |
 | 155 | `fopen` with a mode that doesn't exist | **Not handled yet** | `fopen` returns null on the systems we test, but nothing checks the mode |
-| 156 | A file opened for update is written and then read with nothing between | **Not handled yet** | Nothing checks the order |
+| 156 | A file opened for update is written and then read without anything between | **Not handled yet** | Nothing checks the order |
 | 157 | The buffer given to `setvbuf` is used | Compile error ([SC0043](errors-c.md#sc0043)) |  |
 | 158 | `printf` has too few arguments, or one of the wrong type | Compile error ([SC0041](errors-c.md#sc0041)) |  |
 | 159 | A format isn't valid text in the current locale | Defined | `printf` returns an error, or prints the bytes |
@@ -192,7 +192,7 @@ handles those cases. They don't prove that it handles every case.
 | 161 | `*` in a format without its argument | Compile error ([SC0041](errors-c.md#sc0041)) |  |
 | 162 | `#` or `0` on a conversion that has none | Compile error ([SC0041](errors-c.md#sc0041)) |  |
 | 163 | A length on a conversion that has none | Compile error ([SC0041](errors-c.md#sc0041)) |  |
-| 164 | `%s` of text with no terminator | Stops at run time |  |
+| 164 | `%s` of text without a terminator | Stops at run time |  |
 | 165 | `%n` with a flag or a width | Compile error ([SC0041](errors-c.md#sc0041)) |  |
 | 166 | `%5%` instead of `%%` | Defined | It prints a `%` |
 | 167 | A conversion that doesn't exist | Compile error ([SC0041](errors-c.md#sc0041)) |  |
@@ -220,7 +220,7 @@ handles those cases. They don't prove that it handles every case.
 | 189 | The string from `getenv` is changed | Compile error ([SC0035](errors-c.md#sc0035)) |  |
 | 190 | A signal is raised during `quick_exit` | Compile error ([SC0046](errors-c.md#sc0046)) |  |
 | 191 | `system` runs a command that does something undefined | No program | It depends on the command |
-| 192 | `qsort` or `bsearch` with an invalid pointer and no elements | Defined | With no elements they do nothing |
+| 192 | `qsort` or `bsearch` with an invalid pointer and no elements | Defined | Without elements they don't do anything |
 | 193 | The comparison given to `qsort` contradicts itself | Compile error ([SC0038](errors-c.md#sc0038), [SC0040](errors-c.md#sc0040)), **not handled yet** | The checker can't prove that a comparison is consistent |
 | 194 | `bsearch` of an array that isn't sorted | Compile error ([SC0038](errors-c.md#sc0038)) | It finds an element or returns null |
 | 195 | A multibyte conversion goes on after the locale changed | Compile error ([SC0043](errors-c.md#sc0043)) |  |
@@ -228,16 +228,16 @@ handles those cases. They don't prove that it handles every case.
 | 197 | A string function gets an invalid pointer and length 0 | Compile error ([SC0023](errors-c.md#sc0023)) |  |
 | 198 | The array is used after `strftime` or `strxfrm` had too little room | Stops at run time |  |
 | 199 | `strtok` in several threads | Compile error ([SC0043](errors-c.md#sc0043)) |  |
-| 200 | The first `strtok` has no string | Compile error ([SC0043](errors-c.md#sc0043)) |  |
+| 200 | The first `strtok` doesn't have a string | Compile error ([SC0043](errors-c.md#sc0043)) |  |
 | 201 | The text from `strerror` is used after the next call | Compile error ([SC0024](errors-c.md#sc0024)) |  |
 | 202 | A `<tgmath.h>` macro gets an argument that doesn't fit the function | Compile error (C rule) |  |
-| 203 | A `<tgmath.h>` macro gets both a decimal and a standard float | Compile error (C rule) | Clang has no decimal floats on these systems |
+| 203 | A `<tgmath.h>` macro gets both a decimal and a standard float | Compile error (C rule) | Clang doesn't have decimal floats on these systems |
 | 204 | A `<tgmath.h>` macro gets a type that no function takes | Defined | The argument is converted to a type that one does |
 | 205 | A `<tgmath.h>` macro gets a complex number for a real function | Compile error (C rule) |  |
 | 206 | A `<tgmath.h>` macro gets a decimal float for a complex function | Compile error (C rule) | As above |
 | 207 | A `<tgmath.h>` macro gets a standard float for a decimal function | Compile error (C rule) |  |
 | 208 | A mutex is locked twice by one thread | Compile error ([SC0026](errors-c.md#sc0026)) |  |
-| 209 | `mtx_timedlock` of a mutex without timeouts | No program | MacOS has no `<threads.h>`, and Safe C has no contract for it |
+| 209 | `mtx_timedlock` of a mutex without timeouts | No program | MacOS doesn't have `<threads.h>`, and Safe C doesn't have a contract for it |
 | 210 | A mutex is unlocked by a thread that doesn't hold it | Compile error ([SC0026](errors-c.md#sc0026)) |  |
 | 211 | A thread is joined twice | Compile error ([SC0034](errors-c.md#sc0034)) |  |
 | 212 | `tss_create` inside a destructor | Compile error ([SC0024](errors-c.md#sc0024)) |  |

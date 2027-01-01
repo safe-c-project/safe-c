@@ -38,11 +38,11 @@ Safe C does not lock you in. Every annotation comes from one header, `safec.h`:
   as nothing, or as the plain GNU C it stands for. The same source compiles as ordinary
   C, without the checks. `_Take` needs GNU C (a statement expression): it does not build on MSVC.
 - **Stock Clang and `-Wnullability-completeness`.** Once a header has one `_Nullable`, stock Clang warns about
-  every other pointer in it that has no nullability. Wrap the header in `#pragma clang assume_nonnull begin` and
+  every other pointer in it that doesn't have nullability. Wrap the header in `#pragma clang assume_nonnull begin` and
   `#pragma clang assume_nonnull end`: the pointers without an annotation become `_Nonnull`, which is what Safe C assumes anyway,
   and Safe C accepts the pragma.
 
-`safec.h` is a single file with no dependencies. The Safe C compiler ships it; for other
+`safec.h` is a single file without dependencies. The Safe C compiler ships it; for other
 compilers, copy [`clang/lib/Headers/safec.h`](../clang/lib/Headers/safec.h) into your project
 (Apache 2.0 with LLVM exceptions, like the rest of LLVM). `-fsafe-c`
 includes it automatically.
@@ -74,7 +74,7 @@ builds and ships at every step.
   checked and its declarations are trusted. The trust boundary is one searchable line per
   header, not one `__unsafe` per call, and `-Rsafe-c-unsafe` lists every legacy header in
   a build. The pragma is an error in the file being compiled (that file is always
-  checked), and outside Safe C it does nothing. `#pragma clang system_header` in a user
+  checked), and outside Safe C it doesn't do anything. `#pragma clang system_header` in a user
   file is rejected, so this is the only way to declare one. Not yet done: requiring
   legacy declarations' pointers to be checked before use (today they are trusted as
   declared).
@@ -121,7 +121,7 @@ int main(void) {
 }
 ```
 
-The cast is accepted when the callback is `static`, does nothing else with its `void *`, and every use of
+The cast is accepted when the callback is `static`, doesn't do anything else with its `void *`, and every use of
 its address is the callback of such a call (or a direct call) that passes a `struct cfg *` (qualifiers
 too) as `user`. Otherwise it is refused, with a note saying which use broke the pairing. The call is
 read as running `on_value` with `c`, so a pointer into what `c` owns, taken before the call, is not used
@@ -137,7 +137,7 @@ library may keep the callback and call it later, when a local `c` may be gone: t
 global that is not `_Thread_local`.
 
 **How Safe C knows the library only hands `user` to the callback.** The attribute promises that the
-library does nothing with `user` except pass it to `cb`: it never reads it or writes it. Normally Safe C
+library doesn't do anything with `user` except pass it to `cb`: it never reads it or writes it. Normally Safe C
 refuses to pass a struct holding pointers as a `void *`, because the callee could write any bytes into it
 and forge a pointer. With the attribute, it relies on the promise, and how much that promise is worth
 depends on where the library comes from:
@@ -191,7 +191,7 @@ int main(void) {
 ```
 
 The promise is that every call that passes `cfg_to_user(&c)` goes to a callback that uses
-`cfg_from_user`. If the struct has no pointers, only the second helper is needed. inih's tests do this
+`cfg_from_user`. If the struct doesn't have pointers, only the second helper is needed. inih's tests do this
 in `user_value()` ([inih port](../safe-c-notes/ports/inih/PORT.md)). The checker does not see what such a
 callback does to `c`: nginx's CVE-2026-141135 was missed this way until its handshake wrapper was declared
 with `callback(cb, arg)`.

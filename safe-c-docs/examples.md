@@ -215,7 +215,7 @@ error: a signal may arrive in the middle of 'malloc' or 'printf', so a handler c
 
 ## Text
 
-[text.h](../safe-c-std/text.h) has the common string work, with no `__unsafe` in it: `str` is text someone else owns, `text` grows and is freed. It also
+[text.h](../safe-c-std/text.h) has the common string work, without `__unsafe` in it: `str` is text someone else owns, `text` grows and is freed. It also
 compiles as C99 with other compilers.
 
 ```c
@@ -229,7 +229,7 @@ for (struct str rest = csv; rest.len; rest = str_after(rest, ',')) {
 
 ## Containers, files and options
 
-[vec.h](../safe-c-std/vec.h), [map.h](../safe-c-std/map.h), [file.h](../safe-c-std/file.h) and [args.h](../safe-c-std/args.h), with no `__unsafe` in them:
+[vec.h](../safe-c-std/vec.h), [map.h](../safe-c-std/map.h), [file.h](../safe-c-std/file.h) and [args.h](../safe-c-std/args.h), without `__unsafe` in them:
 
 ```c
 #define MAP_NAME counts

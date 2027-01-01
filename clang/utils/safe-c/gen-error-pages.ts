@@ -155,7 +155,7 @@ for (const { p, rows } of all) {
       else more.push(c);
     }
     const uncoded = rows.filter((r) => !r.code && r.rule === rule.num);
-    if (uncoded.length) body.push(head("", "From Clang's own checks, with no code"), ...uncoded.map((r) => row(p, r)));
+    if (uncoded.length) body.push(head("", "From Clang's own checks, without a code"), ...uncoded.map((r) => row(p, r)));
     out.push(`<a id="rule-${rule.num}"></a>${formerAnchors(rule.num)}`, "", `## Rule ${rule.num}: ${rule.title}`, "", `${rule.text} [The rule, with examples](memory-safety.md#${p.id === "c" ? "c" : "cxx"}-${rule.num}).`, "", ...(body.length ? table(body) : []));
     if (more.length) out.push("| Code | Error | Fix |", "|---|---|---|",
       ...more.map((c) => `| <a id="${c.code.toLowerCase()}"></a>${c.code} | ${cell(c.title)}${c.why ? `; ${cell(c.why)}` : ""} | ${c.fixes!.map(cell).join("<br>or ")} |`), "");

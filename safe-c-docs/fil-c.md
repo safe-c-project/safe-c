@@ -41,8 +41,8 @@ Two rows differ in a way that matters:
 - **Inside one object, Fil-C doesn't check.** Its bounds are the whole allocation's. With
   `struct S { char name[8]; int admin; }`, the write `s->name[9] = 'A'` runs to the end under Fil-C 0.687 and `admin` is
   changed. Safe C stops at the write with `Bounds check failed: indexing above upper bound in 's.name[i]'`.
-- **Inside `__unsafe`, Safe C doesn't check.** Neither does it check a library built with another compiler. Fil-C has
-  no `__unsafe` and rebuilds every library, so it stops a bug there.
+- **Inside `__unsafe`, Safe C doesn't check.** Neither does it check a library built with another compiler. Fil-C doesn't
+  have `__unsafe` and rebuilds every library, so it stops a bug there.
 
 ## Using them together
 

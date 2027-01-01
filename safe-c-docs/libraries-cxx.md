@@ -65,7 +65,7 @@ library's headers, written once per library.
 
 A container library of your own is trusted the way libc++ is when it is included as a system header (`-isystem`).
 Annotate each container `[[gsl::Owner]]`; nothing else changes in the library. Its own code (raw storage, destructor, copies,
-`swap`) is not checked, as with `std::vector`. This works with no C++ standard library at all (`-nostdinc++`).
+`swap`) is not checked, as with `std::vector`. This works without any C++ standard library (`-nostdinc++`).
 The code that uses it is:
 
 - A method that returns a reference or view borrows the object (`int &r = v[0];`), shared if the method is const. A free
@@ -115,9 +115,9 @@ Namespaces:
 On an owner's methods, the `SafeCXXEffect` key says what a call does to the elements: `reads` (it hands out or reads
 elements, like `at` or `begin`: a borrow of the object survives it), `keeps-elements` (it adds or relinks elements and
 moves none, like `std::list::push_back`: a reference to an element survives it, an iterator does not) or `invalidates`.
-A non-const method with no entry invalidates every borrow into the object, and the error names it: "no notes for
+A non-const method without an entry invalidates every borrow into the object, and the error names it: "no notes for
 'mylib::Vec::resize', so the checker assumes it may move or free what 'v' holds". `safecxx-std.apinotes` states these
-for the std containers and iterators, and is the only place the compiler learns them for std: a std member with no
+for the std containers and iterators, and is the only place the compiler learns them for std: a std member without
 entry gets the worst case. A library states them for its own classes in its own API notes, with the same keys and the
 same meaning; only a note on a method in a system header counts. Writing `[[clang::safe_cxx_effect]]` in checked code
 is refused. A library's own iterator class is not yet tracked like a std iterator, so `it = v.erase(it)` on one is
@@ -135,14 +135,14 @@ refused whatever the notes say.
 ```
 
 Two more keys, read only from `safecxx-std.apinotes`, cover the rest of the standard library. `SafeCXXMember` on a
-std method with no `SafeCXXEffect` is `allowed` (checked code may call it; it changes the object unless it is const)
+std method without `SafeCXXEffect` is `allowed` (checked code may call it; it changes the object unless it is const)
 or `banned`. Checked code that calls a std member by name with neither is refused. `SafeCXXOwns` on a std class is
 `true` when the class doesn't hold a reference into anything it was built from (its constructors copy or move in); it then
 holds a borrow only through its type arguments, so `std::vector<std::string_view>` does. `false` says the class holds
-one. A std class with neither note is taken to hold a borrow, unless it has no data at all (a comparator, a tag) or is
+one. A std class with neither note is taken to hold a borrow, unless it doesn't have any data (a comparator, a tag) or is
 a view or an iterator. `SafeCXXKind: immutable_view` is a view of an object nobody changes once it is built:
 `std::error_code` is one, of its category. It may not outlive a local category, but a function may return one tied to
-no argument (a code from `std::generic_category()`); one returned by a function with no visible body borrows every
+no argument (a code from `std::generic_category()`); one returned by a function without a visible body borrows every
 argument whose type may reach a category at any depth (`std::vector<Cat>`, `std::any`), but not a socket or a string;
 and `std::expected<T, std::error_code>` is tracked as a container
 of it, as `std::optional<std::string_view>` is.
@@ -293,16 +293,16 @@ every standard. `-fsafe-cxx` accepts `-std=c++17` and later.
 
 | Header | What | Why |
 |---|---|---|
-| `<safe/result.hpp>` | `safe::result<T>`: `explicit operator bool`, `has_value()`, `*r`, `r->`, `value()` (throws `std::system_error`), `error()` (a `std::error_code`), `value_or(v)`; made from a `T` or from `safe::fail(ec)` / `safe::fail(std::errc)`. `result<void>` for calls that return nothing | `std::expected` is C++23 only. `*r` and `r->` on a local that may hold an error are refused as for `std::expected`; before C++23 they also stop the program on an error (an unchecked temporary), as hardened libc++ does |
+| `<safe/result.hpp>` | `safe::result<T>`: `explicit operator bool`, `has_value()`, `*r`, `r->`, `value()` (throws `std::system_error`), `error()` (a `std::error_code`), `value_or(v)`; made from a `T` or from `safe::fail(ec)` / `safe::fail(std::errc)`. `result<void>` for calls that don't return anything | `std::expected` is C++23 only. `*r` and `r->` on a local that may hold an error are refused as for `std::expected`; before C++23 they also stop the program on an error (an unchecked temporary), as hardened libc++ does |
 | `<safe/address.hpp>` (POSIX) | `safe::address`: a `sockaddr_storage` and its length, by value. `address::parse(ip, port)` for numeric IPv4 and IPv6 (anything else is `invalid_argument`), `to_string()` (`"127.0.0.1:80"`, `"[::1]:80"`), `family()`, `port()`, `==` | The socket calls take a `sockaddr *` and a length that must agree; the address keeps them together and only the headers pass them to the kernel |
-| `<safe/fd.hpp>` (POSIX) | `safe::unique_fd`: owns a descriptor, move-only, closes it once in its destructor; `reset()`, `release()`, and `get()` for a C call no wrapper covers (a `const int &` that borrows the object). Made only by `safe::socket(domain, type)`, `safe::open(path, flags)` and `safe::accept(listener)`, which returns `result<std::pair<unique_fd, address>>`. On a `unique_fd`: `bind(fd, addr)`, `connect(fd, addr)`, `listen(fd, backlog)`, `peer_address(fd)`, `local_address(fd)`, `set_nonblocking(fd, on)`, `set_timeout(fd, recv, send)` (`std::chrono::milliseconds`), `set_reuse_address(fd, on)`, `socket_error(fd)` (`SO_ERROR`, for a nonblocking connect); `send` and `write` take a `std::string_view`, `std::string`, `std::vector<char>` or a string literal, `recv` and `read` a `std::string &` or `std::vector<char> &` (from C++20 also a `std::span`), all returning `result<std::size_t>` and retrying on `EINTR` (a nonblocking call with nothing to do is `resource_unavailable_try_again`). `safe::poll(entries, timeout)` takes a `std::vector` or `std::array` (or `std::span`) of `safe::pollfd_entry(fd, events)` and returns each entry's `revents`; `safe::ignore_sigpipe()` | `close(int)` is refused: a descriptor number outlives its close in every copy, and the next `open` reuses it. A `pollfd_entry` borrows its `unique_fd`, so moving or ending the descriptor while an entry is still polled is refused. A `unique_fd` may move to another thread |
+| `<safe/fd.hpp>` (POSIX) | `safe::unique_fd`: owns a descriptor, move-only, closes it once in its destructor; `reset()`, `release()`, and `get()` for a C call no wrapper covers (a `const int &` that borrows the object). Made only by `safe::socket(domain, type)`, `safe::open(path, flags)` and `safe::accept(listener)`, which returns `result<std::pair<unique_fd, address>>`. On a `unique_fd`: `bind(fd, addr)`, `connect(fd, addr)`, `listen(fd, backlog)`, `peer_address(fd)`, `local_address(fd)`, `set_nonblocking(fd, on)`, `set_timeout(fd, recv, send)` (`std::chrono::milliseconds`), `set_reuse_address(fd, on)`, `socket_error(fd)` (`SO_ERROR`, for a nonblocking connect); `send` and `write` take a `std::string_view`, `std::string`, `std::vector<char>` or a string literal, `recv` and `read` a `std::string &` or `std::vector<char> &` (from C++20 also a `std::span`), all returning `result<std::size_t>` and retrying on `EINTR` (a nonblocking call without anything to do is `resource_unavailable_try_again`). `safe::poll(entries, timeout)` takes a `std::vector` or `std::array` (or `std::span`) of `safe::pollfd_entry(fd, events)` and returns each entry's `revents`; `safe::ignore_sigpipe()` | `close(int)` is refused: a descriptor number outlives its close in every copy, and the next `open` reuses it. A `pollfd_entry` borrows its `unique_fd`, so moving or ending the descriptor while an entry is still polled is refused. A `unique_fd` may move to another thread |
 | `<safe/net.hpp>` (POSIX) | `safe::resolve(host, port)` returns `result<std::vector<safe::address>>` | `getaddrinfo` hands back a linked list of raw pointers to free with `freeaddrinfo`; the header walks it |
 | `<safe/parse.hpp>` | `safe::parse<T>(std::string_view)` for integers and floating point returns `result<T>`; `"12abc"`, `" 1"` and `""` are `invalid_argument`, too big is `result_out_of_range` (compare `error()` with a `std::errc`) | `std::stoi` throws and stops at the first bad character (`"12abc"` is 12); `std::from_chars` takes a pointer range checked code cannot form |
 | `<safe/guarded.hpp>` | `safe::guarded<T>`: a mutex that owns its data (Rust's `Mutex<T>`). `lock()` returns a `safe::guard<T>`; `get()` or `*` on the guard gives the `T &` | A monitor class has to be written per type; this one holds any `T` |
 | `<safe/synchronized.hpp>` | `safe::synchronized<T>`: a reader-writer lock that owns its data (Rust's `RwLock<T>`). `read()` returns a guard giving `const T &`, `write()` one giving `T &` | `std::shared_mutex` is refused: a method could write a field under the reader lock |
 | `<safe/join.hpp>` | `safe::join(f1, a1, f2, a2, ...)`: runs each `f(a)` on its own thread and returns when all are done (Rust's `thread::scope`, rayon's `join`). Each `a` is a named, non-const object that no other argument overlaps, and each function captures only owned data. |
 
-A TCP echo with no descriptor number, pointer or length in it:
+A TCP echo without a descriptor number, pointer or length in it:
 
 ```cpp
 auto server = safe::socket(AF_INET, SOCK_STREAM).value();
@@ -342,7 +342,7 @@ std::jthread t([total] {
 ```
 
 `safe::synchronized<T>` has the same guard rules, with two guards: `read()` gives only `const T &`, `write()` gives `T &`.
-It has no API notes entry: share it as `std::shared_ptr<const safe::synchronized<T>>`, which the checker accepts when a
+It doesn't have an API notes entry: share it as `std::shared_ptr<const safe::synchronized<T>>`, which the checker accepts when a
 const `T` hands out nothing writable (a `const std::unique_ptr<int>` still gives `int &`, so
 `synchronized<std::unique_ptr<int>>` cannot be shared). A thread that locks one it already holds, in either mode, stops.
 

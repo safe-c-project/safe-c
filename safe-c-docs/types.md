@@ -3,7 +3,7 @@
 > This page is for C. For C++ see [Using C++ libraries](libraries-cxx.md).
 
 A C library's header declares what its functions take and return, but not who frees what or how much memory a pointer
-reaches. Safe C needs both, so by default it rejects most calls into a library with no types file. A **types
+reaches. Safe C needs both, so by default it rejects most calls into a library without a types file. A **types
 file** supplies them without changing the library or your code, like a TypeScript `.d.ts` file.
 
 ```c
@@ -52,7 +52,7 @@ the library's own struct takes them. This is accepted in any C version, C89 to C
 header, so the program itself stays plain C. Then `inflate` can be called from checked code: setting `avail_in`
 without `next_in` does not compile, and reading past `avail_out` stops at run time.
 
-A struct with no tag, such as nginx's `typedef struct { size_t len; u_char *data; } ngx_str_t;`, is restated by its
+A struct without a tag, such as nginx's `typedef struct { size_t len; u_char *data; } ngx_str_t;`, is restated by its
 typedef, with the same rules:
 
 ```c
@@ -92,7 +92,7 @@ declared again with different annotations.
 When a library header includes another of the library's headers that has a types file, include that types file first,
 before `#include_next` (see [libavcodec/avcodec.h](../safe-c-types/libavcodec/avcodec.h)). A header the library's
 header reaches itself is either found in its own directory, skipping the types file, or counts as a system header,
-whose declarations give no contract. Either way its calls are rejected, not let through.
+whose declarations don't give a contract. Either way its calls are rejected, not let through.
 
 Only a header that says `#pragma clang safe_c types` is believed. The same declaration or restated struct anywhere
 else is an error, and a plain redeclaration there doesn't give a contract, so `grep "safe_c types"` lists every one, as

@@ -20,7 +20,7 @@ safe choice. You annotate only where a pointer does more:
 | `__terminated_by(v)` | an array ending in the value `v`; `__null_terminated` is `__terminated_by(0)` | none: a loop that stops at `v` | `int head(const int *__terminated_by(-1) p) { return *p; }` | Apple |
 | `__bidi_indexable` | carries its own bounds, so it can be indexed and stepped both ways, and every access is checked. Locals already are. On a parameter, field or result it is three addresses, 24 bytes, so other C code can't call it as a plain pointer: use `__counted_by` in a shared header | `&[T]`, with a position in it | `int nth(const int *__bidi_indexable p, int i) { return p[i]; }` | Apple |
 | `__indexable` | as `__bidi_indexable`, but steps forward only: two addresses, 16 bytes | `&[T]` | `int nth_after(const int *__indexable p, int i) { return p[i]; }` | Apple |
-| `__unsafe_indexable` | a plain C pointer with no bounds, for code that isn't checked; it is read only inside `__unsafe` | `*const T` | `int second(const int *__unsafe_indexable p) { int v; __unsafe { v = p[1]; } return v; }` | Apple |
+| `__unsafe_indexable` | a plain C pointer without bounds, for code that isn't checked; it is read only inside `__unsafe` | `*const T` | `int second(const int *__unsafe_indexable p) { int v; __unsafe { v = p[1]; } return v; }` | Apple |
 | `__unsafe_forge_single(T, p)`, `__unsafe_forge_bidi_indexable(T, p, bytes)`, `__unsafe_forge_null_terminated(T, p)` | inside `__unsafe`: makes a checked pointer from an address, with the size you state; nothing checks that the size is right | `slice::from_raw_parts` | `int load(const int *__unsafe_indexable p) { const int *__single q; __unsafe { q = __unsafe_forge_single(const int *, p); } return *q; }` | Apple |
 | `_Owned` | on a parameter: the function takes ownership (frees it, or keeps it to free later); the caller may not use it afterwards | taking a `Box<T>` by value (a move) | `void json_delete(struct json *_Owned item);` | Safe C |
 | `T *_Owned` (field, local, result) | this pointer is responsible for freeing its target; it is moved, never copied. A local initialized from a call that returns an owner (`char *c = malloc(n);`, a function declared `T *_Owned`, a types file's maker) or from `_Take(...)` is one without writing it, as `let b = Box::new(..)` is in Rust; from another variable, a mixed `?:` or a later assignment it is written | `Box<T>` | `struct node { int v; struct node *_Owned _Nullable next; };` | Safe C |
@@ -47,7 +47,7 @@ safe choice. You annotate only where a pointer does more:
 | `_Until_next_call` | on a function: its result is valid until the next call into the library, as `getenv`'s is; copy what you keep | a borrow of the library's buffer | `const char *dl_last_error(void) _Until_next_call;` | Safe C |
 | `__unsafe` | a block or function where Safe C's rules are lifted; a block's ownership is still checked, a function's is not (its callers are held to its signature, and a function whose body would pass gets a warning) | `unsafe { }` | `int first(va_list ap) { int v; __unsafe { v = va_arg(ap, int); } return v; }` | Safe C |
 | `#pragma clang safe_c legacy` | in a header not yet ported: its declarations are trusted, its code unchecked | an `extern "C"` block over unaudited C | first line of a header not yet ported | Safe C |
-| `_Slice(T, name, base, start, n)` | declares `name`, `n` elements of `base` from index `start`, and its count `name_n`; checked once where it is made, so a loop over it has no check per element (a slice that does not fit stops the program there) | `&buf[start..start + n]` | `void tail(const unsigned char *__counted_by(n) out, size_t n, size_t at) { _Slice(const unsigned char, from, out, at, 4); (void)from; }` | Safe C |
+| `_Slice(T, name, base, start, n)` | declares `name`, `n` elements of `base` from index `start`, and its count `name_n`; checked once where it is made, so a loop over it doesn't have a check per element (a slice that does not fit stops the program there) | `&buf[start..start + n]` | `void tail(const unsigned char *__counted_by(n) out, size_t n, size_t at) { _Slice(const unsigned char, from, out, at, 4); (void)from; }` | Safe C |
 | `__unsafe _No_bounds_checks` | on a function: compiled without run-time bounds, null and integer checks, for an audited hot loop; say in a comment why every access is in bounds | `get_unchecked` | `__unsafe _No_bounds_checks static void zero(int *__counted_by(n) p, size_t n) { for (size_t i = 0; i < n; i++) p[i] = 0; }` | Safe C |
 | `__bounds_proven` | on a function: no run-time bounds checks in its body; each access must be statically proven in bounds by the function itself, for example by `if (i < n)`, and one that isn't is an error that shows the check to write | indexing the optimizer has proven in bounds, as a requirement | `__bounds_proven static int total(const int *__counted_by(n) a, size_t n) { int s = 0; for (size_t i = 0; i < n; i++) s += a[i]; return s; }` | Safe C |
 | `_Pre(cond)` | after a function's parameter list: `cond` is statically proven at every call site, so the function doesn't have to check it; `cond` compares integer parameters and constants, joined by `&&` | a check in the callee that its callers already made | `__bounds_proven int get(const int *__counted_by(n) p, int n, int i) _Pre(0 <= i && i < n);` | Safe C |
@@ -80,11 +80,11 @@ void link(struct file *f, struct trak *_In_pool_of(f) t, struct buf *_In_pool_of
 
 ## Defaults and helpers
 
-- **`const char *` is a string, `char *` is one `char`.** With no annotation, a `const char *` is
+- **`const char *` is a string, `char *` is one `char`.** Without an annotation, a `const char *` is
   `__null_terminated` and a `char *` is `__single`. So `strlen(p)` on a plain `char *` is an error: declare
   it `const char *` or `char *__null_terminated`.
 - **A local pointer holds its bounds, and only a local.** `int *p` in a function is three addresses: the pointer,
-  and where its block starts and ends. That is why `p[i]` and `p++` are checked with no annotation. Everywhere else a
+  and where its block starts and ends. That is why `p[i]` and `p++` are checked without an annotation. Everywhere else a
   pointer is one address, so structs and calls are the same as in C:
 
   | On a 64-bit machine | Size |

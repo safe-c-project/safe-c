@@ -65,8 +65,8 @@ the fixed version must run clean and the buggy one must still be caught:
   elements were meant) still overflows it.
 - A writable buffer is printed through a helper that checks for its terminator inside the
   call, against the buffer's bounds: Safe C rejects the check at the call, since the
-  callee could change the buffer after it. A buffer with no terminator still traps.
-- Variants 63 and 64 pass the data pointer's address; Safe C has no rule for a pointer to
+  callee could change the buffer after it. A buffer without a terminator still traps.
+- Variants 63 and 64 pass the data pointer's address; Safe C doesn't have a rule for a pointer to
   a borrowed pointer, so it travels in a one-field `_View` struct, as the error suggests.
   Variant 34 reads back the union member it wrote (both have the same type and value).
 - Where a source function mallocs the data and the caller frees it, the source takes and
@@ -108,7 +108,7 @@ but not yet that a counted pointer and its count share a lock, nor shared owners
 `_Drop` cleanup ([DROP.md](../safe-c-lean/DROP.md)). Building each found a hole the compiler
 then fixed: a tag test made a member look written after the tag changed, and a `_Drop_free`
 variable could be given a pointer it did not own.
-Each theorem is checked by Lean with no unproved steps. They are separate small models,
+Each theorem is checked by Lean without unproved steps. They are separate small models,
 not one composed result, and they leave out casts between layouts, threads, function
 pointers and variadics (each model's README lists what it omits). Nothing proves Clang
 implements the models; Juliet, the ports and the fuzzer test that.
@@ -126,7 +126,7 @@ Both ports found bugs in their test code (unchecked `malloc`, a buffer length th
 not match its buffer) and drove compiler fixes. Porting cJSON to the ownership rules took
 51 `_Owned`, 85 `_Exclusive` and 22 `_Take`, raised its `__unsafe` count from 9 to 12 (4 of
 them for the doubly linked list's back pointer, which safe Rust expresses with `Rc`/`Weak`;
-Safe C has no shared-owner type yet), and
+Safe C doesn't have a shared-owner type yet), and
 found a soundness hole and a crash in the compiler, both fixed.
 
 **Status.** Early. Every hole found so far is closed and kept as a gate program

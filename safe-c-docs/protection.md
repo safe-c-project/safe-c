@@ -8,7 +8,7 @@
 |---|---|---|
 | Out of bounds | counts on interfaces; locals carry their bounds; proven at compile time or trapped | Apple's `-fbounds-safety` |
 | Null | non-null by default; `_Nullable` is checked before use. A check is remembered across calls, so one that a call undoes traps instead of failing to compile | this fork |
-| Use after free, double free | `_Owned` pointers move; every other pointer is a borrow that ends when its owner changes; borrows are not stored; code with no rule is an error | this fork, on ClangIR |
+| Use after free, double free | `_Owned` pointers move; every other pointer is a borrow that ends when its owner changes; borrows are not stored; code without a rule is an error | this fork, on ClangIR |
 | Uninitialized reads | an error for locals; locals and `malloc` memory start zeroed | Clang |
 | Type confusion | casts, unions, `memcpy` and format strings may not make a pointer out of something else; files that disagree about a type do not link | this fork |
 | Library calls | a contract for the most used functions; others need an `__unsafe` wrapper if they take pointers | Apple's annotations, this fork |

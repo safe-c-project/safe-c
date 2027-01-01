@@ -27,7 +27,7 @@ project.
 |---|---|
 | [safe-c-linux](https://github.com/ramosian-glider/safe-c-linux) (Linux kernel) | One developer's experimental port of Linux 7.4-rc5, which boots. It isn't a project of the Linux kernel or the Linux Foundation. A bounds check caught an out-of-bounds read in the kernel at boot, and a [fix](https://lore.kernel.org/all/20261220134402.1021531-1-glider@google.com/) was sent |
 | [zlib](https://github.com/cristianadam/zlib/tree/safe-c) (compression, a fork) | An independent Safe C port |
-| [markus](https://github.com/cristianadam/markus) (Markdown parser) | Ported to Safe C++ with no `__unsafe`; its 727 tests pass ([write-up](https://cristianadam.eu/20261217/porting-markus-to-safe-cpp/)) |
+| [markus](https://github.com/cristianadam/markus) (Markdown parser) | Ported to Safe C++ without `__unsafe`; its 727 tests pass ([write-up](https://cristianadam.eu/20261217/porting-markus-to-safe-cpp/)) |
 
 ## Toolchains and packages
 

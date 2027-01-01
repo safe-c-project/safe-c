@@ -10,7 +10,7 @@
 | Check only, keep your compiler | `safec++ -fsyntax-only -fsafe-c-bounds=proven file.cpp` in CI |
 | Opt out a block or function | `__unsafe { }`, or `__unsafe` on the function |
 | Opt out a header not ported yet | annotate its functions `__unsafe`, or call it only from files built without `-fsafe-cxx` |
-| Build with GCC, MSVC or stock Clang | `#include <safe/config.hpp>` ([safe-cxx-std](../safe-cxx-std)) in files that use `__unsafe` or `__bounds_proven`: other compilers then see nothing there |
+| Build with GCC, MSVC or stock Clang | `#include <safe/config.hpp>` ([safe-cxx-std](../safe-cxx-std)) in files that use `__unsafe` or `__bounds_proven`: other compilers then don't see anything there |
 | Link with other files | same ABI, when both sides use the same libc++ settings ([details](safe-cxx.md#abi)) |
 | Decide you don't like it | drop the flag; the file is standard C++, and other compilers ignore the attributes |
 
@@ -22,7 +22,7 @@ production servers at an average 0.30% cost ([Google Security Blog](https://secu
 No flag turns an error off. Put the smallest piece of code that needs it in an `__unsafe { }` block, with a comment that
 says why it is safe. Everything outside the block is still checked.
 
-Code that is new to Safe C++ often has many `SCX0028` errors: the checker has no information about a library function or
+Code that is new to Safe C++ often has many `SCX0028` errors: the checker doesn't have information about a library function or
 class, so it can't tell what the call keeps, changes or frees. What to do depends on where the function comes from:
 
 | From | Fix |

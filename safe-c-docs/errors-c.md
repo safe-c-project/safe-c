@@ -200,7 +200,7 @@ size_t f(const char *s) {
   int n;
   int *_Owned _Nullable __counted_by(n) x;
 };
-</code></pre><p>Safe C refuses code that it has no rule for, instead of guessing that it is safe. Here, a count belongs on a pointer or an array.</p></td></tr>
+</code></pre><p>Safe C refuses code that it doesn't have a rule for, instead of guessing that it is safe. Here, a count belongs on a pointer or an array.</p></td></tr>
 <tr class="code"><th colspan="2" id="sc0046">SC0046: the ownership check can't follow this value or this code</th></tr>
 <tr><td><pre><code class="language-c">int f(int **pp) {
   return **pp;
@@ -479,8 +479,8 @@ void f(char *p) {
 void f(const char *p) {
   printf("%s\n", p);
 }
-</code></pre><p><code>%s</code> reads until it finds a 0. A plain <code>char *</code> points to one character, with no promise of a 0 after it. A <code>const char *</code> is a string.</p></td></tr>
-<tr class="code"><th colspan="2">From Clang's own checks, with no code</th></tr>
+</code></pre><p><code>%s</code> reads until it finds a 0. A plain <code>char *</code> points to one character, without a promise of a 0 after it. A <code>const char *</code> is a string.</p></td></tr>
+<tr class="code"><th colspan="2">From Clang's own checks, without a code</th></tr>
 <tr><td><pre><code class="language-c">strcpy(d, s);
 </code></pre><pre><code class="language-text">example.c:1:1: error: 'strcpy' is unavailable: unavailable with -fbounds-safety. Use strlcpy instead.
 </code></pre></td><td><pre><code class="language-c">snprintf(d, n, "%s", s);
@@ -938,7 +938,7 @@ int f(struct box *_Owned b) {
 </code></pre></td><td><pre><code class="language-c">int f(int x, int y) {
   return y != 0 ? x / y : 0;
 }
-</code></pre><p>Dividing by zero has no result in C. Test the divisor first.</p></td></tr>
+</code></pre><p>Dividing by zero doesn't have a result in C. Test the divisor first.</p></td></tr>
 <tr class="code"><th colspan="2" id="sc0052">SC0052: a function can end without returning a value, or returns when it said it wouldn't</th></tr>
 <tr><td><pre><code class="language-c">int f(int x) {
   if (x) return 1;
@@ -991,9 +991,9 @@ Each is a compile error that says what to use (103 functions):
 
 | Function | Why | Use instead |
 |---|---|---|
-| `strncpy`, `stpncpy` | may leave no terminator | `strlcpy` |
-| `strncat` | has no size | `strlcat` |
-| `wcscpy` | has no size | `wcslcpy` |
+| `strncpy`, `stpncpy` | may not leave a terminator | `strlcpy` |
+| `strncat` | doesn't take a size | `strlcat` |
+| `wcscpy` | doesn't take a size | `wcslcpy` |
 | `gets` | writes a line of any length into the buffer it is given | `fgets(buffer, sizeof buffer, stdin)` |
 | `strcpy`, `stpcpy` | writes a string of any length into the buffer it is given | `snprintf(buffer, sizeof buffer, \"%s\", s)` |
 | `strcat` | writes a string of any length into the buffer it is given | `snprintf` at the end of what the buffer holds |

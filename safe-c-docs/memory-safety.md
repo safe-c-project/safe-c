@@ -236,7 +236,7 @@ int &r = v[0];
 r = 6;
 ```
 
-Some container calls end only iterators, because the standard says they move and free no element: inserting into
+Some container calls end only iterators, because the standard says they don't move or free any element: inserting into
 `std::list`, `std::map`, `std::set` and the unordered containers, pushing at either end of a `std::deque`, and an
 unordered `rehash`. A reference, pointer, span or string_view into an element stays valid across them.
 
@@ -811,7 +811,7 @@ A borrow that crosses a call can be described with `_Noescape`, `_Until_next_cal
 
 ### 5. Every access shall be in bounds
 
-**Rule:** Every access is proven in bounds at compile time (in a `__bounds_proven` function) or checked at run time against the pointer's bounds; a pointer parameter or field with no count points to one object. If you build with another compiler, only the proven ones are safe. [How bounds checks work](bounds.md).
+**Rule:** Every access is proven in bounds at compile time (in a `__bounds_proven` function) or checked at run time against the pointer's bounds; a pointer parameter or field without a count points to one object. If you build with another compiler, only the proven ones are safe. [How bounds checks work](bounds.md).
 
 **Example (unsafe):** `p` points to one `int`, and the code reads the third. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.VYsxDoAgEAR7XrGl2pyx5SnGQgUjhXcEDhvj30U7i0k2sxkiREQJrBkqEPao21Sge0iuWYWzvg5dbHEZIHktiRHHYbIgghSFbFiksMvmNl98zIGbU4L7Nb2t_wM)
 

@@ -55,9 +55,9 @@ shows what they access.
 
 | Rule | Lean |
 |---|---|
-| Casts go to `void *`, to the same type, or between types with no pointers and no stricter alignment | core |
+| Casts go to `void *`, to the same type, or between types without pointers or stricter alignment | core |
 | Bytes never become pointers: not through `void *`, `memcpy`, `read`, unions or varargs | core (casts) |
-| A callback's `void *` becomes a `T *` only in a `static` function that does nothing else with it, whose every use is a direct call or the `cb` of a call to an API declared `__attribute__((callback(cb, user)))` that passes a `T *` of exactly that type (qualifiers too) as `user`; an annotated function with a checked body passes `user` only to `cb` | not modeled |
+| A callback's `void *` becomes a `T *` only in a `static` function that doesn't do anything else with it, whose every use is a direct call or the `cb` of a call to an API declared `__attribute__((callback(cb, user)))` that passes a `T *` of exactly that type (qualifiers too) as `user`; an annotated function with a checked body passes `user` only to `cb` | not modeled |
 | A union can't hold pointers, tagged or not (a struct with one nullable field per member does that job); a tagged union's member is used only where its tag is known; tag and member are written together | Tag |
 | Nullable pointers are checked before use | core |
 

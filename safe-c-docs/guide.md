@@ -109,7 +109,7 @@ For both cases, as many clang memory safety features as possible are enabled and
 
 ### Safe C
 
-C has no way to express which call frees a pointer, how long a borrow lasts or which lock guards data. Safe C adds them as keywords
+C doesn't have a way to express which call frees a pointer, how long a borrow lasts or which lock guards data. Safe C adds them as keywords
 (macros for attributes, so the file is still C to any other compiler), which the compiler enforces. [Learn more](annotations.md).
 
 Built on:
@@ -260,10 +260,10 @@ Inside one function, two names for the same data are allowed. Rule 3 finds the u
 
 | Case | Assumption |
 |---|---|
-| Result of a function with no table entry and no written lifetime | It may point anywhere inside the argument it came from (`**`) |
-| A call that can change an object, with no table entry | It may free everything inside the object |
-| A library member with no table entry | It can't be called |
-| An expression kind the checker has no rule for | Refused |
+| Result of a function without a table entry or a written lifetime | It may point anywhere inside the argument it came from (`**`) |
+| A call that can change an object, without a table entry | It may free everything inside the object |
+| A library member without a table entry | It can't be called |
+| An expression kind the checker doesn't have a rule for | Refused |
 
 Precision comes only from a written lifetime in a signature, which the compiler checks against the function's body, or from an entry in the library table, which is trusted and tested (see the [trust model](trust-model.md)).
 
@@ -414,7 +414,7 @@ More in [Adopting Safe C](adoption.md) (the four levels a file goes through) and
 
 ## Performance
 
-Most of the checks happen at compile time and add nothing to the binary. The only run-time checks are bounds checks the
+Most of the checks happen at compile time and don't add anything to the binary. The only run-time checks are bounds checks the
 compiler can't prove away, plus traps for a few kinds of undefined behavior.
 
 In Safe C++ the bounds checks are hardened libc++, which Google turned on across its production servers at an average
@@ -529,7 +529,7 @@ It makes one owner free its memory exactly once. It doesn't help with anything t
 `std::string_view` can still outlive what it points into, `p.get()` hands out a raw pointer anyone can keep, a
 moved-from `unique_ptr` is null, and `v[i]` is not bounds checked. Those are the bugs Safe C++ rejects.
 
-All three of these compile with no warnings under `clang++ -Wall -Wextra`. Under `-fsafe-cxx` each one is an error:
+All three of these compile without warnings under `clang++ -Wall -Wextra`. Under `-fsafe-cxx` each one is an error:
 
 ```cpp
 void grow(std::vector<std::unique_ptr<int>> &v) {
@@ -571,7 +571,7 @@ coexist inside a function, as in ordinary C++, and overlap is only checked at ca
 #### How is this different from Fil-C?
 [Fil-C](https://fil-c.org) runs existing C and C++ unchanged and makes it safe at run time, with a garbage collector
 and checked pointers, which makes it slower and uses more memory. Safe C has you annotate (C) or stay inside a subset (C++), and
-in return checks at compile time with no garbage collector. [More](fil-c.md).
+in return checks at compile time without a garbage collector. [More](fil-c.md).
 
 #### How is this different from Carbon?
 [Carbon](https://github.com/carbon-language/carbon-lang) is a new language from Google meant to replace C++, with
@@ -722,7 +722,7 @@ Most of what a port adds is plain C or C++ that the compiler verifies as safe: n
 | leveldb | 6,913 | 3,123 | +1,117 | **95%** | 1.2% | 0% | 3.6% |
 | yaml-cpp | 6,749 | 1,630 | +178 | **98%** | 0.7% | 0.2% | 1.5% |
 
-**C:** more annotations, because C has no type that carries a length, so buffers get bounds annotations.
+**C:** more annotations, because C doesn't have a type that carries a length, so buffers get bounds annotations.
 
 | Port | Upstream lines | Lines changed | Net | Plain C, verified safe | Bounds (`__counted_by`) | Ownership (`_Owned`, `_Take`) | Borrow and null | `__unsafe` (trusted) |
 |---|---|---|---|---|---|---|---|---|
@@ -736,7 +736,7 @@ Yes. Write it in a header included with `-isystem` and annotate it `[[gsl::Owner
 header is trusted like `std::vector`, so inside it you can use raw pointers and `new`, including the `unique_ptr<T[]>`
 or raw buffer a vector needs. Checked code can't index those, which is why a container lives in a trusted header. All the
 code that uses your container is checked: holding a reference into it across a `push` is still an error. Your own
-`operator[]` has to check bounds. This also works with no C++ standard library at all (`-nostdinc++`). See
+`operator[]` has to check bounds. This also works without any C++ standard library (`-nostdinc++`). See
 [Your own containers](libraries-cxx.md#your-own-containers).
 
 ## Report a memory safety bug

@@ -28,7 +28,7 @@
 23|A pointer is converted to an integer type that is too small|The high bits are dropped
 24|A pointer is converted to a type that needs stricter alignment|
 25|A function is called through a pointer of another type|
-26|A quote with no partner|
+26|A quote without a partner|
 27|A keyword is used as a name|
 28|A name has a universal character that isn't allowed in names|
 29|A name starts with a universal character for a digit|
@@ -65,7 +65,7 @@
 60|A struct is used that is never completed|
 61|A `const` object is changed|
 62|A `volatile` object is accessed as if it weren't|
-63|A function type has a qualifier|The qualifier does nothing
+63|A function type has a qualifier|The qualifier doesn't do anything
 64|Two types that must be compatible are qualified differently|
 65|`restrict` is broken: two pointers reach one changed object|
 66|A `restrict` pointer is assigned from another one|
@@ -84,7 +84,7 @@
 79|The value of an unnamed member is used|It can't be named, so nothing depends on it. A copy copies it
 80|A scalar has more than one initializer|
 81|A struct is initialized from something of another type|
-82|A struct's initializer has no braces|
+82|A struct's initializer doesn't have braces|
 83|A function marked `unsequenced` or `reproducible` isn't|Clang doesn't know those two and ignores them, so nothing is assumed. `const` and `pure`, which are the same idea, are checked
 84|An external name is used and isn't defined exactly once|
 85|A variadic function is defined without `...`|
@@ -98,8 +98,8 @@
 93|`#` makes an invalid string literal|The last backslash is dropped, with a warning
 94|`##` makes an invalid token|
 95|`#line` with a bad number|
-96|A `#pragma` documented as undefined|No `#pragma` is. An unknown one does nothing
-97|`#pragma STDC` in a wrong form|It does nothing
+96|A `#pragma` documented as undefined|No `#pragma` is. An unknown one doesn't do anything
+97|`#pragma STDC` in a wrong form|It doesn't do anything
 98|`defined` or a predefined macro is redefined|
 99|A library function copies between objects that overlap|
 100|A file with a standard header's name is put in the system's header folders|no program: it is about the machine, not the program
@@ -117,7 +117,7 @@
 112|`isalpha` and the like are given something that isn't a character|
 113|`errno` is declared|
 114|The rounding mode is changed without `FENV_ACCESS`|The result is rounded one way or the other
-115|A floating-point exception mask has other bits|The other bits do nothing
+115|A floating-point exception mask has other bits|The other bits don't do anything
 116|`fesetexceptflag` with flags that weren't saved|
 117|`fesetenv` with an environment that wasn't saved|
 118|The result of `strtol`, `div` and the like doesn't fit|`labs(LONG_MIN)` is `LONG_MIN`
@@ -158,7 +158,7 @@
 153|A `FILE *` is used after `fclose`|
 154|`fflush` of an input stream|POSIX defines it
 155|`fopen` with a mode that doesn't exist|open: `fopen` returns null on the systems we test, but nothing checks the mode
-156|A file opened for update is written and then read with nothing between|open: nothing checks the order
+156|A file opened for update is written and then read without anything between|open: nothing checks the order
 157|The buffer given to `setvbuf` is used|
 158|`printf` has too few arguments, or one of the wrong type|
 159|A format isn't valid text in the current locale|`printf` returns an error, or prints the bytes
@@ -166,7 +166,7 @@
 161|`*` in a format without its argument|
 162|`#` or `0` on a conversion that has none|
 163|A length on a conversion that has none|
-164|`%s` of text with no terminator|
+164|`%s` of text without a terminator|
 165|`%n` with a flag or a width|
 166|`%5%` instead of `%%`|It prints a `%`
 167|A conversion that doesn't exist|
@@ -194,7 +194,7 @@
 189|The string from `getenv` is changed|
 190|A signal is raised during `quick_exit`|
 191|`system` runs a command that does something undefined|no program: it depends on the command
-192|`qsort` or `bsearch` with an invalid pointer and no elements|With no elements they do nothing
+192|`qsort` or `bsearch` with an invalid pointer and no elements|Without elements they don't do anything
 193|The comparison given to `qsort` contradicts itself|open: the checker can't prove that a comparison is consistent
 194|`bsearch` of an array that isn't sorted|It finds an element or returns null
 195|A multibyte conversion goes on after the locale changed|
@@ -202,16 +202,16 @@
 197|A string function gets an invalid pointer and length 0|
 198|The array is used after `strftime` or `strxfrm` had too little room|
 199|`strtok` in several threads|
-200|The first `strtok` has no string|
+200|The first `strtok` doesn't have a string|
 201|The text from `strerror` is used after the next call|
 202|A `<tgmath.h>` macro gets an argument that doesn't fit the function|
-203|A `<tgmath.h>` macro gets both a decimal and a standard float|Clang has no decimal floats on these systems
+203|A `<tgmath.h>` macro gets both a decimal and a standard float|Clang doesn't have decimal floats on these systems
 204|A `<tgmath.h>` macro gets a type that no function takes|The argument is converted to a type that one does
 205|A `<tgmath.h>` macro gets a complex number for a real function|
 206|A `<tgmath.h>` macro gets a decimal float for a complex function|As above
 207|A `<tgmath.h>` macro gets a standard float for a decimal function|
 208|A mutex is locked twice by one thread|
-209|`mtx_timedlock` of a mutex without timeouts|no program: macOS has no `<threads.h>`, and Safe C has no contract for it
+209|`mtx_timedlock` of a mutex without timeouts|no program: macOS doesn't have `<threads.h>`, and Safe C doesn't have a contract for it
 210|A mutex is unlocked by a thread that doesn't hold it|
 211|A thread is joined twice|
 212|`tss_create` inside a destructor|

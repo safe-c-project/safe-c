@@ -221,7 +221,7 @@ Error messages name these kinds. You rarely write them. LLVM's docs define
 | `__single` | one object: what an unannotated parameter or field is | 8 |
 | `__bidi_indexable` | holds its bounds: what an unannotated local is | 24 |
 | `__indexable` | holds its upper bound only, so it can't move backward | 16 |
-| `__unsafe_indexable` | has no bounds, and is not checked | 8 |
+| `__unsafe_indexable` | doesn't have bounds, and is not checked | 8 |
 
 ### Choose when it is checked
 
@@ -297,7 +297,7 @@ int at(const int *__counted_by(n) a, int n, int i) _Pre(0 <= i && i < n) {
 `_Pre` also works in a run-time function: callers are still checked at compile time.
 
 **A result the callers can use:** `_Post` is the other direction. The function is checked to return only values the
-condition holds for, and a caller uses the result as an index with no test of its own.
+condition holds for, and a caller uses the result as an index without a test of its own.
 
 ```c
 static int clamp_index(int x, int n) _Pre(n > 0)

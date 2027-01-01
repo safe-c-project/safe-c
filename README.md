@@ -27,7 +27,7 @@ Safe C and Safe C++ are a static analyzer you run next to the compiler you use t
 
 - **A verifiably safe subset of ISO C and C++.** Footguns like `new` / `delete`, pointer math and dangling references are refused, and each error guides you to a safe replacement, usually a small rewrite into plain C or C++.
 - **A borrow checker.** Lifetimes are inferred, as in Rust. Where inference isn't enough, you write them out with compiler annotations (`[[clang::lifetimebound]]` and `[[clang::lifetime_params]]` in C++; in C, ownership macros like `_Owned` plus bounds annotations like `__counted_by`).
-- **Adopt it with no risk.** `safecc` / `safec++ -fsyntax-only -fsafe-c-bounds=proven` runs next to your existing compiler (gcc, clang, MSVC) and gives you a list of errors. It doesn't generate any files, so your build stays as it is.
+- **Adopt it without risk.** `safecc` / `safec++ -fsyntax-only -fsafe-c-bounds=proven` runs next to your existing compiler (gcc, clang, MSVC) and gives you a list of errors. It doesn't generate any files, so your build stays as it is.
 - **Or use it as your compiler.** It then adds run-time bounds checks where indexing can't be proven safe at compile time: 0% to 9% overhead in our ports. In C, hot functions can prove their bounds instead (`__bounds_proven`) or opt out with `__unsafe _No_bounds_checks`.
 - **One file at a time.** Checked and unchecked files link together. Code you can't check yet goes in `__unsafe`.
 
@@ -49,7 +49,7 @@ Or the [installer script](https://safe-c-project.github.io/docs/install/), or a 
 
 *"I think this is very very promising and I found some problems in our code!"* [Martin Webrant](https://github.com/safe-c-project/safe-c/issues/79#issuecomment-7514944132), running `safec++` on his team's codebase
 
-*"It looks like Safe C++ can be used now."* [Cristian Adam](https://cristianadam.eu/20261217/porting-markus-to-safe-cpp/), after porting his 9,000-line Markdown library with no `__unsafe`
+*"It looks like Safe C++ can be used now."* [Cristian Adam](https://cristianadam.eu/20261217/porting-markus-to-safe-cpp/), after porting his 9,000-line Markdown library without `__unsafe`
 
 *"Super cool"* Filip Pizło, creator of Fil-C ([post](https://x.com/filpizlo/status/2128330301906796618))
 

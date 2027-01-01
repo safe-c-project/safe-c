@@ -80,7 +80,7 @@ in an `__unsafe` function they stay warnings.
 Safe C++ builds with libc++'s bounded iterators, which carry the range they belong to, so `*(v.begin() + 100)` stops
 the program instead of reading past the end. That makes a standard iterator larger than in a plain libc++ build.
 Functions that take or return iterators are named differently, so a mismatch is a link error. A struct holding an
-iterator, from a header shared by a Safe C++ file and a plain file, has a different size in each, with no error: build
+iterator, from a header shared by a Safe C++ file and a plain file, has a different size in each, without an error: build
 code that passes such structs between the two with the same bounded-iterator settings (`_LIBCPP_ABI_BOUNDED_ITERATORS`
 and its `_IN_OPTIONAL`, `_IN_STD_ARRAY`, `_IN_STRING` and `_IN_VECTOR` forms, which `-fsafe-cxx` defines). Containers,
 `std::string` and other types without iterator members are unaffected.

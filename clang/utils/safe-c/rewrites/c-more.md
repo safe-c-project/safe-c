@@ -38,9 +38,9 @@ Each is a compile error that says what to use (103 functions):
 
 | Function | Why | Use instead |
 |---|---|---|
-| `strncpy`, `stpncpy` | may leave no terminator | `strlcpy` |
-| `strncat` | has no size | `strlcat` |
-| `wcscpy` | has no size | `wcslcpy` |
+| `strncpy`, `stpncpy` | may not leave a terminator | `strlcpy` |
+| `strncat` | doesn't take a size | `strlcat` |
+| `wcscpy` | doesn't take a size | `wcslcpy` |
 | `gets` | writes a line of any length into the buffer it is given | `fgets(buffer, sizeof buffer, stdin)` |
 | `strcpy`, `stpcpy` | writes a string of any length into the buffer it is given | `snprintf(buffer, sizeof buffer, \"%s\", s)` |
 | `strcat` | writes a string of any length into the buffer it is given | `snprintf` at the end of what the buffer holds |

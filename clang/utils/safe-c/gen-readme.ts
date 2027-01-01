@@ -288,9 +288,9 @@ function libc(): string {
   }
   if (rows.length < 20) throw new Error("UnsafeFunctions table not found");
   const apple: [string, string, string][] = [
-    ["gets", "has no size", "'fgets'"], ["strcpy, stpcpy", "has no size", "'strlcpy'"],
-    ["strncpy, stpncpy", "may leave no terminator", "'strlcpy'"], ["strcat, strncat", "has no size", "'strlcat'"],
-    ["sprintf, vsprintf", "has no size", "'snprintf', 'vsnprintf'"], ["wcscpy", "has no size", "'wcslcpy'"],
+    ["gets", "doesn't take a size", "'fgets'"], ["strcpy, stpcpy", "doesn't take a size", "'strlcpy'"],
+    ["strncpy, stpncpy", "may not leave a terminator", "'strlcpy'"], ["strcat, strncat", "doesn't take a size", "'strlcat'"],
+    ["sprintf, vsprintf", "doesn't take a size", "'snprintf', 'vsnprintf'"], ["wcscpy", "doesn't take a size", "'wcslcpy'"],
   ];
   // Clang's own list and ours overlap; ours says more.
   const ours = new Set(rows.flatMap((r) => r[0].split(", ")));
