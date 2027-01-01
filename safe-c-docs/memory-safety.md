@@ -248,7 +248,7 @@ unordered `rehash`. A reference, pointer, span or string_view into an element st
 
 These are commonly called *lifetimes*, and the reference, pointer or view is a *borrow*: it uses an object it doesn't own.
 
-**Most lifetimes are inferred.** Where the compiler can't work one out from the code, you write a
+**Many lifetimes are inferred.** Where the compiler can't work one out from the code, you write a
 [lifetime annotation](annotations-cxx.md) that names it, as Rust does with `'a`. Every caller is checked either way.
 
 | The function or class | Its lifetime |
