@@ -23,19 +23,20 @@ const td = readFileSync(join(root, "clang/include/clang/Basic/Attr.td"), "utf8")
 const names = [...new Set([...td.matchAll(/(?:GNU|GCC|Clang)<"([A-Za-z_0-9]+)"/g)].map((m) => m[1]))].sort();
 
 // One line per form; no two share a name, so one form's error cannot hide another's.
-const shapes: ((a: string, k: number) => string)[] = [
-  (a, k) => `struct S${k} { int x; }; ${a} struct S${k} *f${k}(struct S${k} *p, int n);`,
-  (a, k) => `${a} int f${k}(int n) { return n; }`,
-  (a, k) => `int f${k}(${a} int *p);`,
-  (a, k) => `struct ${a} T${k} { int x; };`,
-  (a, k) => `int f${k}(int n) { ${a} int v = n; return v; }`,
-  (a, k) => `struct U${k} { ${a} int x; };`,
-  (a, k) => `typedef int ${a} t${k};`,
-  (a, k) => `int *${a} f${k}(int n);`,
-  (a, k) => `int f${k}(int n) { ${a} return n; }`,
-  (a, k) => `int f${k}(int n) { if (n > 1) ${a} { n--; } return n; }`,
-  (a, k) => `int f${k}(int n) { ${a} for (; n > 1; n--) { } return n; }`,
-  (a, k) => `int f${k}(int n) { goto l; l: ${a}; return n; }`,
+// Safe C++ wants a member initializer, which C does not have.
+const shapes: ((a: string, k: number, zero: string) => string)[] = [
+  (a, k, zero) => `struct S${k} { int x${zero}; }; ${a} struct S${k} *f${k}(struct S${k} *p, int n);`,
+  (a, k, zero) => `${a} int f${k}(int n) { return n; }`,
+  (a, k, zero) => `int f${k}(${a} int *p);`,
+  (a, k, zero) => `struct ${a} T${k} { int x${zero}; };`,
+  (a, k, zero) => `int f${k}(int n) { ${a} int v = n; return v; }`,
+  (a, k, zero) => `struct U${k} { ${a} int x${zero}; };`,
+  (a, k, zero) => `typedef int ${a} t${k};`,
+  (a, k, zero) => `int *${a} f${k}(int n);`,
+  (a, k, zero) => `int f${k}(int n) { ${a} return n; }`,
+  (a, k, zero) => `int f${k}(int n) { if (n > 1) ${a} { n--; } return n; }`,
+  (a, k, zero) => `int f${k}(int n) { ${a} for (; n > 1; n--) { } return n; }`,
+  (a, k, zero) => `int f${k}(int n) { goto l; l: ${a}; return n; }`,
 ];
 const args = ["", "(1)", '("x")', "(1, 2)", "(int)", "(f)"];
 const triples = ["arm64-apple-macos14", "x86_64-linux-gnu"];
@@ -49,7 +50,7 @@ const flags = {
 let forms = 0;
 async function one(name: string, triple: string, lang: Lang) {
   const lines: string[] = [];
-  for (const shape of shapes) for (const a of args) lines.push(shape(`__attribute__((${name}${a}))`, lines.length));
+  for (const shape of shapes) for (const a of args) lines.push(shape(`__attribute__((${name}${a}))`, lines.length, lang === "c" ? "" : " = 0"));
   forms += lines.length;
   const file = join(dir, `${name}.${triple}.${lang === "c" ? "c" : "cpp"}`);
   writeFileSync(file, lines.join("\n") + "\n");

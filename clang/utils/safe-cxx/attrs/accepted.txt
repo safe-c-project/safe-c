@@ -10,10 +10,12 @@ annotate
 bounded
 capability
 cdecl
+code_align
 cold
 cudart_builtin
 deprecated
 device_builtin
+disable_tail_calls
 error
 exclusive_lock_function
 exclusive_locks_required
@@ -30,12 +32,18 @@ locks_excluded
 minsize
 no_instrument_function
 no_profile_instrument_function
+nocommon
+noconvergent
 nodebug
 noescape
 noinline
+nomerge
 noreturn
+not_tail_called
 nothrow
+nouwtable
 nv_weak
+optnone
 overloadable
 ownership_returns
 packed
@@ -52,6 +60,7 @@ shared_capability
 shared_lock_function
 shared_locks_required
 shared_trylock_function
+speculative_load_hardening
 suppress
 try_acquire_capability
 try_acquire_shared_capability
@@ -61,5 +70,6 @@ unsafe_buffer_usage
 unsafe_buffer_usage_in_container
 unused
 used
+warn_unused
 warn_unused_result
 warning

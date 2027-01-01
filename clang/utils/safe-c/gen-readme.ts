@@ -224,7 +224,7 @@ function attributeTable(): [string, string[]][] {
   const out: [string, string[]][] = [], cxx: Record<string, string[]> = {};
   for (const line of def.slice(def.indexOf("#endif\n\n")).split("\n")) {
     if (line.startsWith("// ")) out.push([line.slice(3).replace(/\.$/, ""), []]);
-    const m = line.match(/^(?:CXX_|OTHER_)?ATTR\((\w+), (\w+)?(?:, (\w+))?/);
+    const m = line.match(/^(?:CXX_|OTHER_)?ATTR\((\w+),(?: (\w+))?(?:, (\w+))?/);
     if (!m) continue;
     out.at(-1)![1].push(spelling(m[1]));
     if (line.startsWith("ATTR") && m[2] !== m[3]) (cxx[m[3]!] ??= []).push(spelling(m[1]));
