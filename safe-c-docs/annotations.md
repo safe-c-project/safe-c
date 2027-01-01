@@ -11,7 +11,7 @@ safe choice. You annotate only where a pointer does more:
 | Pointer annotation | Meaning | In Rust | Example | From |
 |---|---|---|---|---|
 | *(nothing)* | non-null, exactly one element | `&T` | `void reset(struct conn *c);` | Safe C default |
-| `_Nullable` | may be null; must be checked before use (with `__counted_by(n)`: null, or `n` elements). In C, a parameter that the function tests for null counts as one, unless the function gives it another value first | `Option<&T>`: plain `&T` is never null | `char *_Nullable getenv(const char *name);` | Clang |
+| `_Nullable` | may be null; must be checked before use (with `__counted_by(n)`: null, or `n` elements). In C, callers may also pass null to a parameter without it if they can see the function's body, and the body tests for null before every use | `Option<&T>`: plain `&T` is never null | `char *_Nullable getenv(const char *name);` | Clang |
 | `__single` | exactly one element, which is already the default for parameters, fields and results (except `const char *`, a string). Write it on a local that never steps or indexes: the local is then one address, 8 bytes, instead of the 24 that also hold its bounds | `&T` | `void clear(int *c) { int *__single p = c; *p = 0; }` | Apple |
 | `__counted_by(n)` | points to `n` elements; `n` is another parameter or field | `&[T]` (a slice: pointer plus length) | `int sum(const int *__counted_by(n) v, size_t n);` | Apple |
 | `__sized_by(n)` | points to `n` bytes | `&[u8]` | `void fill(void *__sized_by(n) dst, size_t n);` | Apple |

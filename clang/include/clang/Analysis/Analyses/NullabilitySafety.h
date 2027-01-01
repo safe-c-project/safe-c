@@ -62,7 +62,8 @@ public:
   /// A value that may be null is passed to a _Nonnull (or
   /// __attribute__((nonnull))) parameter.
   virtual void handleNullableArgument(const Expr *ArgExpr,
-                                      const ParmVarDecl *Param) {}
+                                      const ParmVarDecl *Param,
+                                      SourceLocation UnguardedUse) {}
 
   /// Like handleNullableArgument, for a call through a function pointer:
   /// there is no parameter declaration, only its position (0-based).
@@ -121,15 +122,15 @@ public:
 
   /// Whether Func, which was analyzed, never returns.
   virtual bool isKnownNeverReturns(const FunctionDecl *Func) const = 0;
-  /// Whether the body of \p Def (a definition) tests its parameter \p Index
-  /// against null. The default computes it each time; a TU driver caches it.
-  virtual bool definitionNullTestsParam(const FunctionDecl *Def,
-                                        unsigned Index) const;
+  /// Whether callers may pass null for the unannotated parameter \p Index of
+  /// \p Def (a definition): its body tests the parameter and has no error
+  /// when given null.
+  virtual bool acceptsNull(const FunctionDecl *Def, unsigned Index) const = 0;
+  /// Where the body of \p Def, which tests parameter \p Index for null, uses
+  /// it without the test. Invalid if there is no such use.
+  virtual SourceLocation unguardedUse(const FunctionDecl *Def,
+                                      unsigned Index) const = 0;
 };
-
-/// Whether the body of \p Def tests its parameter \p Index against null
-/// (if (p), !p, p == NULL, p ? a : b, ...): the function accepts null there.
-bool functionNullTestsParam(const FunctionDecl *Def, unsigned Index);
 
 struct NullabilitySafetyOptions {
   /// How an unannotated (_Null_unspecified) pointer is treated.
@@ -157,7 +158,8 @@ struct NullabilitySafetyOptions {
 
 /// Run the flow-sensitive nullability analysis over the CFG of the function
 /// in \p AC, reporting through \p Handler. \p Summaries may be null.
-void runNullabilitySafetyAnalysis(AnalysisDeclContext &AC,
+/// Returns false if it gave up before the states settled.
+bool runNullabilitySafetyAnalysis(AnalysisDeclContext &AC,
                                   NullabilitySafetyHandler &Handler,
                                   const NullabilitySafetyOptions &Options,
                                   const NullabilitySafetySummaries *Summaries);

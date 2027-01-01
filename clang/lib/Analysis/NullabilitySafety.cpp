@@ -49,7 +49,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "clang/Analysis/Analyses/NullabilitySafety.h"
-#include "clang/Analysis/Analyses/MemberAccessPath.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Attr.h"
 #include "clang/AST/Decl.h"
@@ -65,6 +64,7 @@
 #include "clang/AST/StmtVisitor.h"
 #include "clang/AST/Type.h"
 #include "clang/Analysis/Analyses/ExprMutationAnalyzer.h"
+#include "clang/Analysis/Analyses/MemberAccessPath.h"
 #include "clang/Analysis/AnalysisDeclContext.h"
 #include "clang/Analysis/CFG.h"
 #include "clang/Analysis/CallGraph.h"
@@ -76,8 +76,10 @@
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SCCIterator.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/SmallVectorExtras.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSwitch.h"
@@ -104,9 +106,14 @@ using namespace clang;
 
 NullabilitySafetyHandler::~NullabilitySafetyHandler() = default;
 NullabilitySafetySummaries::~NullabilitySafetySummaries() = default;
-bool NullabilitySafetySummaries::definitionNullTestsParam(
-    const FunctionDecl *Def, unsigned Index) const {
-  return functionNullTestsParam(Def, Index);
+
+static bool hasNullDefaultArg(const ParmVarDecl *Param, ASTContext &Ctx) {
+  if (!Param->hasDefaultArg() || Param->hasUninstantiatedDefaultArg() ||
+      Param->hasUnparsedDefaultArg())
+    return false;
+  const Expr *Def = Param->getDefaultArg();
+  return Def &&
+         Def->isNullPointerConstant(Ctx, Expr::NPC_ValueDependentIsNotNull);
 }
 
 //===----------------------------------------------------------------------===//
@@ -2156,7 +2163,7 @@ public:
       if (isNonnullType(Param->getType()) || (NNAttr && NNAttr->isNonNull(I)))
         checkNonnullParamArg(CE->getArg(I), Param);
       else if (UnannotatedIsNonnull && isNonnullByDefault(Param) &&
-               !calleeNullTestsParam(Ctor, I))
+               !calleeAcceptsNull(Ctor, I))
         // Not narrowed, as in checkCallArguments.
         checkNonnullParamArg(CE->getArg(I), Param, /*Narrow=*/false);
     }
@@ -2523,7 +2530,7 @@ private:
       if (ParamIsNonnull) {
         checkNonnullParamArg(CE->getArg(I + ArgOffset), Param);
       } else if (UnannotatedIsNonnull && isNonnullByDefault(Param) &&
-                 !calleeNullTestsParam(Callee, I)) {
+                 !calleeAcceptsNull(Callee, I)) {
         // No narrowing: the parameter is unannotated, and evidence about the
         // argument (here and at later calls) is what infers its annotation.
         // A narrowed argument would read as proven non-null.
@@ -2602,15 +2609,11 @@ private:
            !SM.isInSystemHeader(Callee->getCanonicalDecl()->getLocation());
   }
 
-  /// Whether the callee's definition in this TU tests parameter I against
-  /// null. Such a parameter accepts null by the callee's own code, so the
-  /// nonnull default does not hold its callers to non-null.
-  bool calleeNullTestsParam(const FunctionDecl *Callee, unsigned I) const {
+  /// Whether the callee's definition in this TU handles null for parameter I,
+  /// so the nonnull default does not hold its callers to non-null.
+  bool calleeAcceptsNull(const FunctionDecl *Callee, unsigned I) const {
     const FunctionDecl *Def = Callee->getDefinition();
-    if (!Def)
-      return false;
-    return Summaries ? Summaries->definitionNullTestsParam(Def, I)
-                     : functionNullTestsParam(Def, I);
+    return Def && Summaries && Summaries->acceptsNull(Def, I);
   }
 
   /// An unannotated parameter whose default argument is null plainly accepts
@@ -2618,12 +2621,7 @@ private:
   bool isNonnullByDefault(const ParmVarDecl *Param) const {
     if (Param->getType()->getNullability())
       return false;
-    if (Param->hasDefaultArg() && !Param->hasUninstantiatedDefaultArg() &&
-        !Param->hasUnparsedDefaultArg())
-      if (const Expr *Def = Param->getDefaultArg())
-        if (Def->isNullPointerConstant(Ctx, Expr::NPC_ValueDependentIsNotNull))
-          return false;
-    return true;
+    return !hasNullDefaultArg(Param, Ctx);
   }
 
   const VarDecl *pointerWritableByCallee(const Expr *Arg,
@@ -3678,7 +3676,11 @@ private:
     if (isExprNullable(Arg)) {
       if (Reporting) {
         ++NumArgumentWarnings;
-        Handler.handleNullableArgument(ArgExpr, Param);
+        SourceLocation Use;
+        if (const auto *FD = dyn_cast<FunctionDecl>(Param->getDeclContext()))
+          if (const FunctionDecl *Def = FD->getDefinition(); Def && Summaries)
+            Use = Summaries->unguardedUse(Def, Param->getFunctionScopeIndex());
+        Handler.handleNullableArgument(ArgExpr, Param, Use);
       }
     }
     if (Narrow)
@@ -3893,10 +3895,12 @@ private:
 /// Seed the analysis's entry state: narrow parameters that are provably
 /// non-null on entry (declared _Nonnull, __attribute__((nonnull)), or a
 /// lambda's pointer params, which default to nonnull). Where an unannotated
-/// parameter means nonnull, one the body tests against null is the exception:
-/// callers may pass null (calleeNullTestsParam), so it starts nullable.
+/// parameter means nonnull, one that callers may still give null starts
+/// nullable: its default argument is null, or the body handles null
+/// (calleeAcceptsNull).
 static NullState seedEntryState(const Decl *D,
-                                const NullabilitySafetyOptions &Options) {
+                                const NullabilitySafetyOptions &Options,
+                                const NullabilitySafetySummaries *Summaries) {
   NullState InitState;
   const auto *FD = dyn_cast_or_null<FunctionDecl>(D);
   if (!FD)
@@ -3933,7 +3937,9 @@ static NullState seedEntryState(const Decl *D,
         (IsLambda && !isExplicitlyNullableType(Param->getType())))
       InitState.markNarrowed(Param);
     else if (Options.DefaultNullability == NullabilityKind::NonNull &&
-             functionNullTestsParam(FD, Param->getFunctionScopeIndex()))
+             (hasNullDefaultArg(Param, FD->getASTContext()) ||
+              (Summaries &&
+               Summaries->acceptsNull(FD, Param->getFunctionScopeIndex()))))
       InitState.markNullable(Param);
   }
   return InitState;
@@ -4295,15 +4301,25 @@ public:
 };
 } // namespace
 
-bool clang::functionNullTestsParam(const FunctionDecl *Def, unsigned Index) {
-  if (!Def || Index >= Def->getNumParams() || !Def->hasBody())
-    return false;
-  const Stmt *Body = Def->getBody();
-  if (!Body)
-    return false;
-  ParamNullTestFinder Finder(Def->getParamDecl(Index), Def->getASTContext());
-  Finder.TraverseStmt(Body);
+static bool testsParam(const FunctionDecl *Def, const ParmVarDecl *Param) {
+  ParamNullTestFinder Finder(Param, Def->getASTContext());
+  Finder.TraverseStmt(Def->getBody());
   return Finder.Found;
+}
+
+/// The unannotated pointer parameters that Def tests for null. None if a call
+/// may run another body than Def's (virtual, weak).
+static SmallVector<const ParmVarDecl *, 4>
+nullTestedParams(const FunctionDecl *Def) {
+  SmallVector<const ParmVarDecl *, 4> Params;
+  const auto *MD = dyn_cast<CXXMethodDecl>(Def);
+  if (Def->isWeak() || (MD && (MD->isVirtual() || MD->getParent()->isLambda())))
+    return Params;
+  for (const ParmVarDecl *P : Def->parameters())
+    if (P->getType()->isPointerType() && !P->getType()->getNullability() &&
+        testsParam(Def, P))
+      Params.push_back(P);
+  return Params;
 }
 
 /// Whether D, or the function a lambda or block D is nested in, began its
@@ -4341,19 +4357,127 @@ const Decl *clang::getNullabilitySafetyDefinition(const Decl *D) {
 }
 
 namespace {
+/// Collects where a body has errors, instead of reporting them.
+class ErrorCollector final : public NullabilitySafetyHandler {
+  void add(SourceLocation Loc) { Errors.insert(Loc); }
+
+public:
+  llvm::SetVector<SourceLocation> Errors;
+
+  void handleNullableDereference(const Expr *E, QualType) override {
+    add(E->getExprLoc());
+  }
+  void handleNullableArithmetic(const Expr *E, QualType,
+                                const VarDecl *) override {
+    add(E->getExprLoc());
+  }
+  void handleNullableReturn(const Expr *E) override { add(E->getExprLoc()); }
+  void handleNullableAssignment(const Expr *E, const VarDecl *) override {
+    add(E->getExprLoc());
+  }
+  void handleNullableMemberAssignment(const Expr *E,
+                                      const FieldDecl *) override {
+    add(E->getExprLoc());
+  }
+  void handleNullableArgument(const Expr *E, const ParmVarDecl *,
+                              SourceLocation) override {
+    add(E->getExprLoc());
+  }
+  void handleNullableArgumentByIndex(const Expr *E, unsigned) override {
+    add(E->getExprLoc());
+  }
+  void handleNullableSlotAssignment(const Expr *E, const Expr *,
+                                    bool) override {
+    add(E->getExprLoc());
+  }
+  void handleNullableAddressArgument(const Expr *E, const VarDecl *) override {
+    add(E->getExprLoc());
+  }
+  void handleNullableMemberAtExit(SourceLocation Loc,
+                                  const FieldDecl *) override {
+    add(Loc);
+  }
+};
+
 class TUDriverHandler final : public NullabilitySafetyHandler,
                               public NullabilitySafetySummaries {
   NullabilitySafetyHandler &Inner;
   llvm::DenseSet<const FunctionDecl *> AllReturnsNonnull;
   llvm::DenseSet<const FunctionDecl *> NeverReturns;
-  // Every caller of a function asks about the same parameters.
-  mutable llvm::DenseMap<std::pair<const FunctionDecl *, unsigned>, bool>
-      NullTestedParams;
+  llvm::DenseSet<const ParmVarDecl *> AcceptNull;
+  llvm::DenseMap<const ParmVarDecl *, SourceLocation> UnguardedUses;
+
+  ErrorCollector errorsOf(AnalysisDeclContext &AC,
+                          const NullabilitySafetyOptions &Options,
+                          bool &Settled) {
+    ErrorCollector C;
+    Settled = runNullabilitySafetyAnalysis(AC, C, Options, this);
+    return C;
+  }
+
+  /// Keeps in AcceptNull those of Params that Def's body handles together,
+  /// given what its callees are said to accept. Returns whether one went.
+  bool dropUnhandled(AnalysisDeclContext &AC,
+                     SmallVectorImpl<const ParmVarDecl *> &Params,
+                     const NullabilitySafetyOptions &Options) {
+    for (const ParmVarDecl *P : Params)
+      AcceptNull.erase(P);
+    bool Settled = true;
+    // An error the body has anyway is reported there, not at its callers.
+    llvm::SetVector<SourceLocation> Known =
+        errorsOf(AC, Options, Settled).Errors;
+    SmallVector<const ParmVarDecl *, 4> Kept;
+    for (const ParmVarDecl *P : Params) {
+      AcceptNull.insert(P);
+      ErrorCollector C = errorsOf(AC, Options, Settled);
+      const auto *New = llvm::find_if(
+          C.Errors, [&](SourceLocation L) { return !Known.contains(L); });
+      if (Settled && New == C.Errors.end()) {
+        Kept.push_back(P);
+        continue;
+      }
+      AcceptNull.erase(P);
+      if (New != C.Errors.end())
+        UnguardedUses[P] = *New;
+    }
+    bool Dropped = Kept.size() != Params.size();
+    Params = Kept;
+    return Dropped;
+  }
 
 public:
   bool InRecursiveSCC = false;
 
   explicit TUDriverHandler(NullabilitySafetyHandler &Inner) : Inner(Inner) {}
+
+  /// Finds which parameters of Defs, the functions of one call graph cycle,
+  /// accept null. Starts from every tested one, and drops those whose body
+  /// fails until the rest hold under each other's answers.
+  void findAcceptNull(ArrayRef<AnalysisDeclContext *> Defs,
+                      const NullabilitySafetyOptions &Options) {
+    SmallVector<
+        std::pair<AnalysisDeclContext *, SmallVector<const ParmVarDecl *, 4>>>
+        Tested;
+    for (AnalysisDeclContext *AC : Defs)
+      if (const auto *FD = dyn_cast<FunctionDecl>(AC->getDecl()))
+        if (auto Params = nullTestedParams(FD); !Params.empty()) {
+          AcceptNull.insert(Params.begin(), Params.end());
+          Tested.emplace_back(AC, std::move(Params));
+        }
+    for (bool Dropped = true; Dropped;) {
+      Dropped = false;
+      for (auto &[AC, Params] : Tested)
+        if (!Params.empty())
+          Dropped |= dropUnhandled(*AC, Params, Options);
+      Dropped &= Defs.size() > 1 || InRecursiveSCC;
+    }
+  }
+  /// A body that is not checked because of an error in it: its callers get no
+  /// further errors from it.
+  void skipBody(const FunctionDecl *Def) {
+    for (const ParmVarDecl *P : nullTestedParams(Def))
+      AcceptNull.insert(P);
+  }
 
   void handleNullableDereference(const Expr *DerefExpr,
                                  QualType PtrType) override {
@@ -4374,9 +4498,9 @@ public:
                                       const FieldDecl *Member) override {
     Inner.handleNullableMemberAssignment(AssignExpr, Member);
   }
-  void handleNullableArgument(const Expr *ArgExpr,
-                              const ParmVarDecl *Param) override {
-    Inner.handleNullableArgument(ArgExpr, Param);
+  void handleNullableArgument(const Expr *ArgExpr, const ParmVarDecl *Param,
+                              SourceLocation UnguardedUse) override {
+    Inner.handleNullableArgument(ArgExpr, Param, UnguardedUse);
   }
   void handleNullableArgumentByIndex(const Expr *ArgExpr,
                                      unsigned ParamIndex) override {
@@ -4428,12 +4552,15 @@ public:
   bool isKnownAllReturnsNonnull(const FunctionDecl *Func) const override {
     return Func && AllReturnsNonnull.contains(Func->getCanonicalDecl());
   }
-  bool definitionNullTestsParam(const FunctionDecl *Def,
-                                unsigned Index) const override {
-    auto [It, Inserted] = NullTestedParams.try_emplace({Def, Index}, false);
-    if (Inserted)
-      It->second = functionNullTestsParam(Def, Index);
-    return It->second;
+  bool acceptsNull(const FunctionDecl *Def, unsigned Index) const override {
+    return Index < Def->getNumParams() &&
+           AcceptNull.contains(Def->getParamDecl(Index));
+  }
+  SourceLocation unguardedUse(const FunctionDecl *Def,
+                              unsigned Index) const override {
+    return Index < Def->getNumParams()
+               ? UnguardedUses.lookup(Def->getParamDecl(Index))
+               : SourceLocation();
   }
 };
 } // namespace
@@ -4538,17 +4665,29 @@ void clang::runNullabilitySafetyOnTU(
   TUDriverHandler Driver(Handler);
   for (auto SCCI = llvm::scc_begin(&CG); !SCCI.isAtEnd(); ++SCCI) {
     Driver.InRecursiveSCC = SCCI.hasCycle();
+    SmallVector<std::unique_ptr<AnalysisDeclContext>, 1> Bodies;
     for (CallGraphNode *Node : *SCCI) {
       const Decl *Def = getNullabilitySafetyDefinition(Node->getDecl());
-      if (!Def || !isNullabilitySafetyOptedIn(Def, Options) || !Filter(Def))
+      if (!Def || !isNullabilitySafetyOptedIn(Def, Options))
         continue;
-      AnalysisDeclContext AC(nullptr, Def);
-      AC.getCFGBuildOptions().setAllAlwaysAdd();
-      if (!AC.getCFG())
+      if (!Filter(Def)) {
+        if (const auto *FD = dyn_cast<FunctionDecl>(Def))
+          Driver.skipBody(FD);
         continue;
-      Driver.startFunction(Def);
-      runNullabilitySafetyAnalysis(AC, Driver, Options, &Driver);
-      Driver.finishFunction(Def);
+      }
+      auto AC = std::make_unique<AnalysisDeclContext>(nullptr, Def);
+      AC->getCFGBuildOptions().setAllAlwaysAdd();
+      if (AC->getCFG())
+        Bodies.push_back(std::move(AC));
+    }
+    if (Options.DefaultNullability == NullabilityKind::NonNull)
+      Driver.findAcceptNull(
+          llvm::map_to_vector(Bodies, [](auto &AC) { return AC.get(); }),
+          Options);
+    for (auto &AC : Bodies) {
+      Driver.startFunction(AC->getDecl());
+      runNullabilitySafetyAnalysis(*AC, Driver, Options, &Driver);
+      Driver.finishFunction(AC->getDecl());
     }
   }
 }
@@ -4611,13 +4750,13 @@ static bool neverReturns(const FunctionDecl *FD, const CFGBlock &Exit,
   });
 }
 
-void clang::runNullabilitySafetyAnalysis(
+bool clang::runNullabilitySafetyAnalysis(
     AnalysisDeclContext &AC, NullabilitySafetyHandler &Handler,
     const NullabilitySafetyOptions &Options,
     const NullabilitySafetySummaries *Summaries) {
   CFG *Cfg = AC.getCFG();
   if (!Cfg)
-    return;
+    return false;
 
   ReturnSummary Returns;
 
@@ -4639,7 +4778,7 @@ void clang::runNullabilitySafetyAnalysis(
 
   const CFGBlock &Entry = Cfg->getEntry();
   const auto *EnclosingFunc = dyn_cast_or_null<FunctionDecl>(AC.getDecl());
-  NullState InitState = seedEntryState(AC.getDecl(), Options);
+  NullState InitState = seedEntryState(AC.getDecl(), Options, Summaries);
 
   BlockEntryStates[Entry.getBlockID()] = InitState;
   Worklist.enqueueBlock(&Entry);
@@ -4761,4 +4900,5 @@ void clang::runNullabilitySafetyAnalysis(
         return EdgeStates.contains({From.getBlockID(), Exit.getBlockID()});
       }))
     Handler.handleNeverReturns(EnclosingFunc);
+  return !HitVisitCap;
 }

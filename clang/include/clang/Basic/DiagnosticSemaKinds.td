@@ -13755,6 +13755,8 @@ def warn_nullability_safety_argument : Warning<
 def note_nullable_argument_fix : Note<
   "add a null check before the call, or change the parameter type to "
   "'_Nullable'">;
+def note_nullable_argument_unguarded_use : Note<
+  "the function tests it for null, but the test doesn't cover this use">;
 def warn_zero_as_null_pointer_constant : Warning<
   "zero as null pointer constant">,
   InGroup<DiagGroup<"zero-as-null-pointer-constant">>, DefaultIgnore;
