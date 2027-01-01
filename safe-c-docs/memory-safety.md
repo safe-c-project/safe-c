@@ -7,33 +7,33 @@ If you find that one of these rules is violated in practice, that's a bug in our
 [file an issue](https://github.com/safe-c-project/safe-c/issues) so we can fix it.
 
 <!-- generated:safety-rules -->
-**Safe C++**
+**Safe C++** ([errors by rule](errors.md))
 
-1. [Every memory access shall be strongly typed](#cxx-1) · [errors](errors.md#rule-1)
-2. [A function shall have exclusive access to any data it changes](#cxx-2) · [errors](errors.md#rule-2)
-3. [An object shall not be freed, moved or reallocated while a borrow of it is in use](#cxx-3) · [errors](errors.md#rule-3)
-4. [A borrow shall not outlive the object it points to](#cxx-4) · [errors](errors.md#rule-4)
-5. [Every access shall be in bounds](#cxx-5) · [errors](errors.md#rule-5)
-6. [Memory shall be set before it is read](#cxx-6) · [errors](errors.md#rule-6)
-7. [Threads shall share mutable data only through locks or atomics](#cxx-7) · [errors](errors.md#rule-7)
-8. [Every allocation shall have one owner, which frees it exactly once](#cxx-8) · [errors](errors.md#rule-8)
-9. [Checked code shall not break an invariant that unsafe or library code relies on](#cxx-9) · [errors](errors.md#rule-9)
-10. [A pointer that may be null shall be checked before it is used](#cxx-10) · [errors](errors.md#rule-10)
-11. [Undefined behavior shall not occur](#cxx-11) · [errors](errors.md#rule-11)
+1. [Every memory access shall be strongly typed](#cxx-1)
+2. [A function shall have exclusive access to any data it changes](#cxx-2)
+3. [An object shall not be freed, moved or reallocated while a borrow of it is in use](#cxx-3)
+4. [A borrow shall not outlive the object it points to](#cxx-4)
+5. [Every access shall be in bounds](#cxx-5)
+6. [Memory shall be set before it is read](#cxx-6)
+7. [Threads shall share mutable data only through locks or atomics](#cxx-7)
+8. [Every allocation shall have one owner, which frees it exactly once](#cxx-8)
+9. [Checked code shall not break an invariant that unsafe or library code relies on](#cxx-9)
+10. [A pointer that may be null shall be checked before it is used](#cxx-10)
+11. [Undefined behavior shall not occur](#cxx-11)
 
-**Safe C**
+**Safe C** ([errors by rule](errors-c.md))
 
-1. [Every memory access shall be strongly typed](#c-1) · [errors](errors-c.md#rule-1)
-2. [A function shall have exclusive access to any data it changes](#c-2) · [errors](errors-c.md#rule-2)
-3. [An object shall not be freed, moved or reallocated while a borrow of it is in use](#c-3) · [errors](errors-c.md#rule-3)
-4. [A borrow shall not outlive the object it points to](#c-4) · [errors](errors-c.md#rule-4)
-5. [Every access shall be in bounds](#c-5) · [errors](errors-c.md#rule-5)
-6. [Memory shall be set before it is read](#c-6) · [errors](errors-c.md#rule-6)
-7. [Threads shall share mutable data only through locks or atomics](#c-7) · [errors](errors-c.md#rule-7)
-8. [Every allocation shall have one owner, which frees it exactly once](#c-8) · [errors](errors-c.md#rule-8)
-9. [Checked code shall not break an invariant that unsafe or library code relies on](#c-9) · [errors](errors-c.md#rule-9)
-10. [A pointer that may be null shall be checked before it is used](#c-10) · [errors](errors-c.md#rule-10)
-11. [Undefined behavior shall not occur](#c-11) · [errors](errors-c.md#rule-11)
+1. [Every memory access shall be strongly typed](#c-1)
+2. [A function shall have exclusive access to any data it changes](#c-2)
+3. [An object shall not be freed, moved or reallocated while a borrow of it is in use](#c-3)
+4. [A borrow shall not outlive the object it points to](#c-4)
+5. [Every access shall be in bounds](#c-5)
+6. [Memory shall be set before it is read](#c-6)
+7. [Threads shall share mutable data only through locks or atomics](#c-7)
+8. [Every allocation shall have one owner, which frees it exactly once](#c-8)
+9. [Checked code shall not break an invariant that unsafe or library code relies on](#c-9)
+10. [A pointer that may be null shall be checked before it is used](#c-10)
+11. [Undefined behavior shall not occur](#c-11)
 <!-- end generated:safety-rules -->
 
 <a id="cxx"></a>
