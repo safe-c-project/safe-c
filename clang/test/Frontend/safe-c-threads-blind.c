@@ -76,7 +76,7 @@ int main(void) _Requires(&lock) { // expected-error {{'main' is called by no fun
 struct mutex lock = MUTEX_INIT;
 long hits _Guarded_by(lock);
 // The caller may have passed '&hits' (g03).
-void bump(long *p) _Requires(&lock) {
+static void bump(long *p) _Requires(&lock) {
   mutex_unlock(&lock); // expected-error {{'bump' requires 'lock', so it keeps it for the whole call}}
   (*p)++;
   mutex_lock(&lock);

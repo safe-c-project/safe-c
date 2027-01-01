@@ -195,8 +195,12 @@ using safec::errnoFunction;
 // Checks on declarations, for a whole file
 //===----------------------------------------------------------------------===//
 
+class LockOrder;
+
 class FileRules {
 public:
+  /// The order of the program's locks (SafeCLockOrder.h).
+  LockOrder *Locks = nullptr;
   ASTContext &Ctx;
   Sema &S;
   std::string ResourceDir; // safec.h and the compiler's other headers

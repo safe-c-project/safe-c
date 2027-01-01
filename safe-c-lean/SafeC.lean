@@ -48,4 +48,6 @@ import SafeC.PoolHoles
 import SafeC.Family
 import SafeC.EvalOrder
 import SafeC.EvalOrderHoles
+import SafeC.LockOrder
+import SafeC.LockOrderHoles
 import SafeC.CoreSplit

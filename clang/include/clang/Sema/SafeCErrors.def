@@ -131,5 +131,7 @@ SC(51, UndefinedBehavior, UndefinedArithmetic,
 SC(52, UndefinedBehavior, MissingReturn,
    "a function can end without returning a value, or returns when it said "
    "it wouldn't")
+SC(53, DataRaces, LockOrder,
+   "a lock is taken in an order that could make threads wait forever")
 
 #undef SC

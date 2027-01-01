@@ -105,6 +105,7 @@ shows what they access.
 |---|---|
 | Guarded data is reached only with its lock, and no pointer to it is kept | [THREADS.md](../safe-c-lean/THREADS.md) (S3, S4) |
 | Safe C's own lock checker: every path into a point holds the same locks; a function returns holding what its `_Requires`, `_Acquires` and `_Releases` say; a `_Requires` lock is held for the whole call; `main` takes none | Lock |
+| A lock is taken only after every lock held, in an order declared with `_Acquired_before` or `_Acquired_after`, without a circle; a call counts as taking what the function takes, and a function other files can call says so with `_Excludes`; a function that takes a lock is not called through a pointer | [LockOrder](../safe-c-lean/SafeC/LockOrder.lean) |
 | A call whose first borrowed argument is guarded data does not return a borrow (a pointer or a `_View`) | Lock |
 | A global lock starts as `MUTEX_INIT`, and its address goes only to a function that takes, gives back or requires a lock | Atomic |
 | An `_Atomic` object is reached only by atomic operations: not `atomic_init`, and not as `void *` except to `free` | Atomic |
