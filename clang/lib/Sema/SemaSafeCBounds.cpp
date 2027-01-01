@@ -1971,6 +1971,11 @@ private:
     if (Arg->EvaluateAsInt(R, Ctx))
       return evalInt(Arg);
     const Expr *Bare = peel(Arg);
+    // A call's result is a value already made: what the other arguments do
+    // cannot change it.
+    if (const auto *Inner = dyn_cast<CallExpr>(Bare);
+        Inner && CallResults.count(Inner))
+      return evalInt(Arg);
     const auto *UO = dyn_cast<UnaryOperator>(Bare);
     bool Inc = UO && UO->isIncrementDecrementOp();
     if (Inc)
