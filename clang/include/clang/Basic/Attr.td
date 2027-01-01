@@ -4184,6 +4184,23 @@ def SafeCPre : Attr {
   let Documentation = [InternalOnly];
 }
 
+def SafeCPostKeyArgument : StringArgument<"Key"> {
+  let Fake = 1;
+}
+
+// Safe C's _Post(cond) (safe-c-docs/rules.md): the function's definition proves
+// the condition at every return, and every caller relies on it. Read from the
+// first declaration, as a _Pre is.
+def SafeCPost : Attr {
+  let Spellings = [GNU<"safec_post">];
+  let Subjects = SubjectList<[Function], ErrorDiag>;
+  let Args = [ExprArgument<"Cond">, SafeCPostKeyArgument];
+  let ParseArgsInFunctionScope = 1;
+  let ParseArgumentsAsUnevaluated = 1;
+  let PragmaAttributeSupport = 0;
+  let Documentation = [InternalOnly];
+}
+
 def NoSpecializations : InheritableAttr {
   let Spellings = [Clang<"no_specializations", /*AllowInC*/0>];
   let Args = [StringArgument<"Message", 1>];

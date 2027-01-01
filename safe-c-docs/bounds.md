@@ -296,6 +296,28 @@ int at(const int *__counted_by(n) a, int n, int i) _Pre(0 <= i && i < n) {
 
 `_Pre` also works in a run-time function: callers are still checked at compile time.
 
+**A result the callers can use:** `_Post` is the other direction. The function is checked to return only values the
+condition holds for, and a caller uses the result as an index with no test of its own.
+
+```c
+static int clamp_index(int x, int n) _Pre(n > 0)
+    _Post(0 <= _Result && _Result < n) {
+  if (x < 0)
+    return 0;
+  if (x >= n)
+    return n - 1;
+  return x;
+}
+
+__bounds_proven int pick(int i) {
+  int a[4] = {1, 2, 3, 4};
+  return a[clamp_index(i, 4)];   // proven: the result is 0 to 3
+}
+```
+
+A `return` that doesn't prove the condition is a compile error. `_Post` is for a function that returns an integer,
+and a parameter it names can't be changed in the body, because callers read the condition with the value they passed.
+
 ## Safe C++
 
 There is nothing to annotate. Use a type that knows its size:

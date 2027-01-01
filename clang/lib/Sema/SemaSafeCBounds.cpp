@@ -262,12 +262,15 @@ enum class CErr {
 class CondReader {
   const ASTContext &Ctx;
   const FunctionDecl *Owner;
+  bool AllowResult;
 
 public:
   const Expr *Bad = nullptr;
   CErr Err = CErr::None;
-  CondReader(const ASTContext &Ctx, const FunctionDecl *Owner)
-      : Ctx(Ctx), Owner(Owner) {}
+  /// AllowResult: the condition is a _Post, which may name '_Result'.
+  CondReader(const ASTContext &Ctx, const FunctionDecl *Owner,
+             bool AllowResult = false)
+      : Ctx(Ctx), Owner(Owner), AllowResult(AllowResult) {}
 
   bool read(const Expr *E, CCond &Out) {
     E = E->IgnoreParenImpCasts();
@@ -343,6 +346,16 @@ public:
 
   /// What E names, if it is a leaf.
   std::optional<CLeaf> leaf(const Expr *E) {
+    if (const auto *CE = dyn_cast<CallExpr>(E->IgnoreParenImpCasts());
+        CE && CE->getBuiltinCallee() == Builtin::BI__builtin_safec_result) {
+      if (!AllowResult) {
+        fail(E, CErr::Form);
+        return std::nullopt;
+      }
+      CLeaf L;
+      L.K = CLeaf::Result;
+      return L;
+    }
     const auto *DRE = dyn_cast<DeclRefExpr>(E->IgnoreParenImpCasts());
     if (!DRE)
       return std::nullopt;
@@ -426,6 +439,47 @@ static CCond preOf(const ASTContext &Ctx, const FunctionDecl *FD) {
 static bool hasPre(const FunctionDecl *FD) {
   return FD && FD->getFirstDecl()->hasAttr<SafeCPreAttr>();
 }
+
+/// The _Post of a function, read from its first declaration as its _Pre is.
+static CCond postOf(const ASTContext &Ctx, const FunctionDecl *FD) {
+  CCond C;
+  FD = FD->getFirstDecl();
+  for (const auto *A : FD->specific_attrs<SafeCPostAttr>())
+    CondReader(Ctx, FD, /*AllowResult=*/true).read(A->getCond(), C);
+  return C;
+}
+static bool hasPost(const FunctionDecl *FD) {
+  return FD && FD->getFirstDecl()->hasAttr<SafeCPostAttr>();
+}
+
+/// The returns of a body, and where it changes a parameter or takes its
+/// address (a _Post is read with the values the caller passed).
+struct PostBody : RecursiveASTVisitor<PostBody> {
+  llvm::SmallVector<const ReturnStmt *, 4> Returns;
+  llvm::SmallVector<std::pair<const ParmVarDecl *, const Expr *>, 2> Changes;
+  static const ParmVarDecl *param(const Expr *E) {
+    const auto *DRE = dyn_cast<DeclRefExpr>(E->IgnoreParens());
+    return DRE ? dyn_cast<ParmVarDecl>(DRE->getDecl()) : nullptr;
+  }
+  bool VisitReturnStmt(ReturnStmt *RS) {
+    Returns.push_back(RS);
+    return true;
+  }
+  bool VisitBinaryOperator(BinaryOperator *BO) {
+    if (BO->isAssignmentOp())
+      if (const ParmVarDecl *P = param(BO->getLHS()))
+        Changes.push_back({P, BO});
+    return true;
+  }
+  bool VisitUnaryOperator(UnaryOperator *UO) {
+    if (UO->isIncrementDecrementOp() || UO->getOpcode() == UO_AddrOf)
+      if (const ParmVarDecl *P = param(UO->getSubExpr()))
+        Changes.push_back({P, UO});
+    return true;
+  }
+  // A block's returns are its own.
+  bool TraverseBlockExpr(BlockExpr *) { return true; }
+};
 
 /// Every call in a body to a function with a _Pre, wherever it is written (a
 /// variable array's size inside a cast, say).
@@ -1880,6 +1934,8 @@ private:
     CCond C;
     if (isLibcDecl(Ctx.getSourceManager(), FD->getFirstDecl()))
       libraryPost(Ctx, FD, C);
+    else if (!CXX && hasPost(FD)) // proven where the function is defined
+      C = postOf(Ctx, FD);
     return FnCache[FD] = std::move(C);
   }
 
@@ -2142,9 +2198,82 @@ private:
                         [&](const Stmt *C) { return writes(C, Calls); });
   }
   bool provePre(const CallExpr *CE, Failure &F) {
-    CCond C = preOf(Ctx, CE->getDirectCallee());
+    return proveAtoms(preOf(Ctx, CE->getDirectCallee()),
+                      [&](const CLeaf &L) { return argTerm(CE, L.Idx); }, F);
+  }
+
+  /// A function with a _Post: its returns, whether each was proven, and the
+  /// parameters its body changes.
+  llvm::SmallVector<const ReturnStmt *, 4> PostReturns;
+  llvm::DenseMap<const ReturnStmt *, bool> PostVerdict;
+  llvm::DenseMap<const ReturnStmt *, Failure> PostFailures;
+  llvm::SmallDenseSet<unsigned, 4> PostChanged;
+
+  /// The value returned satisfies the function's _Post, each parameter being
+  /// what the caller passed (safe-c-lean/SafeC/Post.lean, 'Checked').
+  bool provePost(const ReturnStmt *RS, Failure &F) {
+    const Expr *V = RS->getRetValue();
+    if (writes(V, /*Calls=*/false) || unordered(V))
+      return false;
+    Term R = evalInt(V);
+    return proveAtoms(
+        postOf(Ctx, cast<FunctionDecl>(D)),
+        [&](const CLeaf &L) -> Term {
+          if (L.K == CLeaf::Result)
+            return R;
+          const auto *FD = cast<FunctionDecl>(D);
+          if (L.Idx >= FD->getNumParams() || PostChanged.count(L.Idx))
+            return {};
+          auto X = intVar(FD->getParamDecl(L.Idx));
+          return X ? Term::var(*X) : Term();
+        },
+        F);
+  }
+  void findPostReturns(const FunctionDecl *FD) {
+    PostBody PB;
+    PB.TraverseStmt(FD->getBody());
+    for (const ReturnStmt *RS : PB.Returns)
+      if (RS->getRetValue())
+        PostReturns.push_back(RS);
+    CCond C = postOf(Ctx, FD);
+    auto Named = [&](unsigned Idx) {
+      for (const CCmp &Cmp : C)
+        for (const CAtom &A : Cmp.Atoms)
+          for (const CLeaf *L : {&A.X, &A.Y})
+            if (L->K == CLeaf::Param && L->Idx == Idx)
+              return true;
+      return false;
+    };
+    for (auto [P, At] : PB.Changes)
+      if (Named(P->getFunctionScopeIndex()) &&
+          PostChanged.insert(P->getFunctionScopeIndex()).second)
+        S.SafeCDiag(At->getExprLoc(), "post-param") << P << FD;
+  }
+  void checkPostAt(const Stmt *Elt) {
+    const auto *RS = dyn_cast<ReturnStmt>(Elt);
+    if (!RS || !llvm::is_contained(PostReturns, RS))
+      return;
+    bool Proven = true;
+    Failure F;
+    // A return in '__unsafe' code is vouched for, as the rest of that code is.
+    if (St->Live && !InUnsafeCode) {
+      State Saved = *St;
+      size_t NTemps = UsedTemps.size();
+      Proven = provePost(RS, F);
+      *St = std::move(Saved);
+      UsedTemps.resize(NTemps);
+    }
+    auto [It, New] = PostVerdict.try_emplace(RS, Proven);
+    if (!New)
+      It->second = It->second && Proven;
+    if (!Proven && !PostFailures.count(RS))
+      PostFailures[RS] = F;
+  }
+
+  /// Every atom of C holds, Val giving each parameter's or the result's value.
+  bool proveAtoms(const CCond &C, LeafFn Leaf, Failure &F) {
     auto Val = [&](const CLeaf &L) {
-      return L.K == CLeaf::None ? Term::cst(0) : argTerm(CE, L.Idx);
+      return L.K == CLeaf::None ? Term::cst(0) : Leaf(L);
     };
     for (unsigned I = 0; I < C.size(); ++I)
       for (unsigned J = 0; J < C[I].Atoms.size(); ++J) {
@@ -2506,7 +2635,7 @@ private:
             It->second = newVar(Arg->getType());
           VarId V = It->second;
           St->kill(V);
-          Term T = evalInt(Arg);
+          Term T = hasPost(FD) ? argTerm(CE, L->Idx) : evalInt(Arg);
           if (T.Known && (T.S == 1 || T.V == Zero))
             assertEq(V, T);
           addRange(V, Arg->getType());
@@ -4932,6 +5061,7 @@ private:
   }
 
   void checkAt(const Stmt *Elt) {
+    checkPostAt(Elt);
     auto It = Triggers.find(Elt);
     if (It == Triggers.end())
       return;
@@ -5022,6 +5152,7 @@ private:
 
   void report(const Obligation &O, const Failure &F);
   void reportPre(const CallExpr *CE, const Failure &F);
+  void reportPost(const ReturnStmt *RS, const Failure &F);
   void record();
 };
 
@@ -5048,8 +5179,10 @@ void Analyzer::run(bool OnlyPre) {
     PC.TraverseStmt(D->getBody());
     for (const CallExpr *CE : PC.Calls)
       Col.Obls.push_back({CE, OblKind::Pre});
+    if (const auto *FD = dyn_cast<FunctionDecl>(D); hasPost(FD))
+      findPostReturns(FD);
   }
-  if (Col.Obls.empty())
+  if (Col.Obls.empty() && PostReturns.empty())
     return;
   for (unsigned I = 0; I < Col.Obls.size(); ++I) {
     const Obligation &O = Col.Obls[I];
@@ -5320,8 +5453,29 @@ void Analyzer::reportPre(const CallExpr *CE, const Failure &F) {
         << ("if (" + Go(Src, true) + ") return -1;");
 }
 
+void Analyzer::reportPost(const ReturnStmt *RS, const Failure &F) {
+  const auto *FD = cast<FunctionDecl>(D);
+  CCond C = postOf(Ctx, FD);
+  if (F.Cmp >= C.size())
+    return;
+  const BinaryOperator *Src = C[F.Cmp].Src;
+  // The source has the macro's spelling.
+  std::string Cond = text(Src);
+  for (size_t At; (At = Cond.find("__builtin_safec_result()")) != std::string::npos;)
+    Cond.replace(At, strlen("__builtin_safec_result()"), "_Result");
+  S.SafeCDiag(RS->getRetValue()->getExprLoc(), "post-unproven") << Cond << FD;
+  S.SafeCDiag(Src->getExprLoc(), "post-note");
+}
+
 void Analyzer::record() {
   const SourceManager &SM = Ctx.getSourceManager();
+  // A return that does not prove the _Post is an error wherever it is: callers
+  // make no check of their own.
+  // (A changed parameter was reported, and leaves every return unproven.)
+  for (const ReturnStmt *RS : PostReturns)
+    if (!PostVerdict.lookup(RS) && PostChanged.empty() &&
+        !SM.isInSystemHeader(RS->getReturnLoc()))
+      reportPost(RS, PostFailures.lookup(RS));
   llvm::DenseSet<const Expr *> Done;
   for (unsigned I = 0; I < Col.Obls.size(); ++I) {
     const Obligation &O = Col.Obls[I];
@@ -5381,17 +5535,21 @@ bool clang::safeCCallsPre(const Decl *D) {
   PreCalls PC;
   if (D->getBody())
     PC.TraverseStmt(D->getBody());
-  return !PC.Calls.empty();
+  return !PC.Calls.empty() || hasPost(dyn_cast<FunctionDecl>(D));
 }
 
 bool clang::checkSafeCPre(Sema &S, const FunctionDecl *FD, const Expr *Cond,
-                          std::string &Key) {
-  CondReader R(S.getASTContext(), FD);
+                          std::string &Key, bool Post) {
+  if (Post && !FD->getReturnType()->isIntegralOrEnumerationType()) {
+    S.SafeCDiag(Cond->getExprLoc(), "post-result");
+    return false;
+  }
+  CondReader R(S.getASTContext(), FD, /*AllowResult=*/Post);
   CCond C;
   if (!R.read(Cond, C)) {
     const Expr *Bad = R.Bad ? R.Bad : Cond;
     if (R.Err == CErr::Shape) {
-      S.SafeCDiag(Bad->getExprLoc(), "pre-shape");
+      S.SafeCDiag(Bad->getExprLoc(), Post ? "post-shape" : "pre-shape");
       return false;
     }
     CharSourceRange CR = Lexer::makeFileCharRange(
@@ -5399,11 +5557,11 @@ bool clang::checkSafeCPre(Sema &S, const FunctionDecl *FD, const Expr *Cond,
         S.getSourceManager(), S.getLangOpts());
     StringRef T =
         Lexer::getSourceText(CR, S.getSourceManager(), S.getLangOpts());
-    S.SafeCDiag(Bad->getExprLoc(), "pre-cond")
+    S.SafeCDiag(Bad->getExprLoc(), Post ? "post-cond" : "pre-cond")
         << (T.empty() ? StringRef("this") : T);
     return false;
   }
-  if (FD->isMain()) {
+  if (!Post && FD->isMain()) {
     S.SafeCDiag(Cond->getExprLoc(), "pre-main");
     return false;
   }
@@ -5411,6 +5569,8 @@ bool clang::checkSafeCPre(Sema &S, const FunctionDecl *FD, const Expr *Cond,
   auto Leaf = [&](const CLeaf &L) {
     if (L.K == CLeaf::Param)
       OS << 'p' << L.Idx;
+    else if (L.K == CLeaf::Result)
+      OS << 'r';
     else
       OS << '0';
   };
@@ -5424,16 +5584,23 @@ bool clang::checkSafeCPre(Sema &S, const FunctionDecl *FD, const Expr *Cond,
   return true;
 }
 
-void clang::checkSafeCPreRedecl(Sema &S, const FunctionDecl *FD) {
+template <typename AttrT>
+static void checkContractRedecl(Sema &S, const FunctionDecl *FD,
+                                StringRef Diag) {
   const FunctionDecl *First = FD->getFirstDecl();
-  if (First == FD || !FD->hasAttr<SafeCPreAttr>())
+  if (First == FD || !FD->hasAttr<AttrT>())
     return;
   auto KeyOf = [](const FunctionDecl *F) {
     std::string K;
-    for (const auto *A : F->specific_attrs<SafeCPreAttr>())
+    for (const auto *A : F->template specific_attrs<AttrT>())
       K += A->getKey();
     return K;
   };
   if (KeyOf(FD) != KeyOf(First))
-    S.SafeCDiag(FD->getAttr<SafeCPreAttr>()->getLocation(), "pre-redecl") << FD;
+    S.SafeCDiag(FD->template getAttr<AttrT>()->getLocation(), Diag) << FD;
+}
+
+void clang::checkSafeCPreRedecl(Sema &S, const FunctionDecl *FD) {
+  checkContractRedecl<SafeCPreAttr>(S, FD, "pre-redecl");
+  checkContractRedecl<SafeCPostAttr>(S, FD, "post-redecl");
 }

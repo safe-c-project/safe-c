@@ -46,10 +46,12 @@ void refuseSafeCXXPre(Sema &S, const FunctionDecl *FD, SourceLocation Loc);
 /// Whether the prover can read Cond, a _Pre written on FD: comparisons joined
 /// by '&&' of sums and differences of integer parameters and constants.
 /// Reports it if not. Key gets the condition in a canonical form.
+/// With Post, Cond is a _Post instead, which may also name the result.
 bool checkSafeCPre(Sema &S, const FunctionDecl *FD, const Expr *Cond,
-                   std::string &Key);
+                   std::string &Key, bool Post = false);
 
-/// A redeclaration repeats the _Pre of the first declaration, or has none.
+/// A redeclaration repeats the _Pre and the _Post of the first declaration, or
+/// has none.
 void checkSafeCPreRedecl(Sema &S, const FunctionDecl *FD);
 } // namespace clang
 

@@ -5081,6 +5081,14 @@ def BuiltinSafeCTake : Builtin {
   let Prototype = "void*(...)";
 }
 
+// Safe C: '_Result', the value a function returns, in its '_Post'. Never
+// evaluated: it is an error anywhere else.
+def BuiltinSafeCResult : Builtin {
+  let Spellings = ["__builtin_safec_result"];
+  let Attributes = [NoThrow, Const];
+  let Prototype = "long long int()";
+}
+
 def BuiltinFunctionStart : Builtin {
   let Spellings = ["__builtin_function_start"];
   let Attributes = [NoThrow, Const, CustomTypeChecking, Constexpr];

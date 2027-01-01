@@ -1467,6 +1467,10 @@ void CodeGenModule::emitSafeCTypeSignatures() {
     if (const auto *FD = dyn_cast<FunctionDecl>(Canon))
       for (const auto *Pre : FD->specific_attrs<SafeCPreAttr>())
         Promise += ("|pre:" + Pre->getKey()).str();
+    // And relies on the result its declaration promises.
+    if (const auto *FD = dyn_cast<FunctionDecl>(Canon))
+      for (const auto *Post : FD->specific_attrs<SafeCPostAttr>())
+        Promise += ("|post:" + Post->getKey()).str();
     if (!GV->isDeclaration()) {
       if (!GV->hasExternalLinkage())
         continue;
