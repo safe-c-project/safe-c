@@ -100,3 +100,17 @@ int shared(int n) _Post(_Result < n); // expected-error {{this '_Post' differs f
 int shared(int n) { return n; }
 int later(int n);
 int later(int n) _Post(_Result < n); // expected-error {{this '_Post' differs from the first declaration of 'later'}}
+
+// A result passed straight to a function with a '_Pre'.
+__bounds_proven static int at(const int *__counted_by(n) p, int n, int i)
+    _Pre(0 <= i && i < n) { // expected-note {{the '_Pre' is here}}
+  return p[i];
+}
+int direct(int x) {
+  int a[4] = {1, 2, 3, 4};
+  return at(a, 4, clamp_index(x, 4));
+}
+int direct_weak(int x) {
+  int a[4] = {1, 2, 3, 4};
+  return at(a, 4, clamp_index(x, 5)); // expected-error {{cannot prove}} expected-note {{check it first}}
+}

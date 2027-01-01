@@ -66,6 +66,7 @@
    @annotation `__unsafe _No_bounds_checks` | Safe C | on a function: compiled without run-time bounds, null and integer checks, for an audited hot loop; say in a comment why every access is in bounds | `get_unchecked` | `__unsafe _No_bounds_checks static void zero(int *__counted_by(n) p, size_t n) { for (size_t i = 0; i < n; i++) p[i] = 0; }`
    @annotation `__bounds_proven` | Safe C | on a function: no run-time bounds checks in its body; each access must be statically proven in bounds by the function itself, for example by `if (i < n)`, and one that isn't is an error that shows the check to write | indexing the optimizer has proven in bounds, as a requirement | `__bounds_proven static int total(const int *__counted_by(n) a, size_t n) { int s = 0; for (size_t i = 0; i < n; i++) s += a[i]; return s; }`
    @annotation `_Pre(cond)` | Safe C | after a function's parameter list: `cond` is statically proven at every call site, so the function doesn't have to check it; `cond` compares integer parameters and constants, joined by `&&` | a check in the callee that its callers already made | `__bounds_proven int get(const int *__counted_by(n) p, int n, int i) _Pre(0 <= i && i < n);`
+   @annotation `_Post(cond)`, `_Result` | Safe C | after a function's parameter list: `cond` is statically proven at every return of the function, so its callers can rely on it without a check; `cond` is written as a `_Pre` is, and `_Result` names the value returned | no equivalent | `int clamp_index(int x, int n) _Pre(n > 0) _Post(0 <= _Result && _Result < n);`
    @annotation `__bounds_unproven` | Safe C | on a function: run-time bounds checks in its body even under `-fsafe-c-bounds=proven` (which makes every other function `__bounds_proven`), for code not yet worth proving | the default: indexing checked at run time | `__bounds_unproven static int at(const int *__counted_by(n) a, size_t n, size_t i) { return a[i]; }`
    Everything else needs nothing: an unannotated pointer is non-null and points to
    exactly one element, like Rust's `&T`. */
@@ -300,6 +301,16 @@ __safec_size_t wcstombs(char *__sized_by_or_null(__n) __dst,
 #define _Pre(...) __attribute__((safec_pre(__VA_ARGS__)))
 #else
 #define _Pre(...)
+#endif
+
+/* _Post(cond) after a function's parameter list: the function is checked to
+   return only when cond holds, and every caller can rely on it. cond is written
+   as a _Pre is, and may name the value returned, as _Result. */
+#if ((defined(__SAFE_C__) || defined(__SAFE_CXX__)) && !defined(__SAFEC_EDITOR))
+#define _Post(...) __attribute__((safec_post(__VA_ARGS__)))
+#define _Result __builtin_safec_result()
+#else
+#define _Post(...)
 #endif
 
 
