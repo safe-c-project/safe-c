@@ -21,19 +21,17 @@ The rules use four terms:
 Every example links to the playground.
 
 <!-- generated:safety-rules -->
-| Rule | Description | Examples and errors |
-|---|---|---|
-| **1. Every memory access shall be strongly typed** | Reading memory as a type it doesn't hold is refused, and so is a call the checker can't resolve. | [C++ examples](#cxx-1)<br>[C++ errors](errors.md#rule-1)<br>[C examples](#c-1)<br>[C errors](errors-c.md#rule-1) |
-| **2. A function shall have exclusive access to any data it changes** | The caller guarantees that nothing else passed to the function aliases that data, so the function can safely change its arguments. For example, `add(v, v[0])` is refused: `add` changes `v`, but `v[0]` is an alias into it. | [C++ examples](#cxx-2)<br>[C++ errors](errors.md#rule-2)<br>[C examples](#c-2)<br>[C errors](errors-c.md#rule-2) |
-| **3. An object shall not be freed, moved or reallocated while a borrow of it is in use** | This is invalidation: an operation on a live object breaks a borrow of it, and using that borrow afterwards is refused. For example, `push_back` can move a vector's elements, so a reference taken before it can't be used after it. | [C++ examples](#cxx-3)<br>[C++ errors](errors.md#rule-3)<br>[C examples](#c-3)<br>[C errors](errors-c.md#rule-3) |
-| **4. A borrow shall not outlive the object it points to** | These are lifetimes: a borrow that would reach somewhere its object doesn't is refused. For example, a function can't return a pointer to its own local. A borrow that a function returns is tied to specific parameters in its signature. | [C++ examples](#cxx-4)<br>[C++ errors](errors.md#rule-4)<br>[C examples](#c-4)<br>[C errors](errors-c.md#rule-4) |
-| **5. Every access shall be in bounds** | An index is proven when compiled, or checked at run time, where one out of bounds is stopped. | [C++ examples](#cxx-5)<br>[C++ errors](errors.md#rule-5)<br>[C examples](#c-5)<br>[C errors](errors-c.md#rule-5) |
-| **6. Memory shall be set before it is read** | This includes moved-from values, construction and static initialization. | [C++ examples](#cxx-6)<br>[C++ errors](errors.md#rule-6)<br>[C examples](#c-6)<br>[C errors](errors-c.md#rule-6) |
-| **7. Threads shall share mutable data only through locks or atomics** | Anything else is a data race. | [C++ examples](#cxx-7)<br>[C++ errors](errors.md#rule-7)<br>[C examples](#c-7)<br>[C errors](errors-c.md#rule-7) |
-| **8. Every allocation shall have one owner, which frees it exactly once** | Freeing it twice, or with the wrong function, is an error. | [C++ examples](#cxx-8)<br>[C++ errors](errors.md#rule-8)<br>[C examples](#c-8)<br>[C errors](errors-c.md#rule-8) |
-| **9. Checked code shall not break an invariant that unsafe or library code relies on** | Code inside `__unsafe` and inside the library isn't checked, so it is only safe while its private data is what it expects. Checked code changing that private data is refused, and so is turning off a check. | [C++ examples](#cxx-9)<br>[C++ errors](errors.md#rule-9)<br>[C examples](#c-9)<br>[C errors](errors-c.md#rule-9) |
-| **10. A pointer that may be null shall be checked before it is used** | Otherwise the access is refused, or checked at run time, where a null one is stopped. | [C++ examples](#cxx-10)<br>[C++ errors](errors.md#rule-10)<br>[C examples](#c-10)<br>[C errors](errors-c.md#rule-10) |
-| **11. Undefined behavior shall not occur** | Safety depends on knowing for certain what code will do. Undefined behavior is a black box: once it happens the compiler may do anything, so nothing about the program can be proven. Code that is certain to be undefined is refused. A division or shift that might be undefined is proven or checked at run time. For example, `1 / 0` doesn't compile, and `a / b` stops the program if `b` is 0. | [C++ examples](#cxx-11)<br>[C++ errors](errors.md#rule-11)<br>[C examples](#c-11)<br>[C errors](errors-c.md#rule-11) |
+1. [Every memory access shall be strongly typed](#cxx-1) · [in C](#c-1) · errors: [C++](errors.md#rule-1), [C](errors-c.md#rule-1)
+2. [A function shall have exclusive access to any data it changes](#cxx-2) · [in C](#c-2) · errors: [C++](errors.md#rule-2), [C](errors-c.md#rule-2)
+3. [An object shall not be freed, moved or reallocated while a borrow of it is in use](#cxx-3) · [in C](#c-3) · errors: [C++](errors.md#rule-3), [C](errors-c.md#rule-3)
+4. [A borrow shall not outlive the object it points to](#cxx-4) · [in C](#c-4) · errors: [C++](errors.md#rule-4), [C](errors-c.md#rule-4)
+5. [Every access shall be in bounds](#cxx-5) · [in C](#c-5) · errors: [C++](errors.md#rule-5), [C](errors-c.md#rule-5)
+6. [Memory shall be set before it is read](#cxx-6) · [in C](#c-6) · errors: [C++](errors.md#rule-6), [C](errors-c.md#rule-6)
+7. [Threads shall share mutable data only through locks or atomics](#cxx-7) · [in C](#c-7) · errors: [C++](errors.md#rule-7), [C](errors-c.md#rule-7)
+8. [Every allocation shall have one owner, which frees it exactly once](#cxx-8) · [in C](#c-8) · errors: [C++](errors.md#rule-8), [C](errors-c.md#rule-8)
+9. [Checked code shall not break an invariant that unsafe or library code relies on](#cxx-9) · [in C](#c-9) · errors: [C++](errors.md#rule-9), [C](errors-c.md#rule-9)
+10. [A pointer that may be null shall be checked before it is used](#cxx-10) · [in C](#c-10) · errors: [C++](errors.md#rule-10), [C](errors-c.md#rule-10)
+11. [Undefined behavior shall not occur](#cxx-11) · [in C](#c-11) · errors: [C++](errors.md#rule-11), [C](errors-c.md#rule-11)
 <!-- end generated:safety-rules -->
 
 <a id="cxx"></a>
@@ -626,7 +624,7 @@ int f(const std::unique_ptr<int> &p) {
 **Why:** Safety depends on knowing for certain what code will do. Undefined behavior is a black box: the standard
 lets the compiler do anything once it happens, so nothing about the program can be proven after it.
 
-**Rule:** Code that is certain to be undefined is an error, and overflow, division by zero and a shift that is too far stop the program when it runs.
+**Rule:** Code whose behavior is undefined is refused. Where that depends on a value known only when the program runs, the program is stopped there.
 
 **Example (unsafe):** a division by zero. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.09dXKM1LSU3LzEtNUUhKzUgsy8wv4srMK1FI0wCRFZoK1VwKCkWpJaVFeQoVCvoKBtZctVxgFbmJmXkaKPJgOQA)
 
@@ -694,7 +692,7 @@ float bits(int x) {
 
 ### 2. A function shall have exclusive access to any data it changes
 
-**Rule:** Two arguments can't overlap if the function can change what one of them owns. Inside a function, overlap is fine, and rule 3 catches the bug.
+**Rule:** Two arguments can't overlap if the function can change what one of them owns. Inside a function, overlap is safe because of rule 3: a use of one name after the other invalidates it is refused.
 
 **Example (unsafe):** `grow` may free `b->data` while it still has `x`, which points to the same memory. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.lY5BDoIwEEX3PcVfUqKpa0lceAA9AmmlGBJoTWkFY7i77ZQQXbqbzH__zQiB-joZ3RxxDi1ap_WIRnrJRu_CzdP2zYDOeJQZRX0JfS9Vr4ms2FIxITDIF_Wh9icyPG3X4O7sVHy5SrVbXZtk5tSf8bAxGVNsoXK9_e1y-oWc0bMeivWF_XGNHEXiuaq2cSZLggfZmbwj0mkfnMEh5R8)
 
@@ -1028,7 +1026,7 @@ int f(const int *_Nullable p) {
 **Why:** Safety depends on knowing for certain what code will do. Undefined behavior is a black box: the standard
 lets the compiler do anything once it happens, so nothing about the program can be proven after it.
 
-**Rule:** Code that is certain to be undefined is an error, division by zero and a shift that is too far stop the program when it runs, and signed overflow wraps around.
+**Rule:** Code whose behavior is undefined is refused. Where that depends on a value known only when the program runs, the program is stopped there.
 
 **Example (unsafe):** a division by zero. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.09dXKM1LSU3LzEtNUUhKzUgsy8wv4srMK1FI0wCRFZoK1VwKCkWpJaVFeQoVCvoKBtZctVxgFbmJmXkaZfmZKShqwPIA)
 

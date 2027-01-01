@@ -313,8 +313,9 @@ const safetyRules = [...readFileSync(join(root, "clang/include/clang/Sema/Safety
   return { num: m[1]!, title: text(m[2]!), text: text(m[3]!) };
 });
 if (safetyRules.length < 11) throw new Error(`SafetyRules.def: only ${safetyRules.length} rules parsed`);
-const safetyTable = () => ["| Rule | Description | Examples and errors |", "|---|---|---|", ...safetyRules.map((r) =>
-  `| **${r.num}. ${r.title}** | ${r.text} | [C++ examples](#cxx-${r.num})<br>[C++ errors](errors.md#rule-${r.num})<br>[C examples](#c-${r.num})<br>[C errors](errors-c.md#rule-${r.num}) |`)].join("\n");
+// A list of links into the page: each rule to its Safe C++ section, then its Safe C section and the two error pages.
+const safetyTable = () => safetyRules.map((r) =>
+  `${r.num}. [${r.title}](#cxx-${r.num}) · [in C](#c-${r.num}) · errors: [C++](errors.md#rule-${r.num}), [C](errors-c.md#rule-${r.num})`).join("\n");
 
 const parts: Record<string, () => string> = { "safety-rules": safetyTable, annotations, "annotations-cxx": annotationsCxx, juliet, rules, libc };
 const files: Record<string, { original: string; text: string }> = {};
