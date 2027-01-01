@@ -2213,6 +2213,8 @@ private:
   llvm::DenseMap<const ReturnStmt *, bool> PostVerdict;
   llvm::DenseMap<const ReturnStmt *, Failure> PostFailures;
   llvm::SmallDenseSet<unsigned, 4> PostChanged;
+  /// A change to one of them was reported, which says why no return is proven.
+  bool PostChangeReported = false;
 
   /// The value returned satisfies the function's _Post, each parameter being
   /// what the caller passed (safe-c-lean/SafeC/Post.lean, 'Checked').
@@ -2249,10 +2251,16 @@ private:
               return true;
       return false;
     };
+    // A change in '__unsafe' code is not reported, and still leaves the
+    // parameter without a known value: each return is then refused unless it is
+    // vouched for too.
     for (auto [P, At] : PB.Changes)
       if (Named(P->getFunctionScopeIndex()) &&
-          PostChanged.insert(P->getFunctionScopeIndex()).second)
+          PostChanged.insert(P->getFunctionScopeIndex()).second &&
+          !S.isInSafeCUnsafeRegion(At->getExprLoc())) {
         S.SafeCDiag(At->getExprLoc(), "post-param") << P << FD;
+        PostChangeReported = true;
+      }
   }
   void checkPostAt(const Stmt *Elt) {
     const auto *RS = dyn_cast<ReturnStmt>(Elt);
@@ -5478,7 +5486,7 @@ void Analyzer::record() {
   // make no check of their own.
   // (A changed parameter was reported, and leaves every return unproven.)
   for (const ReturnStmt *RS : PostReturns)
-    if (!PostVerdict.lookup(RS) && PostChanged.empty() &&
+    if (!PostVerdict.lookup(RS) && !PostChangeReported &&
         !SM.isInSystemHeader(RS->getReturnLoc()))
       reportPost(RS, PostFailures.lookup(RS));
   llvm::DenseSet<const Expr *> Done;

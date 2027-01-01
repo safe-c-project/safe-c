@@ -76,6 +76,11 @@ static int through(int n) _Post(_Result <= n) {
 static int counted(int n) _Post(_Result <= n) {
   return n++; // expected-error {{parameter 'n' is in the '_Post' of 'counted'}}
 }
+// A change in '__unsafe' code leaves the parameter unknown all the same.
+static int hidden(int n) _Post(_Result < n) { // expected-note {{the '_Post' is here}}
+  __unsafe { n = 100; }
+  return n - 1; // expected-error {{cannot prove '_Result < n', which 'hidden' promises of every result}}
+}
 // A caller gets only what is promised.
 __bounds_proven int weak(int i) {
   int a[4] = {1, 2, 3, 4};
