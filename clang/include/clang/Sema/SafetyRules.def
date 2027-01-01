@@ -7,59 +7,66 @@
 //===----------------------------------------------------------------------===//
 //
 // SAFETY_RULE(Num, Name, Title, Text)
-// Every refusal enforces one of these. Title is the rule, as a sentence. The docs
+// Every refusal enforces one of these. Title is the rule, as a requirement on the
+// program ("shall"). Text says what happens to a program that breaks it, in two
+// fixed words: refused (a compile error) or stopped (the program ends there). The docs
 // (the rules table, the error pages and the rewrites pages) are generated from
 // this file, so each entry is string literals only.
 //
 //===----------------------------------------------------------------------===//
 
 SAFETY_RULE(1, TypedAccess,
-            "Every memory access must be strongly typed",
-            "Memory can't be read as a type it doesn't hold, and calls "
-            "the checker can't resolve aren't allowed.")
+            "Every memory access shall be strongly typed",
+            "Reading memory as a type it doesn't hold is refused, and so is "
+            "a call the checker can't resolve.")
 SAFETY_RULE(2, MutableAliasing,
-            "A function must have exclusive access to any data it changes",
+            "A function shall have exclusive access to any data it changes",
             "The caller guarantees that nothing else passed to the function "
             "aliases that data, so the function can safely change its "
             "arguments. For example, `add(v, v[0])` is refused: `add` changes "
             "`v`, but `v[0]` is an alias into it.")
 SAFETY_RULE(3, Invalidation,
-            "Memory must not be freed, moved or reallocated while a "
+            "An object shall not be freed, moved or reallocated while a "
             "borrow of it is in use",
-            "For example, `push_back` can move a vector's elements, so a "
-            "reference taken before it can't be used after it. A borrow "
-            "is a pointer, reference, iterator or view that doesn't own "
-            "its memory.")
+            "This is invalidation: an operation on a live object breaks a "
+            "borrow of it, and using that borrow afterwards is refused. For "
+            "example, `push_back` can move a vector's elements, so a "
+            "reference taken before it can't be used after it.")
 SAFETY_RULE(4, Lifetimes,
-            "Lifetimes are enforced: a borrow must not outlive what it "
-            "points to",
-            "For example, a function can't return a pointer to its own "
-            "local. A borrow that a function returns is tied to specific "
-            "parameters in its signature.")
+            "A borrow shall not outlive the object it points to",
+            "These are lifetimes: a borrow that would reach somewhere its "
+            "object doesn't is refused. For example, a function can't return "
+            "a pointer to its own local. A borrow that a function returns is "
+            "tied to specific parameters in its signature.")
 SAFETY_RULE(5, Bounds,
-            "Every access must be in bounds",
-            "It is proven when compiled, or checked at run time.")
+            "Every access shall be in bounds",
+            "An index is proven when compiled, or checked at run time, where "
+            "one out of bounds is stopped.")
 SAFETY_RULE(6, Initialization,
-            "Memory must be set before it is read",
+            "Memory shall be set before it is read",
             "This includes moved-from values, construction and static "
             "initialization.")
 SAFETY_RULE(7, DataRaces,
-            "Threads must share mutable data only through locks or "
+            "Threads shall share mutable data only through locks or "
             "atomics",
             "Anything else is a data race.")
 SAFETY_RULE(8, Ownership,
-            "Every allocation must have one owner, which frees it exactly"
+            "Every allocation shall have one owner, which frees it exactly"
             " once",
             "Freeing it twice, or with the wrong function, is an error.")
 SAFETY_RULE(9, Encapsulation,
-            "Checked code must not break what unchecked code relies on",
-            "It can't change the private state of `__unsafe` or library "
-            "code, or turn off a check.")
+            "Checked code shall not break an invariant that unsafe or "
+            "library code relies on",
+            "Code inside `__unsafe` and inside the library isn't checked, so "
+            "it is only safe while its private data is what it expects. "
+            "Checked code changing that private data is refused, and so is "
+            "turning off a check.")
 SAFETY_RULE(10, Null,
-            "A pointer that may be null must be checked before it is used",
-            "Otherwise the access is refused, or checked at run time.")
+            "A pointer that may be null shall be checked before it is used",
+            "Otherwise the access is refused, or checked at run time, where "
+            "a null one is stopped.")
 SAFETY_RULE(11, UndefinedBehavior,
-            "Undefined behavior must never run",
+            "Undefined behavior shall not occur",
             "Code that is certain to be undefined is refused. A division or "
             "shift that might be undefined is proven or checked at run time. "
             "For example, `1 / 0` doesn't compile, and `a / b` stops the "

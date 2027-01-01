@@ -5,11 +5,11 @@
 An error ends in a code, and each code enforces one of the 11 [memory safety rules](memory-safety.md). Every example is compiled
 when this page is built: the left side is refused with the error shown, and the right side is accepted.
 
-<a id="rule-1"></a>
+<a id="rule-1"></a><a id="rule-1-every-memory-access-must-be-strongly-typed"></a>
 
-## Rule 1: Every memory access must be strongly typed
+## Rule 1: Every memory access shall be strongly typed
 
-Memory can't be read as a type it doesn't hold, and calls the checker can't resolve aren't allowed.
+Reading memory as a type it doesn't hold is refused, and so is a call the checker can't resolve.
 
 <table class="instead">
 <tr><th>Instead of</th><th>Write</th></tr>
@@ -200,9 +200,9 @@ size_t f(const char *s) {
 </code></pre><p>The ownership check follows one pointer at a time, and can't tell what the inner pointer of an <code>int **</code> borrows from. Pass the inner pointer itself.</p></td></tr>
 </table>
 
-<a id="rule-2"></a>
+<a id="rule-2"></a><a id="rule-2-a-function-must-have-exclusive-access-to-any-data-it-changes"></a>
 
-## Rule 2: A function must have exclusive access to any data it changes
+## Rule 2: A function shall have exclusive access to any data it changes
 
 The caller guarantees that nothing else passed to the function aliases that data, so the function can safely change its arguments. For example, `add(v, v[0])` is refused: `add` changes `v`, but `v[0]` is an alias into it.
 
@@ -244,11 +244,11 @@ void f(struct list *l, struct list *other) {
 </code></pre><p>With <code>restrict</code>, the optimizer assumes that <code>a</code> and <code>b</code> never overlap, and nothing checks that they don't. Leave it out.</p></td></tr>
 </table>
 
-<a id="rule-3"></a>
+<a id="rule-3"></a><a id="rule-3-memory-must-not-be-freed-moved-or-reallocated-while-a-borrow-of-it-is-in-use"></a>
 
-## Rule 3: Memory must not be freed, moved or reallocated while a borrow of it is in use
+## Rule 3: An object shall not be freed, moved or reallocated while a borrow of it is in use
 
-For example, `push_back` can move a vector's elements, so a reference taken before it can't be used after it. A borrow is a pointer, reference, iterator or view that doesn't own its memory.
+This is invalidation: an operation on a live object breaks a borrow of it, and using that borrow afterwards is refused. For example, `push_back` can move a vector's elements, so a reference taken before it can't be used after it.
 
 <table class="instead">
 <tr><th>Instead of</th><th>Write</th></tr>
@@ -296,11 +296,11 @@ void work(void) {
 </code></pre><p>Resetting a pool frees everything in it. Only the pool's owner can show that no pointer into it is still in use, so reset it where it is owned.</p></td></tr>
 </table>
 
-<a id="rule-4"></a>
+<a id="rule-4"></a><a id="rule-4-lifetimes-are-enforced-a-borrow-must-not-outlive-what-it-points-to"></a>
 
-## Rule 4: Lifetimes are enforced: a borrow must not outlive what it points to
+## Rule 4: A borrow shall not outlive the object it points to
 
-For example, a function can't return a pointer to its own local. A borrow that a function returns is tied to specific parameters in its signature.
+These are lifetimes: a borrow that would reach somewhere its object doesn't is refused. For example, a function can't return a pointer to its own local. A borrow that a function returns is tied to specific parameters in its signature.
 
 <table class="instead">
 <tr><th>Instead of</th><th>Write</th></tr>
@@ -377,11 +377,11 @@ struct keep {
 </code></pre><p>A <code>_View</code> borrows, so it may only live in locals and parameters. A field would let it outlive what it points to. Store something that owns its memory.</p></td></tr>
 </table>
 
-<a id="rule-5"></a>
+<a id="rule-5"></a><a id="rule-5-every-access-must-be-in-bounds"></a>
 
-## Rule 5: Every access must be in bounds
+## Rule 5: Every access shall be in bounds
 
-It is proven when compiled, or checked at run time.
+An index is proven when compiled, or checked at run time, where one out of bounds is stopped.
 
 <table class="instead">
 <tr><th>Instead of</th><th>Write</th></tr>
@@ -475,9 +475,9 @@ void f(const char *p) {
 </code></pre><p><code>snprintf</code> is given the size of <code>d</code> and never writes past it.</p></td></tr>
 </table>
 
-<a id="rule-6"></a>
+<a id="rule-6"></a><a id="rule-6-memory-must-be-set-before-it-is-read"></a>
 
-## Rule 6: Memory must be set before it is read
+## Rule 6: Memory shall be set before it is read
 
 This includes moved-from values, construction and static initialization.
 
@@ -555,9 +555,9 @@ int main(void) {
 </code></pre><p>A constructor runs before <code>main</code>, in an order the linker picks, so it can use a global that isn't ready yet. Call the function from <code>main</code>.</p></td></tr>
 </table>
 
-<a id="rule-7"></a>
+<a id="rule-7"></a><a id="rule-7-threads-must-share-mutable-data-only-through-locks-or-atomics"></a>
 
-## Rule 7: Threads must share mutable data only through locks or atomics
+## Rule 7: Threads shall share mutable data only through locks or atomics
 
 Anything else is a data race.
 
@@ -693,9 +693,9 @@ int main(void) { transfer(); return 0; }
 </code></pre><p>If another thread takes the two locks in the other order, each waits for the lock the other holds, forever. This is a deadlock.</p></td></tr>
 </table>
 
-<a id="rule-8"></a>
+<a id="rule-8"></a><a id="rule-8-every-allocation-must-have-one-owner-which-frees-it-exactly-once"></a>
 
-## Rule 8: Every allocation must have one owner, which frees it exactly once
+## Rule 8: Every allocation shall have one owner, which frees it exactly once
 
 Freeing it twice, or with the wrong function, is an error.
 
@@ -823,11 +823,11 @@ void f(struct box *b) {
 </code></pre><p>Destroying a pool frees all its blocks at once and looks at none of their fields. A borrow kept in a block could dangle without anyone noticing, so a field must point into the same pool, own its memory or be <code>_Static</code>.</p></td></tr>
 </table>
 
-<a id="rule-9"></a>
+<a id="rule-9"></a><a id="rule-9-checked-code-must-not-break-what-unchecked-code-relies-on"></a>
 
-## Rule 9: Checked code must not break what unchecked code relies on
+## Rule 9: Checked code shall not break an invariant that unsafe or library code relies on
 
-It can't change the private state of `__unsafe` or library code, or turn off a check.
+Code inside `__unsafe` and inside the library isn't checked, so it is only safe while its private data is what it expects. Checked code changing that private data is refused, and so is turning off a check.
 
 <table class="instead">
 <tr><th>Instead of</th><th>Write</th></tr>
@@ -873,11 +873,11 @@ int f(struct account *a) {
 </code></pre><p>The functions that own a <code>_Private</code> struct keep its fields consistent, and a change from outside could break that. Call them instead.</p></td></tr>
 </table>
 
-<a id="rule-10"></a>
+<a id="rule-10"></a><a id="rule-10-a-pointer-that-may-be-null-must-be-checked-before-it-is-used"></a>
 
-## Rule 10: A pointer that may be null must be checked before it is used
+## Rule 10: A pointer that may be null shall be checked before it is used
 
-Otherwise the access is refused, or checked at run time.
+Otherwise the access is refused, or checked at run time, where a null one is stopped.
 
 <table class="instead">
 <tr><th>Instead of</th><th>Write</th></tr>
@@ -892,9 +892,9 @@ Otherwise the access is refused, or checked at run time.
 </code></pre><p><code>_Nullable</code> says that <code>p</code> may be null, and reading through null crashes or worse. Test it first.</p></td></tr>
 </table>
 
-<a id="rule-11"></a>
+<a id="rule-11"></a><a id="rule-11-undefined-behavior-must-never-run"></a>
 
-## Rule 11: Undefined behavior must never run
+## Rule 11: Undefined behavior shall not occur
 
 Code that is certain to be undefined is refused. A division or shift that might be undefined is proven or checked at run time. For example, `1 / 0` doesn't compile, and `a / b` stops the program if `b` is 0.
 

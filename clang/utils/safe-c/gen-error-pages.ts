@@ -20,6 +20,27 @@ const problems: string[] = [];
 
 const lit = String.raw`((?:"(?:[^"\\]|\\.)*"\s*)+)`;
 const cstr = (s: string) => [...s.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]).join("").replace(/\\"/g, '"');
+// The rule titles before 2027-01-01. A heading's link is made from its title, so each
+// rule keeps an anchor spelled the old way and links to it from outside still land.
+const FORMER_TITLES: Record<number, string> = {
+  1: "Every memory access must be strongly typed",
+  2: "A function must have exclusive access to any data it changes",
+  3: "Memory must not be freed, moved or reallocated while a borrow of it is in use",
+  4: "Lifetimes are enforced: a borrow must not outlive what it points to",
+  5: "Every access must be in bounds",
+  6: "Memory must be set before it is read",
+  7: "Threads must share mutable data only through locks or atomics",
+  8: "Every allocation must have one owner, which frees it exactly once",
+  9: "Checked code must not break what unchecked code relies on",
+  10: "A pointer that may be null must be checked before it is used",
+  11: "Undefined behavior must never run",
+};
+const formerAnchors = (num: number) => {
+  const t = FORMER_TITLES[num];
+  if (!t) return "";
+  const slug = `Rule ${num}: ${t}`.toLowerCase().replace(/[^a-z0-9 -]/g, "").replace(/ /g, "-");
+  return `<a id="${slug}"></a>`;
+};
 const rules = [...read("clang/include/clang/Sema/SafetyRules.def").matchAll(new RegExp(String.raw`^SAFETY_RULE\((\d+),\s*(\w+),\s*${lit},\s*${lit}\)`, "gm"))]
   .map((m) => ({ num: Number(m[1]), name: m[2]!, title: cstr(m[3]!), text: cstr(m[4]!) }));
 
@@ -132,7 +153,7 @@ for (const { p, rows } of all) {
     }
     const uncoded = rows.filter((r) => !r.code && r.rule === rule.num);
     if (uncoded.length) body.push(head("", "From Clang's own checks, with no code"), ...uncoded.map((r) => row(p, r)));
-    out.push(`<a id="rule-${rule.num}"></a>`, "", `## Rule ${rule.num}: ${rule.title}`, "", rule.text, "", ...(body.length ? table(body) : []));
+    out.push(`<a id="rule-${rule.num}"></a>${formerAnchors(rule.num)}`, "", `## Rule ${rule.num}: ${rule.title}`, "", rule.text, "", ...(body.length ? table(body) : []));
     if (more.length) out.push("| Code | Error | Fix |", "|---|---|---|",
       ...more.map((c) => `| <a id="${c.code.toLowerCase()}"></a>${c.code} | ${cell(c.title)}${c.why ? `; ${cell(c.why)}` : ""} | ${c.fixes!.map(cell).join("<br>or ")} |`), "");
   }
