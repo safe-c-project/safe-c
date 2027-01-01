@@ -136,7 +136,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 
 | | Attributes |
 |---|---|
-| Supported: checked by its own rules, or it doesn't promise anything about memory | `acquire_capability`, `acquired_after`, `acquired_before`, `aligned`, `alloc_size`, `always_inline`, `analyzer_noreturn`, `annotate`, `annotate_type`, `artificial`, `availability`, `btf_decl_tag`, `cdecl`, `noreturn`, `callback`, `capability`, `cleanup`, `code_align`, `cold`, `const`, `counted_by`, `counted_by_or_null`, `deprecated`, `disable_tail_calls`, `enum_extensibility`, `error`, `ext_vector_type`, `external_source_symbol`, `fallthrough`, `flag_enum`, `flatten`, `format`, `gnu_inline`, `guarded_by`, `hot`, `leaf`, `lifetimebound`, `likely`, `locks_excluded`, `loop`, `may_alias`, `minsize`, `mode`, `musttail`, `nocommon`, `noconvergent`, `nodebug`, `noescape`, `__noinline__`, `no_instrument_function`, `nomerge`, `no_profile_instrument_function`, `noreturn`, `nothrow`, `nouwtable`, `nonnull`, `nonstring`, `not_tail_called`, `optnone`, `overloadable`, `ownership_holds`, `packed`, `PatchableFunctionEntry`, `preferred_type`, `pt_guarded_by`, `bidi_indexable`, `ended_by`, `indexable`, `single`, `terminated_by`, `unsafe_indexable`, `pure`, `release_capability`, `requires_capability`, `restrict`, `retain`, `safec_pre`, `scoped_lockable`, `sized_by`, `sized_by_or_null`, `speculative_load_hardening`, `strict_gs_check`, `suppress`, `try_acquire_capability`, `_Nonnull`, `_Null_unspecified`, `_Nullable`, `_Nullable_result`, `unavailable`, `uninitialized`, `unlikely`, `maybe_unused`, `used`, `vector_size`, `visibility`, `warn_unused`, `nodiscard`, `zero_call_used_regs` |
+| Supported: checked by its own rules, or it doesn't promise anything about memory | `acquire_capability`, `acquired_after`, `acquired_before`, `aligned`, `alloc_size`, `always_inline`, `analyzer_noreturn`, `annotate`, `annotate_type`, `artificial`, `availability`, `btf_decl_tag`, `cdecl`, `noreturn`, `callback`, `capability`, `cleanup`, `code_align`, `cold`, `const`, `counted_by`, `counted_by_or_null`, `deprecated`, `disable_tail_calls`, `enum_extensibility`, `error`, `ext_vector_type`, `external_source_symbol`, `fallthrough`, `flag_enum`, `flatten`, `format`, `gnu_inline`, `guarded_by`, `hot`, `leaf`, `lifetimebound`, `likely`, `locks_excluded`, `loop`, `may_alias`, `minsize`, `mode`, `musttail`, `nocommon`, `noconvergent`, `nodebug`, `noescape`, `__noinline__`, `no_instrument_function`, `nomerge`, `no_profile_instrument_function`, `noreturn`, `nothrow`, `nouwtable`, `nonnull`, `nonstring`, `not_tail_called`, `optnone`, `overloadable`, `ownership_holds`, `packed`, `PatchableFunctionEntry`, `preferred_type`, `pt_guarded_by`, `bidi_indexable`, `ended_by`, `indexable`, `single`, `terminated_by`, `unsafe_indexable`, `pure`, `release_capability`, `requires_capability`, `restrict`, `retain`, `safec_pre`, `safec_post`, `scoped_lockable`, `sized_by`, `sized_by_or_null`, `speculative_load_hardening`, `strict_gs_check`, `suppress`, `try_acquire_capability`, `_Nonnull`, `_Null_unspecified`, `_Nullable`, `_Nullable_result`, `unavailable`, `uninitialized`, `unlikely`, `maybe_unused`, `used`, `vector_size`, `visibility`, `warn_unused`, `nodiscard`, `zero_call_used_regs` |
 | Needs '__unsafe': believed, not checked | `alloc_align`, `assume_aligned`, `assume`, `constructor`, `destructor`, `no_sanitize`, `no_stack_protector`, `no_thread_safety_analysis`, `section`, `target` |
 | Refused, also with '__unsafe': switches off checks wherever the name is used | `alias`, `assert_capability`, `ifunc`, `naked`, `returns_nonnull`, `weak`, `weak_import`, `weakref` |
 | Not implemented: every declaration of the function, and every pointer to it, has to agree on how it is called | `aarch64_sve_pcs`, `aarch64_vector_pcs`, `bpf_fastcall`, `device_kernel`, `fastcall`, `intel_ocl_bicc`, `m68k_rtd`, `ms_abi`, `pascal`, `pcs`, `preserve_all`, `preserve_most`, `preserve_none`, `vls_cc`, `vector_cc`, `regcall`, `regparm`, `stdcall`, `swift_async`, `swiftasynccall`, `swift_async_context`, `swift_async_error`, `swift_async_name`, `swiftcall`, `swift_context`, `swift_error_result`, `swift_indirect_result`, `sysv_abi`, `thiscall`, `vectorcall` |
@@ -153,7 +153,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | Supported in Safe C; in Safe C++ not implemented | `counted_by`, `counted_by_or_null`, `ext_vector_type`, `may_alias`, `bidi_indexable`, `ended_by`, `indexable`, `single`, `terminated_by`, `unsafe_indexable`, `sized_by`, `sized_by_or_null`, `vector_size` |
 | Supported in Safe C; in Safe C++ refused | `nonnull` |
 
-**Errors** (162; the bounds, null and lifetime errors of Clang itself are not listed):
+**Errors** (169; the bounds, null and lifetime errors of Clang itself are not listed):
 
 | Rule | Message |
 |---|---|
@@ -253,6 +253,12 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `owned-in-union` | %0 is an '_Owned' member of a union, so another member could read and free the same pointer (a tag does not make a union of pointers checked); use a struct with one field per member and leave the others null |
 | `packed-member-addr` | the address of %0 in packed %1 may not be aligned for its type; copy the field into a local, or take it as a 'char *' or 'void *' |
 | `partial-pointer` | %0 holds pointers, so it is copied or cleared only whole: the size must be 'n * sizeof' of it |
+| `post-cond` | '%0' cannot be in a '_Post': it compares '_Result', integer parameters and constants, added or subtracted, joined by '&&' |
+| `post-param` | parameter %0 is in the '_Post' of %1, which callers read with the value they passed; copy it to a local variable and change that |
+| `post-redecl` | this '_Post' differs from the first declaration of %0, which callers have already used; write the same '_Post' there, or leave it out here |
+| `post-result` | a '_Post' is only on a function that returns an integer |
+| `post-shape` | each comparison in a '_Post' may relate at most two of '_Result' and the parameters, each used once, and constants (as in '_Result < n') |
+| `post-unproven` | Safe C cannot prove '%0', which %1 promises of every result |
 | `pragma-not-in-safe-c` | Safe C has no rules for '#pragma %0', which may change what names or memory mean; remove it |
 | `pre-cond` | '%0' cannot be in a '_Pre': it compares integer parameters and constants, added or subtracted, joined by '&&' |
 | `pre-main` | 'main' cannot have a '_Pre': the system calls it without proving the condition |
@@ -271,6 +277,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `redeclared` | %0 is a library function; include its header, whose declaration says what it accesses |
 | `register-variable` | %0 is a CPU register, which compiled code uses for its own purposes, so a write to it can corrupt any function; annotate its declaration and each use of it '__unsafe' |
 | `restrict` | 'restrict' promises that nothing else reaches this memory, and nothing checks it; leave it out |
+| `result-outside` | '_Result' is only used in a '_Post' |
 | `returns-one-char` | this returns a pointer into a buffer as a pointer to one %0, so the caller can neither read it as a string nor index past it; return the index instead, or give the result a size ('__counted_by') |
 | `scanf-arg` | scanf stores a whole value here unchecked; pass '&variable' of exactly the conversion's type, with no cast, that cannot be null |
 | `scanf-plain` | scanf writes whatever the address is; pass '&' of a local variable that is not a count, or the name of a local array, or read a line with 'fgets' and convert it ('strtol') |

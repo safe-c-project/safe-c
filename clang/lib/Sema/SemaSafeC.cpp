@@ -702,6 +702,26 @@ const SafeCDiagInfo SafeCDiagTable[] = {
     {"pre-pointer", SafeCRule::NotProven,
      "%0 has a '_Pre', which a call through a pointer would not prove; call it "
      "directly"},
+    // _Post (SemaSafeCBounds.cpp).
+    {"post-unproven", SafeCRule::NotProven,
+     "Safe C cannot prove '%0', which %1 promises of every result"},
+    {"post-note", std::nullopt, "the '_Post' is here"},
+    {"post-cond", SafeCRule::NotProven,
+     "'%0' cannot be in a '_Post': it compares '_Result', integer parameters "
+     "and constants, added or subtracted, joined by '&&'"},
+    {"post-shape", SafeCRule::NotProven,
+     "each comparison in a '_Post' may relate at most two of '_Result' and the "
+     "parameters, each used once, and constants (as in '_Result < n')"},
+    {"post-result", SafeCRule::NotProven,
+     "a '_Post' is only on a function that returns an integer"},
+    {"post-param", SafeCRule::NotProven,
+     "parameter %0 is in the '_Post' of %1, which callers read with the value "
+     "they passed; copy it to a local variable and change that"},
+    {"post-redecl", SafeCRule::NotProven,
+     "this '_Post' differs from the first declaration of %0, which callers have "
+     "already used; write the same '_Post' there, or leave it out here"},
+    {"result-outside", SafeCRule::NotProven,
+     "'_Result' is only used in a '_Post'"},
     {"bounds-note-param-pre", std::nullopt,
      "'%0' is a parameter: have every caller prove it with '_Pre(%2)' after "
      "the parameter list, or check it here, for example: %1"},

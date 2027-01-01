@@ -9884,6 +9884,22 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
       D->addAttr(::new (S.Context) SafeCPreAttr(S.Context, AL, Cond, Key));
     break;
   }
+  case ParsedAttr::AT_SafeCPost: {
+    // Callers rely on it and only Safe C proves it. A C header may declare it.
+    if (S.getLangOpts().SafeCXX && !cast<FunctionDecl>(D)->isExternC()) {
+      S.Diag(AL.getLoc(),
+             S.Diags.getCustomDiagID(
+                 DiagnosticsEngine::Error,
+                 "a '_Post' is only on a C function: Safe C++ doesn't prove it"));
+      break;
+    }
+    Expr *Cond = AL.getArgAsExpr(0);
+    std::string Key;
+    if (Cond &&
+        checkSafeCPre(S, cast<FunctionDecl>(D), Cond, Key, /*Post=*/true))
+      D->addAttr(::new (S.Context) SafeCPostAttr(S.Context, AL, Cond, Key));
+    break;
+  }
   case ParsedAttr::AT_DiagnoseIf:
     handleDiagnoseIfAttr(S, D, AL);
     break;

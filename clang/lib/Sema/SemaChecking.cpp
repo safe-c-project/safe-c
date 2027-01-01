@@ -3801,6 +3801,13 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
     if (checkSafeCTakeBuiltin(*this, TheCall))
       return ExprError();
     break;
+  case Builtin::BI__builtin_safec_result:
+    // A _Post's condition is never evaluated: the prover reads it.
+    if (!isUnevaluatedContext()) {
+      SafeCDiag(TheCall->getBeginLoc(), "result-outside");
+      return ExprError();
+    }
+    break;
   case Builtin::BI__builtin_is_aligned:
   case Builtin::BI__builtin_align_up:
   case Builtin::BI__builtin_align_down:
