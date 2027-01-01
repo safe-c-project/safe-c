@@ -529,8 +529,9 @@ const SafeCDiagInfo SafeCDiagTable[] = {
     {"type-not-in-safe-c", SafeCRule::KindNotChecked,
      "Safe C has no rules for this kind of type ('%0')"},
     {"attr-not-in-safe-c", SafeCRule::TurnsOffChecks,
-     "Safe C has no rules for the attribute '%0', which may change what the "
-     "compiler believes; remove it"},
+     "'%0' is not implemented in Safe C: %1; remove it"},
+    {"attr-for-another-language", SafeCRule::TurnsOffChecks,
+     "'%0' is an attribute for %1, not for Safe C; remove it"},
     {"musttail-in-memory", SafeCRule::KindNotChecked,
      "'musttail' with an argument of type %0 is not implemented in Safe C: it "
      "is too large for registers, so it would be passed in this function's "

@@ -212,6 +212,27 @@ function cxxExamplesTest(): string {
   ].join("\n");
 }
 
+// SafeCAttrs.def by section, each attribute as a program spells it, then where Safe C++ differs.
+function attributeTable(): [string, string[]][] {
+  const td = readFileSync(join(root, "clang/include/clang/Basic/Attr.td"), "utf8");
+  const spelling = (kind: string) => {
+    const at = td.search(new RegExp(`^def ${kind} *:`, "m"));
+    const body = at < 0 ? "" : td.slice(at, td.indexOf("\n}", at));
+    return body.match(/let Spellings = \[[\s\S]*?<(?:"[a-z]*", *)?"([A-Za-z_0-9]+)"/)?.[1] ?? kind;
+  };
+  const def = readFileSync(join(root, "clang/include/clang/Sema/SafeCAttrs.def"), "utf8");
+  const out: [string, string[]][] = [], cxx: Record<string, string[]> = {};
+  for (const line of def.slice(def.indexOf("#endif\n\n")).split("\n")) {
+    if (line.startsWith("// ")) out.push([line.slice(3).replace(/\.$/, ""), []]);
+    const m = line.match(/^(?:CXX_|OTHER_)?ATTR\((\w+),(?: (\w+))?(?:, (\w+))?/);
+    if (!m) continue;
+    out.at(-1)![1].push(spelling(m[1]));
+    if (line.startsWith("ATTR") && m[2] !== m[3]) (cxx[m[3]!] ??= []).push(spelling(m[1]));
+  }
+  const word: Record<string, string> = { Unsafe: "needs '__unsafe'", Never: "refused", Later: "not implemented" };
+  return [...out, ...Object.entries(cxx).map(([k, v]): [string, string[]] => [`Supported in Safe C; in Safe C++ ${word[k]}`, v])];
+}
+
 // The lists in rules.md, read from the compiler's source so they cannot drift.
 function rules(): string {
   const sema = readFileSync(join(root, "clang/lib/Sema/SemaSafeC.cpp"), "utf8");
@@ -226,14 +247,11 @@ function rules(): string {
   const casts = names(between(sema, "switch (C->getCastKind())", "default:"), /case CK_(\w+):/g);
   const decls = names(between(sema, "switch (D->getKind())", "default:"), /case Decl::(\w+):/g);
   const types = names(between(sema, "switch (C->getTypeClass())", "default:"), /case Type::(\w+):/g);
-  const attr = readFileSync(join(root, "clang/lib/Sema/SemaDeclAttr.cpp"), "utf8");
-  const attrs = names(between(attr, "// Known: checked by their own rules", "default:"), /AT_(\w+):/g);
-  const type = readFileSync(join(root, "clang/lib/Sema/SemaType.cpp"), "utf8");
-  const typeAttrs = names(between(type, "// Safe C: only type attributes it has rules for.", "default:"), /AT_(\w+):/g);
+  const attrs = attributeTable();
   const diags = [...sema.matchAll(/\{"([a-z0-9-]+)",\s*(std::nullopt|SafeCRule::\w+),\s*((?:"(?:[^"\\]|\\.)*"\s*)+)\}/g)]
     .filter((m) => m[2] !== "std::nullopt")
     .map((m) => [m[1], [...m[3].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((x) => x[1]).join("")]);
-  if (stmts.length < 40 || casts.length < 20 || attrs.length < 30 || diags.length < 50 || decls.length < 12 || types.length < 10)
+  if (stmts.length < 40 || casts.length < 20 || attrs.length < 8 || diags.length < 50 || decls.length < 12 || types.length < 10)
     throw new Error(`rules: parsed too little (${stmts.length} ${casts.length} ${attrs.length} ${diags.length})`);
   const code = (xs: string[]) => xs.map((x) => "`" + x + "`").join(", ");
   return [
@@ -241,8 +259,8 @@ function rules(): string {
     `**Casts** (${casts.length}): ${code(casts)}`, "",
     `**Declarations** (${decls.length}): ${code(decls)}`, "",
     `**Types** (${types.length}): ${code(types)}`, "",
-    `**Declaration attributes** (${attrs.length}): ${code(attrs)}`, "",
-    `**Type attributes** (${typeAttrs.length}): ${code(typeAttrs)}`, "",
+    "**Attributes** (every attribute Clang has is in `SafeCAttrs.def`; a new one does not compile until it is added):", "",
+    "| | Attributes |", "|---|---|", ...attrs.map(([what, names]) => `| ${what} | ${names.length > 120 ? names.length + " attributes" : code(names)} |`), "",
     `**Errors** (${diags.length}; the bounds, null and lifetime errors of Clang itself are not listed):`, "",
     "| Rule | Message |", "|---|---|",
     ...diags.sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([k, t]) => `| \`${k}\` | ${t.replace(/\\"/g, '"').replace(/\|/g, "\\|")} |`),

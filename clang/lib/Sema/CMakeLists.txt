@@ -33,6 +33,7 @@ add_clang_library(clangSema
   JumpDiagnostics.cpp
   MultiplexExternalSemaSource.cpp
   ParsedAttr.cpp
+  SafeCAttrs.cpp
   Scope.cpp
   ScopeInfo.cpp
   Sema.cpp
