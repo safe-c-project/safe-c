@@ -38,7 +38,7 @@ struct shape { int kind; union _Tagged_by(kind) { double radius _When(0); double
 struct _Capability("mutex") mtx { int state; }; struct mtx stats_lock; int hits _Guarded_by(stats_lock);
 struct cache { int *_Owned _Nullable hits _Pt_guarded_by(stats_lock); };
 void bump(void) _Requires(&stats_lock);
-struct mutex accounts = MUTEX_INIT; struct mutex log_lock _Acquired_after(accounts) = MUTEX_INIT;
+struct mtx accounts; struct mtx log_lock _Acquired_after(accounts);
 void log_line(const char *s) _Excludes(&log_lock);
 const char *dl_last_error(void) _Until_next_call;
 int first(va_list ap) { int v; __unsafe { v = va_arg(ap, int); } return v; }
