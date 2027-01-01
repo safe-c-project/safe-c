@@ -410,17 +410,20 @@ int third(const std::vector<int> &v) {
 example.cpp:4:18: error: a raw pointer from data(), begin() or end() is not allowed; nothing bounds the pointer [SCX0126]
 ```
 
-**Example (safe):** `v[2]` is checked at run time, and stops the program if `v` has fewer than three elements. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.U87MS84pTUlVsClLTS7JL7LjyswrUSjJyCxK0UjOzysuUSguSbGygkjaAOXsFNTKNBWquRQU9PUVkjNSk7NTUxQS0xMzQWrL9Iozq1I1NIGyRaklpUV5CmXRRrHWXLVcYGNzgao0IJqh0gYgOQA)
+The next three examples are one function, `get`, checked three ways.
+
+**Example (safe): checked at run time.** Without an annotation, `a[i]` is checked against `a.size()` when it runs, and the program stops if `i` is too big. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.PcpBCsIwEAXQ_ZziQzctiN3XkouIyJCM7aCMkkwQFO9eQsHt43Vq8VGTYI7FU5JboO5P5cUWSM2xiPfF0zQ1muPTikPNA_iA3fUjV4cO-BIwjoirxLsk8MLaNh9b6Qe8VzGoI1crBGTxmg181suJfrQB)
 
 ```cpp
-#include <vector>
-int third(const std::vector<int> &v) {
-  // checked against v.size()
-  return v[2];
+#include <cstddef>
+#include <span>
+int get(std::span<const int> a, std::size_t i) {
+  // checked against a.size() when it runs
+  return a[i];
 }
 ```
 
-**Example (unsafe):** with `__bounds_proven`, an index the compiler can't prove is an error. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.PY3LDoIwFET3_YpJ3ECi4hoJP2JMU9sLNMot6cOFxn-3BeP2zMyZnWX9SIbQ6RCNoaEXuz8Ki-JeNA3YwSc-RDsT9ET6HmAZcbIBQ2IdrWMh5c0lNkEu3j2JcyFipFhlbdsWU6cdh1h4D7XHxu2LZGY13gJYn7KVR6yS_IIO6lhaVZ0LnmLyDHWx17P4CFE-ZmW52va_-FSyLw)
+**Example (unsafe): `__bounds_proven`, and not proven.** The annotation removes the run-time check, so an index the compiler can't prove is an error. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.PY3BCsIwEAXv-xUPvLSg9l5Lf0QkxCRtF3VTuhsPiv8ureB1GGZ2LOFeYkIX1GJMQ0-7P9LZS09NA8lYihyMHwlhSuGmYIFNrBiKBOMs5Nw1F4nq5iU_kxCLYUxWqcW2XUtdyKIGFuvh9_hxfiVn4BpvAraTTSwjtoiC0cEfV6uqCViSlUXgz3w50Ye-)
 
 ```cpp
 #include <cstddef>
@@ -437,7 +440,7 @@ int get(std::span<const int> a, std::size_t i) {
 example.cpp:7:10: error: Safe C++ cannot prove 'i < a.size()' for 'a[i]' [SCX0228]
 ```
 
-**Example (safe):** the check comes first. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.RY5BCsIwFET3OcWAmxTEum5rLiJS0iSVD2kSmlRB6d1NrNTtezPz_4Gcsos26FRMWptRsMOOYpBOsL4f_OJ07MPsH8aBXMLdJJ7zTVMinfIupsIF5BEbp5fpM6vwZkBd41uOIHSQp2J5hcFY_8yaRnCCuOymwmzSMjuc262t_BTI5n7ykAhWkoP1Umf7S8or3Vq2Mlbem7Ln2-n_0Mo-)
+**Example (safe): `__bounds_proven`, and proven.** A test before the access is the proof. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.PYvdCoIwFMfv9xR_8EYhsmu1vUjEmNuMA-tsuGNB0buHSd7-PipiFxcfMLgi3odJq2pHJVvWypgxLeyLyXN6BFbEgluQuojvujUZXOIiIBYNe8DG6RWMgBq8FdC2-M0FhAH2uNq6wRhieiqAJtQEfd5NgznIMjNO_Xa7dM8UQ4EkWORoiRGT9Qr_0l7o2quP-gI)
 
 ```cpp
 #include <cstddef>
@@ -838,17 +841,19 @@ int third(const int *p) {
 example.c:3:11: error: array subscript on single pointer 'p' must use a constant index of 0 to be in bounds
 ```
 
-**Example (safe):** `__counted_by(n)` says how many elements there are, and `p[2]` is checked against it at run time. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.LY3BCgIxDETv_Yo5VhG6ePVTREptw26QTUs3FUT8d9vVyzBMXmacQ0HJLLpBMwTDmS7QhWuyMcumI8TR-5ibKCV_f1k5oJz2vLu3AZxDXCg-KCHMgceXIChqEyiv1JFK2qqgXM-3i_mYfWXtqH1mTr-WPzKN-xc)
+The next four examples are one function, `get`, checked four ways.
+
+**Example (safe): checked at run time.** `__counted_by(n)` says how many elements there are, and `a[i]` is checked against it when it runs. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.JYtRCsIwEAX_9xTvsxUhB_AoUkJMl3YRXkqyQUS8e4l-zTAwISDhKEZv8AJimBgdm_qUC5uPhEuMuXS6rvHxnjgjXX-df9iMjwAhIO-an7oibcnGTLx2JcxRO5sAVb1XIt1tuclXTg)
 
 ```c
-// p points to n ints
-int third(const int *__counted_by(n) p, int n) {
-  // checked against n at run time
-  return p[2];
+// a points to n ints
+int get(const int *__counted_by(n) a, int n, int i) {
+  // checked against n when it runs
+  return a[i];
 }
 ```
 
-**Example (unsafe):** with `__bounds_proven`, an index the compiler can't prove is an error. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.VY3NCsIwEITveYo5tqLUe30TkdAmsV2kE0k2BRHf3bSePC2z8_N1HRiRCk8qS4Cbg3tkCKGzZNwLnUqksXaMhT7bZ4prYA0opqCNi8y6q4O1rkY0eDu-GrYYjvufvyMt3gZIQUsihqvcenQbu3I4YZ-tXFxA8zFmqyyDsFmj-L_qua_-Fw)
+**Example (unsafe): `__bounds_proven`, and not proven.** The annotation removes the run-time check, so an index the compiler can't prove is an error. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.JY1BCsJAEATv-4o-JqLsA_QnIkOyGZNB7JXd2YCIf5fEU1N1qI4RzCiNJ7enIi2aHhVG-GIV98bklhlExtw4VXmVvCqD0TGrdymzOjY6iKTc6DrJ-O7YYzjunv-xHp8AFPVWiOFqtzMQt3NfjDP2boXhAoZv-AE)
 
 ```c
 // no run-time checks in this function
@@ -862,7 +867,7 @@ int get(const int *__counted_by(n) a, int n, int i) {
 example.c:4:10: error: Safe C cannot prove '0 <= i && i < n' for 'a[i]' ('a' holds 'n' elements) [SC0031]
 ```
 
-**Example (safe):** the check comes first. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.RY1NCoMwEIX3OcVbxlLQvdqLlBKiSctAnBGNSqnevVELXQ3zvvdjTCMTu9H0g8yeQRzx8lG3wmM8vosxbbJE70zz1pzBXg-dz0MZPgrIcxwNIwpUNQgVGI0PsiRIT-hdKbCuCd1qpJrBx2lgFOWZbqXrKaR8FFj0wRIjiHWJ_pz2To9SbUrts13iehZy5_y_bFNf)
+**Example (safe): `__bounds_proven`, proven by a test.** The test before the access is the proof. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.NYzBCoJAFEX38xVnqRHkXu1HIoZRpxiY3hNnLCL791BpdbmHc6-1nc4yJDtO-vRigmTuPhe9Ssqs7WBtr7NkP9juXUiJO25c9gglHwOnE9tDoqJpCTQInY_6MhBuFCupWBYC5xYpmXyeJ6Gq93WvjzFEn8iKY4wuCFHdYPib7hKutfmaHw)
 
 ```c
 __bounds_proven
@@ -873,6 +878,25 @@ int get(const int *__counted_by(n) a, int n, int i) {
   return a[i];
 }
 ```
+
+**Example (safe): `__bounds_proven`, proven by a precondition.** `_Pre` moves the proof to the callers: `get` doesn't test anything, and every call of it has to prove `0 <= i && i < n`. Without the test in `first`, its call is the error "cannot prove '0 < n', which 'get' requires of every caller". [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.jdDBCsIwDAbge5_iP41VBptXN9_Bu0jZukwLIx1tNxjiu0tXRQ8ePIUkkHxJWYIWcit0O47kMDm7kEeF5giDBiyU6uzMvVdbi4XhgCuFXFv2ATHbKaXtzIF61a05S7TFVucUjBQAoE6O8tfcLEvDJe4CcBRmx2jP5lIDZZkQjG5FuBEmR9pyb4KxLB7iJ2gwzv9FShvNgJzRYC_fy6v6A4nXtUXkV_IbdIhvQTQ8AQ)
+
+```c
+// every caller proves 0 <= i < n
+__bounds_proven
+int get(const int *__counted_by(n) a, int n, int i)
+    _Pre(0 <= i && i < n) {
+  return a[i];  // proven by the precondition
+}
+
+__bounds_proven
+int first(const int *__counted_by(n) a, int n) {
+  if (n < 1) return 0;
+  return get(a, n, 0);  // proven: 0 < n
+}
+```
+
+[`_Pre` and `_Post`](annotations.md) are in the annotations list.
 
 <a id="c-6"></a>
 
