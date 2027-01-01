@@ -460,6 +460,11 @@ int sign(int x) {
 
 ```text
 example.cpp:4:7: error: variable 's' is used uninitialized whenever 'if' condition is false [SCX0218]
+    4 |   if (x > 0) s = 1;
+      |       ^~~~~
+example.cpp:5:10: note: uninitialized use occurs here
+    5 |   return s;  // unset when x <= 0
+      |          ^
 ```
 
 **Example (safe):** `s` is set on every path. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.LYwxDoAgEAT7e8WWUIE10b9QoFJ4GjgNxvh3Qe0mO5ONLMhxYhUrFI2LgIYZPayDMchBsDLCEdKJzcvcihGqYIDVb9i5uqUge2JkRzdRu1h8ZPU9_s429wA)
@@ -870,6 +875,11 @@ int sign(int x) {
 
 ```text
 example.c:4:7: error: variable 's' is used uninitialized whenever 'if' condition is false [SC0018]
+    4 |   if (x > 0) s = 1;
+      |       ^~~~~
+example.c:5:10: note: uninitialized use occurs here
+    5 |   return s;  // unset when x <= 0
+      |          ^
 ```
 
 **Example (safe):** `s` is set on every path. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.LYwxDoAgEAR7XrElVmBN9C8kol7hYQAJxvh3Qe0mO5MlToi0sKQKpcMlgIYRA7SBUoguwTNcduHEbtPaihmyYITu3rA3dQsuHYERjbiFaBebJZbZ0_S9_l43_wA)
