@@ -48,7 +48,7 @@ that could check an index later.
 
 The steps don't affect each other: `__counted_by(n)` means the same in a proven function as in a checked one.
 
-[How to tell which one you get](#how-to-tell-which-one-you-get) · [Safe C](#safe-c) · [Safe C++](#safe-c-1) · [Which one to use](#which-one-to-use) · [If you know Fil-C](#if-you-know-fil-c) · [Cost](#cost)
+[How to tell which one you get](#how-to-tell-which-one-you-get) · [Safe C](#safe-c) · [Safe C++](#safe-c-1) · [Which one to use](#which-one-to-use) · [Cost](#cost)
 
 ## How to tell which one you get
 
@@ -402,75 +402,6 @@ In a `std::vector` loop, libc++ keeps one check per element that can never fail.
 
 If you only check with Safe C and ship with another compiler, there are no run-time checks. Then the compile-time mode
 is the only one that covers every index.
-
-## If you know Fil-C
-
-Both check an index against a pointer's bounds. They differ in how they find those bounds, and in when they can check:
-
-- **[Fil-C](https://fil-c.org/invisicaps) keeps the bounds with the object.** It looks them up when the program runs, and
-  always checks then.
-- **Safe C keeps them in the pointer's declared type.** `__counted_by(n)` tells the compiler that the count is in `n`. The
-  value of `n` is usually only known when the program runs, so the index is checked then by default. In a
-  `__bounds_proven` function it is proven at compile time instead.
-
-| | Fil-C (InvisiCaps) | Safe C |
-|---|---|---|
-| Pointer in a local variable | address and `lower`; the upper bound is in the object's header | address, upper and lower bound: a [wide pointer](#say-what-a-pointer-points-to) |
-| Pointer stored in memory | 8 bytes, with its `lower` in a separate aux allocation | 8 bytes, and **no bounds are stored for it** |
-| Bounds of a pointer loaded from memory | read from the aux allocation | the field's type: `__counted_by(n)` reads `n` from the same struct, and no annotation means one object |
-| When an index is checked | at run time | at run time by default, or proven at compile time |
-| Object header | on every object | none: `malloc` returns ordinary memory |
-| Integer turned into a pointer | allowed, and traps when used without a valid `lower` | compile error outside `__unsafe` |
-| Use after free | stops the program | compile error |
-| What you change | little or nothing: ordinary C is recompiled | the source: annotations, and code the checker can't follow |
-| Linking with ordinary C libraries | they must be built with Fil-C | works, and their pointers and counts are trusted |
-
-### Loading a pointer from memory
-
-`v = b->data` is where the two differ most. Safe C reads two ordinary fields, and the type says that one is the count of
-the other. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.TY1LCsJAEET3c4oSN0lQcR_1CHoAkSbziQ6EDsz0RFS8u5NEwV1R1f3e0rPpknXYRbHWtZvbQUUJyQh0avFSQPRPRwKuc_YsqOh0Z2dBx9R1je4ciEyfWJwl_aA-EOeh4BK2kaZW71qNb1cnhek5Cv74lV79-L6cbPPJ5Bmwh14fZkp2tygWQ4ngJAXGduy-eTj7SxapDw)
-
-```c
-struct buf {
-  size_t n;
-  int *_Owned _Nullable __counted_by_or_null(n) data;  // 8 bytes in memory
-};
-```
-
-```c
-int get(const struct buf *b,      │   get:
-        size_t i) {               │
-  // address, from the field      │
-  const int *v = b->data;         │ * cbz  x0, panic
-                                  │   ldr  x8, [x0, #8]
-  if (!v) return 0;               │   cbz  x8, return_0
-  // bounds, from the count field │
-  return v[i];                    │ * ldr  x9, [x0]
-                                  │ * cmp  x1, x9
-                                  │ * b.ge panic
-                                  │ * tbnz x1, #63, panic
-                                  │   ldr  w0, [x8, x1, lsl #2]
-}                                 │   ret
-                                  │ * panic: bl safec_panic_at
-```
-
-`v` is a wide pointer in the source, but the optimizer keeps only the parts it needs: one address and one count, each in a
-register.
-
-**Why the count can be trusted:** the compiler refuses code that changes `n` without `data`, or that stores a pointer to
-fewer than `n` elements without a check. So the pair is correct whenever it is loaded:
-
-```text
-error: assignment to 'b->n' requires corresponding assignment to ... 'b->data'
-```
-
-**Common misconceptions:**
-
-- **"Safe C pointers aren't tuples."** Local ones are, when the code needs their bounds. Stored ones aren't.
-- **"Every pointer costs 24 bytes."** Only a local can, and an optimized build usually keeps less. Structs, arrays of
-  pointers and calls use 8 bytes.
-- **"Bounds must be stored with each pointer in memory."** The type holds them, so a pointer whose bounds the type can't
-  describe is refused.
 
 ## Cost
 

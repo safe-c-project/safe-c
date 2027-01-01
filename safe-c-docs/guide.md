@@ -11,7 +11,7 @@
 
 **Status:** alpha, ready for testing
 
-*Note: This project is very different from [Fil-C](https://fil-c.org). [Learn more](#compared-to-fil-c).*
+*Note: This project is very different from [Fil-C](https://fil-c.org). [Learn more](fil-c.md).*
 
 <p align="center">
   <img src="assets/error-c.svg" alt="safecc rejects reading score after free(score); clang -Wall -Wextra doesn't warn" width="410">
@@ -348,35 +348,9 @@ You can run them in CI and keep building with your existing compiler.
 
 ### Compared to Fil-C
 
-[Fil-C](https://fil-c.org) also makes C and C++ memory safe, but at run time.
-
-- **Fil-C** runs existing code mostly unchanged. A garbage collector is inserted, which checks all pointer access. A violation panics in production instead of corrupting memory. It runs up to about 4x slower, and every library, libc included, must be rebuilt with Fil-C.
-- **Safe C and Safe C++** reject these bugs when they compile, so developers find them before users do. Only bounds checks run at run time, and safe files link with any C or C++ code and stock libc. The downside is that you must modify your code to be compliant with this strict compiler.
-
-Fil-C fits a large program you want to run safely without touching it. Safe C fits code you maintain.
-
-Think of a building. Safe C is the inspector who won't approve the blueprint, so the fault is never built. Fil-C is a
-sprinkler and a fire door in every room: the fire starts, and it is put out in that room. Hardened libc++ by itself is
-smoke detectors in the hallways: cheap, and only in the shared parts.
-
-| Bug | Safe C / Safe C++ | Fil-C | Hardened libc++ alone |
-|---|---|---|---|
-| Index past the end of an array or allocation | compile error where proven, else stopped at run time | stopped at run time | stopped in library containers; raw pointers and C arrays unchecked |
-| Index past one field into the next field of the same object | stopped at run time | **not caught**: its bounds are the whole allocation's | stopped for `std::array` and other containers; C arrays unchecked |
-| Use after free, double free | compile error | stopped at run time | not checked |
-| Dangling reference or iterator | compile error | stopped when the freed memory is accessed | not checked |
-| Null dereference | compile error | stopped at run time | not checked in the fast mode |
-| Uninitialized read | compile error | reads zero: memory starts zeroed | not checked |
-| Data race | compile error | allowed, and can't corrupt a pointer | not checked |
-| Bug inside `__unsafe` code or a library built with another compiler | **not caught** | stopped at run time: there is no `__unsafe`, and every library is rebuilt | not checked |
-
-The second row, run under Fil-C 0.687: `struct S { char name[8]; int admin; }` with `s->name[9] = 'A'` runs to the end
-and `admin` is changed. Safe C stops at the write with `Bounds check failed: indexing above upper bound in 's.name[i]'`.
-
-The two work together: Safe C code is ordinary C, so Fil-C compiles it. Safe C then finds the bugs before the program
-ships, and Fil-C stops what is left in `__unsafe` code and in libraries.
-
-Hardened libc++ is one part of Safe C++, and [which of its checks are on](bounds.md#which-libc-checks-are-on) is fixed.
+[Fil-C](https://fil-c.org) also makes C and C++ memory safe, from the other direction: it checks existing code while it
+runs, and Safe C checks code you change before it runs. The two can be used together.
+[What each one catches, and how they combine](fil-c.md).
 
 ### Compared to P3390 (Sean Baxter's Safe C++)
 
@@ -597,7 +571,7 @@ coexist inside a function, as in ordinary C++, and overlap is only checked at ca
 #### How is this different from Fil-C?
 [Fil-C](https://fil-c.org) runs existing C and C++ unchanged and makes it safe at run time, with a garbage collector
 and checked pointers, which makes it slower and uses more memory. Safe C has you annotate (C) or stay inside a subset (C++), and
-in return checks at compile time with no garbage collector. [More](#compared-to-fil-c).
+in return checks at compile time with no garbage collector. [More](fil-c.md).
 
 #### How is this different from Carbon?
 [Carbon](https://github.com/carbon-language/carbon-lang) is a new language from Google meant to replace C++, with
@@ -776,6 +750,7 @@ Safe C:
 - [Errors and fixes](errors-c.md): every error, and what to write instead
 - [Trusted code](trusted-c.md): `__unsafe`, and code that isn't checked
 - [Annotations](annotations.md): `_Owned`, `_View`, `__counted_by`, `_Nullable` and the rest, and what each one means
+- [Safe C and Fil-C](fil-c.md): what each one catches, and how they work together
 - [Undefined behavior](undefined-behavior.md): what Safe C does about each of the 221 kinds that the C standard lists
 - [Bounds checks](bounds.md): `__counted_by`, `__sized_by` and the rest, and checking at run time or compile time
 - [Using C libraries](types.md): telling the compiler who frees what in a library you don't control
