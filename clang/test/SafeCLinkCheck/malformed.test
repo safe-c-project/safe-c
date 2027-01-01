@@ -1,0 +1,110 @@
+# Records safe-c-link-check cannot read are an error: a block it skipped would be
+# a file nobody checked. (Each hash is the right one for its block, but where
+# that is what is wrong.)
+# REQUIRES: x86-registered-target
+# RUN: rm -rf %t && split-file %s %t && cd %t
+# RUN: %clang -target x86_64-linux-gnu -c empty.s -o empty.o
+
+# DEFINE: %{case} = good
+# DEFINE: %{object} = llvm-objcopy --add-section=.safec.link=%{case} empty.o %{case}.o
+# DEFINE: %{refuse} = %{object} && not safe-c-link-check -o stamp.s %{case}.o 2>&1 | FileCheck --check-prefix=%{case} %s && not ls stamp.s
+# RUN: %{object} && safe-c-link-check -o stamp.s good.o && rm stamp.s
+
+# REDEFINE: %{case} = empty_hash
+# RUN: %{refuse}
+# empty_hash: error: 'empty_hash.o': malformed Safe C link records: a 'T' line has no hash
+
+# REDEFINE: %{case} = truncated
+# RUN: %{refuse}
+# truncated: error: 'truncated.o': malformed Safe C link records: a block has no end
+
+# REDEFINE: %{case} = edited
+# RUN: %{refuse}
+# edited: error: 'edited.o': malformed Safe C link records: a block's contents do not match its hash
+
+# REDEFINE: %{case} = trailing
+# RUN: %{refuse}
+# trailing: error: 'trailing.o': malformed Safe C link records: a block does not start with a 'T' line
+
+# REDEFINE: %{case} = unknown_kind
+# RUN: %{refuse}
+# unknown_kind: error: 'unknown_kind.o': malformed Safe C link records: unknown kind of line in 'X f 1F'
+
+# REDEFINE: %{case} = bad_type_hash
+# RUN: %{refuse}
+# bad_type_hash: error: 'bad_type_hash.o': malformed Safe C link records: bad hash in 'D f xyz'
+
+# REDEFINE: %{case} = bad_struct_hash
+# RUN: %{refuse}
+# bad_struct_hash: error: 'bad_struct_hash.o': malformed Safe C link records: bad hash in 'S S 1f'
+
+# REDEFINE: %{case} = missing_field
+# RUN: %{refuse}
+# missing_field: error: 'missing_field.o': malformed Safe C link records: missing field in 'U f'
+
+# REDEFINE: %{case} = no_struct_line
+# RUN: %{refuse}
+# no_struct_line: error: 'no_struct_line.o': malformed Safe C link records: no 'S' line for 'S', named in 'D f 1F S'
+
+# REDEFINE: %{case} = two_struct_lines
+# RUN: %{refuse}
+# two_struct_lines: error: 'two_struct_lines.o': malformed Safe C link records: struct described twice in 'S S 2A'
+
+# REDEFINE: %{case} = fields_undefined
+# RUN: %{refuse}
+# fields_undefined: error: 'fields_undefined.o': malformed Safe C link records: fields without a definition in 'S S - S'
+
+#--- empty.s
+
+#--- good
+T EB25F7F13C338D94 a.c
+D f 1F S
+S S 2A
+E
+#--- empty_hash
+T  a.c
+E
+#--- truncated
+T EB25F7F13C338D94 a.c
+D f 1F S
+S S 2A
+#--- edited
+T EB25F7F13C338D94 a.c
+D f 1E S
+S S 2A
+E
+#--- trailing
+T EB25F7F13C338D94 a.c
+D f 1F S
+S S 2A
+E
+D g 1F
+#--- unknown_kind
+T 4BF7D390B7BC3231 a.c
+X f 1F
+E
+#--- bad_type_hash
+T 6ABAD86C20F4E95F a.c
+D f xyz
+E
+#--- bad_struct_hash
+T AA0539488513BF56 a.c
+S S 1f
+E
+#--- missing_field
+T 87E207279A795ECA a.c
+U f
+E
+#--- no_struct_line
+T 1137435816AAF697 a.c
+D f 1F S
+E
+#--- two_struct_lines
+T D5AC7A9B623AB261 a.c
+S S 1F
+S S 2A
+E
+#--- fields_undefined
+T 3E80C28CDF5B8942 a.c
+S S - S
+E

@@ -1814,6 +1814,12 @@ defm safe_c_link_check : BoolFOption<"safe-c-link-check",
           "Safe C: don't require the functions and variables this file uses "
           "from other files to be defined in Safe C with the same types">,
   PosFlag<SetTrue>>;
+defm safe_c_link_records : BoolFOption<"safe-c-link-records",
+  LangOpts<"SafeCLinkRecords">, DefaultFalse,
+  PosFlag<SetTrue, [], [ClangOption, CC1Option],
+          "Safe C: describe the types shared with other files in a section "
+          "that safe-c-link-check reads, instead of in one linker symbol per type">,
+  NegFlag<SetFalse>>;
 // The driver expands -fsafe-c into -fbounds-safety, -fnullability-safety and
 // -fnullability-default=nonnull unless each is given explicitly.
 defm safe_c : BoolFOption<"safe-c",

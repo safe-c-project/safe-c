@@ -29,8 +29,6 @@
 #include "CoverageMappingGen.h"
 #include "QualTypeMapper.h"
 #include "TargetInfo.h"
-#include "clang/AST/SafeCTypes.h"
-#include "clang/Analysis/Analyses/LifetimeSafety/LifetimeAnnotations.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/ASTLambda.h"
 #include "clang/AST/CharUnits.h"
@@ -41,7 +39,9 @@
 #include "clang/AST/HLSLResource.h"
 #include "clang/AST/Mangle.h"
 #include "clang/AST/RecursiveASTVisitor.h"
+#include "clang/AST/SafeCTypes.h"
 #include "clang/AST/StmtVisitor.h"
+#include "clang/Analysis/Analyses/LifetimeSafety/LifetimeAnnotations.h"
 #include "clang/Basic/Builtins.h"
 #include "clang/Basic/CodeGenOptions.h"
 #include "clang/Basic/Diagnostic.h"
@@ -60,6 +60,7 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/ADT/StringSet.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/BinaryFormat/ELF.h"
@@ -78,8 +79,8 @@
 #include "llvm/Support/ConvertUTF.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/TimeProfiler.h"
-#include "llvm/Support/xxhash.h"
 #include "llvm/Support/VirtualFileSystem.h"
+#include "llvm/Support/xxhash.h"
 #include "llvm/TargetParser/AArch64TargetParser.h"
 #include "llvm/TargetParser/RISCVISAInfo.h"
 #include "llvm/TargetParser/Triple.h"
@@ -1399,6 +1400,93 @@ static void emitSafeCOpaqueStructCheck(CodeGenModule &CGM,
   CGM.AddGlobalCtor(Ctor, /*Priority=*/0);
 }
 
+namespace {
+/// Safe C, -fsafe-c-link-records: what emitSafeCTypeSignatures otherwise says
+/// with linker symbols, as lines of text that safe-c-link-check reads
+/// (clang/tools/safe-c-link-check describes them). One symbol per pair of an
+/// interface and a struct it reaches makes the symbol table of a large program
+/// mostly markers.
+class SafeCLinkRecords {
+  safec::LinkTags Tags;
+  std::vector<std::string> Lines;
+  llvm::StringSet<> Seen;
+
+  static std::string hash(StringRef S) {
+    return llvm::utohexstr(llvm::xxh3_64bits(S));
+  }
+  /// A space ends a name and a newline a record.
+  static std::string encode(StringRef S) {
+    std::string Out;
+    for (unsigned char C : S) {
+      if (C > ' ' && C != '%' && C != 0x7f)
+        Out += C;
+      else
+        Out += "%" + llvm::toHex(StringRef(reinterpret_cast<char *>(&C), 1));
+    }
+    return Out;
+  }
+  std::string names(ArrayRef<unsigned> Is) const {
+    std::string Out;
+    for (unsigned I : Is)
+      Out += " " + encode(Tags.tags()[I].Name);
+    return Out;
+  }
+
+public:
+  explicit SafeCLinkRecords(const ASTContext &Ctx) : Tags(Ctx) {}
+
+  /// Kind is 'D' for a definition and 'U' for a use.
+  void add(char Kind, StringRef Symbol, ArrayRef<std::string> Types,
+           const ValueDecl *VD) {
+    std::string Named = names(Tags.namedBy(VD));
+    for (const std::string &T : Types)
+      if (std::string L = Kind + (" " + encode(Symbol) + " " + hash(T) + Named);
+          Seen.insert(L).second)
+        Lines.push_back(std::move(L));
+  }
+
+  void emit(CodeGenModule &CGM) {
+    if (Lines.empty())
+      return;
+    llvm::Module &M = CGM.getModule();
+    std::string Body = encode(M.getSourceFileName()) + "\n";
+    for (const std::string &L : Lines)
+      Body += L + "\n";
+    for (const safec::LinkTags::Tag &T : Tags.tags())
+      Body += "S " + encode(T.Name) + " " +
+              (T.Contents.empty() ? "-" : hash(T.Contents)) + names(T.Fields) +
+              "\n";
+    Body += "E\n";
+    // The name of the symbol that only a check of these very records defines.
+    std::string Hash = hash(Body);
+    auto Private = [&](llvm::Constant *Init, StringRef Name) {
+      auto *GV = new llvm::GlobalVariable(
+          M, Init->getType(),
+          /*isConstant=*/true, llvm::GlobalValue::PrivateLinkage, Init, Name);
+      // Without these, --gc-sections or -dead_strip drops it.
+      CGM.addUsedGlobal(GV);
+      return GV;
+    };
+    llvm::GlobalVariable *Records = Private(
+        llvm::ConstantDataArray::getString(
+            M.getContext(), "T " + Hash + " " + Body, /*AddNull=*/false),
+        "__safec_link_records");
+    Records->setSection(CGM.getTriple().isOSBinFormatMachO()
+                            ? "__DATA,__safec_link"
+                            : ".safec.link");
+    Records->setAlignment(llvm::Align(1));
+    // A sanitizer's red zone would become part of the section.
+    llvm::GlobalValue::SanitizerMetadata NoSanitize;
+    NoSanitize.NoAddress = NoSanitize.NoHWAddress = true;
+    Records->setSanitizerMetadata(NoSanitize);
+    Private(new llvm::GlobalVariable(M, CGM.Int8Ty, /*isConstant=*/true,
+                                     llvm::GlobalValue::ExternalLinkage,
+                                     nullptr, "__safec_link_checked." + Hash),
+            "__safec_sig_ref");
+  }
+};
+} // namespace
+
 /// Safe C: C links by name, so two files can declare one symbol with
 /// different types (int t[1] in one, extern int t[1000] in another) and every
 /// check in both is fooled. A file that defines an external symbol emits a
@@ -1431,6 +1519,9 @@ void CodeGenModule::emitSafeCTypeSignatures() {
   // it uses.
   SafeCConnected Connected;
   llvm::StringMap<llvm::GlobalVariable *> OwnNodes;
+  std::optional<SafeCLinkRecords> Records;
+  if (getLangOpts().SafeCLinkRecords)
+    Records.emplace(getContext());
   for (const auto &[GD, Name] : MangledDeclNames) {
     const auto *VD = dyn_cast_or_null<ValueDecl>(GD.getDecl());
     if (!VD || !(isa<FunctionDecl>(VD) || isa<VarDecl>(VD)) ||
@@ -1474,20 +1565,27 @@ void CodeGenModule::emitSafeCTypeSignatures() {
       // declared it without a size.
       QualType DT =
           isa<VarDecl>(VD) ? T : getContext().getCanonicalType(VD->getType());
-      llvm::SmallVector<std::string, 2> Sigs = {SigName(Name, DT.getAsString() + Promise)};
+      llvm::SmallVector<std::string, 3> Types = {DT.getAsString() + Promise};
       if (const auto *CAT = getContext().getAsConstantArrayType(DT))
-        Sigs.push_back(SigName(
-            Name, getContext()
-                      .getIncompleteArrayType(CAT->getElementType(),
-                                              ArraySizeModifier::Normal, 0)
-                      .getAsString() + Promise));
+        Types.push_back(getContext()
+                            .getIncompleteArrayType(CAT->getElementType(),
+                                                    ArraySizeModifier::Normal,
+                                                    0)
+                            .getAsString() +
+                        Promise);
       // It also answers users that only declare its struct, which can do no
       // more than take its address: __safec_tagof checks where that goes.
       if (isa<VarDecl>(VD) && DT->isStructureOrClassType())
-        Sigs.push_back(
-            SigName(Name, DT.getAsString() +
-                              safec::signature(Canon, /*Opaque=*/true) +
-                              (cast<VarDecl>(Canon)->getTLSKind() ? "|tls" : "")));
+        Types.push_back(DT.getAsString() +
+                        safec::signature(Canon, /*Opaque=*/true) +
+                        (cast<VarDecl>(Canon)->getTLSKind() ? "|tls" : ""));
+      if (Records) {
+        Records->add('D', (Name + Aliasing).str(), Types, VD);
+        continue;
+      }
+      llvm::SmallVector<std::string, 8> Sigs;
+      for (const std::string &Type : Types)
+        Sigs.push_back(SigName(Name, Type));
       for (const auto &[Struct, Contents] :
            safec::pointedStructs(VD))
         Sigs.push_back(SigName((Name + ".struct." + Struct).str(), Contents));
@@ -1554,8 +1652,12 @@ void CodeGenModule::emitSafeCTypeSignatures() {
           return CB && CB->isCallee(&U);
         }))
       continue;
-    llvm::SmallVector<std::string, 2> Uses = {
-        SigName(Name, T.getAsString() + Promise)};
+    std::string UsedType = T.getAsString() + Promise;
+    if (Records) {
+      Records->add('U', (Name + Aliasing).str(), UsedType, VD);
+      continue;
+    }
+    llvm::SmallVector<std::string, 2> Uses = {SigName(Name, UsedType)};
     for (const auto &[Struct, Contents] : safec::pointedStructs(VD))
       Uses.push_back(SigName((Name + ".struct." + Struct).str(), Contents));
     for (const std::string &S : Uses) {
@@ -1579,6 +1681,8 @@ void CodeGenModule::emitSafeCTypeSignatures() {
       Connected[R.Name].push_back(Ref);
     }
   }
+  if (Records)
+    return Records->emit(*this);
   emitSafeCOpaqueStructCheck(*this, NodeTy, Connected);
   // A declaration cannot be kept alive directly; an internal pointer to it
   // can, and makes the linker resolve it. Kept from the linker as well:

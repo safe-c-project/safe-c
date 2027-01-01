@@ -119,6 +119,7 @@ tools = [
     "clang-tblgen",
     "clang-scan-deps",
     "clang-installapi",
+    "safe-c-link-check",
     "opt",
     "llvm-ifs",
     "yaml2obj",
