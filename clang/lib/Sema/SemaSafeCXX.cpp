@@ -8207,6 +8207,8 @@ class NullChecker {
   // What this lambda's body captured: it holds whatever it does when the
   // lambda runs, which nothing here can see.
   llvm::SmallPtrSet<const VarDecl *, 4> CapturedSmart;
+  // Whether each std::exchange call's first argument could be null before it.
+  llvm::DenseMap<const CallExpr *, bool> ExchangeGaveNull;
   std::optional<unsigned> var(const Expr *E) {
     std::optional<PlaceKey> K =
         E ? placeKey(E, /*ThroughOwners=*/true) : std::nullopt;
@@ -8322,6 +8324,8 @@ class NullChecker {
       return false;
     if (T.isConstQualified())
       return true;
+    if (VD->isInitCapture())
+      return !VD->getType()->isReferenceType();
     return Cap.getCaptureKind() == LCK_ByCopy &&
            !VD->getType()->isReferenceType() && !LE->isMutable();
   }
@@ -8356,7 +8360,11 @@ class NullChecker {
           (N == "static_pointer_cast" || N == "const_pointer_cast" ||
            N == "reinterpret_pointer_cast"))
         return classify(CE->getArg(0), St);
-      // std::exchange gives the old value, dynamic_pointer_cast may fail.
+      // std::exchange gives the old value, as its transfer found it.
+      if (N == "exchange")
+        if (auto It = ExchangeGaveNull.find(CE); It != ExchangeGaveNull.end())
+          return It->second;
+      // dynamic_pointer_cast may fail; nothing is known of any other.
       return true;
     }
     if (isa<DeclRefExpr, MemberExpr, ArraySubscriptExpr>(E))
@@ -8486,8 +8494,11 @@ class NullChecker {
     if (const auto *CE = dyn_cast<CallExpr>(St0);
         CE && CE->getNumArgs() == 2 && CE->getDirectCallee() &&
         isInStd(CE->getDirectCallee()) &&
-        calledName(CE->getDirectCallee()) == "exchange")
+        calledName(CE->getDirectCallee()) == "exchange") {
+      // Its result is what the object held before.
+      ExchangeGaveNull[CE] = mayBeMissing(CE->getArg(0), St);
       assign(St, CE->getArg(0), classify(CE->getArg(1), St));
+    }
     if (const auto *CE = dyn_cast<CallExpr>(St0);
         CE && CE->getNumArgs() == 2 && CE->getDirectCallee() &&
         isInStd(CE->getDirectCallee()) &&
@@ -8962,11 +8973,13 @@ public:
         llvm::SmallPtrSet<const VarDecl *, 4> &Out;
         explicit Captures(llvm::SmallPtrSet<const VarDecl *, 4> &Out)
             : Out(Out) {}
-        // A capture nothing can change was proven to hold an object where the
-        // lambda was made (provenWhereMade). The capture list isn't there to
-        // ask, so it is told by the name's type: const for a copy in a lambda
-        // that is not mutable, and for a const variable. Any other holds
-        // whatever it does when the lambda runs.
+        // A capture only the lambda's own body can change was proven to hold
+        // an object where the lambda was made (provenWhereMade), and the body
+        // is checked for emptying it (emptiedCaptures). That is a capture with
+        // an initializer that is not a reference, and any other whose name is
+        // const here (the capture list isn't there to ask): a copy in a lambda
+        // that is not mutable, or a const variable. Any other holds whatever
+        // it does when the lambda runs.
         bool VisitDeclRefExpr(DeclRefExpr *DRE) {
           if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl());
               VD &&
@@ -8974,7 +8987,8 @@ public:
                VD->isInitCapture()) &&
               isSmartPtrValueType(
                   VD->getType().getNonReferenceType().getUnqualifiedType()) &&
-              !DRE->getType().isConstQualified())
+              !DRE->getType().isConstQualified() &&
+              !(VD->isInitCapture() && !VD->getType()->isReferenceType()))
             Out.insert(VD);
           return true;
         }
