@@ -333,7 +333,30 @@ There is nothing to annotate. Use a type that knows its size:
 | `a[i]` on a C array | error: use `std::array` |
 | `p[i]` on a `std::unique_ptr<T[]>` | error: it doesn't know its length. Use `std::vector` |
 
-`-O2` and `NDEBUG` keep the checks, and the hardening mode of libc++ can't be turned down.
+`-O2` and `NDEBUG` keep the checks.
+
+#### Which libc++ checks are on
+
+[libc++ has four hardening modes](https://libcxx.llvm.org/Hardening.html): none, fast, extensive and debug. `safec++`
+sets the fast mode and turns on bounded iterators for `span`, `string_view`, `string`, `vector`, `array` and
+`optional`. You can't change the mode, up or down: defining `_LIBCPP_HARDENING_MODE` yourself is error SCX0225.
+
+| libc++ check | What it checks | fast | extensive | In Safe C++ |
+|---|---|---|---|---|
+| valid-element-access | an index or iterator is inside the container | yes | yes | on |
+| valid-input-range | a range given to the library is valid | yes | yes | on |
+| non-null | a dereferenced pointer isn't null | | yes | a compile error instead ([SCX0216](errors.md#scx0216)) |
+| non-overlapping-ranges | ranges passed together don't overlap | | yes | off |
+| valid-deallocation | memory goes back to the allocator it came from | | yes | off |
+| valid-external-api-call | an outside call, such as a pthread one, was used correctly | | yes | off |
+| compatible-allocator | containers swapping nodes have compatible allocators | | yes | off |
+| argument-within-domain | an argument is one the function accepts | | yes | off |
+| pedantic | rules of the standard that are harmless in libc++ | | yes | off |
+| semantic-requirement, internal | expensive checks and the library's own invariants | | | off (debug mode only) |
+
+The fast mode is the one libc++ describes as the security-critical checks cheap enough for production. Hardened libc++
+used alone doesn't check lifetimes: a use after free or a dangling iterator isn't in any of its modes. In Safe C++
+those are compile errors.
 
 To prove a function's accesses when it compiles, annotate it with `__bounds_proven`.
 
