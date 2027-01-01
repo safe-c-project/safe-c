@@ -753,6 +753,7 @@ Safe C:
 - [Errors and fixes](errors-c.md): every error, and what to write instead
 - [Trusted code](trusted-c.md): `__unsafe`, and code that isn't checked
 - [Annotations](annotations.md): `_Owned`, `_View`, `__counted_by`, `_Nullable` and the rest, and what each one means
+- [Undefined behavior](undefined-behavior.md): what Safe C does about each of the 221 kinds that the C standard lists
 - [Bounds checks](bounds.md): `__counted_by`, `__sized_by` and the rest, and checking at run time or compile time
 - [Using C libraries](types.md): telling the compiler who frees what in a library you don't control
 - [Adopting Safe C](adoption.md)

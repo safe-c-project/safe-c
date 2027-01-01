@@ -20,6 +20,8 @@ GATES=(
   "docs|bun clang/utils/safe-c/gen-readme.ts --check && bun clang/utils/safe-c/docs-check.ts && bun clang/utils/safe-c/prose-check.ts"
   # Every Safe C error code (SafeCErrors.def) has a program in errors/ that the compiler refuses with it.
   "cerrors|bun clang/utils/safe-c/gen-error-pages.ts --check"
+  # Every entry of the C standard's list of undefined behavior has the answer that undefined-behavior.md gives.
+  "undefined|bun clang/utils/safe-c/undefined/check.ts"
   "corpus|bun clang/utils/safe-c/corpus/check.ts"
   # Builds the corpus: a crash after the checks pass is invisible to -fsyntax-only.
   "crash|bun clang/utils/safe-c/crash-check.ts --cc=$B/bin/clang"

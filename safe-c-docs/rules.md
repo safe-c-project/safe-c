@@ -152,7 +152,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | Supported in Safe C; in Safe C++ not implemented | `counted_by`, `counted_by_or_null`, `ext_vector_type`, `may_alias`, `bidi_indexable`, `ended_by`, `indexable`, `single`, `terminated_by`, `unsafe_indexable`, `sized_by`, `sized_by_or_null`, `vector_size` |
 | Supported in Safe C; in Safe C++ refused | `nonnull` |
 
-**Errors** (159; the bounds, null and lifetime errors of Clang itself are not listed):
+**Errors** (162; the bounds, null and lifetime errors of Clang itself are not listed):
 
 | Rule | Message |
 |---|---|
@@ -273,9 +273,11 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `returns-one-char` | this returns a pointer into a buffer as a pointer to one %0, so the caller can neither read it as a string nor index past it; return the index instead, or give the result a size ('__counted_by') |
 | `scanf-arg` | scanf stores a whole value here unchecked; pass '&variable' of exactly the conversion's type, with no cast, that cannot be null |
 | `scanf-plain` | scanf writes whatever the address is; pass '&' of a local variable that is not a count, or the name of a local array, or read a line with 'fgets' and convert it ('strtol') |
+| `scanf-range` | a number too big for %0 is undefined here; read at most %1 characters, by writing that width after the '%%', or read a line and use 'strtol' |
 | `scanf-size` | this conversion can store %0 characters here, so the argument must be an array of at least that size; lower the width, or enlarge the array |
 | `sort-size` | the element size must be the size of %0 (write it with 'sizeof'): with any other size the sort would mix or overrun its elements |
 | `strerror-shared` | 'strerror' may write its text into one buffer every thread shares, so two threads calling it race; use 'perror', or print 'errno' as a number |
+| `strftime-format` | '%0' is not a conversion that C defines for 'strftime' |
 | `string-alias` | this buffer is checked for its terminator before the call, and %0 could change it after that; pass a string ('__null_terminated'), or a local array that no other argument can reach |
 | `string-result` | the result is a string inside a buffer that can still be changed; search a string ('__null_terminated'), or use 'str_find' (text.h) |
 | `switch-not-exhaustive` | this switch on '%0' does not handle %1, a tag value of the union it describes; add 'case %1:' (or 'default:') |
@@ -302,6 +304,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `union-member-unchecked` | %select{reading\|writing}0 %1 needs the tag '%2' known to be %3 here, or the union's bytes could be another member's; check it first (as in %select{'if (x.%2 == %3)' or 'case %3:'\|'if (x.%2)'\|'if (!x.%2)'}4)%select{\|, or set it ('x.%2 = %3;') before writing}0 |
 | `union-member-untracked` | %0 is reached through something whose tag cannot be followed here (an array element or a call result); take a pointer to the struct first ('struct T *e = &a[i];') and check 'e''s tag before using 'e->...' |
 | `union-member-unwritten` | the tag '%1' now names %0, but %0 has not been written since the tag changed, so the union still holds another member's bytes; write %0 first |
+| `unrelated-pointers` | %0 and %1 are two arrays, and the order of and distance between two arrays is undefined; compare or subtract pointers into the same one |
 | `unsafe-function` | '%0' %1; use %2 |
 | `valist` | nothing checks these arguments against the format; write one function annotated 'format(printf, ...)' that passes its own format and '...' on once, between 'va_start' and 'va_end' |
 | `vector-index` | the lane index of a vector is not checked; use a constant, or store the vector into an array first |

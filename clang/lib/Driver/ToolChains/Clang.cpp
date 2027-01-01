@@ -8853,7 +8853,8 @@ void Clang::ConstructJob(Compilation &C, const JobAction &Job,
   // So is what Clang only warns about and the C standard leaves undefined.
   if (SafeC)
     for (const char *Group : {"nullability-safety", "expansion-to-defined",
-                              "embedded-directive", "main-return-type"})
+                              "embedded-directive", "main-return-type",
+                              "excess-initializers"})
       CmdArgs.push_back(Args.MakeArgString(Twine("-Werror=") + Group));
 
   // Remarks can be enabled with any of the `-f.*optimization-record.*` flags.

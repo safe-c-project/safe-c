@@ -27,7 +27,7 @@ void scans(const char *s, char *_Nullable np) {
   char b[4], c;
   int i;
   sscanf(s, "%10s", b); // expected-error {{can store 11 characters}} expected-warning 0+ {{}}
-  sscanf(s, "%3s %c %d", b, &c, &i);
+  sscanf(s, "%3s %c %9d", b, &c, &i);
   sscanf(s, "%d", (int *)&c); // expected-error {{scanf stores a whole value here unchecked}} expected-error 0+ {{}} expected-note 0+ {{}}
 }
 void stars(const char *__counted_by(n) p, int n) {

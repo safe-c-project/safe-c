@@ -11040,6 +11040,29 @@ bool CheckScanfHandler::HandleScanfSpecifier(
         getLocationOfByte(CS.getStart()), /*IsStringLocation*/ true,
         getSpecifierRange(startSpecifier, specifierLen));
 
+  // Safe C: what a number too big for its type becomes is undefined, and only
+  // a width bounds it. N digits of base B are below B^N.
+  if (S.getLangOpts().SafeC && FS.consumesDataArgument() &&
+      (CS.isIntArg() || CS.isUIntArg())) {
+    analyze_format_string::ArgType To = FS.getArgType(S.Context);
+    QualType T = To.isValid() ? To.getRepresentativeType(S.Context) : QualType();
+    if (const auto *PT = T.isNull() ? nullptr : T->getAs<PointerType>())
+      T = PT->getPointeeType();
+    if (!T.isNull() && T->isIntegerType()) {
+      unsigned Bits = S.Context.getIntWidth(T) - T->isSignedIntegerType();
+      bool Hex = CS.getKind() == ConversionSpecifier::xArg ||
+                 CS.getKind() == ConversionSpecifier::XArg ||
+                 CS.getKind() == ConversionSpecifier::iArg;
+      bool Octal = CS.getKind() == ConversionSpecifier::oArg;
+      // log2(10) < 3.33.
+      unsigned Most = Hex ? Bits / 4 : Octal ? Bits / 3 : Bits * 100 / 333;
+      if (Amt.getHowSpecified() != OptionalAmount::Constant ||
+          Amt.getConstantAmount() > Most)
+        S.SafeCDiag(getLocationOfByte(CS.getStart()), "scanf-range")
+            << T << Most;
+    }
+  }
+
   // Safe C: %p reads an address from text, which forges a pointer.
   if (S.getLangOpts().SafeC && FS.consumesDataArgument() &&
       CS.getKind() == ConversionSpecifier::pArg)
@@ -16010,6 +16033,11 @@ class SequenceChecker : public ConstEvaluatedExprVisitor<SequenceChecker> {
     } else if ((InA && (MB || DB)) || (InB && (MA || DA))) {
       // An element of an array that is itself a field or a variable.
       return false;
+    } else if ((inOwnedBlock(A) && (MB || DB || InB)) ||
+               (inOwnedBlock(B) && (MA || DA || InA))) {
+      // 'v->d[v->len++]': an owner holds a whole block of these elements, which
+      // has no variable and no struct with such a field in it.
+      return false;
     }
     const auto *SA = dyn_cast<ArraySubscriptExpr>(A);
     const auto *SB = dyn_cast<ArraySubscriptExpr>(B);
@@ -16025,6 +16053,16 @@ class SequenceChecker : public ConstEvaluatedExprVisitor<SequenceChecker> {
     const auto *S = dyn_cast<ArraySubscriptExpr>(E);
     const Expr *Base = S ? S->getBase()->IgnoreParenImpCasts() : nullptr;
     return Base && Base->getType()->isArrayType() ? Base : nullptr;
+  }
+
+  /// Is \p E an element of a block that an '_Owned' pointer holds? Not for
+  /// characters, since a block of them can be memory for anything.
+  static bool inOwnedBlock(const Expr *E) {
+    const auto *S = dyn_cast<ArraySubscriptExpr>(E);
+    return S && !E->getType()->isAnyCharacterType() &&
+           safec::pointerKind(
+               safec::peelBounds(S->getBase())->IgnoreParenImpCasts()->getType()) ==
+               "owned";
   }
 
   bool samePlace(const Expr *A, const Expr *B) const {
@@ -16576,7 +16614,8 @@ public:
       if (Object O = getObject(CE->getArg(0), /*Mod=*/true)) {
         notePreMod(O, CE);
         Visit(CE->getArg(0));
-        notePostMod(O, CE, UK_ModAsSideEffect);
+        // Like a call, it is done storing before its value is used.
+        notePostMod(O, CE, UK_ModAsValue);
         return;
       }
 

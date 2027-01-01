@@ -90,6 +90,7 @@ clang/utils/safe-c/check-all.sh --ci     # what the release build runs: all but 
 | Gate | What it proves |
 |---|---|
 | `lit` | Each rule's tests: the errors are exactly the expected ones |
+| `undefined` | Each of the 221 entries in the C standard's list of undefined behavior has the answer that `undefined-behavior.md` gives, shown by compiling and running small programs (`clang/utils/safe-c/undefined`) |
 | `corpus` | About 10,000 programs written to break Safe C. Fails if the compiler newly **accepts** a program and ASan finds a memory error in it (a hole), if it newly accepts one not signed off in `corpus/accepted.txt`, or if it crashes on a new one |
 | `crash` | Every corpus program is also built, not only checked: a crash after the checks fails |
 | `holes` | Every hole found so far stays closed |

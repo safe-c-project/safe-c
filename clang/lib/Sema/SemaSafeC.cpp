@@ -236,6 +236,11 @@ const SafeCDiagInfo SafeCDiagTable[] = {
     {"scanf-size", SafeCRule::FormatString,
      "this conversion can store %0 characters here, so the argument must be an "
      "array of at least that size; lower the width, or enlarge the array"},
+    {"scanf-range", SafeCRule::FormatString,
+     "a number too big for %0 is undefined here; read at most %1 characters, by "
+     "writing that width after the '%%', or read a line and use 'strtol'"},
+    {"strftime-format", SafeCRule::FormatString,
+     "'%0' is not a conversion that C defines for 'strftime'"},
     {"scanf-arg", SafeCRule::FormatString,
      "scanf stores a whole value here unchecked; pass '&variable' of exactly "
      "the conversion's type, with no cast, that cannot be null"},
@@ -3256,10 +3261,38 @@ public:
         S.SafeCDiag(T->getExprLoc(), "string-alias") << "the function";
     }
   }
+  /// C23 7.29.3.5: the letters, and which of them 'E' and 'O' may come before.
+  /// '%s' is from POSIX.
+  void checkTimeFormat(const StringLiteral *SL) {
+    StringRef Fmt = SL->getString();
+    for (size_t I = Fmt.find('%'); I != StringRef::npos; I = Fmt.find('%', I)) {
+      size_t From = I++;
+      StringRef Letters = "aAbBcCdDeFgGhHIjmMnprRsStTuUVwWxXyYzZ%";
+      if (I < Fmt.size() && (Fmt[I] == 'E' || Fmt[I] == 'O'))
+        Letters = Fmt[I++] == 'E' ? "cCxXyY" : "bBdeHImMSuUVwWy";
+      if (I >= Fmt.size() || !Letters.contains(Fmt[I])) {
+        S.SafeCDiag(SL->getBeginLoc(), "strftime-format")
+            << Fmt.slice(From, I + 1);
+        return;
+      }
+      ++I;
+    }
+  }
   /// printf's format is written in the call; scanf writes plain variables.
   void checkFormats(const CallExpr *Call) {
     const FunctionDecl *F = Call->getDirectCallee();
     const auto *FA = F ? F->getAttr<FormatAttr>() : nullptr;
+    // Not every libc's header says that strftime takes a format.
+    if (F && F->getIdentifier() && F->getName() == "strftime" &&
+        F->isExternC() && Call->getNumArgs() == 4) {
+      const auto *SL = dyn_cast<StringLiteral>(
+          plain(Call->getArg(2))->IgnoreParenImpCasts());
+      if (SL && SL->isOrdinary())
+        checkTimeFormat(SL);
+      else
+        S.SafeCDiag(Call->getArg(2)->getExprLoc(), "printf-format");
+      return;
+    }
     if (!FA || FA->getFirstArg() == 0 || !FA->getFormatIdx() ||
         FA->getFormatIdx() > int(Call->getNumArgs()))
       return;

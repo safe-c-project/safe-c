@@ -184,7 +184,10 @@ int ZLIB_INTERNAL inflate_table(codetype type,
 
     /* sort symbols by length, by symbol order within each length */
     for (sym = 0; sym < codes; sym++)
-        if (lens[sym] != 0) work[offs[lens[sym]]++] = (unsigned short)sym;
+        if (lens[sym] != 0) {
+            work[offs[lens[sym]]] = (unsigned short)sym;
+            offs[lens[sym]]++;
+        }
 
     /*
        Create and fill in decoding tables.  In this loop, the table being

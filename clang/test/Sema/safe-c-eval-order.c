@@ -29,3 +29,11 @@ int sequenced(struct P *p) { return p->a++ && p->a; }
 void same(struct P *p, struct P *r) { p->a = r->a = 0; }
 void called(struct P *p) { p->a = two(p->a++, 1); }
 void update(struct P *p) { p->a = p->a + 1; }
+
+struct L { int *_Nullable p; struct L *_Nullable next; };
+// '_Take' has finished storing before its value is used, like a call.
+void moved(struct L *a, struct L *b) { a->p = __builtin_safec_take(b->p); }
+int *_Nullable pair(int *_Nullable x, int *_Nullable y);
+int *_Nullable both(struct L *a, struct L *b) {
+  return pair(__builtin_safec_take(a->p), __builtin_safec_take(b->p)); // expected-error {{multiple unsequenced modifications to 'a->p'}}
+}
