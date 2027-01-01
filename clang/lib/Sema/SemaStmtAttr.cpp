@@ -10,6 +10,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include "SafeCState.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/EvaluatedExprVisitor.h"
 #include "clang/Basic/TargetInfo.h"
@@ -187,9 +188,14 @@ static Attr *handleLoopHintAttr(Sema &S, Stmt *St, const ParsedAttr &A,
              "Loop hint must have an argument");
       if (StateLoc->getIdentifierInfo()->isStr("disable"))
         State = LoopHintAttr::Disable;
-      else if (StateLoc->getIdentifierInfo()->isStr("assume_safety"))
+      else if (StateLoc->getIdentifierInfo()->isStr("assume_safety")) {
         State = LoopHintAttr::AssumeSafety;
-      else if (StateLoc->getIdentifierInfo()->isStr("full"))
+        // Believed: the iterations run together even where one reads what an
+        // earlier one wrote.
+        if (S.getLangOpts().SafeC || S.getLangOpts().SafeCXX)
+          S.Diag(StateLoc->getLoc(), diag::warn_safe_c_escape)
+              << "'assume_safety'";
+      } else if (StateLoc->getIdentifierInfo()->isStr("full"))
         State = LoopHintAttr::Full;
       else if (StateLoc->getIdentifierInfo()->isStr("enable"))
         State = LoopHintAttr::Enable;
@@ -777,6 +783,9 @@ static Attr *ProcessStmtAttribute(Sema &S, Stmt *St, const ParsedAttr &A,
     }
     return nullptr;
   }
+
+  if (refuseSafeCAttrWithoutRule(S, A))
+    return nullptr;
 
   if (S.checkCommonAttributeFeatures(St, A))
     return nullptr;

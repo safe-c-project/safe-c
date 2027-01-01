@@ -14,8 +14,8 @@ b:
 }
 int to_union(int i) { union u x; x = (union u)i; return x.i; } // expected-error {{no rules for this ('ToUnion')}}
 int bits(float f) { return __builtin_bit_cast(int, f); }       // expected-error 2 {{no rules for this}}
-typedef float m4 __attribute__((matrix_type(2, 2)));           // expected-error {{no rules for the attribute 'matrix_type'}}
-int space(int __attribute__((address_space(1))) *p);           // expected-error {{no rules for the attribute 'address_space'}}
+typedef float m4 __attribute__((matrix_type(2, 2)));           // expected-error {{'matrix_type' is not implemented in}}
+int space(int __attribute__((address_space(1))) *p);           // expected-error {{'address_space' is not implemented in}}
 __attribute__((target("crc"))) int tgt(void) { return 1; }     // expected-error {{'target' can switch off Safe C's checks}}
 #pragma redefine_extname foo bar // expected-error {{no rules for '#pragma redefine_extname foo'}}
 #pragma clang section bss = "__DATA,x" // expected-error {{no rules for '#pragma clang section'}}

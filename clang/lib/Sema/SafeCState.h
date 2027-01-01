@@ -96,16 +96,21 @@ void checkSafeCTaggedAccess(Sema &S, Decl *Fn, Stmt *Body);
 void checkSafeCDeclarations(Sema &S);
 
 class ParsedAttr;
-/// Safe C++: refuses a type attribute that has no rule (a calling convention,
-/// an address space, a vector type, 'noderef'), wherever it is written, once
-/// per place. True when it is refused.
-bool refuseSafeCXXTypeAttrWithoutRule(Sema &S, const ParsedAttr &AL);
+/// SafeCAttrs.def decides about each attribute. This refuses one that is not
+/// implemented or is for another language, once per place it is written. True
+/// when it is refused (not where '__unsafe' allows it).
+bool refuseSafeCAttrWithoutRule(Sema &S, const ParsedAttr &AL);
+/// The same for an attribute on a declaration, where some need '__unsafe' and
+/// some are always refused. True when its handler must not run.
+bool refuseSafeCAttr(Sema &S, const Decl *D, const ParsedAttr &AL);
+/// Is D annotated '__unsafe', so an attribute that needs it is allowed?
+bool isSafeCUnsafeDeclForAttr(const Decl *D);
 
 class SafeCState {
 public:
-  /// Where refuseSafeCXXTypeAttrWithoutRule already reported: one attribute is
+  /// Where refuseSafeCAttrWithoutRule already reported: one attribute is
   /// seen both as part of the declaration and as part of its type.
-  llvm::DenseSet<unsigned> RefusedTypeAttrLocs;
+  llvm::DenseSet<unsigned> RefusedAttrLocs;
   /// An `__unsafe` region (a statement or function carrying
   /// [[clang::suppress("safe-c")]]) and whether a safety diagnostic was
   /// suppressed in it; an unused one is reported at the end of the TU.

@@ -1,7 +1,8 @@
-// Gate: the set of attributes Safe C++ accepts is the checked-in list, accepted.txt.
+// Gate: the set of attributes Safe C and Safe C++ accept is the checked-in lists, accepted-c.txt and
+// accepted.txt.
 //
-// Every GNU-style spelling in Attr.td is tried under -fsafe-cxx on each kind of declaration and with
-// each common argument form. A spelling is "accepted" when some form compiles with no error and no
+// Every GNU-style spelling in Attr.td is tried under -fsafe-c and -fsafe-cxx on each kind of declaration
+// and statement, and with each common argument form. A spelling is "accepted" when some form compiles with no error and no
 // warning. An attribute the compiler gains (an upstream merge, a new rule) shows up here as a
 // difference, so nobody has to remember to think about it: accepting it is a line in accepted.txt
 // that a reviewer sees.
@@ -15,59 +16,70 @@ const here = dirname(new URL(import.meta.url).pathname);
 const root = join(here, "../../../..");
 const arg = (n: string) => { const i = process.argv.indexOf(n); return i < 0 ? undefined : process.argv[i + 1]; };
 const clang = arg("--clang") ?? join(root, "build.noindex/bin/clang");
-const listFile = join(here, "accepted.txt");
+const listFiles = { cxx: join(here, "accepted.txt"), c: join(here, "accepted-c.txt") };
+type Lang = keyof typeof listFiles;
 
 const td = readFileSync(join(root, "clang/include/clang/Basic/Attr.td"), "utf8");
 const names = [...new Set([...td.matchAll(/(?:GNU|GCC|Clang)<"([A-Za-z_0-9]+)"/g)].map((m) => m[1]))].sort();
 
-// One line per form; each in its own namespace so one form's error cannot hide another's.
-const shapes = [
-  (a: string) => `struct S { int x = 0; }; ${a} S *f(S *p, int n);`,
-  (a: string) => `${a} int g(int n) { return n; }`,
-  (a: string) => `int h(${a} int *p);`,
-  (a: string) => `struct ${a} T { int x = 0; };`,
-  (a: string) => `int k(int n) { ${a} int v = n; return v; }`,
-  (a: string) => `struct U { ${a} int x = 0; };`,
-  (a: string) => `typedef int ${a} t;`,
-  (a: string) => `int *${a} q(int n);`,
+// One line per form; no two share a name, so one form's error cannot hide another's.
+const shapes: ((a: string, k: number) => string)[] = [
+  (a, k) => `struct S${k} { int x; }; ${a} struct S${k} *f${k}(struct S${k} *p, int n);`,
+  (a, k) => `${a} int f${k}(int n) { return n; }`,
+  (a, k) => `int f${k}(${a} int *p);`,
+  (a, k) => `struct ${a} T${k} { int x; };`,
+  (a, k) => `int f${k}(int n) { ${a} int v = n; return v; }`,
+  (a, k) => `struct U${k} { ${a} int x; };`,
+  (a, k) => `typedef int ${a} t${k};`,
+  (a, k) => `int *${a} f${k}(int n);`,
+  (a, k) => `int f${k}(int n) { ${a} return n; }`,
+  (a, k) => `int f${k}(int n) { if (n > 1) ${a} { n--; } return n; }`,
+  (a, k) => `int f${k}(int n) { ${a} for (; n > 1; n--) { } return n; }`,
+  (a, k) => `int f${k}(int n) { goto l; l: ${a}; return n; }`,
 ];
 const args = ["", "(1)", '("x")', "(1, 2)", "(int)", "(f)"];
 const triples = ["arm64-apple-macos14", "x86_64-linux-gnu"];
 
 const dir = mkdtempSync(join(tmpdir(), "attrs-"));
-const accepted = new Set<string>();
+const accepted = { cxx: new Set<string>(), c: new Set<string>() };
+const flags = {
+  cxx: ["-std=c++20", "-fsafe-cxx"],
+  c: ["-std=c23", "-fsafe-c", "-fbounds-safety"],
+};
 let forms = 0;
-async function one(name: string, triple: string) {
+async function one(name: string, triple: string, lang: Lang) {
   const lines: string[] = [];
-  for (const shape of shapes) for (const a of args) lines.push(`namespace n${lines.length} { ${shape(`__attribute__((${name}${a}))`)} }`);
+  for (const shape of shapes) for (const a of args) lines.push(shape(`__attribute__((${name}${a}))`, lines.length));
   forms += lines.length;
-  const file = join(dir, `${name}.${triple}.cpp`);
+  const file = join(dir, `${name}.${triple}.${lang === "c" ? "c" : "cpp"}`);
   writeFileSync(file, lines.join("\n") + "\n");
-  const p = Bun.spawn([clang, "-cc1", "-triple", triple, "-std=c++20", "-fsafe-cxx", "-fsyntax-only", "-ferror-limit", "0", "-fno-caret-diagnostics", file], { stderr: "pipe", stdout: "ignore" });
+  const p = Bun.spawn([clang, "-cc1", "-triple", triple, ...flags[lang], "-fsyntax-only", "-ferror-limit", "0", "-fno-caret-diagnostics", file], { stderr: "pipe", stdout: "ignore" });
   const err = await new Response(p.stderr).text();
   const code = await p.exited;
   // A crash or a message with no line would make every form look accepted.
-  if (code > 1 || code < 0) throw new Error(`${name} (${triple}): compiler exited ${code}\n${err.slice(0, 400)}`);
+  if (code > 1 || code < 0) throw new Error(`${name} (${triple}, ${lang}): compiler exited ${code}\n${err.slice(0, 400)}`);
   const bad = new Set<number>();
-  for (const m of err.matchAll(/\.cpp:(\d+):\d+: (?:fatal error|error|warning)/g)) bad.add(+m[1]);
+  for (const m of err.matchAll(/\.c(?:pp)?:(\d+):\d+: (?:fatal error|error|warning)/g)) bad.add(+m[1]);
   if (/fatal error/.test(err)) throw new Error(`${name} (${triple}): fatal error stops the file\n${err.slice(0, 400)}`);
-  if (bad.size < lines.length) accepted.add(name);
+  if (bad.size < lines.length) accepted[lang].add(name);
 }
-const queue = names.flatMap((n) => triples.map((t) => [n, t] as const));
-await Promise.all(Array.from({ length: 8 }, async () => { for (let j; (j = queue.pop()); ) await one(j[0], j[1]); }));
+const queue = names.flatMap((n) => triples.flatMap((t) => [[n, t, "cxx"], [n, t, "c"]] as [string, string, Lang][]));
+await Promise.all(Array.from({ length: 8 }, async () => { for (let j; (j = queue.pop()); ) await one(...j); }));
 rmSync(dir, { recursive: true });
 
-// The gate must be able to fail: these two answers are known, and the counts cannot be zero.
-const sane = names.length > 300 && forms > 20000 && accepted.has("noinline") && !accepted.has("returns_nonnull") && !accepted.has("address_space");
-if (!sane) { console.error(`attrs: the census itself is broken (${names.length} spellings, ${forms} forms, ${accepted.size} accepted)`); process.exit(1); }
+// The gate must be able to fail: these answers are known, and the counts cannot be zero.
+const sane = names.length > 300 && forms > 40000 && (["c", "cxx"] as const).every((l) => accepted[l].has("noinline") && !accepted[l].has("returns_nonnull") && !accepted[l].has("address_space") && !accepted[l].has("swiftasynccall"));
+if (!sane) { console.error(`attrs: the census itself is broken (${names.length} spellings, ${forms} forms, ${accepted.cxx.size} and ${accepted.c.size} accepted)`); process.exit(1); }
 
-const got = [...accepted].sort();
-if (process.argv.includes("--update")) { writeFileSync(listFile, got.join("\n") + "\n"); console.log(`attrs: wrote ${got.length} to accepted.txt`); process.exit(0); }
-const want = readFileSync(listFile, "utf8").split("\n").filter(Boolean);
-const extra = got.filter((n) => !want.includes(n)), gone = want.filter((n) => !got.includes(n));
-if (extra.length || gone.length) {
-  if (extra.length) console.error(`attrs: accepted, and not in accepted.txt: ${extra.join(" ")}\n  Each needs a rule (or a refusal) in ProcessDeclAttribute or refuseSafeCXXTypeAttrWithoutRule; then --update.`);
-  if (gone.length) console.error(`attrs: in accepted.txt, and now refused: ${gone.join(" ")}\n  If that is intended, --update.`);
-  process.exit(1);
+let bad = false;
+for (const lang of ["cxx", "c"] as const) {
+  const got = [...accepted[lang]].sort(), file = listFiles[lang];
+  if (process.argv.includes("--update")) { writeFileSync(file, got.join("\n") + "\n"); console.log(`attrs: wrote ${got.length} to ${file}`); continue; }
+  const want = readFileSync(file, "utf8").split("\n").filter(Boolean);
+  const extra = got.filter((n) => !want.includes(n)), gone = want.filter((n) => !got.includes(n));
+  if (extra.length) console.error(`attrs: accepted, and not in ${file}: ${extra.join(" ")}\n  Each needs a row in SafeCAttrs.def that says why; then --update.`);
+  if (gone.length) console.error(`attrs: in ${file}, and now refused: ${gone.join(" ")}\n  If that is intended, --update.`);
+  bad ||= extra.length + gone.length > 0;
 }
-console.log(`attrs: ${names.length} spellings, ${forms} forms checked, ${got.length} accepted, same as accepted.txt`);
+if (bad) process.exit(1);
+console.log(`attrs: ${forms} forms of ${names.length} attributes, ${accepted.c.size} accepted in Safe C and ${accepted.cxx.size} in Safe C++, as checked in`);

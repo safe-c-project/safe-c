@@ -1,0 +1,701 @@
+//===- SafeCAttrs.def - What Safe C does with each attribute ----*- C++ -*-===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// One row for every attribute in Attr.td. A missing row doesn't compile, so an
+// attribute that an upstream merge brings has to be decided here.
+//
+//   ATTR(Kind, C, CXX, Why)   CXX_ATTR(Kind, CXX, Why)   OTHER_ATTR(Kind, For)
+//
+//   Yes     supported
+//   Unsafe  only on a declaration annotated '__unsafe'; Why is the reason
+//   Never   refused, also with '__unsafe'; Why is what to write instead
+//   Later   not implemented; Why is the reason
+//
+// To support one: write its rule and a test for what it could break, then
+// change Later to Yes.
+//
+//===----------------------------------------------------------------------===//
+
+#ifndef CXX_ATTR
+#define CXX_ATTR(Kind, CXX, Why)
+#endif
+#ifndef OTHER_ATTR
+#define OTHER_ATTR(Kind, For)
+#endif
+
+// Supported: checked by its own rules, or it promises nothing about memory.
+ATTR(AcquireCapability, Yes, Yes, "")
+ATTR(AcquiredAfter, Yes, Yes, "")
+ATTR(AcquiredBefore, Yes, Yes, "")
+ATTR(Aligned, Yes, Yes, "")
+ATTR(AllocSize, Yes, Yes, "")
+ATTR(AlwaysInline, Yes, Yes, "")
+ATTR(AnalyzerNoReturn, Yes, Yes, "")
+ATTR(Annotate, Yes, Yes, "")
+ATTR(AnnotateType, Yes, Yes, "")
+ATTR(Artificial, Yes, Yes, "")
+ATTR(Availability, Yes, Yes, "")
+ATTR(BTFDeclTag, Yes, Yes, "")
+ATTR(CDecl, Yes, Yes, "")
+ATTR(CXX11NoReturn, Yes, Yes, "")
+ATTR(Callback, Yes, Yes, "")
+ATTR(Capability, Yes, Yes, "")
+ATTR(Cleanup, Yes, Yes, "")
+ATTR(CodeAlign, Yes, Yes, "")
+ATTR(Cold, Yes, Yes, "")
+ATTR(Const, Yes, Unsafe, "")
+ATTR(CountedBy, Yes, Later, "use std::span, which carries its size")
+ATTR(CountedByOrNull, Yes, Later, "use std::span, which carries its size")
+ATTR(Deprecated, Yes, Yes, "")
+ATTR(DisableTailCalls, Yes, Yes, "")
+ATTR(EnumExtensibility, Yes, Yes, "")
+ATTR(Error, Yes, Yes, "")
+ATTR(ExtVectorType, Yes, Later, "it makes a kind of type that has no rules yet")
+ATTR(ExternalSourceSymbol, Yes, Yes, "")
+ATTR(FallThrough, Yes, Yes, "")
+ATTR(FlagEnum, Yes, Yes, "")
+ATTR(Flatten, Yes, Yes, "")
+ATTR(Format, Yes, Yes, "")
+ATTR(GNUInline, Yes, Yes, "")
+ATTR(GuardedBy, Yes, Yes, "")
+ATTR(Hot, Yes, Yes, "")
+ATTR(Leaf, Yes, Unsafe, "")
+ATTR(LifetimeBound, Yes, Yes, "")
+ATTR(Likely, Yes, Yes, "")
+ATTR(LocksExcluded, Yes, Yes, "")
+ATTR(LoopHint, Yes, Yes, "")
+ATTR(MayAlias, Yes, Later, "it makes a kind of type that has no rules yet")
+ATTR(MinSize, Yes, Yes, "")
+ATTR(Mode, Yes, Yes, "")
+ATTR(MustTail, Yes, Yes, "")
+ATTR(NoCommon, Yes, Yes, "")
+ATTR(NoConvergent, Yes, Yes, "")
+ATTR(NoDebug, Yes, Yes, "")
+ATTR(NoEscape, Yes, Yes, "")
+ATTR(NoInline, Yes, Yes, "")
+ATTR(NoInstrumentFunction, Yes, Yes, "")
+ATTR(NoMerge, Yes, Yes, "")
+ATTR(NoProfileFunction, Yes, Yes, "")
+ATTR(NoReturn, Yes, Yes, "")
+ATTR(NoThrow, Yes, Yes, "")
+ATTR(NoUwtable, Yes, Yes, "")
+ATTR(NonNull, Yes, Never,
+     "remove it; a null argument is caught when the pointer is used")
+ATTR(NonString, Yes, Yes, "")
+ATTR(NotTailCalled, Yes, Yes, "")
+ATTR(OptimizeNone, Yes, Yes, "")
+ATTR(Overloadable, Yes, Yes, "")
+ATTR(Ownership, Yes, Yes, "")
+ATTR(Packed, Yes, Yes, "")
+ATTR(PatchableFunctionEntry, Yes, Yes, "")
+ATTR(PreferredType, Yes, Yes, "")
+ATTR(PtGuardedBy, Yes, Yes, "")
+ATTR(PtrBidiIndexable, Yes, Later, "use std::span, which carries its size")
+ATTR(PtrEndedBy, Yes, Later, "use std::span, which carries its size")
+ATTR(PtrIndexable, Yes, Later, "use std::span, which carries its size")
+ATTR(PtrSingle, Yes, Later, "use std::span, which carries its size")
+ATTR(PtrTerminatedBy, Yes, Later, "use std::span, which carries its size")
+ATTR(PtrUnsafeIndexable, Yes, Later, "use std::span, which carries its size")
+ATTR(Pure, Yes, Unsafe, "")
+ATTR(ReleaseCapability, Yes, Yes, "")
+ATTR(RequiresCapability, Yes, Yes, "")
+ATTR(Restrict, Yes, Unsafe, "")
+ATTR(Retain, Yes, Yes, "")
+ATTR(SafeCPre, Yes, Yes, "")
+ATTR(ScopedLockable, Yes, Yes, "")
+ATTR(SizedBy, Yes, Later, "use std::span, which carries its size")
+ATTR(SizedByOrNull, Yes, Later, "use std::span, which carries its size")
+ATTR(SpeculativeLoadHardening, Yes, Yes, "")
+ATTR(StrictGuardStackCheck, Yes, Yes, "")
+ATTR(Suppress, Yes, Yes, "")
+ATTR(TryAcquireCapability, Yes, Yes, "")
+ATTR(TypeNonNull, Yes, Yes, "")
+ATTR(TypeNullUnspecified, Yes, Yes, "")
+ATTR(TypeNullable, Yes, Yes, "")
+ATTR(TypeNullableResult, Yes, Yes, "")
+ATTR(Unavailable, Yes, Yes, "")
+ATTR(Uninitialized, Yes, Yes, "")
+ATTR(Unlikely, Yes, Yes, "")
+ATTR(Unused, Yes, Yes, "")
+ATTR(Used, Yes, Yes, "")
+ATTR(VectorSize, Yes, Later, "it makes a kind of type that has no rules yet")
+ATTR(Visibility, Yes, Yes, "")
+ATTR(WarnUnused, Yes, Yes, "")
+ATTR(WarnUnusedResult, Yes, Yes, "")
+ATTR(ZeroCallUsedRegs, Yes, Yes, "")
+
+// Needs '__unsafe': believed, not checked.
+ATTR(AllocAlign, Unsafe, Unsafe, "the optimizer believes it")
+ATTR(AssumeAligned, Unsafe, Unsafe, "the optimizer believes it")
+ATTR(CXXAssume, Unsafe, Unsafe, "the optimizer believes it")
+ATTR(Constructor, Unsafe, Unsafe,
+     "runs in link order, maybe before the startup checks")
+ATTR(Destructor, Unsafe, Unsafe, "runs in link order, maybe after what it uses")
+ATTR(NoSanitize, Unsafe, Unsafe, "turns off a check")
+ATTR(NoStackProtector, Unsafe, Unsafe, "turns off a protection")
+ATTR(NoThreadSafetyAnalysis, Unsafe, Unsafe,
+     "a lock's own code, which the analysis can't follow")
+ATTR(Section, Unsafe, Unsafe,
+     "'.init_array' runs it early; a read-only one traps a write")
+ATTR(Target, Unsafe, Unsafe, "the CPU may not have the instructions")
+
+// Refused, also with '__unsafe': switches off checks wherever the name is used.
+ATTR(Alias, Never, Never, "remove it, and call the function by its own name")
+ATTR(AssertCapability, Never, Never,
+     "remove it, and take the lock where the code needs it held")
+ATTR(IFunc, Never, Never, "remove it, and call the function by its own name")
+ATTR(Naked, Never, Never,
+     "remove it, and write the function in an assembly file")
+ATTR(ReturnsNonNull, Never, Never,
+     "write '_Nonnull' on the return type instead, which is checked")
+ATTR(Weak, Never, Never, "remove it, and call the function by its own name")
+ATTR(WeakImport, Never, Never,
+     "remove it, and call the function by its own name")
+ATTR(WeakRef, Never, Never, "remove it, and call the function by its own name")
+
+// Not implemented: every declaration of the function, and every pointer to it, has to agree on how it is called.
+ATTR(AArch64SVEPcs, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(AArch64VectorPcs, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(BPFFastCall, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(DeviceKernel, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(FastCall, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(IntelOclBicc, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(M68kRTD, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(MSABI, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(Pascal, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(Pcs, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(PreserveAll, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(PreserveMost, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(PreserveNone, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(RISCVVLSCC, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(RISCVVectorCC, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(RegCall, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(Regparm, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(StdCall, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(SwiftAsync, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(SwiftAsyncCall, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(SwiftAsyncContext, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(SwiftAsyncError, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(SwiftAsyncName, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(SwiftCall, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(SwiftContext, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(SwiftErrorResult, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(SwiftIndirectResult, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(SysVABI, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(ThisCall, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+ATTR(VectorCall, Later, Later,
+     "every declaration of the function, and every pointer to it, has to "
+     "agree on how it is called")
+
+// Not implemented: it changes how the function is compiled or called for one kind of CPU.
+ATTR(ARMInterruptSaveFP, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(ARMSaveFP, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(AVRSignal, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(AnyX86NoCallerSavedRegisters, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(ArmAgnostic, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(ArmIn, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(ArmInOut, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(ArmLocallyStreaming, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(ArmNew, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(ArmOut, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(ArmPreserves, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(ArmStreaming, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(ArmStreamingCompatible, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(CPUDispatch, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(CPUSpecific, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(CmseNSCall, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(CmseNSEntry, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(HexagonHLXVectorStackLimit, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(Interrupt, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(MicroMips, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(Mips16, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(MipsLongCall, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(MipsShortCall, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(NoMicroMips, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(NoMips16, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(StrictFP, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(TargetClones, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(TargetVersion, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(X86ForceAlignArgPointer, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(XRayInstrument, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+ATTR(XRayLogArgs, Later, Later,
+     "it changes how the function is compiled or called for one kind of CPU")
+
+// Not implemented: it changes the layout of a type, or which definition a name gets.
+ATTR(AbiTag, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+ATTR(AlignValue, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+ATTR(Blocks, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+ATTR(CodeModel, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+ATTR(CodeSeg, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+ATTR(Common, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+ATTR(DLLExport, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+ATTR(DLLImport, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+ATTR(EmptyBases, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+ATTR(GCCStruct, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+ATTR(InternalLinkage, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+ATTR(LTOVisibilityPublic, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+ATTR(LayoutVersion, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+ATTR(MSStruct, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+ATTR(NoRandomizeLayout, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+ATTR(PreferredName, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+ATTR(RandomizeLayout, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+ATTR(SelectAny, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+ATTR(TLSModel, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+ATTR(Thread, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+ATTR(TransparentUnion, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+ATTR(TypeVisibility, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+ATTR(UsingIfExists, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+ATTR(Uuid, Later, Later,
+     "it changes the layout of a type, or which definition a name gets")
+
+// Not implemented: it belongs to another check, whose findings are not errors yet.
+ATTR(AcquireHandle, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(Allocating, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(AvailableOnlyInDefaultEvalMethod, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(Blocking, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(CallableWhen, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(Consumable, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(ConsumableAutoCast, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(ConsumableSetOnRead, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(DiagnoseIf, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(EnableIf, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(EnforceTCB, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(EnforceTCBLeaf, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(ExplicitInit, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(GuardedVar, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(LockReturned, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(Lockable, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(NoDeref, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(NonAllocating, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(NonBlocking, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(OverflowBehavior, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(ParamTypestate, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(PtGuardedVar, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(ReentrantCapability, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(ReleaseHandle, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(ReturnTypestate, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(SetTypestate, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(TestTypestate, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+ATTR(UseHandle, Later, Later,
+     "it belongs to another check, whose findings are not errors yet")
+
+// Not implemented: it makes a kind of type that has no rules yet.
+ATTR(AddressSpace, Later, Later,
+     "it makes a kind of type that has no rules yet")
+ATTR(ArmMveStrictPolymorphism, Later, Later,
+     "it makes a kind of type that has no rules yet")
+ATTR(ArmSveVectorBits, Later, Later,
+     "it makes a kind of type that has no rules yet")
+ATTR(ArrayDecayDiscardsCountInParameters, Later, Later,
+     "it makes a kind of type that has no rules yet")
+ATTR(Atomic, Later, Later, "it makes a kind of type that has no rules yet")
+ATTR(BTFTypeTag, Later, Later, "it makes a kind of type that has no rules yet")
+ATTR(CoopMatrixType, Later, Later,
+     "it makes a kind of type that has no rules yet")
+ATTR(MatrixType, Later, Later, "it makes a kind of type that has no rules yet")
+ATTR(NeonPolyVectorType, Later, Later,
+     "it makes a kind of type that has no rules yet")
+ATTR(NeonVectorType, Later, Later,
+     "it makes a kind of type that has no rules yet")
+ATTR(Ptr32, Later, Later, "it makes a kind of type that has no rules yet")
+ATTR(Ptr64, Later, Later, "it makes a kind of type that has no rules yet")
+ATTR(RISCVRVVVectorBits, Later, Later,
+     "it makes a kind of type that has no rules yet")
+ATTR(SPtr, Later, Later, "it makes a kind of type that has no rules yet")
+ATTR(UPtr, Later, Later, "it makes a kind of type that has no rules yet")
+ATTR(VecReturn, Later, Later, "it makes a kind of type that has no rules yet")
+
+// Not implemented: it turns off a protection.
+ATTR(AnyX86NoCfCheck, Later, Later, "it turns off a protection")
+ATTR(CFGuard, Later, Later, "it turns off a protection")
+ATTR(CFICanonicalJumpTable, Later, Later, "it turns off a protection")
+ATTR(CFISalt, Later, Later, "it turns off a protection")
+ATTR(CFIUncheckedCallee, Later, Later, "it turns off a protection")
+ATTR(DisableSanitizerInstrumentation, Later, Later, "it turns off a protection")
+ATTR(FunctionReturnThunks, Later, Later, "it turns off a protection")
+ATTR(HybridPatchable, Later, Later, "it turns off a protection")
+ATTR(NoFieldProtection, Later, Later, "it turns off a protection")
+ATTR(NoSanitizeAddress, Later, Later, "it turns off a protection")
+ATTR(NoSanitizeMemory, Later, Later, "it turns off a protection")
+ATTR(NoSanitizeThread, Later, Later, "it turns off a protection")
+ATTR(NoSpeculativeLoadHardening, Later, Later, "it turns off a protection")
+ATTR(NoSplitStack, Later, Later, "it turns off a protection")
+ATTR(NoTrivialAutoVarInit, Later, Later, "it turns off a protection")
+ATTR(Personality, Later, Later, "it turns off a protection")
+ATTR(PointerAuth, Later, Later, "it turns off a protection")
+ATTR(PointerFieldProtection, Later, Later, "it turns off a protection")
+ATTR(StackProtectorIgnore, Later, Later, "it turns off a protection")
+ATTR(VTablePointerAuthentication, Later, Later, "it turns off a protection")
+
+// Not implemented: it is a promise that nothing checks.
+ATTR(ArgumentWithTypeTag, Later, Later, "it is a promise that nothing checks")
+ATTR(ArmBuiltinAlias, Later, Later, "it is a promise that nothing checks")
+ATTR(BuiltinAlias, Later, Later, "it is a promise that nothing checks")
+ATTR(CalledOnce, Later, Later, "it is a promise that nothing checks")
+ATTR(DiagnoseAsBuiltin, Later, Later, "it is a promise that nothing checks")
+ATTR(FormatArg, Later, Later, "it is a promise that nothing checks")
+ATTR(FormatMatches, Later, Later, "it is a promise that nothing checks")
+ATTR(LoaderUninitialized, Later, Later, "it is a promise that nothing checks")
+ATTR(MIGServerRoutine, Later, Later, "it is a promise that nothing checks")
+ATTR(MallocSpan, Later, Later, "it is a promise that nothing checks")
+ATTR(MaybeUndef, Later, Later, "it is a promise that nothing checks")
+ATTR(ModularFormat, Later, Later, "it is a promise that nothing checks")
+ATTR(NoAlias, Later, Later, "it is a promise that nothing checks")
+ATTR(NoBuiltin, Later, Later, "it is a promise that nothing checks")
+ATTR(OMPAssume, Later, Later, "it is a promise that nothing checks")
+ATTR(PassObjectSize, Later, Later, "it is a promise that nothing checks")
+ATTR(ReadOnlyPlacement, Later, Later, "it is a promise that nothing checks")
+ATTR(ReturnsTwice, Later, Later, "it is a promise that nothing checks")
+ATTR(Sentinel, Later, Later, "it is a promise that nothing checks")
+ATTR(TypeTagForDatatype, Later, Later, "it is a promise that nothing checks")
+ATTR(TypedMemory, Later, Later, "it is a promise that nothing checks")
+ATTR(UnsafeLateConst, Later, Later, "it is a promise that nothing checks")
+
+// Not implemented: nothing tests it yet.
+ATTR(AvailabilityDomain, Later, Later, "nothing tests it yet")
+ATTR(Convergent, Later, Later, "nothing tests it yet")
+ATTR(DomainAvailability, Later, Later, "nothing tests it yet")
+ATTR(MSAllocator, Later, Later, "nothing tests it yet")
+ATTR(MinVectorWidth, Later, Later, "nothing tests it yet")
+ATTR(NoDuplicate, Later, Later, "nothing tests it yet")
+ATTR(NoOutline, Later, Later, "nothing tests it yet")
+ATTR(StandaloneDebug, Later, Later, "nothing tests it yet")
+ATTR(TransparentStepping, Later, Later, "nothing tests it yet")
+
+// Only for C++.
+CXX_ATTR(AlwaysDestroy, Later, "nothing tests it yet")
+CXX_ATTR(ConstInit, Yes, "")
+CXX_ATTR(CoroAwaitElidable, Later, "nothing tests it yet")
+CXX_ATTR(CoroAwaitElidableArgument, Later, "nothing tests it yet")
+CXX_ATTR(CoroDisableLifetimeBound, Later, "nothing tests it yet")
+CXX_ATTR(CoroLifetimeBound, Later, "nothing tests it yet")
+CXX_ATTR(CoroOnlyDestroyWhenComplete, Later, "nothing tests it yet")
+CXX_ATTR(CoroReturnType, Later, "nothing tests it yet")
+CXX_ATTR(CoroWrapper, Later, "nothing tests it yet")
+CXX_ATTR(ExcludeFromExplicitInstantiation, Later, "nothing tests it yet")
+CXX_ATTR(InitPriority, Later, "nothing tests it yet")
+CXX_ATTR(LifetimeCaptureBy, Yes, "")
+CXX_ATTR(LifetimeContract, Yes, "")
+CXX_ATTR(LifetimeField, Yes, "")
+CXX_ATTR(LifetimeParams, Yes, "")
+CXX_ATTR(MSConstexpr, Later, "nothing tests it yet")
+CXX_ATTR(MSInheritance, Later, "nothing tests it yet")
+CXX_ATTR(MSNoVTable, Later, "nothing tests it yet")
+CXX_ATTR(NoDestroy, Later, "nothing tests it yet")
+CXX_ATTR(NoSpecializations, Later, "nothing tests it yet")
+CXX_ATTR(NoUniqueAddress, Yes, "")
+CXX_ATTR(Owner, Yes, "")
+CXX_ATTR(Pointer, Yes, "")
+CXX_ATTR(Reinitializes, Yes, "")
+CXX_ATTR(SafeCXXEffect, Yes, "")
+CXX_ATTR(SafeCXXThread, Yes, "")
+CXX_ATTR(StructuralType, Later, "nothing tests it yet")
+CXX_ATTR(TrivialABI, Later, "nothing tests it yet")
+CXX_ATTR(TrustedInterface, Yes, "")
+CXX_ATTR(UnsafeBufferUsage, Yes, "")
+
+// For another language or target, or internal to the compiler.
+OTHER_ATTR(AMDGPUAvailableVisible, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(AMDGPUFlatWorkGroupSize, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(AMDGPUMaxNumWorkGroups, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(AMDGPUNumSGPR, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(AMDGPUNumVGPR, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(AMDGPUWavesPerEU, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(ArcWeakrefUnavailable, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(BPFPreserveAccessIndex, "WebAssembly or BPF")
+OTHER_ATTR(BPFPreserveStaticOffset, "WebAssembly or BPF")
+OTHER_ATTR(CFAuditedTransfer, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(CFConsumed, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(CFReturnsNotRetained, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(CFReturnsRetained, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(CFUnknownTransfer, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(CUDAClusterDims, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(CUDAConstant, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(CUDADevice, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(CUDADeviceBuiltinSurfaceType,
+           "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(CUDADeviceBuiltinTextureType,
+           "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(CUDAGlobal, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(CUDAGridConstant, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(CUDAHost, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(CUDAInvalidTarget, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(CUDALaunchBounds, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(CUDANoCluster, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(CUDAShared, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(ClspvLibclcBuiltin, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(DLLExportOnDecl, "the compiler itself")
+OTHER_ATTR(DLLExportStaticLocal, "the compiler itself")
+OTHER_ATTR(DLLImportStaticLocal, "the compiler itself")
+OTHER_ATTR(DependerDecls, "the compiler itself")
+OTHER_ATTR(HIPManaged, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLAppliedSemantic, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLAssociatedResourceDecl,
+           "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLColumnMajor, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLContainedType, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLControlFlowHint, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLGroupSharedAddressSpace,
+           "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLInterpolationModifier, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLIsArray, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLIsCounter, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLIsMultiSampled, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLIsROV, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLLoopHint, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLNumThreads, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLPackOffset, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLParamModifier, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLParsedSemantic, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLRawBuffer, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLResourceBinding, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLResourceClass, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLResourceDimension, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLRowMajor, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLShader, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLUnparsedSemantic, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLVkBinding, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLVkBuiltIn, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLVkConstantId, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLVkExtBuiltinInput, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLVkExtBuiltinOutput, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLVkLocation, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLVkPushConstant, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(HLSLWaveSize, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(IBAction, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(IBOutlet, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(IBOutletCollection, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(NSConsumed, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(NSConsumesSelf, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(NSErrorDomain, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(NSReturnsAutoreleased, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(NSReturnsNotRetained, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(NSReturnsRetained, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(OSConsumed, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(OSConsumesThis, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(OSReturnsNotRetained, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(OSReturnsRetained, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(OSReturnsRetainedOnNonZero, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(OSReturnsRetainedOnZero, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCBoxable, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCBridge, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCBridgeMutable, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCBridgeRelated, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCClassStub, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCCompleteDefinition, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCDesignatedInitializer, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCDirect, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCDirectMembers, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCException, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCExplicitProtocolImpl, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCExternallyRetained, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCGC, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCIndependentClass, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCInertUnsafeUnretained, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCKindOf, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCMethodFamily, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCNSObject, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCNonLazyClass, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCNonRuntimeProtocol, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCOwnership, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCPreciseLifetime, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCRequiresPropertyDefs, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCRequiresSuper, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCReturnsInnerPointer, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCRootClass, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCRuntimeName, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCRuntimeVisible, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(ObjCSubclassingRestricted, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(OpenACCRoutineAnnot, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(OpenCLAccess, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(OpenCLConstantAddressSpace,
+           "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(OpenCLGenericAddressSpace, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(OpenCLGlobalAddressSpace, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(OpenCLGlobalDeviceAddressSpace,
+           "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(OpenCLGlobalHostAddressSpace,
+           "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(OpenCLIntelReqdSubGroupSize,
+           "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(OpenCLLocalAddressSpace, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(OpenCLNoSVM, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(OpenCLPrivateAddressSpace, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(OpenCLUnrollHint, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(PragmaClangBSSSection, "the compiler itself")
+OTHER_ATTR(PragmaClangDataSection, "the compiler itself")
+OTHER_ATTR(PragmaClangRelroSection, "the compiler itself")
+OTHER_ATTR(PragmaClangRodataSection, "the compiler itself")
+OTHER_ATTR(PragmaClangTextSection, "the compiler itself")
+OTHER_ATTR(ReqdWorkGroupSize, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(RootSignature, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(SYCLConstantAddressSpace, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(SYCLExternal, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(SYCLGenericAddressSpace, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(SYCLGlobalAddressSpace, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(SYCLKernel, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(SYCLKernelEntryPoint, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(SYCLLocalAddressSpace, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(SYCLPrivateAddressSpace, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(SYCLSpecialClass, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(SwiftAttr, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(SwiftBridge, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(SwiftBridgedTypedef, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(SwiftError, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(SwiftName, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(SwiftNewType, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(SwiftObjCMembers, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(SwiftPrivate, "Objective-C, Swift or Core Foundation")
+OTHER_ATTR(VecTypeHint, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+OTHER_ATTR(WebAssemblyExportName, "WebAssembly or BPF")
+OTHER_ATTR(WebAssemblyFuncref, "WebAssembly or BPF")
+OTHER_ATTR(WebAssemblyImportModule, "WebAssembly or BPF")
+OTHER_ATTR(WebAssemblyImportName, "WebAssembly or BPF")
+OTHER_ATTR(WorkGroupSizeHint, "CUDA, HIP, OpenCL, SYCL, HLSL or OpenMP")
+
+#undef ATTR
+#undef CXX_ATTR
+#undef OTHER_ATTR

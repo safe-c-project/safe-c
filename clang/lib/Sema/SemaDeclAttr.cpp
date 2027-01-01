@@ -8948,7 +8948,7 @@ static bool isSanitizerAttributeAllowedOnGlobals(StringRef Sanitizer) {
 /// Safe C: whether \p D is itself marked __unsafe
 /// ([[clang::suppress("safe-c")]]), in which case attributes on it may switch
 /// Safe C's checks off.
-static bool isSafeCUnsafeDeclForAttr(const Decl *D) {
+bool clang::isSafeCUnsafeDeclForAttr(const Decl *D) {
   for (const auto *A : D->specific_attrs<SuppressAttr>())
     for (StringRef Id : A->diagnosticIdentifiers())
       if (Id == "safe-c")
@@ -8959,12 +8959,6 @@ static bool isSafeCUnsafeDeclForAttr(const Decl *D) {
 static void handleNoSanitizeAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   if (!AL.checkAtLeastNumArgs(S, 1))
     return;
-  const bool Safe = S.getLangOpts().SafeC || S.getLangOpts().SafeCXX;
-  if (Safe && !isSafeCUnsafeDeclForAttr(D))
-    S.Diag(AL.getLoc(), diag::warn_safe_c_escape) << "'no_sanitize'";
-  else if (Safe) // what the '__unsafe' is for
-    S.noteSafeCUnsafeRegionUsed(AL.getLoc());
-
   std::vector<StringRef> Sanitizers;
 
   for (unsigned I = 0, E = AL.getNumArgs(); I != E; ++I) {
@@ -9058,6 +9052,13 @@ static void handleNoPFPAttrField(Sema &S, Decl *D, const ParsedAttr &AL) {
 
 // TO_UPSTREAM(BoundsSafety) Rename to indicate not just fields and counted_by.
 static void handleCountedByAttrField(Sema &S, Decl *D, const ParsedAttr &AL) {
+  if (isa<LabelDecl>(D)) { // has no type to attach a count to
+    S.Diag(AL.getLoc(), diag::err_attribute_wrong_decl_type_str)
+        << AL.getAttrName()->getName() << AL.isRegularKeywordAttribute()
+        << "variables, functions and struct members";
+    AL.setInvalid();
+    return;
+  }
   /* TO_UPSTREAM(BoundsSafety) ON */
   if (!S.getLangOpts().BoundsSafetyAttributes && !isa<FieldDecl>(D)) {
     // In upstream 'counted_by' is subjected to FieldDecl only, whereas internally,
@@ -9615,207 +9616,8 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
                      const Sema::ProcessDeclAttributeOptions &Options) {
   if (AL.isInvalid() || AL.getKind() == ParsedAttr::IgnoredAttribute)
     return;
-  // Promises Safe C checks and Safe C++ does not. Safe C refuses a null
-  // argument when it compiles the call, checks the body of a 'pure' or 'const'
-  // function and follows what 'malloc' returns. Safe C++ checks null in the
-  // built program, and the optimizer deletes that check for a pointer it is
-  // told is never null; after a call it is told only reads memory it keeps a
-  // container's old size and buffer, so the bounds check passes on storage
-  // the call freed.
-  // Set for an attribute only Safe C++ has rules for, so the refusal of
-  // unlisted attributes below leaves it alone.
-  // A type attribute written on a declaration (a typedef, or a struct, where
-  // it is dropped without a word) never reaches the list for types.
-  refuseSafeCXXTypeAttrWithoutRule(S, AL);
-  bool SafeCXXKnown = false;
-  if (S.getLangOpts().SafeCXX &&
-      !S.getSourceManager().isInSystemHeader(
-          S.getSourceManager().getSpellingLoc(AL.getLoc())))
-    switch (AL.getKind()) {
-    case ParsedAttr::AT_NonNull:
-      S.SafeCDiag(AL.getLoc(), "escape-always")
-          << "'nonnull'"
-          << "remove it; a null argument is caught when the pointer is used";
-      break;
-    case ParsedAttr::AT_Pure:
-    case ParsedAttr::AT_Const:
-    case ParsedAttr::AT_Restrict:
-    case ParsedAttr::AT_Leaf:
-      if (!isSafeCUnsafeDeclForAttr(D))
-        S.Diag(AL.getLoc(), diag::warn_safe_c_escape)
-            << ("'" + AL.getAttrName()->getName() + "'").str();
-      else // what the '__unsafe' is for
-        S.noteSafeCUnsafeRegionUsed(AL.getLoc());
-      break;
-    // Safe C++'s own annotations, each checked by SemaSafeCXX.cpp, and
-    // standard C++ attributes that make no promise about memory.
-    case ParsedAttr::AT_Owner:
-    case ParsedAttr::AT_Pointer:
-    case ParsedAttr::AT_LifetimeContract:
-    case ParsedAttr::AT_LifetimeField:
-    case ParsedAttr::AT_LifetimeParams:
-    case ParsedAttr::AT_LifetimeCaptureBy:
-    case ParsedAttr::AT_Reinitializes:
-    case ParsedAttr::AT_UnsafeBufferUsage:
-    case ParsedAttr::AT_TrustedInterface:
-    case ParsedAttr::AT_SafeCXXEffect:
-    case ParsedAttr::AT_SafeCXXThread:
-    case ParsedAttr::AT_CXX11NoReturn:
-    case ParsedAttr::AT_NoUniqueAddress:
-    case ParsedAttr::AT_ConstInit:
-      SafeCXXKnown = true;
-      break;
-    default:
-      break;
-    }
-  // Attributes that are believed, or that change what a symbol is.
-  // Safe C++ gets the same rule: its null and arithmetic checks run in the
-  // built program, so an attribute the optimizer believes deletes them.
-  if ((S.getLangOpts().SafeC || S.getLangOpts().SafeCXX) &&
-      !S.getSourceManager().isInSystemHeader(
-          S.getSourceManager().getSpellingLoc(AL.getLoc())))
-    switch (AL.getKind()) {
-    // Like 'no_sanitize': allowed on a declaration marked '__unsafe'.
-    // no_thread_safety_analysis: a lock's own acquire and release, which the
-    // analysis cannot see into. section: '.init_array' runs a function early,
-    // and a read-only section makes a write to a variable crash.
-    // assume_aligned, alloc_align: the optimizer believes them. target: calling it on a CPU
-    // without that feature runs an instruction the CPU does not have.
-    case ParsedAttr::AT_NoThreadSafetyAnalysis:
-    case ParsedAttr::AT_Target:
-    case ParsedAttr::AT_Section:
-    case ParsedAttr::AT_AssumeAligned:
-    case ParsedAttr::AT_AllocAlign:
-    case ParsedAttr::AT_NoStackProtector:
-      if (!isSafeCUnsafeDeclForAttr(D))
-        S.Diag(AL.getLoc(), diag::warn_safe_c_escape)
-            << ("'" + AL.getAttrName()->getName() + "'").str();
-      else // what the '__unsafe' is for
-        S.noteSafeCUnsafeRegionUsed(AL.getLoc());
-      break;
-    // Run in link order, so possibly before the startup checks Safe C adds
-    // (CodeGenModule::emitSafeCTypeSignatures).
-    case ParsedAttr::AT_Constructor:
-    case ParsedAttr::AT_Destructor:
-      if (!isSafeCUnsafeDeclForAttr(D))
-        S.SafeCDiag(AL.getLoc(), "constructor-needs-unsafe")
-            << AL.getAttrName()->getName();
-      else
-        S.noteSafeCUnsafeRegionUsed(AL.getLoc());
-      break;
-    case ParsedAttr::AT_AssertCapability:
-    case ParsedAttr::AT_ReturnsNonNull:
-    case ParsedAttr::AT_Weak:
-    case ParsedAttr::AT_WeakRef:
-    case ParsedAttr::AT_WeakImport:
-    case ParsedAttr::AT_Alias:
-    case ParsedAttr::AT_IFunc:
-    case ParsedAttr::AT_Naked: {
-      StringRef Hint;
-      switch (AL.getKind()) {
-      case ParsedAttr::AT_ReturnsNonNull:
-        // The optimizer believes it unchecked and deletes null checks.
-        Hint = "write '_Nonnull' on the return type instead, which is checked";
-        break;
-      case ParsedAttr::AT_AssertCapability:
-        Hint = "remove it, and take the lock where the code needs it held";
-        break;
-      case ParsedAttr::AT_Naked:
-        Hint = "remove it, and write the function in an assembly file";
-        break;
-      default: // weak, weakref, weak_import, alias, ifunc
-        Hint = "remove it, and call the function by its own name";
-        break;
-      }
-      S.SafeCDiag(AL.getLoc(), "escape-always")
-          << ("'" + AL.getAttrName()->getName() + "'").str() << Hint;
-      break;
-    }
-    // Known: checked by their own rules, or no promise about memory.
-    case ParsedAttr::AT_Annotate:
-    case ParsedAttr::AT_AnnotateType:
-    case ParsedAttr::AT_Unused:
-    case ParsedAttr::AT_Used:
-    case ParsedAttr::AT_Retain:
-    case ParsedAttr::AT_Deprecated:
-    case ParsedAttr::AT_Unavailable:
-    case ParsedAttr::AT_Availability:
-    case ParsedAttr::AT_Format:
-    case ParsedAttr::AT_NonNull:
-    case ParsedAttr::AT_NoReturn:
-    case ParsedAttr::AT_AnalyzerNoReturn:
-    case ParsedAttr::AT_Pure:
-    case ParsedAttr::AT_Const:
-    case ParsedAttr::AT_WarnUnusedResult:
-    case ParsedAttr::AT_Restrict:
-    case ParsedAttr::AT_AllocSize:
-    case ParsedAttr::AT_Ownership:
-    case ParsedAttr::AT_LifetimeBound:
-    case ParsedAttr::AT_NoEscape:
-    case ParsedAttr::AT_Capability:
-    case ParsedAttr::AT_ScopedLockable:
-    case ParsedAttr::AT_GuardedBy:
-    case ParsedAttr::AT_PtGuardedBy:
-    case ParsedAttr::AT_AcquireCapability:
-    case ParsedAttr::AT_ReleaseCapability:
-    case ParsedAttr::AT_TryAcquireCapability:
-    case ParsedAttr::AT_RequiresCapability:
-    case ParsedAttr::AT_LocksExcluded:
-    case ParsedAttr::AT_AcquiredBefore:
-    case ParsedAttr::AT_AcquiredAfter:
-    case ParsedAttr::AT_Cleanup:
-    case ParsedAttr::AT_Aligned:
-    case ParsedAttr::AT_Packed:
-    case ParsedAttr::AT_Visibility:
-    case ParsedAttr::AT_AlwaysInline:
-    case ParsedAttr::AT_NoInline:
-    case ParsedAttr::AT_Cold:
-    case ParsedAttr::AT_Hot:
-    case ParsedAttr::AT_GNUInline:
-    case ParsedAttr::AT_Flatten:
-    case ParsedAttr::AT_MinSize:
-    case ParsedAttr::AT_Leaf:
-    case ParsedAttr::AT_NoThrow:
-    case ParsedAttr::AT_NoDebug:
-    case ParsedAttr::AT_EnumExtensibility:
-    case ParsedAttr::AT_FlagEnum:
-    case ParsedAttr::AT_Overloadable:
-    case ParsedAttr::AT_Suppress:
-    case ParsedAttr::AT_NoSanitize:
-    case ParsedAttr::AT_Uninitialized:
-    case ParsedAttr::AT_FallThrough:
-    case ParsedAttr::AT_VectorSize:
-    case ParsedAttr::AT_ExtVectorType:
-    case ParsedAttr::AT_Mode:
-    case ParsedAttr::AT_CountedBy:
-    case ParsedAttr::AT_CountedByOrNull:
-    case ParsedAttr::AT_SizedBy:
-    case ParsedAttr::AT_SizedByOrNull:
-    case ParsedAttr::AT_CDecl:
-    // What tools and diagnostics do with a declaration, not what it means.
-    case ParsedAttr::AT_Error:
-    case ParsedAttr::AT_NonString:
-    case ParsedAttr::AT_NoInstrumentFunction:
-    case ParsedAttr::AT_NoProfileFunction:
-    case ParsedAttr::AT_PatchableFunctionEntry:
-    // Its shape and its calls: SemaSafeCCallback.cpp.
-    case ParsedAttr::AT_Callback:
-    case ParsedAttr::AT_SafeCPre:
-      break;
-    default:
-      // (Type attributes have their own lists, where types are built.)
-      if (!SafeCXXKnown && !AL.isTypeAttr() &&
-          AL.getKind() != ParsedAttr::UnknownAttribute) {
-        S.SafeCDiag(AL.getLoc(), "attr-not-in-safe-c")
-            << AL.getAttrName()->getName();
-        // A refused attribute's handler does not run: some assume a kind of
-        // declaration and crash on another ('swift_async_error' on a plain
-        // function).
-        if (!S.inSafeCUnsafeParse() && !S.isInSafeCUnsafeRegion(AL.getLoc()))
-          return;
-      }
-      break;
-    }
+  if (refuseSafeCAttr(S, D, AL))
+    return;
 
   // Ignore C++11 attributes on declarator chunks: they appertain to the type
   // instead. Note, isCXX11Attribute() will look at whether the attribute is
