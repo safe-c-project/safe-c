@@ -6,20 +6,6 @@ them. The core rules are also [proven sound in Lean](#proof).
 If you find that one of these rules is violated in practice, that's a bug in our implementation. Please
 [file an issue](https://github.com/safe-c-project/safe-c/issues) so we can fix it.
 
-Each rule is a requirement on the program. What happens to a program that breaks one is said in two words:
-
-- **Refused:** it doesn't compile.
-- **Stopped:** it compiles, and ends at the violation when it runs.
-
-The rules use four terms:
-
-- **Object:** a variable, an allocation, or an element or field of one.
-- **Owner:** the one name responsible for freeing an allocation.
-- **Borrow:** a pointer, reference, iterator or view that doesn't own what it points to.
-- **View:** a borrow of a range of elements, such as `std::span` or `std::string_view`.
-
-Every example links to the playground.
-
 <!-- generated:safety-rules -->
 **Safe C++**
 
