@@ -1,6 +1,6 @@
 # Memory safety rules
 
-The compiler keeps memory safe by enforcing these 11 rules. Any time a memory safety issue is found, it traces to one of
+The compiler ensures memory safety by enforcing these 11 rules. Any time a memory safety issue is found, it traces to one of
 them. The core rules are also [proven sound in Lean](#proof).
 
 If you find that one of these rules is violated in practice, that's a bug in our implementation. Please
