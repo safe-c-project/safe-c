@@ -289,7 +289,7 @@ function libc(): string {
   if (rows.length < 20) throw new Error("UnsafeFunctions table not found");
   const apple: [string, string, string][] = [
     ["gets", "doesn't take a size", "'fgets'"], ["strcpy, stpcpy", "doesn't take a size", "'strlcpy'"],
-    ["strncpy, stpncpy", "may not leave a terminator", "'strlcpy'"], ["strcat, strncat", "doesn't take a size", "'strlcat'"],
+    ["strncpy, stpncpy", "may not write a terminator", "'strlcpy'"], ["strcat, strncat", "doesn't take a size", "'strlcat'"],
     ["sprintf, vsprintf", "doesn't take a size", "'snprintf', 'vsnprintf'"], ["wcscpy", "doesn't take a size", "'wcslcpy'"],
   ];
   // Clang's own list and ours overlap; ours says more.

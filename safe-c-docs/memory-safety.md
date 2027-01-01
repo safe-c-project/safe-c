@@ -170,7 +170,7 @@ See also [views that overlap inside a container](safe-cxx-details.md#views-that-
 **Rule:** Once something may have been freed, moved or reallocated, every reference, pointer, iterator and view into it is dead, and using one is an error.
 
 This is where the rules depart from Rust. Two names may point at the same object, and both may change it, as long as
-neither frees, moves or reallocates it while the other is in use. Rust refuses the two names;
+neither frees, moves or reallocates it while the other is in use. Breaking this is commonly called *invalidation*. Rust refuses the two names;
 [these rules refuse only the invalidation](#compared-with-rust-and-carbon).
 
 **Example (unsafe): a reference kept after the vector grows.** `push_back` may move the elements to a bigger buffer, so `r` points at freed memory. Writing `v[1]` first is fine: it doesn't move anything. [Open in the Safe C++ playground](https://safe-c-project.github.io/playground/#lang=cpp&code=d.XY7bCsIwEETf8xUDghcQr4hQrT8iIrHdatBuZLOJiPjvEiw--DpzDjM9x9Ut1oRtokq97IxxrGit4-EILwMErYviW24d6w4JJV7zMRbvjQEy3ReUSPvZIQfTKfy1wEOcOj7DMuhGLbGisjxQtD4R9EI4xaYhMUDazw8ose7s1j7_IQju3rGGPOezMrnHcDmebHUdLkedSCJeCghcQAxUwzZKgh9pgHx0lXEhjcLd6bf5AA)
@@ -246,8 +246,10 @@ unordered `rehash`. A reference, pointer, span or string_view into an element st
 
 **Rule:** A reference or view can't outlive what it points to, and a function that returns one says in its signature which parameter it comes from.
 
-**Most lifetimes are inferred.** You write one only where the compiler can't see it, with a name, as in Rust. Every caller is
-checked either way.
+These are commonly called *lifetimes*, and the reference, pointer or view is a *borrow*: it uses an object it doesn't own.
+
+**Most lifetimes are inferred.** Where the compiler can't work one out from the code, you write a
+[lifetime annotation](annotations-cxx.md) that names it, as Rust does with `'a`. Every caller is checked either way.
 
 | The function or class | Its lifetime |
 |---|---|
@@ -738,7 +740,7 @@ void f(struct Buf *b) {
 **Rule:** Once memory may have been freed, moved or reallocated, every pointer into it is dead, and using one is an error.
 
 This is where the rules depart from Rust. Two names may point at the same object, and both may change it, as long as
-neither frees, moves or reallocates it while the other is in use. Rust refuses the two names;
+neither frees, moves or reallocates it while the other is in use. Breaking this is commonly called *invalidation*. Rust refuses the two names;
 [these rules refuse only the invalidation](#compared-with-rust-and-carbon).
 
 **Example (unsafe):** `p` is read after the `free`. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.TY_LDsIgFET3fMUkbtomPtbWR-IH6MZ9A3IbiUgbuOjC-O9SWo1bZs5h7sy4i42asAmsrVGL604sl2hOT0d6jUNs0XqiAC1ZisA-Xji_vgRgHKMaq2iO0VqpLOVmLd61GOK2-GMqVWYufdBDdd53z0n8df0kPbZQ893oysQ4wzCk0wjE4ZuDO7jEpdrQKZqzvFExhWU54J44epeke1Q91ljVgzEGgmyZfObEW-TFd2lc8eiMHrdO6CpdJD4)
@@ -781,6 +783,8 @@ int f(struct Buf *b) {
 ### 4. A borrow shall not outlive the object it points to
 
 **Rule:** A pointer can't outlive what it points to: not a returned address of a local, and not a pointer kept after its owner is gone.
+
+These are commonly called *lifetimes*, and the reference, pointer or view is a *borrow*: it uses an object it doesn't own.
 
 **Example (unsafe):** a pointer to a local, which ends when the function returns. [Open in the Safe C playground](https://safe-c-project.github.io/playground/#lang=c&code=d.TY3BCsIwEETv-Yo5iRWh9hz6MaHZ2qDuSjZKoPTfuykevM57M5O44DKfv5Jih9UByYKKEYNH30MYZSFoCdPDoCUVxFGxUKYrVA78FmtRRgx8f5KamKl8MuNUvduca5uvkPjv5ifcGt8B)
 
