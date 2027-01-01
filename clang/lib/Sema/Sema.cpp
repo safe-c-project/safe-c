@@ -599,6 +599,10 @@ void Sema::addImplicitTypedef(StringRef Name, QualType T) {
 void Sema::Initialize() {
   if (getLangOpts().SafeCXX)
     SafeCXXInitialize(*this);
+  // -w drops a warning even when Safe C makes it an error, and Clang skips
+  // whole checks whose warning is off (the order of evaluation one).
+  if (getLangOpts().SafeC)
+    Diags.setIgnoreAllWarnings(false);
   // Create BuiltinVaListDecl *before* ExternalSemaSource::InitializeSema(this)
   // because during initialization ASTReader can emit globals that require
   // name mangling. And the name mangling uses BuiltinVaListDecl.
