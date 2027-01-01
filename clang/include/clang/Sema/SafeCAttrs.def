@@ -28,7 +28,7 @@
 #define OTHER_ATTR(Kind, For)
 #endif
 
-// Supported: checked by its own rules, or it promises nothing about memory.
+// Supported: checked by its own rules, or it doesn't promise anything about memory.
 ATTR(AcquireCapability, Yes, Yes, "")
 ATTR(AcquiredAfter, Yes, Yes, "")
 ATTR(AcquiredBefore, Yes, Yes, "")

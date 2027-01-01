@@ -4,7 +4,7 @@
 
 // SafeCAttrs.def decides about every attribute, wherever it is written.
 
-// Supported: they promise nothing about memory.
+// Supported: they don't promise anything about memory.
 __attribute__((optnone)) int o(int n) { return n; }
 __attribute__((zero_call_used_regs("used"))) int z(int n) { return n; }
 __attribute__((not_tail_called)) int t(int n) { return n; }
