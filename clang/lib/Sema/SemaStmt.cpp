@@ -1000,6 +1000,20 @@ bool Sema::checkMustTailAttr(const Stmt *St, const Attr &MTA) {
         Context, ArgExpr->getType(), false);
     checkExprLifetimeMustTailArg(*this, Entity, const_cast<Expr *>(ArgExpr));
   }
+  if (getLangOpts().SafeC || getLangOpts().SafeCXX) {
+    const TargetInfo &TI = Context.getTargetInfo();
+    const uint64_t InRegisters = TI.getPointerWidth(LangAS::Default) *
+                                 (TI.getTriple().isOSWindows() ? 1 : 2);
+    for (const Expr *Arg : CE->arguments()) {
+      QualType T = Arg->getType();
+      if (!Arg->isGLValue() && !T->isIncompleteType() &&
+          (T->isRecordType() || T->isPointerType()) &&
+          Context.getTypeSize(T) > InRegisters) {
+        SafeCDiag(Arg->getBeginLoc(), "musttail-in-memory") << T;
+        return false;
+      }
+    }
+  }
 
   return true;
 }

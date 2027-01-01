@@ -135,7 +135,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 
 **Type attributes** (24): `PtrBidiIndexable`, `PtrIndexable`, `PtrSingle`, `PtrUnsafeIndexable`, `PtrTerminatedBy`, `PtrEndedBy`, `CountedBy`, `CountedByOrNull`, `SizedBy`, `SizedByOrNull`, `TypeNonNull`, `TypeNullable`, `TypeNullableResult`, `TypeNullUnspecified`, `AnnotateType`, `LifetimeBound`, `NoEscape`, `VectorSize`, `ExtVectorType`, `NoReturn`, `MayAlias`, `Mode`, `CDecl`, `NoThrow`
 
-**Errors** (157; the bounds, null and lifetime errors of Clang itself are not listed):
+**Errors** (158; the bounds, null and lifetime errors of Clang itself are not listed):
 
 | Rule | Message |
 |---|---|
@@ -221,6 +221,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `main-args-const` | the strings in %0 are read only, since any thread may be handed one; declare them 'const char', as in 'const char *__null_terminated _Static const *__counted_by(argc) argv', or write 'char **argv' |
 | `main-count` | the only count 'main' is given is 'argc' |
 | `malloc-attr` | 'malloc' promises fresh memory and nothing checks it; use 'alloc_size', whose body Safe C checks returns only fresh memory |
+| `musttail-in-memory` | 'musttail' with an argument of type %0 is not implemented in Safe C: it is too large for registers, so it would be passed in this function's stack frame, which ends before the call; pass a pointer that this function was given, or remove 'musttail' |
 | `nested-count` | %0 holds the count of another field, so replacing it whole would change that count unseen; assign its fields one by one |
 | `no-bounds-checks-needs-unsafe` | %0 is '_No_bounds_checks', which compiles it without run-time bounds checks; that is a promise only an audited function can make, so annotate it '__unsafe' too (and say in a comment why every access is in bounds) |
 | `not-in-safe-c` | Safe C has no rules for this ('%0'), so nothing would check it; write it with ordinary statements, expressions and casts |

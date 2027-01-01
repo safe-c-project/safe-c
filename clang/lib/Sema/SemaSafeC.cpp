@@ -531,6 +531,11 @@ const SafeCDiagInfo SafeCDiagTable[] = {
     {"attr-not-in-safe-c", SafeCRule::TurnsOffChecks,
      "Safe C has no rules for the attribute '%0', which may change what the "
      "compiler believes; remove it"},
+    {"musttail-in-memory", SafeCRule::KindNotChecked,
+     "'musttail' with an argument of type %0 is not implemented in Safe C: it "
+     "is too large for registers, so it would be passed in this function's "
+     "stack frame, which ends before the call; pass a pointer that this "
+     "function was given, or remove 'musttail'"},
     {"counted-by-here", std::nullopt, "declare the length here"},
     {"void-cast-fix", std::nullopt,
      "keep the typed pointer instead of 'void *', or convert in a small "

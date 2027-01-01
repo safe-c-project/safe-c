@@ -1955,12 +1955,26 @@ void FactsGenerator::VisitUnaryOperator(const UnaryOperator *UO) {
 }
 
 void FactsGenerator::VisitReturnStmt(const ReturnStmt *RS) {
-  if (const Expr *RetExpr = RS->getRetValue()) {
-    if (OriginList *List = getOriginsList(*RetExpr))
-      for (OriginList *L = List; L != nullptr; L = L->peelOuterOrigin())
-        EscapesInCurrentBlock.push_back(FactMgr.createFact<ReturnEscapeFact>(
-            L->getOuterOriginID(), RetExpr));
-  }
+  const Expr *RetExpr = RS->getRetValue();
+  if (!RetExpr)
+    return;
+  auto Escape = [&](const Expr *E, bool TailCallArg) {
+    for (OriginList *L = getOriginsList(*E); L; L = L->peelOuterOrigin())
+      EscapesInCurrentBlock.push_back(FactMgr.createFact<ReturnEscapeFact>(
+          L->getOuterOriginID(), E, TailCallArg));
+  };
+  Escape(RetExpr, /*TailCallArg=*/false);
+  // A musttail call runs after this function's locals are gone, so what it is
+  // given escapes as a returned value does.
+  const auto *CE = dyn_cast<CallExpr>(RetExpr->IgnoreParens());
+  const auto *AS =
+      dyn_cast_or_null<AttributedStmt>(AC.getParentMap().getParent(RS));
+  if (!CE || !AS || !hasSpecificAttr<MustTailAttr>(AS->getAttrs()))
+    return;
+  for (const Expr *Arg : CE->arguments())
+    Escape(Arg, /*TailCallArg=*/true);
+  if (const auto *MCE = dyn_cast<CXXMemberCallExpr>(CE))
+    Escape(MCE->getImplicitObjectArgument(), /*TailCallArg=*/true);
 }
 
 void FactsGenerator::handleAssignment(const Expr *TargetExpr,

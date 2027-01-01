@@ -2330,6 +2330,7 @@ private:
   bool intoLocal(Value V) const;
   void operation(mlir::Operation *Op);
   void call(cir::CallOp Op);
+  bool tailCallArgs(cir::CallOp Op);
   void ret(cir::ReturnOp Op);
   void store(cir::StoreOp Op);
   void load(cir::LoadOp Op);
@@ -3699,7 +3700,47 @@ void FunctionCheck::store(cir::StoreOp Op) {
   }
 }
 
+/// A 'musttail' call runs after this function's variables are gone, so a
+/// borrow given to it comes from a parameter or from static data.
+bool FunctionCheck::tailCallArgs(cir::CallOp Op) {
+  for (Value A : Op.getArgOperands()) {
+    SmallVector<Value, 2> Borrows;
+    if (viewOf(A.getType())) {
+      Value K = viewSlot(A);
+      if (!K) {
+        fail(SafeCRule::ViewUse, "copy this '_View' into a variable first");
+        return false;
+      }
+      if (!viewParts(K, "passed", Borrows))
+        return false;
+    } else if (isPtr(A.getType())) {
+      Val *X = val(A);
+      if (X && (X->K == Val::Pointer || X->K == Val::Address || X->K == Val::Local)) {
+        std::optional<Value> B = base(A, "passed");
+        if (!B)
+          return false;
+        if (!isStaticBase(B))
+          Borrows.push_back(*B);
+      }
+    }
+    for (Value B : Borrows) {
+      const Node *N = node(B);
+      Value Root = rootOf(*S, B);
+      if ((N && N->K == Node::Static) || mlir::isa<mlir::BlockArgument>(Root))
+        continue;
+      fail(SafeCRule::OutlivesReferent,
+           nameOf(Root) + " ends before this 'musttail' call runs, so the call can't be given a "
+                          "pointer to it; remove 'musttail', or pass a pointer that this "
+                          "function was given");
+      return false;
+    }
+  }
+  return true;
+}
+
 void FunctionCheck::call(cir::CallOp Op) {
+  if (Op.getTailCallKind() == cir::TailCallKind::MustTail && !tailCallArgs(Op))
+    return;
   Value Res = Op->getNumResults() ? Op->getResult(0) : Value();
   // A library function that only reads its arguments ('pure' or 'const', or
   // a string builtin such as strcmp) cannot reuse getenv's buffer, so a
