@@ -276,13 +276,20 @@ public:
   EscapeKind getEscapeKind() const { return EscKind; }
 };
 
-/// Represents that an origin escapes via a return statement.
+/// Represents that an origin escapes via a return statement: it is returned, or
+/// given to the musttail call there, which runs after the locals are gone.
 class ReturnEscapeFact : public OriginEscapesFact {
   const Expr *ReturnExpr;
+  bool TailCallArg;
 
 public:
-  ReturnEscapeFact(OriginID OID, const Expr *ReturnExpr)
-      : OriginEscapesFact(OID, EscapeKind::Return), ReturnExpr(ReturnExpr) {}
+  ReturnEscapeFact(OriginID OID, const Expr *ReturnExpr,
+                   bool TailCallArg = false)
+      : OriginEscapesFact(OID, EscapeKind::Return), ReturnExpr(ReturnExpr),
+        TailCallArg(TailCallArg) {}
+
+  /// The caller does not get it back, so it says nothing about a parameter.
+  bool isTailCallArg() const { return TailCallArg; }
 
   static bool classof(const Fact *F) {
     return F->getKind() == Kind::OriginEscapes &&

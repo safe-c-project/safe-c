@@ -221,7 +221,9 @@ public:
         else if (const auto *SCF = F->getAs<SafeCXXCallFact>())
           checkSafeCXXCall(SCF);
         else if (const auto *OEF = F->getAs<OriginEscapesFact>())
-          checkAnnotations(OEF);
+          if (const auto *Ret = dyn_cast<ReturnEscapeFact>(OEF);
+              !Ret || !Ret->isTailCallArg())
+            checkAnnotations(OEF);
     if (!FactMgr.getDropCheckOrigins().empty())
       for (const CFGBlock *B : *ADC.getAnalysis<PostOrderCFGView>())
         for (const Fact *F : FactMgr.getFacts(B))
