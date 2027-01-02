@@ -34,7 +34,7 @@
 #ifndef SAFE_CXX_STD_REF_COUNTED_HPP
 #define SAFE_CXX_STD_REF_COUNTED_HPP
 
-#include <safe/config.hpp>
+#include "config.hpp"
 
 #include <utility>
 
@@ -48,7 +48,7 @@ namespace detail {
 // The object type comes from Count and is not a template argument of the
 // holder: a holder has a share of an object, it does not contain one, so what
 // the object's fields point to is not something the holder borrows.
-template <class Count, class Tag> class [[clang::trusted_interface]] ref_counted_base {
+template <class Count, class Tag> class SAFE_CXX_TRUSTED_INTERFACE ref_counted_base {
 public:
   ref_counted_base() noexcept = default;
   ref_counted_base(const ref_counted_base &o) noexcept : p_(o.p_) {
@@ -79,13 +79,13 @@ private:
 } // namespace detail
 
 template <class Count>
-class [[clang::trusted_interface]] ref_counted final
+class SAFE_CXX_TRUSTED_INTERFACE ref_counted final
     : public detail::ref_counted_base<Count, struct one_thread_tag> {
   using detail::ref_counted_base<Count, struct one_thread_tag>::ref_counted_base;
 };
 
 template <class Count>
-class [[clang::trusted_interface]] atomic_ref_counted final
+class SAFE_CXX_TRUSTED_INTERFACE atomic_ref_counted final
     : public detail::ref_counted_base<Count, struct any_thread_tag> {
   using detail::ref_counted_base<Count, struct any_thread_tag>::ref_counted_base;
 };
