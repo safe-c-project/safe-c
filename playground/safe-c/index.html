@@ -37,6 +37,7 @@
   .langs button[aria-pressed="false"] img { filter: grayscale(1); opacity: .6; }
   .langs button + button { border-left: 1px solid var(--border); }
   .langs button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+  .bounds button { font-weight: 500; }
   .cmd { margin: 0; padding: 6px 10px; border-bottom: 1px solid var(--border); font: 11.5px/1.45 var(--mono);
     color: var(--dim); white-space: pre-wrap; word-break: break-all; }
   .cmd::before { content: "$ "; }
@@ -140,6 +141,10 @@
         <option data-lang="cpp" value="owners.cpp" hidden>owners, spans, at() (compiles)</option>
         <option value="" hidden>shared code</option>
       </select>
+      <span class="langs bounds" role="group" aria-label="How indexes are checked">
+        <button type="button" data-bounds-button="runtime" aria-pressed="true" title="An index is checked when the program runs (the default)">bounds: run time</button>
+        <button type="button" data-bounds-button="proven" aria-pressed="false" title="An index the compiler cannot prove in bounds is an error (-fsafe-c-bounds=proven)">proven</button>
+      </span>
       <button id="copy">Copy code</button>
       <button id="share">Share</button>
       <span id="status">loading compiler</span>

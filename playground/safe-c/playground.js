@@ -11,6 +11,8 @@ const picker = $('examples');
 // --- language ------------------------------------------------------------------------------
 
 let lang = 'cpp';
+// How the safe panel checks indexes: 'runtime' or 'proven' (args.js).
+let bounds = 'runtime';
 const FIRST_EXAMPLE = { c: 'move.c', cpp: 'vector_ref.cpp' };
 const TITLES = {
   c: { safe: 'Safe C', plain: 'plain C (same code)' },
@@ -22,7 +24,7 @@ const RESOURCE_DIR_GUESS = '/lib/clang/24';
 
 function showCommands() {
   for (const k of ['safe', 'plain']) {
-    const a = compileArgs(RESOURCE_DIR_GUESS, k === 'safe', lang);
+    const a = compileArgs(RESOURCE_DIR_GUESS, k === 'safe', lang, bounds);
     $(`cmd-${k}`).textContent = `clang ${a.join(' ')}`;
   }
 }
@@ -46,6 +48,22 @@ for (const b of document.querySelectorAll('[data-lang-button]')) {
     history.replaceState(null, '', location.pathname + location.search);
     picker.value = FIRST_EXAMPLE[lang];
     await loadExample(picker.value);
+  });
+}
+
+function setBounds(b) {
+  bounds = BOUNDS.includes(b) ? b : 'runtime';
+  for (const x of document.querySelectorAll('[data-bounds-button]')) {
+    x.setAttribute('aria-pressed', String(x.dataset.boundsButton === bounds));
+  }
+  showCommands();
+}
+
+for (const x of document.querySelectorAll('[data-bounds-button]')) {
+  x.addEventListener('click', () => {
+    if (x.dataset.boundsButton === bounds) return;
+    setBounds(x.dataset.boundsButton);
+    compileNow();
   });
 }
 
@@ -115,7 +133,7 @@ function runOnce(source, safe, gen) {
     w.onmessage = (e) => finish(e.data);
     w.onerror = (e) => finish({ exitCode: -1, output: `worker error: ${e.message || 'unknown'}` });
     setTimeout(() => finish({ exitCode: -1, output: 'the compiler did not answer in 60 s; this browser may not have the memory for it (try a desktop browser)' }), 60000);
-    w.postMessage({ id: gen, safe, lang, code: source, headers,
+    w.postMessage({ id: gen, safe, lang, bounds, code: source, headers,
       wasmModule: wasm.module, wasmBinary: wasm.bytes });
   });
 }
@@ -259,7 +277,7 @@ $('copy').addEventListener('click', async () => {
 });
 
 $('share').addEventListener('click', async () => {
-  const url = `${location.origin}${location.pathname}${location.search}#lang=${lang}&code=${await encodeShare(editor.getValue())}`;
+  const url = `${location.origin}${location.pathname}${location.search}#lang=${lang}${bounds === 'proven' ? '&bounds=proven' : ''}&code=${await encodeShare(editor.getValue())}`;
   history.replaceState(null, '', url);
   picker.value = '';
   try {
@@ -270,16 +288,17 @@ $('share').addEventListener('click', async () => {
   }
 });
 
-// Links made before C++ was added have no lang= and are C.
+// Links made before C++ was added have no lang= and are C. A link without bounds= checks at run
+// time, so every link made before the switch existed still shows what it showed.
 async function codeFromHash() {
-  const m = /^#(?:lang=(c|cpp)&)?code=(.+)$/.exec(location.hash);
+  const m = /^#(?:lang=(c|cpp)&)?(?:bounds=(runtime|proven)&)?code=(.+)$/.exec(location.hash);
   if (!m) return null;
-  try { return { lang: m[1] || 'c', code: await decodeShare(m[2]) }; } catch (e) { return null; }
+  try { return { lang: m[1] || 'c', bounds: m[2] || 'runtime', code: await decodeShare(m[3]) }; } catch (e) { return null; }
 }
 
 window.addEventListener('hashchange', async () => {
   const shared = await codeFromHash();
-  if (shared !== null) { setLang(shared.lang); picker.value = ''; setCode(shared.code); }
+  if (shared !== null) { setLang(shared.lang); setBounds(shared.bounds); picker.value = ''; setCode(shared.code); }
 });
 
 // --- start ---------------------------------------------------------------------------------
@@ -288,6 +307,7 @@ window.addEventListener('hashchange', async () => {
   const shared = await codeFromHash();
   if (shared !== null) {
     setLang(shared.lang);
+    setBounds(shared.bounds);
     picker.value = '';
     setCode(shared.code);
   } else {
