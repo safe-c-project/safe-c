@@ -114,7 +114,7 @@ int get(const int *__counted_by(n) a, │   get:
 A caller that hasn't tested `i` gets this error:
 
 ```text
-error: Safe C cannot prove '0 <= i', which 'get' requires of every caller [SC0031]
+error: Safe C cannot prove '0 <= i', which 'get' requires of every caller [SC0054]
 note: check it first, for example: if (0 > i) return -1;
 ```
 
