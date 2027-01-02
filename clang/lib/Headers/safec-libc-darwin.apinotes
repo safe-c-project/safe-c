@@ -50,3 +50,315 @@ Functions:
           Kind: sized_by
           Level: 0
           BoundedBy: "$2"
+  - Name: a64l
+    MustUseResult: true
+  - Name: abs
+    MustUseResult: true
+  - Name: aligned_alloc
+    MustUseResult: true
+  - Name: arc4random
+    MustUseResult: true
+  - Name: arc4random_uniform
+    MustUseResult: true
+  - Name: asprintf
+    MustUseResult: true
+  - Name: atof
+    MustUseResult: true
+  - Name: atoi
+    MustUseResult: true
+  - Name: atol
+    MustUseResult: true
+  - Name: atoll
+    MustUseResult: true
+  - Name: brk
+    MustUseResult: true
+  - Name: bsearch
+    MustUseResult: true
+  - Name: calloc
+    MustUseResult: true
+  - Name: canonicalize_file_name
+    MustUseResult: true
+  - Name: chdir
+    MustUseResult: true
+  - Name: chown
+    MustUseResult: true
+  - Name: chroot
+    MustUseResult: true
+  - Name: daemon
+    MustUseResult: true
+  - Name: div
+    MustUseResult: true
+  - Name: dup
+    MustUseResult: true
+  - Name: ecvt
+    MustUseResult: true
+  - Name: faccessat
+    MustUseResult: true
+  - Name: fchdir
+    MustUseResult: true
+  - Name: fchmodat
+    MustUseResult: true
+  - Name: fchown
+    MustUseResult: true
+  - Name: fchownat
+    MustUseResult: true
+  - Name: fclose
+    MustUseResult: true
+  - Name: fcvt
+    MustUseResult: true
+  - Name: fdatasync
+    MustUseResult: true
+  - Name: fdopen
+    MustUseResult: true
+  - Name: feof
+    MustUseResult: true
+  - Name: feof_unlocked
+    MustUseResult: true
+  - Name: ferror
+    MustUseResult: true
+  - Name: ferror_unlocked
+    MustUseResult: true
+  - Name: fflush
+    MustUseResult: true
+  - Name: fgets
+    MustUseResult: true
+  - Name: fgets_unlocked
+    MustUseResult: true
+  - Name: fgetws
+    MustUseResult: true
+  - Name: fgetws_unlocked
+    MustUseResult: true
+  - Name: fileno
+    MustUseResult: true
+  - Name: fileno_unlocked
+    MustUseResult: true
+  - Name: fmemopen
+    MustUseResult: true
+  - Name: fopen
+    MustUseResult: true
+  - Name: fopen64
+    MustUseResult: true
+  - Name: fopencookie
+    MustUseResult: true
+  - Name: fread
+    MustUseResult: true
+  - Name: fread_unlocked
+    MustUseResult: true
+  - Name: freopen
+    MustUseResult: true
+  - Name: freopen64
+    MustUseResult: true
+  - Name: fscanf
+    MustUseResult: true
+  - Name: fsync
+    MustUseResult: true
+  - Name: ftell
+    MustUseResult: true
+  - Name: ftello
+    MustUseResult: true
+  - Name: ftello64
+    MustUseResult: true
+  - Name: ftruncate
+    MustUseResult: true
+  - Name: ftruncate64
+    MustUseResult: true
+  - Name: ftrylockfile
+    MustUseResult: true
+  - Name: gcvt
+    MustUseResult: true
+  - Name: getcwd
+    MustUseResult: true
+  - Name: getdelim
+    MustUseResult: true
+  - Name: getdomainname
+    MustUseResult: true
+  - Name: getentropy
+    MustUseResult: true
+  - Name: getenv
+    MustUseResult: true
+  - Name: getgroups
+    MustUseResult: true
+  - Name: getline
+    MustUseResult: true
+  - Name: getsubopt
+    MustUseResult: true
+  - Name: getwd
+    MustUseResult: true
+  - Name: initgroups
+    MustUseResult: true
+  - Name: l64a
+    MustUseResult: true
+  - Name: labs
+    MustUseResult: true
+  - Name: lchown
+    MustUseResult: true
+  - Name: ldiv
+    MustUseResult: true
+  - Name: link
+    MustUseResult: true
+  - Name: linkat
+    MustUseResult: true
+  - Name: llabs
+    MustUseResult: true
+  - Name: lldiv
+    MustUseResult: true
+  - Name: lockf
+    MustUseResult: true
+  - Name: lockf64
+    MustUseResult: true
+  - Name: malloc
+    MustUseResult: true
+  - Name: mkdtemp
+    MustUseResult: true
+  - Name: mkostemp
+    MustUseResult: true
+  - Name: mkostemp64
+    MustUseResult: true
+  - Name: mkostemps
+    MustUseResult: true
+  - Name: mkostemps64
+    MustUseResult: true
+  - Name: mkstemp
+    MustUseResult: true
+  - Name: mkstemp64
+    MustUseResult: true
+  - Name: mkstemps
+    MustUseResult: true
+  - Name: mkstemps64
+    MustUseResult: true
+  - Name: nice
+    MustUseResult: true
+  - Name: open_memstream
+    MustUseResult: true
+  - Name: pipe
+    MustUseResult: true
+  - Name: pipe2
+    MustUseResult: true
+  - Name: popen
+    MustUseResult: true
+  - Name: posix_memalign
+    MustUseResult: true
+  - Name: posix_openpt
+    MustUseResult: true
+  - Name: pread
+    MustUseResult: true
+  - Name: pread64
+    MustUseResult: true
+  - Name: preadv
+    MustUseResult: true
+  - Name: preadv2
+    MustUseResult: true
+  - Name: preadv64
+    MustUseResult: true
+  - Name: preadv64v2
+    MustUseResult: true
+  - Name: ptsname
+    MustUseResult: true
+  - Name: pwrite
+    MustUseResult: true
+  - Name: pwrite64
+    MustUseResult: true
+  - Name: pwritev
+    MustUseResult: true
+  - Name: pwritev2
+    MustUseResult: true
+  - Name: pwritev64
+    MustUseResult: true
+  - Name: pwritev64v2
+    MustUseResult: true
+  - Name: qecvt
+    MustUseResult: true
+  - Name: qfcvt
+    MustUseResult: true
+  - Name: qgcvt
+    MustUseResult: true
+  - Name: read
+    MustUseResult: true
+  - Name: readlink
+    MustUseResult: true
+  - Name: readlinkat
+    MustUseResult: true
+  - Name: readv
+    MustUseResult: true
+  - Name: realloc
+    MustUseResult: true
+  - Name: reallocarray
+    MustUseResult: true
+  - Name: realpath
+    MustUseResult: true
+  - Name: rename
+    MustUseResult: true
+  - Name: renameat
+    MustUseResult: true
+  - Name: revoke
+    MustUseResult: true
+  - Name: rpmatch
+    MustUseResult: true
+  - Name: scanf
+    MustUseResult: true
+  - Name: secure_getenv
+    MustUseResult: true
+  - Name: setdomainname
+    MustUseResult: true
+  - Name: setegid
+    MustUseResult: true
+  - Name: seteuid
+    MustUseResult: true
+  - Name: setgid
+    MustUseResult: true
+  - Name: setgroups
+    MustUseResult: true
+  - Name: sethostid
+    MustUseResult: true
+  - Name: sethostname
+    MustUseResult: true
+  - Name: setregid
+    MustUseResult: true
+  - Name: setresgid
+    MustUseResult: true
+  - Name: setresuid
+    MustUseResult: true
+  - Name: setreuid
+    MustUseResult: true
+  - Name: setuid
+    MustUseResult: true
+  - Name: strerror_r
+    MustUseResult: true
+  - Name: symlink
+    MustUseResult: true
+  - Name: symlinkat
+    MustUseResult: true
+  - Name: system
+    MustUseResult: true
+  - Name: tempnam
+    MustUseResult: true
+  - Name: tmpfile
+    MustUseResult: true
+  - Name: tmpfile64
+    MustUseResult: true
+  - Name: tmpnam
+    MustUseResult: true
+  - Name: tmpnam_r
+    MustUseResult: true
+  - Name: truncate
+    MustUseResult: true
+  - Name: truncate64
+    MustUseResult: true
+  - Name: ttyname_r
+    MustUseResult: true
+  - Name: valloc
+    MustUseResult: true
+  - Name: vasprintf
+    MustUseResult: true
+  - Name: vfscanf
+    MustUseResult: true
+  - Name: vscanf
+    MustUseResult: true
+  - Name: wcrtomb
+    MustUseResult: true
+  - Name: wctomb
+    MustUseResult: true
+  - Name: write
+    MustUseResult: true
+  - Name: writev
+    MustUseResult: true

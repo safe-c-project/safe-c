@@ -62,7 +62,7 @@ int file(void) {
   FILE *f = fopen("/dev/null", "r");
   if (!f)
     return 1;
-  fclose(f);
+  (void)fclose(f);
   return 0;
 }
 

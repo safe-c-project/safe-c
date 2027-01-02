@@ -711,6 +711,14 @@ static void ProcessAPINotes(Sema &S, FunctionOrMethod AnyFunc,
           S.getSourceManager().getExpansionLoc(FD->getLocation())))
     FD->addAttr(TrustedInterfaceAttr::CreateImplicit(S.Context));
 
+  // Safe C: MustUseResult. The C library's headers say nothing about fclose,
+  // fflush or rename, whose result is the only report that data was lost.
+  // The note gives them what glibc's __wur gives write and setuid.
+  if (Info.MustUseResult && FD && !FD->hasAttr<WarnUnusedResultAttr>() &&
+      !FD->getReturnType()->isVoidType())
+    FD->addAttr(WarnUnusedResultAttr::CreateImplicit(
+        S.Context, "", SourceRange(), WarnUnusedResultAttr::GNU_warn_unused_result));
+
   // Add [[clang::unsafe_buffer_usage]]
   if (Info.UnsafeBufferUsage && !D->getAttr<UnsafeBufferUsageAttr>()) {
     handleAPINotedAttribute<UnsafeBufferUsageAttr>(S, D, true, Metadata, [&]() {

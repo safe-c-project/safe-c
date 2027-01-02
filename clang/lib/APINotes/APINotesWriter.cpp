@@ -1220,6 +1220,8 @@ void emitFunctionInfo(raw_ostream &OS, const FunctionInfo &FI) {
   emitCommonEntityInfo(OS, FI);
 
   uint8_t flags = 0;
+  flags |= FI.MustUseResult;
+  flags <<= 1;
   flags |= FI.TrustedInterface;
   flags <<= 1;
   /* TO_UPSTREAM(BoundsSafety) ON */

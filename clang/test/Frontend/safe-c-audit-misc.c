@@ -35,7 +35,7 @@ int closed_twice(void) {
   FILE *_Nullable f = fopen("/dev/null", "r");
   if (!f)
     return 0;
-  fclose(f);
+  (void)fclose(f);
   return fgetc(f);
 }
 // expected-note@* {{above stopped the ownership check}}
