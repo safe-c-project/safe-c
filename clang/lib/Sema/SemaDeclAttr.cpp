@@ -615,7 +615,12 @@ static bool checkAcquireOrderAttrCommon(Sema &S, Decl *D, const ParsedAttr &AL,
   // Check that this attribute only applies to lockable types.
   QualType QT = cast<ValueDecl>(D)->getType();
   if (!QT->isDependentType() && !typeHasCapability(S, QT)) {
-    S.Diag(AL.getLoc(), diag::warn_thread_attribute_decl_not_lockable) << AL;
+    // Clang drops the attribute here, with a warning that is off by default;
+    // Safe C doesn't let an order that was written go unused without saying so.
+    if (S.getLangOpts().SafeC)
+      S.SafeCDiag(AL.getLoc(), "lock-order-not-lock") << cast<ValueDecl>(D);
+    else
+      S.Diag(AL.getLoc(), diag::warn_thread_attribute_decl_not_lockable) << AL;
     return false;
   }
 

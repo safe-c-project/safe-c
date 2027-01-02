@@ -1,8 +1,6 @@
 __const
 acquire_capability
 acquire_shared_capability
-acquired_after
-acquired_before
 aligned
 alloc_size
 always_inline

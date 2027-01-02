@@ -262,6 +262,10 @@ const SafeCDiagInfo SafeCDiagTable[] = {
     {"fn-null-result", SafeCRule::FunctionType,
      "this function may return null, but %0 says its result is never null; "
      "declare the result '_Nullable' in the pointer's type"},
+    {"lock-order-not-lock", SafeCRule::LockUnknown,
+     "%0 is not a lock, so it has no place in the order of locks; write "
+     "'_Acquired_before' and '_Acquired_after' only on a variable whose type "
+     "is declared '_Capability'"},
     {"lock-field", SafeCRule::LockUnknown,
      "a lock's fields are used only by its lock and unlock functions (annotated "
      "'__unsafe'); a write here races with every thread that takes the lock"},
