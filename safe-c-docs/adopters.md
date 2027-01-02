@@ -20,6 +20,7 @@ project.
 | [manyan](https://github.com/soasme/manyan) (TLA+ model checker) | Fixed a [misaligned read](https://github.com/soasme/manyan/commit/f128a97ee5851685505fb11e18cf5778dbcd8ea7) that `safecc` found |
 | [bfetch](https://github.com/Mjoyufull/bfetch) (system info tool) | `bfetchsafe` is a port that builds with `safecc` |
 | [aptx-adaptive-linux](https://github.com/AKS-LOGIC/aptx-adaptive-linux) (Bluetooth audio codec) | Runs `safecc` as a strict check next to its normal compiler |
+| [Doom Legacy 2.x](https://github.com/darkdruid1231-web/DoomLegacy2x) (Doom engine) | CI runs `safec++` over the whole engine and holds each file to an error count that may only go down ([plan](https://github.com/darkdruid1231-web/DoomLegacy2x/blob/main/src/docs/SAFE_CPP_MIGRATION_PLAN.md)); [fixed three bugs it found](https://github.com/darkdruid1231-web/DoomLegacy2x/commit/8449ec10f8b20180610bb48c62261c91e16cad1c), including an array read at index -1 |
 
 ## Experimental ports by other developers
 
