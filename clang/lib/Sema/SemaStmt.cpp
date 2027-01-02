@@ -209,6 +209,10 @@ static bool DiagnoseNoDiscard(Sema &S, const NamedDecl *OffendingDecl,
     return false;
   StringRef Msg = A->getMessage();
 
+  // Only the Safe C library notes add this attribute implicitly.
+  if (A->isImplicit() && !OffendingDecl && !IsCtor)
+    return S.Diag(Loc, diag::warn_safe_c_library_result_unused) << R1 << R2;
+
   if (Msg.empty()) {
     if (OffendingDecl)
       return S.Diag(Loc, diag::warn_unused_return_type)

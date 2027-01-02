@@ -10192,6 +10192,14 @@ def warn_side_effects_typeid : Warning<
 def warn_unused_result : Warning<
   "ignoring return value of function declared with %0 attribute%select{|: %2}1">,
   InGroup<UnusedResult>;
+// Safe C: the function is on the C library's must-use list (MustUseResult in
+// safec-libc.apinotes), not annotated by its header. A warning, where a
+// header's own warn_unused_result is an error (SC0021): 'fclose(f);' is in
+// nearly every C program, and dropping it loses data, not memory safety.
+def warn_safe_c_library_result_unused : Warning<
+  "the result of this C library call is not used, so a failure would go "
+  "unnoticed; check it, or write '(void)' before the call to drop it on "
+  "purpose">, InGroup<UnusedResult>;
 def warn_unused_result_typedef_unsupported_spelling : Warning<
   "'[[%select{nodiscard|gnu::warn_unused_result}0]]' attribute ignored when "
   "applied to a typedef; consider using '__attribute__((warn_unused_result))' "

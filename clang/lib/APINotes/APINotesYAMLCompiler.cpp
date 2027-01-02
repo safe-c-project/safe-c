@@ -485,6 +485,7 @@ struct Function {
   std::optional<SafeCXXEffectKind> SafeCXXEffect;
   std::optional<SafeCXXMemberKind> SafeCXXMember;
   bool TrustedInterface = false;
+  bool MustUseResult = false;
   /* TO_UPSTREAM(BoundsSafety) ON */
   std::optional<BoundsSafetyNotes> ReturnBoundsSafety;
   /* TO_UPSTREAM(BoundsSafety) OFF */
@@ -539,6 +540,7 @@ template <> struct MappingTraits<Function> {
     IO.mapOptional("SafeCXXEffect", F.SafeCXXEffect);
     IO.mapOptional("SafeCXXMember", F.SafeCXXMember);
     IO.mapOptional("TrustedInterface", F.TrustedInterface, false);
+    IO.mapOptional("MustUseResult", F.MustUseResult, false);
     /* TO_UPSTREAM(BoundsSafety) ON */
     IO.mapOptional("BoundsSafety", F.ReturnBoundsSafety);
     /* TO_UPSTREAM(BoundsSafety) OFF */
@@ -1256,6 +1258,7 @@ public:
       FI.setSwiftSafety(Function.SafetyKind);
     FI.SwiftName = std::string(Function.SwiftName);
     FI.TrustedInterface = Function.TrustedInterface;
+    FI.MustUseResult = Function.MustUseResult;
     /* TO_UPSTREAM(BoundsSafety) ON */
     if (Function.ReturnBoundsSafety) {
       BoundsSafetyInfo BSI;

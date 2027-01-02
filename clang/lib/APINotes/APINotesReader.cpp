@@ -434,6 +434,8 @@ void ReadFunctionInfo(const uint8_t *&Data, FunctionInfo &Info) {
   Payload >>= 1;
   Info.TrustedInterface = Payload & 0x1;
   Payload >>= 1;
+  Info.MustUseResult = Payload & 0x1;
+  Payload >>= 1;
   assert(Payload == 0 && "Bad API notes");
 
   Info.NumAdjustedNullable =

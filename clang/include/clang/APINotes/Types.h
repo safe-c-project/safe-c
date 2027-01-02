@@ -695,6 +695,12 @@ public:
   LLVM_PREFERRED_TYPE(bool)
   unsigned TrustedInterface : 1;
 
+  /// Safe C: MustUseResult, the result is the only report that the call
+  /// failed (fclose, write, setuid), so a call that drops it gets the
+  /// warn_unused_result warning.
+  LLVM_PREFERRED_TYPE(bool)
+  unsigned MustUseResult : 1;
+
   // NullabilityKindSize bits are used to encode the nullability. The info
   // about the return type is stored at position 0, followed by the nullability
   // of the parameters.
@@ -718,7 +724,8 @@ public:
 
   FunctionInfo()
       : NullabilityAudited(false), NumAdjustedNullable(0),
-        RawRetainCountConvention(), UnsafeBufferUsage(0), TrustedInterface(0) {}
+        RawRetainCountConvention(), UnsafeBufferUsage(0), TrustedInterface(0),
+        MustUseResult(0) {}
 
   static unsigned getMaxNullabilityIndex() {
     return ((sizeof(NullabilityPayload) * CHAR_BIT) / NullabilityKindSize);
@@ -792,6 +799,7 @@ inline bool operator==(const FunctionInfo &LHS, const FunctionInfo &RHS) {
          LHS.NullabilityAudited == RHS.NullabilityAudited &&
          LHS.UnsafeBufferUsage == RHS.UnsafeBufferUsage &&
          LHS.TrustedInterface == RHS.TrustedInterface &&
+         LHS.MustUseResult == RHS.MustUseResult &&
          LHS.NumAdjustedNullable == RHS.NumAdjustedNullable &&
          LHS.NullabilityPayload == RHS.NullabilityPayload &&
          LHS.ResultType == RHS.ResultType && LHS.Params == RHS.Params &&

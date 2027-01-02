@@ -1674,9 +1674,20 @@ QualType CallExpr::getCallReturnType(const ASTContext &Ctx) const {
 std::pair<const NamedDecl *, const WarnUnusedResultAttr *>
 Expr::getUnusedResultAttrImpl(const Decl *Callee, QualType ReturnType) {
   // If the callee is marked nodiscard, return that attribute
-  if (Callee != nullptr)
-    if (const auto *A = Callee->getAttr<WarnUnusedResultAttr>())
-      return {nullptr, A};
+  // An attribute the header wrote comes before one the Safe C library notes
+  // added (MustUseResult, implicit): the header's is an error under Safe C,
+  // the note's a warning, and a note must not lower what the header says.
+  if (Callee != nullptr) {
+    const WarnUnusedResultAttr *FromNotes = nullptr;
+    for (const auto *A : Callee->specific_attrs<WarnUnusedResultAttr>()) {
+      if (!A->isImplicit())
+        return {nullptr, A};
+      if (!FromNotes)
+        FromNotes = A;
+    }
+    if (FromNotes)
+      return {nullptr, FromNotes};
+  }
 
   // If the return type is a struct, union, or enum that is marked nodiscard,
   // then return the return type attribute.

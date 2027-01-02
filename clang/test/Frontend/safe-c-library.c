@@ -26,6 +26,6 @@ int good(void) {
   size_t n = strlen(b);
   puts("hi");
   FILE *_Nullable f = fopen("/dev/null", "r");
-  if (f) { (void)fread(b, 1, sizeof b, f); fclose(f); }
+  if (f) { (void)fread(b, 1, sizeof b, f); (void)fclose(f); }
   return (int)n + abs(-1) + (int)getpid() + (int)time(NULL);
 }
