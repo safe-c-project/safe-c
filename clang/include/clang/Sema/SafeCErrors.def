@@ -133,5 +133,8 @@ SC(52, UndefinedBehavior, MissingReturn,
    "it wouldn't")
 SC(53, DataRaces, LockOrder,
    "a lock is taken in an order that could make threads wait forever")
+SC(54, Bounds, Contract,
+   "a '_Pre' or '_Post' isn't proven, or is written in a way the compiler "
+   "can't check")
 
 #undef SC

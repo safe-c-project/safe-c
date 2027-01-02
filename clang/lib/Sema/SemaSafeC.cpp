@@ -685,42 +685,42 @@ const SafeCDiagInfo SafeCDiagTable[] = {
      "finding one would be a search at run time"},
     {"bounds-note-check", std::nullopt, "check it first, for example: %0"},
     // _Pre (SemaSafeCBounds.cpp).
-    {"pre-unproven", SafeCRule::NotProven,
+    {"pre-unproven", SafeCRule::Contract,
      "Safe C cannot prove '%0', which %1 requires of every caller"},
     {"pre-note", std::nullopt, "the '_Pre' is here"},
-    {"pre-cond", SafeCRule::NotProven,
+    {"pre-cond", SafeCRule::Contract,
      "'%0' cannot be in a '_Pre': it compares integer parameters and "
      "constants, added or subtracted, joined by '&&'"},
-    {"pre-shape", SafeCRule::NotProven,
+    {"pre-shape", SafeCRule::Contract,
      "each comparison in a '_Pre' may relate at most two parameters, each used "
      "once, and constants (as in 'off + 4 <= n')"},
-    {"pre-main", SafeCRule::NotProven,
+    {"pre-main", SafeCRule::Contract,
      "'main' cannot have a '_Pre': the system calls it without proving the condition"},
-    {"pre-redecl", SafeCRule::NotProven,
+    {"pre-redecl", SafeCRule::Contract,
      "this '_Pre' differs from the first declaration of %0, which callers have "
      "already used; write the same '_Pre' there, or leave it out here"},
-    {"pre-pointer", SafeCRule::NotProven,
+    {"pre-pointer", SafeCRule::Contract,
      "%0 has a '_Pre', which a call through a pointer would not prove; call it "
      "directly"},
     // _Post (SemaSafeCBounds.cpp).
-    {"post-unproven", SafeCRule::NotProven,
+    {"post-unproven", SafeCRule::Contract,
      "Safe C cannot prove '%0', which %1 promises of every result"},
     {"post-note", std::nullopt, "the '_Post' is here"},
-    {"post-cond", SafeCRule::NotProven,
+    {"post-cond", SafeCRule::Contract,
      "'%0' cannot be in a '_Post': it compares '_Result', integer parameters "
      "and constants, added or subtracted, joined by '&&'"},
-    {"post-shape", SafeCRule::NotProven,
+    {"post-shape", SafeCRule::Contract,
      "each comparison in a '_Post' may relate at most two of '_Result' and the "
      "parameters, each used once, and constants (as in '_Result < n')"},
-    {"post-result", SafeCRule::NotProven,
+    {"post-result", SafeCRule::Contract,
      "a '_Post' is only on a function that returns an integer"},
-    {"post-param", SafeCRule::NotProven,
+    {"post-param", SafeCRule::Contract,
      "parameter %0 is in the '_Post' of %1, which callers read with the value "
      "they passed; copy it to a local variable and change that"},
-    {"post-redecl", SafeCRule::NotProven,
+    {"post-redecl", SafeCRule::Contract,
      "this '_Post' differs from the first declaration of %0, which callers have "
      "already used; write the same '_Post' there, or leave it out here"},
-    {"result-outside", SafeCRule::NotProven,
+    {"result-outside", SafeCRule::Contract,
      "'_Result' is only used in a '_Post'"},
     {"bounds-note-param-pre", std::nullopt,
      "'%0' is a parameter: have every caller prove it with '_Pre(%2)' after "

@@ -480,6 +480,25 @@ void f(const char *p) {
   printf("%s\n", p);
 }
 </code></pre><p><code>%s</code> reads until it finds a 0. A plain <code>char *</code> points to one character, without a promise of a 0 after it. A <code>const char *</code> is a string.</p></td></tr>
+<tr class="code"><th colspan="2" id="sc0054">SC0054: a '_Pre' or '_Post' isn't proven, or is written in a way the compiler can't check</th></tr>
+<tr><td><pre><code class="language-c">__bounds_proven static int clamp(int i, int n)
+    _Pre(n &gt; 0) _Post(0 &lt;= _Result &amp;&amp; _Result &lt; n) {
+  if (i &lt; 0)
+    return 0;
+  return i;
+}
+int f(void) { return clamp(7, 4); }
+</code></pre><pre><code class="language-text">example.c:5:10: error: Safe C cannot prove '_Result &lt; n', which 'clamp' promises of every result [SC0054]
+</code></pre></td><td><pre><code class="language-c">__bounds_proven static int clamp(int i, int n)
+    _Pre(n &gt; 0) _Post(0 &lt;= _Result &amp;&amp; _Result &lt; n) {
+  if (i &lt; 0)
+    return 0;
+  if (i &gt;= n)
+    return n - 1;
+  return i;
+}
+int f(void) { return clamp(7, 4); }
+</code></pre><p>callers of <code>clamp</code> rely on its <code>_Post</code> without checking the result again, so every <code>return</code> has to prove it. <code>return i</code> without a test above it can return 7 when <code>n</code> is 4.</p></td></tr>
 <tr class="code"><th colspan="2">From Clang's own checks, without a code</th></tr>
 <tr><td><pre><code class="language-c">strcpy(d, s);
 </code></pre><pre><code class="language-text">example.c:1:1: error: 'strcpy' is unavailable: unavailable with -fbounds-safety. Use strlcpy instead.
