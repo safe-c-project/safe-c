@@ -349,3 +349,72 @@ const `T` hands out nothing writable (a `const std::unique_ptr<int>` still gives
 
 A class in a system header is a monitor only if API notes annotate it as one: a `std::mutex` field there is not checked
 against the monitor rules.
+
+### A library that counts references: `safe::ref_counted`
+
+Some C libraries count references inside their own objects (Python's `Py_IncRef` and `Py_DecRef`, COM's `AddRef` and
+`Release`, GObject). A class that wraps one keeps a raw pointer, and the checker can't see the library's count, so
+written in checked code it is refused. `<safe/ref_counted.hpp>` is that class, written once: you tell it the library's
+two calls, and checked code gets a value it can copy, move and store.
+
+Take a library with these four functions:
+
+```cpp
+struct Image;
+Image *image_load(const char *path);   // returns a new object, count 1
+void image_retain(Image *);            // count + 1
+void image_release(Image *);           // count - 1, freed at 0
+int image_width(const Image *);
+```
+
+The boundary is one header of yours, passed as `-isystem`. It is the only file that sees an `Image *`:
+
+```cpp
+#include <safe/ref_counted.hpp>
+#include <string>
+
+struct ImageCount {
+  using object = Image;
+  static void retain(Image *p) { image_retain(p); }
+  static void release(Image *p) { image_release(p); }
+};
+using ImageRef = safe::ref_counted<ImageCount>;
+
+// adopt: take over the one share image_load returned.
+[[clang::trusted_interface]] inline ImageRef load(const std::string &path) {
+  return safe::ref_counted_access::adopt<ImageRef>(image_load(path.c_str()));
+}
+// get: lend the pointer to the library for one call.
+[[clang::trusted_interface]] inline int width(const ImageRef &img) {
+  return image_width(safe::ref_counted_access::get(img));
+}
+```
+
+Checked code uses `ImageRef` like any value:
+
+```cpp
+int main() {
+  ImageRef logo = load("logo.png");   // count 1
+  if (!logo)
+    return 1;
+  std::vector<ImageRef> all;
+  all.push_back(logo);                // copy: retain, count 2
+  all.push_back(std::move(logo));     // move: still 2
+  return width(all[0]);               // both released when 'all' goes away
+}
+```
+
+- **Copy** calls `retain`, **the destructor** calls `release`, and **a move** calls neither: the share passes to the
+  new holder and the old one is left empty (`empty()`, or `if (!h)`).
+- `safe::ref_counted_access::adopt`, `get` and `release` are the only ways between a raw pointer and a holder.
+  Checked code can't call them (SCX0028), so it can't read the pointer or make a holder from one. You call them in
+  the `[[clang::trusted_interface]]` functions of your header, one per library call you need, and those need review
+  like an `__unsafe` member.
+- A holder keeps its object alive, so it is not a borrow: `load` above may take its path by reference, and the
+  result outlives the string.
+- `safe::ref_counted` stays on the thread that made it (SCX0033 when it is handed to another), which is right for a
+  library whose count is a plain integer. Use `safe::atomic_ref_counted` when the library's `retain` and `release`
+  may be called from any thread.
+- The holder doesn't allocate, and doesn't keep a count of its own. `std::shared_ptr` with a custom deleter would keep a
+  second count next to the library's.
+

@@ -1571,12 +1571,16 @@ Namespaces:
         ThreadAccess: shareable
       # <safe/ref_counted.hpp>: a share of a count the library keeps. Nothing says
       # the count may be changed from another thread, so a holder stays put.
+      # A holder keeps its object alive by its share, so it borrows nothing:
+      # a function that returns one keeps none of its reference arguments.
       - Name: ref_counted
         ThreadAccess: one_thread
+        SafeCXXOwns: true
       # Its Count promises that retain and release may be called from any
       # thread. Count has no fields, so nothing else moves with the holder.
       - Name: atomic_ref_counted
         ThreadAccess: movable
+        SafeCXXOwns: true
       # <safe/task.hpp>: a task owns its frame. -fsafe-cxx checks that what
       # the frame holds across each co_await (and a task's parameters) may move
       # between threads, so the task may move when its result type may.

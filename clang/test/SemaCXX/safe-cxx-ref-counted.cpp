@@ -33,6 +33,13 @@ using Ref = safe::ref_counted<ObjCount>;
 using AtomicRef = safe::atomic_ref_counted<ObjCount>;
 using NodeRef = safe::ref_counted<NodeCount>;
 [[clang::trusted_interface]] inline Ref make() { return safe::ref_counted_access::adopt<Ref>(nullptr); }
+// A holder keeps its object alive by its share, so one that a library
+// function returns borrows none of the function's reference arguments. A
+// library class the checker knows nothing about still may.
+#include <string>
+[[clang::trusted_interface]] Ref load(const std::string &path);
+struct Unknown { int x = 0; ~Unknown(); };
+[[clang::trusted_interface]] Unknown unknown(const std::string &path);
 
 //--- good.cpp
 // good-no-diagnostics
@@ -41,6 +48,8 @@ using NodeRef = safe::ref_counted<NodeCount>;
 #include <utility>
 #include <vector>
 Ref copy(const Ref &r) { return r; }
+Ref loaded() { Ref r = load("a temporary string"); return r; }
+Ref outlives(Ref r) { { std::string s = "x"; r = load(s); } return r; }
 Ref second(const std::vector<Ref> &v) { return v.size() > 1 ? v[1] : Ref(); }
 void keep(std::vector<Ref> &v, Ref r) { v.push_back(std::move(r)); }
 int locals() {
@@ -87,4 +96,7 @@ void many_to_thread(std::vector<Ref> v) {
 // Assigning a holder to itself is two views of one object.
 void self(Ref &r) {
   r = r; // expected-error {{overlaps another argument}}
+}
+void unknown_class() {
+  Unknown u = unknown("a temporary string"); // expected-error {{temporary object does not live long enough}} expected-error {{this variable's destructor may read a borrow}}
 }
