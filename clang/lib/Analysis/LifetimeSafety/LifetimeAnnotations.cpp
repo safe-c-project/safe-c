@@ -1130,10 +1130,12 @@ bool isSafeCXXLibraryFunction(const FunctionDecl *FD) {
 
 // A class of a library outside std: the checker does not see what it holds,
 // so a value of it may carry borrows (a task whose frame borrows a local).
+// Not one whose note says it owns its data (safe::ref_counted): what it may
+// hold is then what its template arguments hold, as for a std owner.
 static bool isSafeCXXOpaqueLibraryClass(QualType T) {
   const auto *RD = T->getAsCXXRecordDecl();
   return RD && !RD->isLambda() && !isInStlNamespace(RD) &&
-         isInSafeCXXSystemHeader(RD);
+         isInSafeCXXSystemHeader(RD) && getSafeCXXOwnsNote(RD) != true;
 }
 
 // A std template result that names a library class or a borrow-holding type
@@ -2908,7 +2910,9 @@ std::optional<bool> getSafeCXXOwnsNote(const CXXRecordDecl *RD) {
       return A->getOwns();
     return std::nullopt;
   };
-  if (!RD || !isInStd(RD))
+  // (std, and safe-cxx-std: the two libraries whose notes ship with the
+  // compiler.)
+  if (!RD || !(isInStd(RD) || isInSafeCXXStd(RD)))
     return std::nullopt;
   llvm::SmallVector<const CXXRecordDecl *, 4> Candidates = {RD};
   if (const auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(RD))
