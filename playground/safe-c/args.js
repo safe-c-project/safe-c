@@ -6,8 +6,13 @@ const LANGS = {
   cpp: { file: 'input.cpp', safeFlag: '-fsafe-cxx', driver: 'clang++' },
 };
 
-function compileArgs(resourceDir, safe, lang = 'c') {
+// bounds: 'runtime' (an index is checked when the program runs) or 'proven' (an index the compiler
+// cannot prove in bounds is an error). It only changes the safe panel: plain C and C++ have neither.
+const BOUNDS = ['runtime', 'proven'];
+
+function compileArgs(resourceDir, safe, lang = 'c', bounds = 'runtime') {
   const L = LANGS[lang];
+  const safeFlags = [L.safeFlag, `-fsafe-c-bounds=${BOUNDS.includes(bounds) ? bounds : 'runtime'}`];
   const common = [
     '--target=wasm32-unknown-emscripten',
     // clang wraps diagnostics at 80 columns here; the page wraps them itself.
@@ -20,7 +25,7 @@ function compileArgs(resourceDir, safe, lang = 'c') {
     return [
       '-fsyntax-only',
       // Stock C++ has none of these. safec.h defines them away for plain C, below.
-      ...(safe ? [L.safeFlag] : ['-D__unsafe=', '-D__bounds_proven=', '-D__bounds_unproven=']),
+      ...(safe ? safeFlags : ['-D__unsafe=', '-D__bounds_proven=', '-D__bounds_unproven=']),
       '-x', 'c++', '-std=c++20',
       ...common,
       '-isystem', '/include/c++/v1',
@@ -31,7 +36,7 @@ function compileArgs(resourceDir, safe, lang = 'c') {
   }
   return [
     '-fsyntax-only',
-    ...(safe ? [L.safeFlag] : ['-include', 'safec.h']),
+    ...(safe ? safeFlags : ['-include', 'safec.h']),
     ...common,
     // ClangIR (where the ownership checker runs) has no C++ ABI for the WebAssembly kind yet and
     // stops with "createCXXABI: C++ ABI kind" NYI. C code has no C++ ABI, so Itanium changes
@@ -53,4 +58,4 @@ function findResourceDir(FS) {
   return '/lib/clang/23';
 }
 
-if (typeof module !== 'undefined') module.exports = { LANGS, compileArgs, findResourceDir };
+if (typeof module !== 'undefined') module.exports = { LANGS, BOUNDS, compileArgs, findResourceDir };

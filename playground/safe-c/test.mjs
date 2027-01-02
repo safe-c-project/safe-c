@@ -49,7 +49,7 @@ const clangSrc = readFileSync(join(dir, 'clang.js'), 'utf8');
 const clangPath = join(dir, 'clang.js');
 
 // A fresh instance per compile, as the page does with one worker per compile.
-function compile(code, safe, lang) {
+function compile(code, safe, lang, bounds = 'runtime') {
   return new Promise((resolve) => {
     const out = [];
     const Module = {
@@ -67,7 +67,7 @@ function compile(code, safe, lang) {
       FS.writeFile(LANGS[lang].file, code);
       let exitCode;
       try {
-        exitCode = Module.callMain(compileArgs(findResourceDir(FS), safe, lang));
+        exitCode = Module.callMain(compileArgs(findResourceDir(FS), safe, lang, bounds));
       } catch (err) {
         exitCode = typeof err?.status === 'number' ? err.status : -1;
       }
@@ -94,6 +94,24 @@ for (const [name, want] of Object.entries(expected)) {
   if (!okSafe) console.log(`  expected: ${want ?? 'no errors'}\n  output:\n${safe.output}`);
   if (!okPlain) console.log(`  plain output:\n${plain.output}`);
   if (!okSafe || !okPlain) failures++;
+}
+// The bounds switch: one program per language that compiles when indexes are checked at run time
+// and is refused when they must be proven. If the switch stopped reaching the compiler, both
+// runs would agree and this fails.
+const switched = {
+  cpp: { code: '#include <vector>\nint third(const std::vector<int> &v) { return v[2]; }\n',
+         want: "input.cpp:2:47: error: Safe C++ cannot prove '2 < v.size()' for 'v[2]' [SCX0228]" },
+  c: { code: 'int third(int *__counted_by(n) a, int n) { return a[2]; }\n', want: null },
+};
+for (const [lang, t] of Object.entries(switched)) {
+  const rt = await compile(t.code, true, lang, 'runtime');
+  const pr = await compile(t.code, true, lang, 'proven');
+  const got = firstError(pr.output);
+  const ok = rt.exitCode === 0 && firstError(rt.output) === null && pr.exitCode !== 0 && got !== null && (t.want === null || got === t.want);
+  console.log(`${ok ? 'PASS' : 'FAIL'} bounds switch (${lang})`);
+  console.log(`  runtime (exit ${rt.exitCode}): ${firstError(rt.output) ?? 'no errors'}`);
+  console.log(`  proven  (exit ${pr.exitCode}): ${got ?? 'no errors'}`);
+  if (!ok) failures++;
 }
 console.log(failures ? `${failures} failed` : 'all passed');
 process.exitCode = failures ? 1 : 0;

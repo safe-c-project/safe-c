@@ -22,7 +22,7 @@ importScripts('args.js');
 })();
 
 self.onmessage = (e) => {
-  const { wasmModule, wasmBinary, code, safe, lang, id, headers } = e.data;
+  const { wasmModule, wasmBinary, code, safe, lang, bounds, id, headers } = e.data;
   const out = [];
   self.Module = {
     noInitialRun: true,
@@ -36,7 +36,7 @@ self.onmessage = (e) => {
         FS.writeFile(LANGS[lang].file, code);
         // Newer safe-c-std headers from the page replace the copies built into the wasm.
         for (const [name, text] of Object.entries(headers || {})) FS.writeFile(`/safe-c-std/${name}`, text);
-        const args = compileArgs(findResourceDir(FS), safe, lang);
+        const args = compileArgs(findResourceDir(FS), safe, lang, bounds);
         let exitCode;
         try {
           // callMain prepends argv[0] to the array it is given; pass a copy so args stays what was asked.
