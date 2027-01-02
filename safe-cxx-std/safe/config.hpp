@@ -54,6 +54,15 @@
 #define SAFE_CXX_LIFETIMES(...)
 #endif
 
+// A library class or function that checked code may use though nothing in its
+// fields or parameters makes it usable: its author vouches for it. Only Safe
+// C++'s clang has the attribute.
+#if defined(__has_cpp_attribute) && __has_cpp_attribute(clang::trusted_interface)
+#define SAFE_CXX_TRUSTED_INTERFACE [[clang::trusted_interface]]
+#else
+#define SAFE_CXX_TRUSTED_INTERFACE
+#endif
+
 // Every annotation -fsafe-cxx reads, one per @annotation line:
 //   @annotation SPELLING | FROM | API NOTES KEY | WRITTEN IN | MEANING | RUST | EXAMPLE
 // clang/utils/safe-c/gen-readme.ts makes the C++ table in
@@ -74,5 +83,5 @@
    @annotation `[[clang::lifetime_capture_by(x)]]`, `[[clang::lifetime_capture_by_this]]` | Clang | none | checked code or library header | on a parameter: the function keeps it in `x` (another parameter) or in the object, which then borrows it | pushing a `&'a T` into a `&mut Vec<&'a T>` | `struct ref_list; void keep_in(ref_list &out, const int &v [[clang::lifetime_capture_by(out)]]); struct int_refs { void add(const int &v [[clang::lifetime_capture_by_this]]); };`
    @annotation `[[clang::lifetimes(b = p)]]` | Safe C++ | none | checked code or library header | which parameter (or `this`, or a lifetime of the method's class) each borrow of the result (`return`, or a lifetime parameter of the result's class) comes from | the lifetimes in a Rust signature | `[[clang::lifetimes(return = a)]] const int &first_of(const int &a, const int &b) { return a; }`
    @annotation `__unsafe` | Safe C++ | none | checked code or library header | a function or class whose body is not checked and that checked code may call: its author vouches for it, and its callers are held to its signature | an `unsafe` block inside a safe function | `__unsafe int low_byte(int x) { return x & 0xff; }`
-   @annotation `SAFE_CXX_VOUCHED`, `SAFE_CXX_OWNER`, `SAFE_CXX_LIFETIMEBOUND`, `SAFE_CXX_LIFETIME_PARAMS`, `SAFE_CXX_LIFETIME`, `SAFE_CXX_LIFETIMES` | safe-cxx-std | none | library header | `__unsafe`, `[[gsl::Owner]]`, `[[clang::lifetimebound]]` and the lifetime attributes, spelled so that other compilers see nothing (this file) | | `#include <safe/config.hpp>`
+   @annotation `SAFE_CXX_VOUCHED`, `SAFE_CXX_OWNER`, `SAFE_CXX_TRUSTED_INTERFACE`, `SAFE_CXX_LIFETIMEBOUND`, `SAFE_CXX_LIFETIME_PARAMS`, `SAFE_CXX_LIFETIME`, `SAFE_CXX_LIFETIMES` | safe-cxx-std | none | library header | `__unsafe`, `[[gsl::Owner]]`, `[[clang::trusted_interface]]`, `[[clang::lifetimebound]]` and the lifetime attributes, spelled so that other compilers see nothing (this file) | | `#include <safe/config.hpp>`
 */
