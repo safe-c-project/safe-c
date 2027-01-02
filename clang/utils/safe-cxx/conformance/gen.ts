@@ -1415,18 +1415,16 @@ async function buildIterretFamily() {
         });
       }
 }
-// Build an accepted iterret program as plain C++ with the hardening macros -fsafe-cxx sets
-// (read from InitPreprocessor.cpp) and run it: a bounded iterator at end() must stop the program.
+// Build an accepted iterret program with -fsafe-cxx, so it gets the hardening the compiler itself
+// sets (a copy of its macro list here went stale when the mode stopped being a literal), and run it:
+// a bounded iterator at end() must stop the program.
 async function iterretTraps(rs: { id: string; src?: string }[]) {
-  const ipp = await Bun.file(join(ROOT, "clang/lib/Frontend/InitPreprocessor.cpp")).text();
-  const macros = [...ipp.matchAll(/\{"(_LIBCPP_[A-Z_]+)", "([A-Z_0-9]+)"\}/g)].map((m) => `-D${m[1]}=${m[2]}`);
-  if (!macros.length) throw new Error("iterret: no hardening macros read from InitPreprocessor.cpp");
   const out: string[] = [];
   for (const r of rs) {
     const f = join(OUT, `iterret-trap-${r.id.replace(/[^A-Za-z0-9_]+/g, "_")}.cpp`);
     writeFileSync(f, r.src!);
     const exe = f.replace(/\.cpp$/, ".exe");
-    const b = await run([CXX, "-std=c++23", ...sysroot, ...macros, "-O0", f, "-o", exe]);
+    const b = await run([CXX, "-fsafe-cxx", "-std=c++23", ...sysroot, "-O0", f, "-o", exe]);
     if (b.code !== 0) { out.push(`${r.id}: build failed`); continue; }
     const x = await run([exe]);
     out.push(`${r.id}: ${x.code === 0 ? "RAN PAST END" : `stopped (exit ${x.code})`}`);
