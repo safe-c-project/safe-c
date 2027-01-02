@@ -19,9 +19,11 @@
 //    checkDefinition holds its definition to that, and the link check holds
 //    every file to the same declaration.
 //  - called through a pointer: none. A function that takes a lock has its
-//    address taken only as an argument to a library or '__unsafe' function
-//    (which starts a thread with it, or calls it at once), and then that call
-//    may take what it takes.
+//    address taken only as an argument to a function that calls it before
+//    returning or starts a thread with it: an '__unsafe' function, or a
+//    library function known to (safec::callsFunctionAtOnce). That call may
+//    take what it takes. A library function that may keep it ('atexit',
+//    'signal') would call it later, with any lock held.
 //
 //===----------------------------------------------------------------------===//
 
@@ -36,6 +38,10 @@ namespace clang::safec_ownership {
 
 inline bool isLockVar(const VarDecl *V) {
   return V && V->hasGlobalStorage() && !V->getTLSKind();
+}
+inline bool isLockType(QualType T) {
+  const RecordDecl *RD = T->getAsRecordDecl();
+  return RD && RD->hasAttr<CapabilityAttr>();
 }
 
 /// The global lock an attribute's or a call's argument names ('lock' or '&lock').
@@ -143,25 +149,35 @@ private:
   struct Body {
     LockSet Takes;
     llvm::SmallSetVector<const FunctionDecl *, 8> Calls;
-    /// Functions named other than to call them.
-    SmallVector<const DeclRefExpr *, 2> Kept;
+    /// Every place a function is named, and the ones that are calls of it. A
+    /// call with counted pointers lists its arguments before the call itself,
+    /// so which is which is known only after the walk.
+    llvm::SmallSetVector<const DeclRefExpr *, 4> Named;
+    llvm::SmallPtrSet<const DeclRefExpr *, 8> Called;
+    /// The library function that one of them is passed to, and may keep.
+    llvm::SmallDenseMap<const DeclRefExpr *, const FunctionDecl *, 2> KeptBy;
   };
 
   struct Walk : RecursiveASTVisitor<Walk> {
     LockOrder &O;
     Body &B;
-    llvm::SmallPtrSet<const Expr *, 8> Called;
     Walk(LockOrder &O, Body &B) : O(O), B(B) {}
 
     static const DeclRefExpr *functionNamed(const Expr *E) {
       E = E->IgnoreParenCasts();
+      // (An argument of a call with counted pointers is kept in one of these.)
+      while (const auto *O = dyn_cast<OpaqueValueExpr>(E)) {
+        if (!O->getSourceExpr())
+          return nullptr;
+        E = O->getSourceExpr()->IgnoreParenCasts();
+      }
       if (const auto *U = dyn_cast<UnaryOperator>(E); U && U->getOpcode() == UO_AddrOf)
         E = U->getSubExpr()->IgnoreParenCasts();
       const auto *DRE = dyn_cast<DeclRefExpr>(E);
       return DRE && isa<FunctionDecl>(DRE->getDecl()) ? DRE : nullptr;
     }
     void call(const DeclRefExpr *DRE) {
-      Called.insert(DRE);
+      B.Called.insert(DRE);
       B.Calls.insert(cast<FunctionDecl>(DRE->getDecl())->getCanonicalDecl());
     }
     bool VisitCallExpr(CallExpr *C) {
@@ -178,15 +194,18 @@ private:
                   P && P->getFunctionScopeIndex() < C->getNumArgs())
                 if (const VarDecl *L = namedLock(C->getArg(P->getFunctionScopeIndex())))
                   B.Takes.insert(L);
-      if (O.callsAtOnce(F))
-        for (const Expr *A : C->arguments())
-          if (const DeclRefExpr *DRE = functionNamed(A))
+      for (unsigned I = 0; I != C->getNumArgs(); ++I)
+        if (const DeclRefExpr *DRE = functionNamed(C->getArg(I))) {
+          if (O.callsAtOnce(F, I))
             call(DRE);
+          else if (!O.R.mine(F))
+            B.KeptBy[DRE] = F;
+        }
       return true;
     }
     bool VisitDeclRefExpr(DeclRefExpr *DRE) {
-      if (isa<FunctionDecl>(DRE->getDecl()) && !Called.contains(DRE))
-        B.Kept.push_back(DRE);
+      if (isa<FunctionDecl>(DRE->getDecl()))
+        B.Named.insert(DRE);
       return true;
     }
     bool VisitVarDecl(VarDecl *V) {
@@ -196,10 +215,11 @@ private:
     }
   };
 
-  /// May F be passed a function that takes locks? It calls it at once or
-  /// starts a thread with it: a library function, or one vouched for.
-  bool callsAtOnce(const FunctionDecl *F) const {
-    return FileRules::trusted(F) || !R.mine(F);
+  /// May F be passed, as argument Param, a function that takes locks? Yes if
+  /// it calls it before returning or starts a thread with it: one vouched
+  /// for, or a library function known to.
+  bool callsAtOnce(const FunctionDecl *F, unsigned Param) const {
+    return FileRules::trusted(F) || (!R.mine(F) && safec::callsFunctionAtOnce(F, Param));
   }
 
   const Body *body(const FunctionDecl *F) {
@@ -220,19 +240,27 @@ private:
   }
 
   void checkKept(const Body &B) {
-    for (const DeclRefExpr *DRE : B.Kept) {
+    for (const DeclRefExpr *DRE : B.Named) {
+      if (B.Called.contains(DRE))
+        continue;
       const auto *F = cast<FunctionDecl>(DRE->getDecl());
       bool Acquires = llvm::any_of(F->redecls(), [](const FunctionDecl *D) {
         return D->hasAttr<AcquireCapabilityAttr>();
       });
       if (!Acquires && takes(F).empty())
         continue;
-      R.error(DRE->getLocation(), SafeCRule::LockOrder,
-              "'" + F->getNameAsString() + "' takes " +
-                  (takes(F).empty() ? std::string("a lock")
-                                    : "'" + takes(F)[0]->getNameAsString() + "'") +
-                  ", and a call through a pointer doesn't say so; call it by name, "
-                  "or take the lock before the call through the pointer");
+      std::string Takes = "'" + F->getNameAsString() + "' takes " +
+                          (takes(F).empty() ? std::string("a lock")
+                                            : "'" + takes(F)[0]->getNameAsString() + "'");
+      if (const FunctionDecl *Keeper = B.KeptBy.lookup(DRE))
+        R.error(DRE->getLocation(), SafeCRule::LockOrder,
+                Takes + ", and '" + Keeper->getNameAsString() +
+                    "' may call it later, when that lock or another is held; pass '" +
+                    Keeper->getNameAsString() + "' a function that doesn't take a lock");
+      else
+        R.error(DRE->getLocation(), SafeCRule::LockOrder,
+                Takes + ", and a call through a pointer doesn't say so; call it by name, "
+                        "or take the lock before the call through the pointer");
     }
   }
 
@@ -258,7 +286,7 @@ private:
           continue;
         for (const Expr *E : A->args()) {
           const VarDecl *M = isLockVar(V) ? namedLock(E) : nullptr;
-          if (!M) {
+          if (!M || !isLockType(V->getType()) || !isLockType(M->getType())) {
             R.error(A->getLocation(), SafeCRule::LockUnknown,
                     "the order of locks is declared only between global locks, by name");
             continue;

@@ -150,6 +150,12 @@ bool compilerCalls(llvm::StringRef N);
 /// (GCC's 'malloc(dealloc, 1)', Clang's 'ownership_returns').
 bool returnsOwner(const FunctionDecl *F);
 
+/// Does library function F call the function passed as argument Param only
+/// before it returns? Yes when the parameter is '_Noescape', and for the ones
+/// listed by name. Any other may keep it and call it later ('atexit',
+/// 'signal'), when nothing is known about the caller.
+bool callsFunctionAtOnce(const FunctionDecl *F, unsigned Param);
+
 /// What '__attribute__((callback(cb, user)))' pairs on F: the function pointer
 /// parameter, the one 'void *' parameter handed to it, and the position of the
 /// callback's parameter that receives it. Later: 'cb' is not '_Noescape', so F

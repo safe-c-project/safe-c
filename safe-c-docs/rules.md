@@ -153,7 +153,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | Supported in Safe C; in Safe C++ not implemented | `counted_by`, `counted_by_or_null`, `ext_vector_type`, `may_alias`, `bidi_indexable`, `ended_by`, `indexable`, `single`, `terminated_by`, `unsafe_indexable`, `sized_by`, `sized_by_or_null`, `vector_size` |
 | Supported in Safe C; in Safe C++ refused | `nonnull` |
 
-**Errors** (169; the bounds, null and lifetime errors of Clang itself are not listed):
+**Errors** (170; the bounds, null and lifetime errors of Clang itself are not listed):
 
 | Rule | Message |
 |---|---|
@@ -236,6 +236,7 @@ Threads are started with [thread.h](../safe-c-std/thread.h).
 | `lock-annot-redecl` | %0 gains a lock annotation its earlier declaration does not have; a pointer to it taken before here would skip the lock; put the annotation on the first declaration |
 | `lock-field` | a lock's fields are used only by its lock and unlock functions (annotated '__unsafe'); a write here races with every thread that takes the lock |
 | `lock-init` | %0 is a lock, and a lock that is not initialized may lock nothing; initialize it, as in '= MUTEX_INIT' |
+| `lock-order-not-lock` | %0 is not a lock, so it has no place in the order of locks; write '_Acquired_before' and '_Acquired_after' only on a variable whose type is declared '_Capability' |
 | `macro-protected` | %select{redefining\|undefining}0 %1 changes what %select{the system header\|Safe C}2 defined, and nothing checks the new meaning; use a name of your own |
 | `main-args-const` | the strings in %0 are read only, since any thread may be handed one; declare them 'const char', as in 'const char *__null_terminated _Static const *__counted_by(argc) argv', or write 'char **argv' |
 | `main-count` | the only count 'main' is given is 'argc' |

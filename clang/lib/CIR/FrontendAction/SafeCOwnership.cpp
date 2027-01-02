@@ -2120,10 +2120,6 @@ private:
           D = VD;
     return D;
   }
-  static bool isLockType(QualType T) {
-    const RecordDecl *RD = T->getAsRecordDecl();
-    return RD && RD->hasAttr<CapabilityAttr>();
-  }
   /// Operand I of Op is a lock parameter of the function it calls: one a
   /// lock attribute ('_Acquires(l)', '_Releases(l)', '_Requires(l)') names.
   bool lockArgument(mlir::Operation *Op, unsigned I) const {

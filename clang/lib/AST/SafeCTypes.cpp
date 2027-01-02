@@ -781,6 +781,14 @@ bool returnsOwner(const FunctionDecl *F) {
   return K == Lib::Owner || K == Lib::ZeroedOwner || K == Lib::Reallocs;
 }
 
+bool callsFunctionAtOnce(const FunctionDecl *F, unsigned Param) {
+  for (const FunctionDecl *D : F->redecls())
+    if (Param < D->getNumParams() && D->getParamDecl(Param)->hasAttr<NoEscapeAttr>())
+      return true;
+  return F->getIdentifier() &&
+         llvm::is_contained({"qsort", "bsearch"}, libName(F->getName()));
+}
+
 std::optional<CallbackPair> callbackPair(const FunctionDecl *F) {
   if (F)
     F = F->getMostRecentDecl();
