@@ -101,7 +101,7 @@ for (const [name, want] of Object.entries(expected)) {
 const switched = {
   cpp: { code: '#include <vector>\nint third(const std::vector<int> &v) { return v[2]; }\n',
          want: "input.cpp:2:47: error: Safe C++ cannot prove '2 < v.size()' for 'v[2]' [SCX0228]" },
-  c: { code: 'int third(int *_Counted_by(n) a, int n) { return a[2]; }\n', want: null },
+  c: { code: 'int third(int *__counted_by(n) a, int n) { return a[2]; }\n', want: null },
 };
 for (const [lang, t] of Object.entries(switched)) {
   const rt = await compile(t.code, true, lang, 'runtime');
