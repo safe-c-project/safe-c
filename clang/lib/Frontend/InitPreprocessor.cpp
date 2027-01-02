@@ -852,6 +852,29 @@ void DefineFixedPointMacros(const TargetInfo &TI, MacroBuilder &Builder,
         ConstructFixedPointLiteral(llvm::APFixedPoint::getMin(FXSema), Suffix));
 }
 
+// Safe C++ fixes libc++'s hardening mode at fast. A -D on the command line may
+// raise it to extensive or debug, which only adds checks; this is the index of
+// that -D in Opts.Macros, or -1. Any other value is left to be refused as a
+// redefinition of a final macro.
+static int safeCXXRaisedHardening(const PreprocessorOptions &Opts,
+                                  StringRef &Mode) {
+  int Found = -1;
+  for (unsigned I = 0, E = Opts.Macros.size(); I != E; ++I) {
+    auto [Name, Value] = StringRef(Opts.Macros[I].first).split('=');
+    if (Name != "_LIBCPP_HARDENING_MODE")
+      continue;
+    // One that is undefined or given twice is refused, not guessed at.
+    if (Found != -1 || Opts.Macros[I].second)
+      return -1;
+    if (Value != "_LIBCPP_HARDENING_MODE_EXTENSIVE" &&
+        Value != "_LIBCPP_HARDENING_MODE_DEBUG")
+      return -1;
+    Found = I;
+    Mode = Value;
+  }
+  return Found;
+}
+
 static void InitializePredefinedMacros(const TargetInfo &TI,
                                        const LangOptions &LangOpts,
                                        const FrontendOptions &FEOpts,
@@ -1035,8 +1058,10 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
                         "__attribute__((annotate(\"safec_bounds_proven\")))");
     Builder.defineMacro("__bounds_unproven",
                         "__attribute__((annotate(\"safec_bounds_unproven\")))");
-    std::pair<const char *, const char *> Hardening[] = {
-        {"_LIBCPP_HARDENING_MODE", "_LIBCPP_HARDENING_MODE_FAST"},
+    StringRef Mode = "_LIBCPP_HARDENING_MODE_FAST";
+    safeCXXRaisedHardening(PPOpts, Mode);
+    std::pair<const char *, StringRef> Hardening[] = {
+        {"_LIBCPP_HARDENING_MODE", Mode},
         {"_LIBCPP_ABI_BOUNDED_ITERATORS", "1"},
         {"_LIBCPP_ABI_BOUNDED_ITERATORS_IN_STRING", "1"},
         {"_LIBCPP_ABI_BOUNDED_ITERATORS_IN_VECTOR", "1"},
@@ -1677,7 +1702,13 @@ void clang::InitializePreprocessor(Preprocessor &PP,
   Builder.append("# 1 \"<command line>\" 1");
 
   // Process #define's and #undef's in the order they are given.
+  StringRef RaisedMode;
+  int Raised = LangOpts.SafeCXX ? safeCXXRaisedHardening(InitOpts, RaisedMode)
+                                : -1;
   for (unsigned i = 0, e = InitOpts.Macros.size(); i != e; ++i) {
+    // Already defined, and final, with this value.
+    if (int(i) == Raised)
+      continue;
     if (InitOpts.Macros[i].second)  // isUndef
       Builder.undefineMacro(InitOpts.Macros[i].first);
     else
